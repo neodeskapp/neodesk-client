@@ -1273,6 +1273,30 @@ pub async fn unattended_caller(check: &CallerCheck) -> Option<Unattended> {
     unattended::unattended_caller(check).await
 }
 
+/// Whether a login is let in by click only, whatever the approve mode
+/// option says: on the receiver outside a Get help session.
+pub fn click_only() -> bool {
+    receiver_policy::click_only(is_receiver(), in_support_session())
+}
+
+/// Logs once that a relayed login without a password wasn't asked about
+/// because it carries no caller secret, where this process would have asked
+/// (the receiver, a Get help session). True when it logged.
+pub fn note_login_without_secret(
+    secured: bool,
+    password_given: bool,
+    secret: &str,
+    relay_session: Option<&str>,
+) -> bool {
+    if !(is_receiver() || in_support_session())
+        || !receiver_policy::lacks_only_the_secret(secured, password_given, secret, relay_session)
+    {
+        return false;
+    }
+    log::info!("The caller's login carries no caller secret (an older app?): the server is not asked about it, and it needs Allow");
+    true
+}
+
 /// Whether this process refuses a peer connection that ended its
 /// handshake without encryption: the receiver and a Get help session do.
 pub fn refuses_unencrypted(secured: bool) -> bool {

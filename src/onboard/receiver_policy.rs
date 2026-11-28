@@ -50,6 +50,39 @@ pub fn logon_screen_password_allowed(option_on: bool, on_logon_screen: bool, rec
     option_on && on_logon_screen && !receiver
 }
 
+/// Whether a login is let in by the person's click only, whatever the
+/// approve mode option says: on the receiver outside a Get help session.
+/// The option may lag (it is set when the policy is read, and a Get help
+/// session puts back what it found), and with it a caller would see the
+/// password prompt instead of waiting for Allow.
+pub fn click_only(receiver: bool, support_session: bool) -> bool {
+    receiver && !support_session
+}
+
+/// The options after a Get help session on the receiver: what the session
+/// found, with the receiver's own way in ([`connection_options`]) over it,
+/// as the session may have started before the policy was read.
+pub fn options_after_session(saved: Vec<(String, String)>, receiver: bool) -> Vec<(String, String)> {
+    if !receiver {
+        return saved;
+    }
+    let mut options: Vec<(String, String)> = saved
+        .into_iter()
+        .filter(|(key, _)| !connection_options().iter().any(|(k, _)| k == key))
+        .collect();
+    options.extend(connection_options().iter().map(|(k, v)| (k.to_string(), v.to_string())));
+    options
+}
+
+/// Whether a relayed login without a password wasn't asked about only
+/// because it carries no caller secret (an older controller).
+pub fn lacks_only_the_secret(secured: bool, password_given: bool, secret: &str, relay_session: Option<&str>) -> bool {
+    secured
+        && !password_given
+        && secret.trim().is_empty()
+        && relay_session.map_or(false, |s| !s.trim().is_empty())
+}
+
 /// Whether a peer connection that ended its handshake without encryption
 /// is refused: on the receiver and in a Get help session always. Someone on
 /// the way could otherwise strip the encryption and read what the caller
@@ -453,6 +486,35 @@ mod tests {
         // A schedule that never matches: no line
         let broken = policy(&["mon"], "08:00", "18:00", "Mars/Olympus");
         assert_eq!(line(None, Some(&broken), 0), None);
+    }
+
+    #[test]
+    fn the_receiver_takes_clicks_only_outside_a_get_help_session() {
+        assert!(click_only(true, false));
+        assert!(!click_only(true, true));
+        assert!(!click_only(false, false));
+        let saved = vec![
+            ("approve-mode".to_owned(), "".to_owned()),
+            ("verification-method".to_owned(), "use-permanent-password".to_owned()),
+            ("temporary-password-length".to_owned(), "6".to_owned()),
+        ];
+        let after = options_after_session(saved.clone(), true);
+        let get = |key: &str| after.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
+        assert_eq!(get("approve-mode"), Some("click"));
+        assert_eq!(get("verification-method"), Some("use-temporary-password"));
+        assert_eq!(get("temporary-password-length"), Some("6"));
+        assert_eq!(after.len(), 3);
+        assert_eq!(options_after_session(saved.clone(), false), saved);
+    }
+
+    #[test]
+    fn a_login_without_only_the_secret_is_told_apart() {
+        assert!(lacks_only_the_secret(true, false, "", Some("6f1c-relay")));
+        assert!(lacks_only_the_secret(true, false, "  ", Some("6f1c-relay")));
+        assert!(!lacks_only_the_secret(true, false, "s3cr3t", Some("6f1c-relay")));
+        assert!(!lacks_only_the_secret(true, true, "", Some("6f1c-relay")));
+        assert!(!lacks_only_the_secret(true, false, "", None));
+        assert!(!lacks_only_the_secret(false, false, "", Some("6f1c-relay")));
     }
 
     #[test]

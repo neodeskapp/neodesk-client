@@ -3220,9 +3220,25 @@ impl Connection {
                     self.try_start_cm(lr.my_id, lr.my_name, self.authorized);
                     return true;
                 }
+            } else if !self.nd_unattended_asked {
+                // An older caller without the secret: say why it needs Allow
+                self.nd_unattended_asked = crate::onboard::note_login_without_secret(
+                    self.stream.is_secured(),
+                    !lr.password.is_empty(),
+                    &lr.nd_caller_secret,
+                    self.nd_relay_uuid.as_deref(),
+                );
             }
 
-            if (password::approve_mode() == ApproveMode::Click && !allow_logon_screen_password)
+            // The receiver outside a Get help session lets in by click only,
+            // whatever the option says, so the caller waits for Allow
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            let click_only = crate::onboard::click_only();
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            let click_only = false;
+
+            if ((click_only || password::approve_mode() == ApproveMode::Click)
+                && !allow_logon_screen_password)
                 || password::approve_mode() == ApproveMode::Both && !password::has_valid_password()
             {
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]

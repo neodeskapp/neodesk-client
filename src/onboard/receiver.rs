@@ -298,6 +298,10 @@ fn start_in_service(link: &str) -> bool {
 pub(super) struct ServiceHost;
 
 impl support::SupportHost for ServiceHost {
+    fn company(&self) -> Option<String> {
+        Some(super::branding_company()).filter(|c| !c.is_empty())
+    }
+
     fn device(&self) -> DeviceIdentity {
         DeviceIdentity::of_this_device(Config::get_id())
     }
@@ -347,7 +351,9 @@ impl support::SupportHost for ServiceHost {
     fn shut_down(&self) {
         caller::close();
         if let Some(saved) = SAVED_OPTIONS.lock().unwrap().take() {
-            for (key, value) in saved {
+            // The receiver's own way in, also when the session began before
+            // the policy was read
+            for (key, value) in receiver_policy::options_after_session(saved, super::is_receiver()) {
                 Config::set_option(key, value);
             }
         }
