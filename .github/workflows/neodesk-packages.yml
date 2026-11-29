@@ -401,19 +401,19 @@ jobs:
           $ErrorActionPreference = 'Stop'
           function Find-NeoDesk {
             Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' |
-              Where-Object { $_.DisplayName -like 'NeoDesk Client*' }
+              Where-Object { $_.DisplayName -like 'NeoDesk Desktop*' -or $_.DisplayName -like 'NeoDesk Client*' }
           }
           choco install neodesk --source "$PWD\choco" --version $env:VERSION -y --no-progress
           if ($LASTEXITCODE -ne 0) { throw "choco install failed ($LASTEXITCODE)" }
           $entry = Find-NeoDesk
-          if (-not $entry) { throw "NeoDesk Client is not in Apps & features after the install" }
+          if (-not $entry) { throw "NeoDesk Desktop is not in Apps & features after the install" }
           if (-not $entry.DisplayVersion.StartsWith("$env:VERSION.")) {
             throw "installed version is $($entry.DisplayVersion), not $env:VERSION"
           }
           "Installed: $($entry.DisplayName) $($entry.DisplayVersion)"
           choco uninstall neodesk -y --no-progress
           if ($LASTEXITCODE -ne 0) { throw "choco uninstall failed ($LASTEXITCODE)" }
-          if (Find-NeoDesk) { throw "NeoDesk Client is still installed after the uninstall" }
+          if (Find-NeoDesk) { throw "NeoDesk Desktop is still installed after the uninstall" }
           "Uninstalled"
 
       - name: Keep the package

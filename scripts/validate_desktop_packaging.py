@@ -486,6 +486,20 @@ for relative in ("res/neodesk.desktop", "res/neodesk-link.desktop", "res/neodesk
     if "NeoDesk Client" in read(relative):
         failures.append(f"{relative}: still says NeoDesk Client")
 
+# Chocolatey's uninstall finds the app by its name in Apps & features.
+choco_spec = importlib.util.spec_from_file_location("neodesk_choco", ROOT / "packaging/chocolatey/make_package.py")
+choco = importlib.util.module_from_spec(choco_spec)
+sys.path.insert(0, str(ROOT / "packaging"))
+try:
+    choco_spec.loader.exec_module(choco)
+    for version, name in (("1.5.0", "NeoDesk Client"), ("1.6.0", "NeoDesk Desktop"), ("2.0.1", "NeoDesk Desktop")):
+        if choco.software_name(version) != name:
+            failures.append(f"packaging/chocolatey/make_package.py: {version} uninstalls '{choco.software_name(version)}', not '{name}'")
+except Exception as err:
+    failures.append(f"packaging/chocolatey/make_package.py: {type(err).__name__}: {err}")
+finally:
+    sys.path.pop(0)
+
 if failures:
     print("\n".join(failures), file=sys.stderr)
     sys.exit(1)

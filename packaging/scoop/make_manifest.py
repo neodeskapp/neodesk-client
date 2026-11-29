@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes the Scoop manifest neodesk.json of a NeoDesk client release.
+"""Writes the Scoop manifest neodesk.json of a NeoDesk Desktop release.
 
     python3 packaging/scoop/make_manifest.py --tag desktop-v1.5.0 --out scoop
 

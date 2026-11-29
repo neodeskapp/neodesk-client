@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes the AUR package neodesk-bin of a NeoDesk client release.
+"""Writes the AUR package neodesk-bin of a NeoDesk Desktop release.
 
     python3 packaging/aur/make_pkgbuild.py --tag desktop-v1.5.0 --out aur
 
