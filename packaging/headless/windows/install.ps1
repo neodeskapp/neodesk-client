@@ -84,20 +84,25 @@ Stop-NeoDesk
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
 Copy-Item -Force $source $exe
 
+# Windows PowerShell passes quotes inside an argument to sc.exe unescaped,
+# so the service's command line (the quoted path, then --service) is set
+# with New-Service, or in the registry when the service exists
 $binPath = "`"$exe`" --service"
-if (Get-Service -Name $service -ErrorAction SilentlyContinue) {
-    & sc.exe config $service binPath= $binPath start= auto DisplayName= $service | Out-Null
-} else {
-    & sc.exe create $service binPath= $binPath start= auto DisplayName= $service | Out-Null
-}
-if ($LASTEXITCODE -ne 0) {
-    Write-Error "The NeoDesk Headless service could not be set up (sc.exe exit code $LASTEXITCODE)."
+try {
+    if (Get-Service -Name $service -ErrorAction SilentlyContinue) {
+        Set-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\$service" -Name ImagePath -Value $binPath
+        Set-Service -Name $service -StartupType Automatic
+    } else {
+        New-Service -Name $service -BinaryPathName $binPath -DisplayName $service -StartupType Automatic | Out-Null
+    }
+} catch {
+    Write-Error "The NeoDesk Headless service could not be set up: $_"
     exit 1
 }
 & sc.exe description $service 'Remote shell and files from the NeoDesk web console.' | Out-Null
 & sc.exe failure $service reset= 86400 actions= restart/5000/restart/10000/restart/30000 | Out-Null
 & sc.exe failureflag $service 1 | Out-Null
-& sc.exe start $service | Out-Null
+Start-Service -Name $service -ErrorAction SilentlyContinue
 $until = (Get-Date).AddSeconds(20)
 while ((Get-Service -Name $service).Status -ne 'Running' -and (Get-Date) -lt $until) {
     Start-Sleep -Milliseconds 500
