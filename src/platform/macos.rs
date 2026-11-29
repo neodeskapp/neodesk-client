@@ -87,7 +87,7 @@ const PRIVILEGED_UPDATE_BODY: &str = r#"
 	    set copy_files to prepare_swap_paths & cleanup_swap_paths & stage_bundle & protect_staged_bundle & "transaction_started=1;" & move_current_bundle & install_staged_bundle & restore_installed_owner & commit_update
 	    set sh to "set -e; transaction_started=0; transaction_committed=0; bundle_backed_up=0; bundle_swapped=0; trap " & quoted form of rollback_update & " EXIT;" & check_source & prepare_verified & validate_verified_app & kill_others & copy_files
 
-	    do shell script sh with prompt app_name & " wants to update itself" with administrator privileges
+	    do shell script sh with prompt "ND_ADMIN_PROMPT" with administrator privileges
 	end run
 	        "#;
 
@@ -259,7 +259,11 @@ pub fn is_installed_daemon(prompt: bool) -> bool {
     let Some(install_script) = PRIVILEGES_SCRIPTS_DIR.get_file("install.scpt") else {
         return false;
     };
-    let Some(install_script_body) = install_script.contents_utf8().map(correct_app_name) else {
+    let Some(install_script_body) = install_script
+        .contents_utf8()
+        .map(correct_app_name)
+        .map(|s| with_admin_prompt(&s, "nd-mac-prompt-install"))
+    else {
         return false;
     };
 
@@ -345,7 +349,11 @@ fn update_daemon_agent(agent_plist_file: String, update_source: UpdateSource) ->
     let Some(update_script) = PRIVILEGES_SCRIPTS_DIR.get_file(update_script_file) else {
         bail!("Failed to find {}", update_script_file);
     };
-    let Some(update_script_body) = update_script.contents_utf8().map(correct_app_name) else {
+    let Some(update_script_body) = update_script
+        .contents_utf8()
+        .map(correct_app_name)
+        .map(|s| with_admin_prompt(&s, "nd-mac-prompt-update"))
+    else {
         bail!("Failed to read {}", update_script_file);
     };
 
@@ -387,6 +395,23 @@ fn update_daemon_agent(agent_plist_file: String, update_source: UpdateSource) ->
         Ok(())
     };
     func()
+}
+
+/// The placeholder of the password prompt in the privileged scripts:
+/// `with prompt "ND_ADMIN_PROMPT"`.
+const ADMIN_PROMPT_PLACEHOLDER: &str = "\"ND_ADMIN_PROMPT\"";
+
+/// `script` with the text macOS shows above its password field, in the
+/// app's language, in place of the placeholder.
+fn with_admin_prompt(script: &str, key: &str) -> String {
+    let app_name = crate::get_app_name();
+    let text = crate::lang::translate_with(key, &[app_name.as_str()]);
+    script.replace(ADMIN_PROMPT_PLACEHOLDER, &applescript_string(&text))
+}
+
+/// `text` as an AppleScript string literal.
+fn applescript_string(text: &str) -> String {
+    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
 fn correct_app_name(s: &str) -> String {
@@ -457,7 +482,11 @@ pub fn uninstall_service(show_new_window: bool, sync: bool) -> bool {
     let Some(script_file) = PRIVILEGES_SCRIPTS_DIR.get_file("uninstall.scpt") else {
         return false;
     };
-    let Some(script_body) = script_file.contents_utf8().map(correct_app_name) else {
+    let Some(script_body) = script_file
+        .contents_utf8()
+        .map(correct_app_name)
+        .map(|s| with_admin_prompt(&s, "nd-mac-prompt-uninstall"))
+    else {
         return false;
     };
 
@@ -1071,7 +1100,7 @@ fn update_me_from_source(update_source: UpdateSource) -> ResultType<()> {
             .ok_or_else(|| anyhow!("client bundle identifier is missing"))?;
         let output = Command::new("osascript")
             .arg("-e")
-            .arg(PRIVILEGED_UPDATE_BODY)
+            .arg(with_admin_prompt(PRIVILEGED_UPDATE_BODY, "nd-mac-prompt-update"))
             .arg(app_name.to_string())
             .arg(std::process::id().to_string())
             .arg(update_source_path)
@@ -2262,6 +2291,24 @@ mod update_tests {
         assert!(!script.contains("com.carriez"), "a template label is left");
         // A temp folder named after the app would be two words for mktemp
         assert!(script.contains("/tmp/.neodeskupdate-verified.XXXXXX"));
+    }
+
+    #[test]
+    fn every_privileged_script_gets_its_password_prompt() {
+        for name in ["install.scpt", "update.scpt", "uninstall.scpt"] {
+            let script = PRIVILEGES_SCRIPTS_DIR
+                .get_file(name)
+                .and_then(|f| f.contents_utf8())
+                .unwrap();
+            assert_eq!(script.matches(ADMIN_PROMPT_PLACEHOLDER).count(), 1, "{name}");
+            let script = with_admin_prompt(&correct_app_name(script), "nd-mac-prompt-install");
+            assert!(!script.contains(ADMIN_PROMPT_PLACEHOLDER), "{name}");
+        }
+        assert_eq!(PRIVILEGED_UPDATE_BODY.matches(ADMIN_PROMPT_PLACEHOLDER).count(), 1);
+        assert_eq!(
+            applescript_string(r#"Say "hi" \ there"#),
+            r#""Say \"hi\" \\ there""#
+        );
     }
 
     #[test]

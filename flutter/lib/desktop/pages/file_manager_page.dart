@@ -262,7 +262,7 @@ class _FileManagerPageState extends State<FileManagerPage>
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   overflowWidget: TextOverflowWidget(
-                                      child: Text("..."),
+                                      child: Text('…'),
                                       position: TextOverflowPosition.start),
                                 ),
                               ),

@@ -16,6 +16,7 @@ import 'package:flutter_hbb/utils/multi_window_manager.dart';
 import 'package:get/get.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd_icons.dart';
+import 'package:flutter_hbb/common/widgets/nd/nd_window.dart' show tr;
 
 bool isEditOsPassword = false;
 const String kPeerOptionAllowWaylandKeyboard = 'allow-wayland-keyboard';
@@ -473,7 +474,7 @@ List<TTextMenu> toolbarControls(BuildContext context, String id, FFI ffi) {
     );
     v.add(
       TTextMenu(
-          child: Text('${translate('Terminal')} (beta)'),
+          child: Text(tr('nd-beta', [translate('Terminal')])),
           onPressed: () => connectWithToken(isTerminal: true)),
     );
     v.add(

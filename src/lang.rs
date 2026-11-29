@@ -245,6 +245,35 @@ pub fn translate_locale(name: String, locale: &str) -> String {
     replace(&name.as_str())
 }
 
+/// Puts `values` in place of the `{}` of `text`, in order. A `{}` without a
+/// value stays as it is; a value without a `{}` is left out.
+pub fn fill(text: &str, values: &[&str]) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut values = values.iter();
+    let mut parts = text.split("{}").peekable();
+    while let Some(part) = parts.next() {
+        out.push_str(part);
+        if parts.peek().is_some() {
+            out.push_str(values.next().copied().unwrap_or("{}"));
+        }
+    }
+    out
+}
+
+/// The text of the language key `key` in the app's language, with its `{}`
+/// filled with `values` in order: the form of the nd- texts that take a
+/// value ("Can't reach {}.").
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn translate_with(key: &str, values: &[&str]) -> String {
+    fill(&translate(key.to_owned()), values)
+}
+
+/// [`translate_with`] in a given language.
+#[cfg(test)]
+pub fn translate_with_locale(key: &str, values: &[&str], locale: &str) -> String {
+    fill(&translate_locale(key.to_owned(), locale), values)
+}
+
 /// Texts that credit RustDesk as upstream: they keep its name and its
 /// copyright holder as upstream wrote them (the AGPL notice depends on it).
 const UPSTREAM_CREDITS: &[&str] = &[
@@ -302,6 +331,16 @@ fn extract_placeholder(input: &str) -> (String, Option<String>) {
 }
 
 mod test {
+    #[test]
+    fn test_fill_puts_the_values_in_order() {
+        use super::fill;
+        assert_eq!(fill("{} answered: {}.", &["Acme", "no"]), "Acme answered: no.");
+        // A value that has a {} of its own isn't filled again.
+        assert_eq!(fill("{} and {}", &["{}", "b"]), "{} and b");
+        assert_eq!(fill("{} and {}", &["a"]), "a and {}");
+        assert_eq!(fill("no value", &["a"]), "no value");
+    }
+
     #[test]
     fn test_extract_placeholders() {
         use super::extract_placeholder as f;

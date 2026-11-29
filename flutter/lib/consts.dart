@@ -735,7 +735,6 @@ extension WindowsTargetExt on int {
 const kCheckSoftwareUpdateFinish = 'check_software_update_finish';
 
 /// AGPL attribution — NeoDesk is a fork of RustDesk.
-const kUpstreamProjectName = 'RustDesk';
 const kUpstreamRepoUrl = 'https://github.com/rustdesk/rustdesk';
 const kNeoDeskClientRepoUrl =
     'https://github.com/neodeskapp/neodesk-client';
@@ -746,8 +745,3 @@ const kNeoDeskClientProduct = 'neodesk-desktop';
 
 /// The client's page on reaching a Linux computer at its login screen (Wayland and X11).
 const kNdLinuxLoginScreenDocs = 'getting-started/connect-a-client/linux-login-screen';
-const kNeoDeskDisplayName = 'NeoDesk Desktop';
-const kNeoDeskForkAttributionTip =
-    'NeoDesk Desktop is based on RustDesk. Its source code is available under the AGPL-3.0.';
-const kNeoDeskForkAttributionTipPl =
-    'NeoDesk Desktop jest oparty na RustDesk. Jego kod źródłowy jest dostępny na licencji AGPL-3.0.';

@@ -620,7 +620,7 @@ class _CmCardState extends State<_CmCard> with AutomaticKeepAliveClientMixin {
         return translate('View camera');
       default:
         return client.portForward.isNotEmpty
-            ? 'Port Forward: ${client.portForward}'
+            ? tr('nd-cm-kind-port-forward', [client.portForward])
             : null;
     }
   }

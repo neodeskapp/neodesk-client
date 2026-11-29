@@ -84,7 +84,7 @@ fn read_update_sidecar(path: &str) -> ResultType<Vec<u8>> {
 }
 
 fn update_current_app() -> ResultType<()> {
-    println!("Starting update process...");
+    println!("Starting the update…");
     log::info!("Starting update process...");
     crate::platform::update_me()?;
     println!(
@@ -100,7 +100,7 @@ fn update_legacy_dmg(dmg_path: &str) -> ResultType<()> {
     log::warn!("{LEGACY_UPDATE_WARNING}");
     println!("Updating from DMG: {dmg_path}");
     crate::platform::update_from_dmg(dmg_path)?;
-    println!("Update process from DMG started successfully.");
+    println!("The update from the DMG has started.");
     Ok(())
 }
 
@@ -131,7 +131,7 @@ fn update_verified_dmg(
         &artifact.sha256,
         Some(artifact.size),
     )?;
-    println!("Verified update process started");
+    println!("The verified update has started.");
     Ok(())
 }
 

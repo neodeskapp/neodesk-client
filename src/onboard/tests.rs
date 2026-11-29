@@ -1066,6 +1066,43 @@ fn a_refusal_with_a_reason_is_said_in_the_clients_own_words() {
     }
 }
 
+/// The join errors come from the language files, with the server and the
+/// detail put in, for the join notice and the command line.
+#[test]
+fn join_errors_are_in_the_app_language() {
+    let refused = OnboardError::Refused("Device is banned".to_owned());
+    assert_eq!(
+        refused.message_in("127.0.0.1", "en"),
+        "127.0.0.1 didn't accept this computer: Device is banned"
+    );
+    assert_eq!(
+        refused.message_in("127.0.0.1", "de"),
+        "127.0.0.1 hat diesen Computer nicht angenommen: Device is banned"
+    );
+    assert_eq!(
+        OnboardError::Server(502).message_in("desk.example.com", "en"),
+        "desk.example.com couldn't finish the request (HTTP 502). Try again later."
+    );
+    for err in [
+        OnboardError::NotALink,
+        OnboardError::NeedsServer,
+        OnboardError::InvalidOrExpired,
+        OnboardError::Unreachable,
+        OnboardError::Certificate,
+        OnboardError::Insecure,
+        OnboardError::RateLimited,
+        OnboardError::Refused(String::new()),
+        OnboardError::WrongState,
+        OnboardError::SessionEnded,
+        OnboardError::NoDeviceId,
+        OnboardError::Server(500),
+    ] {
+        let (en, de) = (err.message_in("s", "en"), err.message_in("s", "de"));
+        assert!(!en.starts_with("nd-") && !en.contains("{}"), "{err:?}: {en}");
+        assert_ne!(en, de, "{err:?}");
+    }
+}
+
 /// A computer refused for its join proof gets both ways out the server's
 /// own text names: update NeoDesk, or have the old device deleted. The
 /// join screen's next line ("When your administrator has done that, try
@@ -1265,8 +1302,8 @@ fn a_refused_device_never_reaches_the_id_server() {
     assert_eq!(state.phase, Phase::SupportEnded);
     assert_eq!(state.error.as_deref(), Some("refused"));
     assert_eq!(
-        state.error_text.as_deref(),
-        Some("127.0.0.1 did not accept this computer: Device is banned")
+        state.error_text,
+        Some(OnboardError::Refused("Device is banned".to_owned()).message("127.0.0.1"))
     );
     assert!(run.host.applied.lock().unwrap().is_empty());
     assert_eq!(console.fake.requests_to("/api/support/session/end").len(), 1);

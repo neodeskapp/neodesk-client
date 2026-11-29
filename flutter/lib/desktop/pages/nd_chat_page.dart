@@ -661,12 +661,16 @@ String _baseName(String path) {
   return parts.isEmpty ? path : parts.last;
 }
 
-const _months = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', //
-  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+/// The short month names for MMM, January first.
+const _monthKeys = [
+  'nd-chat-month-1', 'nd-chat-month-2', 'nd-chat-month-3', //
+  'nd-chat-month-4', 'nd-chat-month-5', 'nd-chat-month-6', //
+  'nd-chat-month-7', 'nd-chat-month-8', 'nd-chat-month-9', //
+  'nd-chat-month-10', 'nd-chat-month-11', 'nd-chat-month-12', //
 ];
 
-/// [d] in [pattern]: d, M, MMM and yyyy are replaced.
+/// [d] in [pattern]: d, M, MMM (the month's short name in the app's
+/// language) and yyyy are replaced.
 String ndChatDate(DateTime d, String pattern) {
   final p = pattern.isEmpty || pattern == 'nd-chat-date-format'
       ? 'd MMM yyyy'
@@ -676,7 +680,7 @@ String ndChatDate(DateTime d, String pattern) {
       .replaceAll('MMM', '\u0000')
       .replaceAll('M', '${d.month}')
       .replaceAll('d', '${d.day}')
-      .replaceAll('\u0000', _months[d.month - 1]);
+      .replaceAll('\u0000', tr(_monthKeys[d.month - 1]));
 }
 
 /// A file size as people read it: 512 B, 48 KB, 3.2 MB.

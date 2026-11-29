@@ -155,7 +155,7 @@ pub fn install_me(_options: String, _path: String, _silent: bool, _debug: bool) 
                 return;
             }
             if !_silent {
-                crate::platform::windows::message_box(&format!("Installation failed: {err}"));
+                crate::platform::windows::message_box(&format!("Installation failed: {err}"), true);
             }
         } else {
             // The install window stays until the installed client's is up.
@@ -1214,7 +1214,7 @@ pub fn deploy_device(token: String, new_id: Option<String>) -> DeployResult {
                     #[cfg(not(any(target_os = "android", target_os = "ios")))]
                     if let Err(err) = ipc::set_config("id", new_id) {
                         return DeployResult::Error(format!(
-                            "Failed to persist deployed id locally: {}",
+                            "Couldn't save the deployed ID on this computer: {}",
                             err
                         ));
                     }

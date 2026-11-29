@@ -19,6 +19,7 @@ import 'package:get/get.dart';
 import 'package:flex_color_picker/flex_color_picker.dart';
 
 import '../../common.dart';
+import 'nd/nd_window.dart' show tr;
 import '../../common/theme/nd_theme.dart';
 import 'dialog.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd_icons.dart';
@@ -698,7 +699,7 @@ class _AddressBookState extends State<AddressBook> {
               BotToast.showText(
                   contentColor: ndColors.danger,
                   textStyle: toastTextStyle(ndColors.onDanger),
-                  text: 'Tag name cannot be "$t"');
+                  text: tr('nd-ab-tag-reserved', [t]));
               isInProgress = false;
               return;
             }

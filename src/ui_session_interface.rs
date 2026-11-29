@@ -2026,7 +2026,12 @@ pub async fn io_loop<T: InvokeUiSession>(handler: Session<T>, round: u32) {
                 || handler.args[2].parse::<i32>().unwrap_or(0) <= 0
                 || port <= 0
             {
-                handler.on_error("Invalid arguments, usage:<br><br> rustdesk --port-forward remote-id listen-port remote-host remote-port");
+                let exe = crate::get_exe_name();
+                handler.on_error(&crate::lang::translate_with(
+                    "nd-port-forward-usage",
+                    &[exe.as_str()],
+                ));
+                return;
             }
             let remote_host = handler.args[1].clone();
             let remote_port = handler.args[2].parse::<i32>().unwrap_or(0);
@@ -2072,7 +2077,12 @@ async fn start_one_port_forward<T: InvokeUiSession>(
     )
     .await
     {
-        handler.on_error(&format!("Failed to listen on {}: {}", port, err));
+        let port = port.to_string();
+        handler.on_error(&format!(
+            "{}: {}",
+            crate::lang::translate_with("nd-port-forward-listen-failed", &[port.as_str()]),
+            err
+        ));
     }
     log::info!("port forward (:{}) exit", port);
 }

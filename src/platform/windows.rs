@@ -1367,7 +1367,7 @@ pub fn get_available_sessions(name: bool) -> Vec<WindowsSession> {
         for e in v.iter_mut() {
             let running = e.sid == current_sid && current_sid != 0;
             if name_count.get(&e.name).map(|v| *v).unwrap_or_default() > 1 {
-                e.name = format!("{} (sid = {})", e.name, e.sid);
+                e.name = format!("{} (session {})", e.name, e.sid);
             }
             if running {
                 e.name = format!("{} (running)", e.name);
@@ -1865,7 +1865,7 @@ fn install_me_with(
     // MSI and EXE installations use different registry layouts, so MSI-to-EXE upgrades are not supported.
     let (installed_subkey, _, _, _) = get_install_info();
     if get_windows_installer_state(&installed_subkey)? == Some(true) {
-        bail!("Cannot install the EXE package over an existing MSI installation");
+        bail!(crate::lang::translate("nd-install-error-msi".to_owned()));
     }
     let uninstall_str = get_uninstall(false, false)?;
     let mut path = path.trim_end_matches('\\').to_owned();
@@ -3918,7 +3918,7 @@ pub fn update_me(debug: bool) -> ResultType<()> {
             log::info!("{app_name} is installed as {old} in {old_path}, the update installs it anew");
             return install_me(&renamed_install_options(old), "".to_owned(), true, debug);
         }
-        bail!("{} is not installed.", &app_name);
+        bail!(crate::lang::translate_with("nd-update-error-not-installed", &[app_name.as_str()]));
     }
     let is_msi = is_msi_installed().ok();
     let reg_msi_key = get_reg_msi_key(&subkey, is_msi)?;
@@ -4509,16 +4509,39 @@ pub fn try_kill_broker() {
         .spawn());
 }
 
-pub fn message_box(text: &str) {
+/// Whether [`message_box`] puts its text on the clipboard: when the caller
+/// asks for it, and always without a dialog (NO_DIALOG=Y), where the
+/// clipboard is the only place the text is kept.
+fn message_box_copies(copy_to_clipboard: bool, nodialog: bool) -> bool {
+    copy_to_clipboard || nodialog
+}
+
+/// The text a message box shows: the text, and with `copied` the line that
+/// says it is on the clipboard too.
+fn message_box_text(text: &str, copied: bool, copied_line: &str) -> String {
+    if copied {
+        format!("{text}\n\n{copied_line}")
+    } else {
+        text.to_owned()
+    }
+}
+
+/// Shows `text` in a message box. With `copy_to_clipboard` the text also
+/// goes on the clipboard, and the box says so.
+pub fn message_box(text: &str, copy_to_clipboard: bool) {
     let mut text = text.to_owned();
     let nodialog = std::env::var("NO_DIALOG").unwrap_or_default() == "Y";
-    if !text.ends_with("!") || nodialog {
+    if message_box_copies(copy_to_clipboard, nodialog) {
         use arboard::Clipboard as ClipboardContext;
         match ClipboardContext::new() {
             Ok(mut ctx) => {
                 ctx.set_text(&text).ok();
                 if !nodialog {
-                    text = format!("{}\n\nAbove text has been copied to clipboard", &text);
+                    text = message_box_text(
+                        &text,
+                        true,
+                        &crate::lang::translate("nd-msgbox-copied".to_owned()),
+                    );
                 }
             }
             _ => {}
@@ -5115,14 +5138,17 @@ pub fn installed_standing_json() -> String {
 /// client opens. Only an older exe install is updated.
 pub fn update_installed_from_this_exe() -> ResultType<()> {
     if config::is_disable_installation() {
-        bail!("Installation is disabled");
+        bail!(crate::lang::translate("nd-install-error-disabled".to_owned()));
     }
     match installed_standing() {
         Some((standing, _)) if crate::install_standing::offers_update(standing) => {}
-        other => bail!("The installed client is not older than this file: {other:?}"),
+        other => {
+            log::error!("The installed client is not older than this file: {other:?}");
+            bail!(crate::lang::translate("nd-install-error-not-older".to_owned()));
+        }
     }
     if is_msi_installed().unwrap_or(false) {
-        bail!("The installed client was installed with the MSI");
+        bail!(crate::lang::translate("nd-install-error-msi".to_owned()));
     }
     let (_, path, _, _) = get_install_info();
     let size = std::env::current_exe()
@@ -5507,6 +5533,20 @@ pub fn companion_uninstall_blocked() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_message_box_copies_when_the_caller_asks_whatever_the_text_ends_with() {
+        // The text no longer decides: a text ending in "!" is copied too.
+        assert!(message_box_copies(true, false));
+        assert!(!message_box_copies(false, false));
+        // Without a dialog the clipboard is the only place the text is kept.
+        assert!(message_box_copies(false, true));
+        assert_eq!(
+            message_box_text("Done!", true, "This text is also on the clipboard."),
+            "Done!\n\nThis text is also on the clipboard."
+        );
+        assert_eq!(message_box_text("Done!", false, "unused"), "Done!");
+    }
 
     // Test-only reusable Win32 HANDLE RAII helper.
     // If a future non-test path needs the same pattern, move it out of this test module.

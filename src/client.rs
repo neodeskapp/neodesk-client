@@ -117,7 +117,10 @@ pub const SCRAP_OTHER_VERSION_OR_X11_REQUIRED: &str =
 pub const SCRAP_XDP_PORTAL_UNAVAILABLE: &str =
     "xdp-portal-unavailable";
 pub const SCRAP_X11_REQUIRED: &str = "x11 expected";
-pub const SCRAP_X11_REF_URL: &str = "https://rustdesk.com/docs/en/manual/linux/#x11-required";
+/// The NeoDesk docs page about Linux login screens on X11 and Wayland.
+pub const LINUX_LOGIN_SCREEN_DOCS_URL: &str =
+    "https://docs.neode.sk/getting-started/connect-a-client/linux-login-screen/";
+pub const SCRAP_X11_REF_URL: &str = LINUX_LOGIN_SCREEN_DOCS_URL;
 
 #[cfg(not(target_os = "linux"))]
 pub const AUDIO_BUFFER_MS: usize = 3000;
@@ -3418,7 +3421,7 @@ lazy_static::lazy_static! {
             msgtype: "error",
             title: "Login Error",
             text: "Login screen using Wayland is not supported",
-            link: "https://rustdesk.com/docs/en/manual/linux/#login-screen",
+            link: LINUX_LOGIN_SCREEN_DOCS_URL,
             try_again: true,
         }), (LOGIN_MSG_NO_PASSWORD_ACCESS, LoginErrorMsgBox{
             msgtype: "wait-remote-accept-nook",
