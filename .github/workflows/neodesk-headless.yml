@@ -234,9 +234,10 @@ jobs:
           Add-LocalGroupMember -Group Users -Member ndshell
           $exe = cargo test --locked --release --features headless --lib --no-run --message-format=json |
             ForEach-Object { $_ | ConvertFrom-Json } |
-            Where-Object { $_.reason -eq 'compiler-artifact' -and $_.executable -and $_.target.kind -contains 'lib' } |
+            Where-Object { $_.reason -eq 'compiler-artifact' -and $_.executable -and $_.profile.test -and $_.target.name -eq 'librustdesk' } |
             ForEach-Object { $_.executable } | Select-Object -First 1
           if (-not $exe) { throw 'no test binary' }
+          Write-Output "Test binary: $exe"
           # The account runs the test binary as the helper
           icacls (Split-Path $exe) /grant '*S-1-5-32-545:(OI)(CI)RX' | Out-Null
           $out = Join-Path $env:RUNNER_TEMP 'system-tests.txt'
