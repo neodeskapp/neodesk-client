@@ -1243,6 +1243,7 @@ jobs:
             SO_SHA256="$(cat /workspace/third_party/libdrmtap/build-pkg/libdrmtap.sha256)"
             for name in neodesk*??.deb; do
               python3 scripts/check_drm_package.py "$name" --so-sha256 "${SO_SHA256}"
+              python3 scripts/check_linux_runpath.py "$name"
               mv "$name" "${name%%.deb}-${{ matrix.job.arch }}.deb"
             done
 
@@ -1264,6 +1265,7 @@ jobs:
             pushd ~/rpmbuild/RPMS/${{ matrix.job.arch }}
             for name in neodesk*??.rpm; do
                 python3 /workspace/scripts/check_drm_package.py "$name" ${RPM_CHECK_ARGS}
+                python3 /workspace/scripts/check_linux_runpath.py "$name"
                 mv "$name" /workspace/"${name%%.rpm}.rpm"
             done
 
@@ -1279,6 +1281,7 @@ jobs:
             pushd ~/rpmbuild/RPMS/${{ matrix.job.arch }}
             for name in neodesk*??.rpm; do
                 python3 /workspace/scripts/check_drm_package.py "$name" ${RPM_CHECK_ARGS}
+                python3 /workspace/scripts/check_linux_runpath.py "$name"
                 mv "$name" /workspace/"${name%%.rpm}-suse.rpm"
             done
 
