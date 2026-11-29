@@ -364,6 +364,17 @@ pub fn log_client_identity() {
 
 lazy_static::lazy_static! {
     static ref LAST_ENROLLMENT_POLL: Mutex<Option<Instant>> = Mutex::new(None);
+    /// Since when this process has waited for the device's approval.
+    static ref WAITING_SINCE: Mutex<Option<Instant>> = Mutex::new(None);
+}
+
+/// Makes the next sync tick ask for the enrollment, unless the device is
+/// approved already: the signal server took the device's key, so it was
+/// approved and its token is ready.
+fn enrollment_due_now() {
+    if LocalConfig::get_option(OPTION_ENROLLMENT_STATUS) != "approved" {
+        *LAST_ENROLLMENT_POLL.lock().unwrap() = None;
+    }
 }
 
 /// Stores the status and device token from an enrollment answer for the
@@ -380,6 +391,12 @@ pub(crate) fn record_enrollment_answer(
     }
     if LocalConfig::get_option(OPTION_ENROLLMENT_STATUS) != status {
         log::info!("NeoDesk enrollment status={status}");
+        // Approved: the signal server takes the key now, no need to wait
+        // for the register retry
+        #[cfg(not(target_os = "ios"))]
+        if status == "approved" {
+            crate::rendezvous_mediator::register_now();
+        }
     }
     LocalConfig::set_option(OPTION_ENROLLMENT_STATUS.to_owned(), status.to_owned());
     LocalConfig::set_option(
@@ -425,7 +442,10 @@ pub(crate) fn note_register_pk_answer(
 ) {
     use hbb_common::rendezvous_proto::register_pk_response::Result as Answer;
     let answer = match result {
-        Some(Answer::OK) => "ok",
+        Some(Answer::OK) => {
+            enrollment_due_now();
+            "ok"
+        }
         Some(Answer::NOT_DEPLOYED) => "not_deployed",
         Some(Answer::NOT_SUPPORT) => "refused",
         _ => return,
@@ -522,8 +542,21 @@ pub async fn sync_device_enrollment() {
 
     let step = {
         let mut last = LAST_ENROLLMENT_POLL.lock().unwrap();
-        let step =
-            enrollment::next_enrollment_step(&status, token.is_some(), last.map(|t| t.elapsed()));
+        let waiting = {
+            let mut since = WAITING_SINCE.lock().unwrap();
+            if status == "approved" && token.is_some() {
+                *since = None;
+                Duration::ZERO
+            } else {
+                since.get_or_insert_with(Instant::now).elapsed()
+            }
+        };
+        let step = enrollment::next_enrollment_step(
+            &status,
+            token.is_some(),
+            last.map(|t| t.elapsed()),
+            waiting,
+        );
         if step != enrollment::EnrollmentStep::Wait {
             *last = Some(Instant::now());
         }

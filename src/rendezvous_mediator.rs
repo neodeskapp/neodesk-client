@@ -55,16 +55,44 @@ static SENT_REGISTER_PK: AtomicBool = AtomicBool::new(false);
 pub(crate) static NEEDS_DEPLOY: AtomicBool = AtomicBool::new(false);
 #[cfg(target_os = "android")]
 static NOTIFIED_NEEDS_DEPLOY: AtomicBool = AtomicBool::new(false);
-// register_pk retry interval (ms) when device is awaiting deployment
-const DEPLOY_RETRY_INTERVAL: i64 = 30_000;
-lazy_static::lazy_static! {
-    static ref LAST_NOT_DEPLOYED_REGISTER: Mutex<Option<Instant>> = Mutex::new(None);
+/// The last register_pk while the device is awaiting deployment.
+static LAST_NOT_DEPLOYED_REGISTER: std::sync::Mutex<Option<Instant>> =
+    std::sync::Mutex::new(None);
+/// Since when the server has answered NOT_DEPLOYED.
+static NOT_DEPLOYED_SINCE: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
+
+/// register_pk retry interval (ms) while the device is awaiting deployment:
+/// every few seconds at first, so an approval shows at once, slower when
+/// nobody approves it (hbbs_http::enrollment::approval_retry).
+fn deploy_retry_interval() -> i64 {
+    let waiting = NOT_DEPLOYED_SINCE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .map(|t| t.elapsed())
+        .unwrap_or_default();
+    crate::hbbs_http::enrollment::approval_retry(waiting).as_millis() as i64
+}
+
+/// Sends the next register_pk without waiting for the retry: the device was
+/// approved, or the server asked for the key.
+pub(crate) fn register_now() {
+    *LAST_NOT_DEPLOYED_REGISTER
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+fn not_deployed_register_due() -> bool {
+    LAST_NOT_DEPLOYED_REGISTER
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .map(|t| (t.elapsed().as_millis() as i64) >= deploy_retry_interval())
+        .unwrap_or(true)
 }
 
 // Single source of truth for the "awaiting deployment" backoff. The server has
 // already told us this device is not in its db; until the operator runs
 // `rustdesk --deploy --token <api_token>` there is no point re-running the
-// register path more often than DEPLOY_RETRY_INTERVAL. Gating in the timer
+// register path more often than deploy_retry_interval(). Gating in the timer
 // loops (rather than only inside register_pk) also avoids the
 // last_register_sent / fails / latency / UDP-rebind churn the loop would
 // otherwise spin on while no response ever comes back.
@@ -150,11 +178,7 @@ async fn deploy_register_throttled() -> bool {
     if !NEEDS_DEPLOY.load(Ordering::SeqCst) {
         return false;
     }
-    LAST_NOT_DEPLOYED_REGISTER
-        .lock()
-        .await
-        .map(|t| (t.elapsed().as_millis() as i64) < DEPLOY_RETRY_INTERVAL)
-        .unwrap_or(false)
+    !not_deployed_register_due()
 }
 
 #[cfg(target_os = "android")]
@@ -223,7 +247,7 @@ impl RendezvousMediator {
             });
         }
         scrap::codec::test_av1();
-        *LAST_NOT_DEPLOYED_REGISTER.lock().await = None;
+        register_now();
         loop {
             let timeout = Arc::new(RwLock::new(CONNECT_TIMEOUT));
             let conn_start_time = Instant::now();
@@ -375,7 +399,7 @@ impl RendezvousMediator {
                     }
                     // The server already told us this device is not deployed. Skip
                     // the whole register / fails / latency / UDP-rebind path until
-                    // DEPLOY_RETRY_INTERVAL elapses, otherwise the loop spins every
+                    // deploy_retry_interval() elapses, otherwise the loop spins every
                     // few seconds (log spam + misapplied network-recovery rebind)
                     // until the operator runs `rustdesk --deploy`.
                     if deploy_register_throttled().await {
@@ -434,6 +458,9 @@ impl RendezvousMediator {
                 update_latency();
                 if rpr.request_pk {
                     log::info!("request_pk received from {}", self.host);
+                    // The server also asks for the key on its own the moment
+                    // the device is approved: answer at once
+                    register_now();
                     self.register_pk(sink).await?;
                 }
             }
@@ -446,6 +473,7 @@ impl RendezvousMediator {
                         Config::set_host_key_confirmed(&self.host_prefix, true);
                         *SOLVING_PK_MISMATCH.lock().await = "".to_owned();
                         NEEDS_DEPLOY.store(false, Ordering::SeqCst);
+                        *NOT_DEPLOYED_SINCE.lock().unwrap_or_else(|e| e.into_inner()) = None;
                         #[cfg(target_os = "android")]
                         reset_needs_deploy_notification();
                     }
@@ -457,6 +485,10 @@ impl RendezvousMediator {
                             log::warn!("Server requires deployment. Run `rustdesk --deploy --token <api_token>` on this device.");
                         }
                         NEEDS_DEPLOY.store(true, Ordering::SeqCst);
+                        NOT_DEPLOYED_SINCE
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .get_or_insert_with(Instant::now);
                         // Clear key_confirmed so the UI reflects the truth: this device is
                         // not currently registered. Covers the case where an online device
                         // was deleted by an admin while running.
@@ -900,18 +932,17 @@ impl RendezvousMediator {
     async fn register_pk(&mut self, socket: Sink<'_>) -> ResultType<()> {
         // Throttle register_pk when the device is awaiting deployment: server
         // already told us we're not in its db; sending more often than every
-        // DEPLOY_RETRY_INTERVAL ms is wasted traffic until the operator runs
+        // deploy_retry_interval() is wasted traffic until the operator runs
         // `rustdesk --deploy --token <api_token>`.
         if NEEDS_DEPLOY.load(Ordering::SeqCst) {
-            let mut last = LAST_NOT_DEPLOYED_REGISTER.lock().await;
-            if let Some(t) = *last {
-                if (t.elapsed().as_millis() as i64) < DEPLOY_RETRY_INTERVAL {
-                    return Ok(());
-                }
+            if !not_deployed_register_due() {
+                return Ok(());
             }
-            *last = Some(Instant::now());
+            *LAST_NOT_DEPLOYED_REGISTER
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
         } else {
-            *LAST_NOT_DEPLOYED_REGISTER.lock().await = None;
+            register_now();
         }
         let mut msg_out = Message::new();
         let pk = Config::get_key_pair().1;
