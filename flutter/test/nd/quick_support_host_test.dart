@@ -38,7 +38,7 @@ Widget _qs(OnboardingState s) => NdWindowFrame(
         onCancel: () {},
         onClose: () {},
         onRetry: () {},
-        onInstallReceiver: () {},
+        onInstallCompanion: () {},
       ),
     );
 
@@ -56,7 +56,7 @@ void main() {
     'declined':
         _base.copyWith(phase: OnboardingPhase.supportEnded, declined: true),
     'keep the app':
-        _base.copyWith(phase: OnboardingPhase.supportEnded, offerReceiver: true),
+        _base.copyWith(phase: OnboardingPhase.supportEnded, offerCompanion: true),
     'expired': _base.copyWith(phase: OnboardingPhase.supportExpired),
     'offline': _base.copyWith(
         phase: OnboardingPhase.supportWaiting,
