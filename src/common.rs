@@ -1269,11 +1269,16 @@ pub fn get_local_option(key: &str) -> String {
 }
 
 pub fn get_audit_server(api: String, custom: String, typ: String) -> String {
+    get_custom_api_endpoint(api, custom, &format!("audit/{}", typ))
+}
+
+/// `<api server>/api/<path>`, or empty when no custom api server is configured.
+pub fn get_custom_api_endpoint(api: String, custom: String, path: &str) -> String {
     let url = get_api_server(api, custom);
     if url.is_empty() || is_public(&url) {
         return "".to_owned();
     }
-    format!("{}/api/audit/{}", url, typ)
+    format!("{}/api/{}", url, path)
 }
 
 /// Check if we should use raw TCP proxy for API calls.
