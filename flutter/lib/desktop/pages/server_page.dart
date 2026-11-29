@@ -820,7 +820,10 @@ class _CmCardState extends State<_CmCard> with AutomaticKeepAliveClientMixin {
         ],
       );
     }
-    return CmScreen(body: body, foot: foot);
+    return CmScreen(
+        body: body,
+        foot: foot,
+        onReportAbuse: () => checkClickTime(client.id, openNdAbuseReport));
   }
 }
 

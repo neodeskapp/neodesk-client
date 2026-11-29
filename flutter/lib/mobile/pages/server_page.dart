@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_hbb/desktop/pages/cm/cm_widgets.dart'
+    show CmReportAbuseLink, openNdAbuseReport;
 import 'package:flutter_hbb/desktop/pages/desktop_home_page.dart';
 import 'package:flutter_hbb/mobile/widgets/dialog.dart';
 import 'package:flutter_hbb/models/chat_model.dart';
@@ -717,6 +719,10 @@ class ConnectionManager extends StatelessWidget {
                       : _buildNewConnectionHint(serverModel, client),
                   if (client.incomingVoiceCall && !client.inVoiceCall)
                     ..._buildNewVoiceCallHint(context, serverModel, client),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: CmReportAbuseLink(onPressed: openNdAbuseReport),
+                  ),
                 ])))
             .toList());
   }

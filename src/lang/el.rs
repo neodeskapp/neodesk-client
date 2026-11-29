@@ -74,6 +74,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Wrong Password", "Λάθος κωδικός πρόσβασης"),
         ("Do you want to enter again?", "Θέλετε να γίνει επανασύνδεση;"),
         ("Connection Error", "Σφάλμα σύνδεσης"),
+        ("nd-report-abuse", "Αναφορά κατάχρησης"),
         ("Error", "Σφάλμα"),
         ("Reset by the peer", "Ο άλλος υπολογιστής επανέφερε τη σύνδεση"),
         ("Connecting...", "Σύνδεση..."),

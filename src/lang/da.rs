@@ -74,6 +74,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Wrong Password", "Forkert kodeord"),
         ("Do you want to enter again?", "Vil du forbinde igen?"),
         ("Connection Error", "Forbindelsesfejl"),
+        ("nd-report-abuse", "Anmeld misbrug"),
         ("Error", "Fejl"),
         ("Reset by the peer", "Den anden computer nulstillede forbindelsen"),
         ("Connecting...", "Opretter forbindelse..."),

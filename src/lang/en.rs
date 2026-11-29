@@ -18,6 +18,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Password Required", "Password required"),
         ("Wrong Password", "Wrong password"),
         ("Connection Error", "Connection error"),
+        ("nd-report-abuse", "Report abuse"),
         ("Login Error", "Sign-in error"),
         ("Show Hidden Files", "Show hidden files"),
         ("Refresh File", "Refresh file"),

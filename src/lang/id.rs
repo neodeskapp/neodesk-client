@@ -74,6 +74,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Wrong Password", "Kata sandi Salah"),
         ("Do you want to enter again?", "Apakah kamu ingin mencoba lagi?"),
         ("Connection Error", "Kesalahan koneksi"),
+        ("nd-report-abuse", "Laporkan penyalahgunaan"),
         ("Error", "Kesalahan"),
         ("Reset by the peer", "Koneksi direset oleh komputer lain"),
         ("Connecting...", "Menghubungkan..."),

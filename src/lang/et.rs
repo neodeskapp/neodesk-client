@@ -74,6 +74,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Wrong Password", "Vale parool"),
         ("Do you want to enter again?", "Kas soovid uuesti sisestada?"),
         ("Connection Error", "Ühenduse viga"),
+        ("nd-report-abuse", "Teata kuritarvitusest"),
         ("Error", "Viga"),
         ("Reset by the peer", "Teine arvuti lähtestas ühenduse"),
         ("Connecting...", "Ühendamine..."),

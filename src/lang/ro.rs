@@ -74,6 +74,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Wrong Password", "Parolă incorectă"),
         ("Do you want to enter again?", "Vrei să intri din nou?"),
         ("Connection Error", "Eroare de conexiune"),
+        ("nd-report-abuse", "Raportează un abuz"),
         ("Error", "Eroare"),
         ("Reset by the peer", "Celălalt computer a resetat conexiunea"),
         ("Connecting...", "Se conectează..."),

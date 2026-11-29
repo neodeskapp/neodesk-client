@@ -74,6 +74,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Wrong Password", "Sai mật khẩu"),
         ("Do you want to enter again?", "Bạn có muốn nhập lại không?"),
         ("Connection Error", "Lỗi kết nối"),
+        ("nd-report-abuse", "Báo cáo lạm dụng"),
         ("Error", "Lỗi"),
         ("Reset by the peer", "Máy tính kia đã đặt lại kết nối"),
         ("Connecting...", "Đang kết nối..."),

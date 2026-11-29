@@ -739,6 +739,10 @@ const kUpstreamRepoUrl = 'https://github.com/rustdesk/rustdesk';
 const kNeoDeskClientRepoUrl =
     'https://github.com/neodeskapp/neodesk-client';
 const kNeoDeskDiscordUrl = 'https://discord.gg/nwERSawufr';
+
+/// The website's page for reporting misuse of NeoDesk, such as a scam call.
+/// The connection window links to it in every build, branded ones too.
+const kNdAbuseReportUrl = 'https://neode.sk/abuse';
 const kNeoDeskLicenseSpdx = 'AGPL-3.0-only';
 const kNeoDeskLicenseName = 'GNU Affero General Public License v3.0';
 const kNeoDeskClientProduct = 'neodesk-desktop';

@@ -74,6 +74,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Wrong Password", "Nepareiza parole"),
         ("Do you want to enter again?", "Vai vēlaties ievadīt vēlreiz?"),
         ("Connection Error", "Savienojuma kļūda"),
+        ("nd-report-abuse", "Ziņot par ļaunprātīgu izmantošanu"),
         ("Error", "Kļūda"),
         ("Reset by the peer", "Otrs dators atiestatīja savienojumu"),
         ("Connecting...", "Notiek savienojuma izveide..."),
