@@ -29,6 +29,22 @@ Tested on GitHub's runners from the released 1.5.0 packages, with a NeoDesk serv
 - NeoDesk Desktop follows the organization's session approval too: with "ask always" every session needs the person's Allow, and a login with a password is refused.
 - Both need a server newer than 3.6.0 that answers the caller check; with 3.6.0 nothing changes.
 
+### Branding of your IT provider
+
+- A server in custom branding mode shows its name, logo, accent colour and contact details in the app, and the main window and the About page show a "Powered by NeoDesk" badge that links to neode.sk.
+- A server in NeoDesk mode looks as before: NeoDesk's name, logo and colours, and no badge, even when the server still has custom values saved.
+- A server that doesn't send a mode yet keeps showing its own branding, now with the badge.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://img.rath.li/neodeskapp/neodesk-client/branding/client-main-branded-dark-2d25cf75.png">
+  <img src="https://img.rath.li/neodeskapp/neodesk-client/branding/client-main-branded-light-80baa605.png" width="700" alt="NeoDesk Desktop's main window on Windows for the made-up provider Fernhill IT: its logo and name in the title bar, Help from Fernhill IT with a phone number, an email address and a website under the ID and password, and the Powered by NeoDesk badge at the bottom of the left column">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://img.rath.li/neodeskapp/neodesk-client/branding/client-about-branded-dark-8b348cbd.png">
+  <img src="https://img.rath.li/neodeskapp/neodesk-client/branding/client-about-branded-light-1821f640.png" width="700" alt="The About page in NeoDesk Desktop's settings with Fernhill IT's logo and name in the title bar, the version, ID, fingerprint and licence, and the Powered by NeoDesk badge under the copyright">
+</picture>
+
 ### Packages
 
 - The Linux packages no longer look for libraries in a folder of the build machine first.
