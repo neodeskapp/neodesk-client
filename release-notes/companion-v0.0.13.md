@@ -22,6 +22,12 @@ Tested on GitHub's runners from the released support-v0.0.12 packages, with a Ne
 - macOS: the background service now starts. macOS ran it through a shell that cut the path at the space in the app's name, so it never started before.
 - The pairing QR code no longer carries a placeholder instead of the computer's ID while the ID loads, in languages other than English.
 - The Companion's texts are translated into every language the app has.
+- Connect with a console address that has a port (`http://host:3375`) no longer writes that port into the ID server, which kept the Companion offline.
+- A quick support start that fails now says why and offers Try again. Before, most errors left the window on "Connecting" for good.
+- Every quick support screen and the Companion's title bar show the host of the server next to the company.
+- Settings, Server says an invite set the server up only when one did.
+- macOS: the title bar of the quick support and Companion windows no longer sits under the system's window buttons.
+- The MSI shows in German on a German Windows.
 
 ## Silent install
 
@@ -41,3 +47,4 @@ It writes `companion=Y` and the values into `neodesk-install.txt` next to the ap
 ## Known issues
 
 - The installed Companion and NeoDesk Desktop share the names of their service pipes. Install only one of them on a computer.
+- After an administrator approves a new Companion in the console, its window can keep saying it waits for approval for up to two minutes before it says Ready.

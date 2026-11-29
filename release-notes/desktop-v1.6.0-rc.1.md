@@ -35,6 +35,17 @@ Tested on GitHub's runners from the released 1.5.0 packages, with a NeoDesk serv
 - Stable releases can also be packaged for the AUR, Chocolatey and Scoop, and their winget manifests submitted. The pushes wait for their keys; nothing is published there yet.
 - `packaging/flatpak` has the metainfo, desktop file and icon a Flathub build needs.
 
+### Against phone scams
+
+- NeoDesk Desktop warns once about phone scams where nobody answers for the caller: before the first session nobody vouches for, at the first session with the one-time password and before the first permanent password. Managed computers, quick support and sessions the server vouches for never see it.
+- Privacy mode and blocking the person's input are off by default for a caller the server doesn't vouch for on a computer no server manages. For vouched sessions and managed computers nothing changes.
+- The connection window has a Report abuse link to neode.sk/abuse. Nothing about the session goes along.
+
+### Quick support and the Companion's window
+
+- Every quick support screen shows the host of the support link next to the company.
+- A quick support start that fails now says why and offers Try again. Before, most errors left the window on "Connecting" for good.
+
 ### macOS background service
 
 - The background service now starts. macOS ran it through a shell that cut the path at the space in "NeoDesk Client.app", so it never started in 1.5.0 either, and a Mac had only the part that runs in the signed-in person's session. After you install the service from NeoDesk Desktop's home page, the Mac can be reached at the login window too.
@@ -43,7 +54,7 @@ Tested on GitHub's runners from the released 1.5.0 packages, with a NeoDesk serv
 ### Texts
 
 - NeoDesk's own texts are translated into every language the app has, and English and German use one set of terms.
-- The installers and packages use the same terms. The MSI has German strings, built on request; the released MSI stays English.
+- The installers and packages use the same terms. The MSI now shows in German on a German Windows and in English everywhere else.
 
 ## What still works from before
 
@@ -57,4 +68,4 @@ Tested on GitHub's runners from the released 1.5.0 packages, with a NeoDesk serv
 - The update inside 1.5.0 fails on macOS, so the first update there is by hand (above).
 - The builds for macOS are not notarised, so macOS warns at the first start and asks for the privacy permissions again after each update.
 - On Linux and macOS, the computer's key, the stored permanent password and the two-factor secret are still in the signed-in person's own config file. On Windows they stay in NeoDesk's service.
-- The MSI is in English only.
+- The German MSI was not yet installed on a German Windows in a test.
