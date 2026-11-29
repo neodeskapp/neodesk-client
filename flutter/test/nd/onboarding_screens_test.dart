@@ -4,6 +4,7 @@ import 'package:flutter_hbb/onboarding/joining_view.dart';
 import 'package:flutter_hbb/onboarding/onboarding_flow.dart';
 import 'package:flutter_hbb/onboarding/onboarding_service.dart';
 import 'package:flutter_hbb/onboarding/setup_by_hand.dart';
+import 'package:flutter_hbb/common/widgets/branding_logo.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures.dart';
@@ -115,6 +116,26 @@ void main() {
         brightness: b,
         accent: fernAccent);
     await shot(tester, 'client-joining-progress', b);
+  });
+
+  forBothThemes('joining progress with the icon', (tester, b) async {
+    await pumpScreen(
+        tester,
+        mainWindow(JoiningView(
+            state: _progress,
+            logo: fernIconMark(34),
+            onDone: () {},
+            onTryAnother: () {},
+            onSetUpByHand: () {})),
+        size: mainSize,
+        brightness: b,
+        accent: fernAccent);
+    await settleFileImages(tester);
+    expect(
+        tester.getSize(find.descendant(
+            of: find.byType(BrandingLogoImage), matching: find.byType(Image))),
+        const Size(34, 34));
+    await shot(tester, 'client-joining-progress-icon', b);
   });
 
   forBothThemes('joining done', (tester, b) async {

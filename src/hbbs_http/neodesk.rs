@@ -18,7 +18,9 @@ use hbb_common::{
 };
 use serde_json::Value;
 
-use super::branding_answer::{self, BrandingLogoPayload, BrandingPayload, BrandingStep};
+use super::branding_answer::{
+    self, BrandingIconPayload, BrandingLogoPayload, BrandingPayload, BrandingStep,
+};
 use super::{create_http_client_async_with_url, enrollment};
 
 /// Product marker sent as `device_type` / `client_product` (legacy CDAP-safe).
@@ -37,6 +39,10 @@ const OPTION_BRANDING_REVISION: &str = "branding-revision";
 const OPTION_BRANDING_ACCENT: &str = "branding-accent-color";
 const OPTION_BRANDING_BACKGROUND: &str = "branding-background-color";
 const OPTION_BRANDING_LOGO_PATH: &str = "branding-logo-path";
+/// The hoster's square icon, a PNG that passed branding_icon.rs; empty
+/// when the server sent none.
+pub const OPTION_BRANDING_ICON_PATH: &str = "branding-icon-path";
+const BRANDING_ICON_FILE_PREFIX: &str = "neodesk_branding_icon_server";
 const OPTION_BRANDING_SYNCED_API: &str = "branding-synced-api";
 /// The server's branding mode and its badge decision from the last answer
 /// (branding_answer.rs); the windows read them for the badge.
@@ -724,8 +730,104 @@ fn clear_server_logo_files() {
     }
 }
 
+fn clear_server_icon() {
+    let path = LocalConfig::get_option(OPTION_BRANDING_ICON_PATH);
+    if !path.is_empty() {
+        let _ = fs::remove_file(&path);
+        LocalConfig::set_option(OPTION_BRANDING_ICON_PATH.to_owned(), "".to_owned());
+    }
+    let probe = Config::path(format!("{BRANDING_ICON_FILE_PREFIX}_probe"));
+    if let Some(dir) = probe.parent() {
+        if let Ok(entries) = fs::read_dir(dir) {
+            for entry in entries.flatten() {
+                if entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(BRANDING_ICON_FILE_PREFIX)
+                {
+                    let _ = fs::remove_file(entry.path());
+                }
+            }
+        }
+    }
+}
+
+/// Stores the answer's icon when it passes the checks of branding_icon.rs,
+/// and drops the stored one otherwise.
+fn apply_server_icon(icon: Option<&BrandingIconPayload>) {
+    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+    if let Some(icon) = icon {
+        match super::branding_icon::icon_png(icon) {
+            Ok(raw) => match write_icon_file(&raw) {
+                Ok(path) => {
+                    LocalConfig::set_option(
+                        OPTION_BRANDING_ICON_PATH.to_owned(),
+                        path.to_string_lossy().to_string(),
+                    );
+                    return;
+                }
+                Err(err) => log::warn!("branding icon write failed: {err}"),
+            },
+            Err(err) => log::warn!("branding icon ignored: {err}"),
+        }
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+    let _ = icon;
+    clear_server_icon();
+}
+
+#[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+fn write_icon_file(raw: &[u8]) -> ResultType<PathBuf> {
+    // The same picture keeps its file, so the windows don't reload it on
+    // every answer.
+    let current = LocalConfig::get_option(OPTION_BRANDING_ICON_PATH);
+    if !current.is_empty() {
+        if let Ok(existing) = fs::read(&current) {
+            if existing == raw {
+                return Ok(PathBuf::from(current));
+            }
+        }
+    }
+    clear_server_icon();
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let path = Config::path(format!("{BRANDING_ICON_FILE_PREFIX}_{stamp}.png"));
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    fs::write(&path, raw)?;
+    Ok(path)
+}
+
+/// The stored icon, decoded, for the tray: only while custom branding from
+/// the server is applied, and only when the file still passes the checks.
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+pub fn branding_icon_image() -> Option<image::DynamicImage> {
+    if !is_server_managed()
+        || LocalConfig::get_option(OPTION_BRANDING_MODE) == branding_answer::MODE_NEODESK
+    {
+        return None;
+    }
+    let path = LocalConfig::get_option(OPTION_BRANDING_ICON_PATH);
+    if path.is_empty() {
+        return None;
+    }
+    let raw = fs::read(&path).ok()?;
+    match super::branding_icon::decode_png(&raw) {
+        Ok(image) => Some(image),
+        Err(err) => {
+            log::warn!("stored branding icon ignored: {err}");
+            None
+        }
+    }
+}
+
 /// Clear branding previously applied from the NeoDesk API (not manual local branding).
 pub fn clear_server_branding() {
+    // Only the server ever sets the icon, so it goes in every case.
+    clear_server_icon();
     if !is_server_managed() {
         LocalConfig::set_option(OPTION_BRANDING_SYNCED_API.to_owned(), "".to_owned());
         LocalConfig::set_option(OPTION_BRANDING_REVISION.to_owned(), "".to_owned());
@@ -864,6 +966,8 @@ async fn apply_branding_payload(base: &str, payload: BrandingPayload) -> ResultT
     if payload.step() == BrandingStep::Clear {
         if is_server_managed() {
             clear_server_branding();
+        } else {
+            clear_server_icon();
         }
         LocalConfig::set_option(OPTION_BRANDING_SYNCED_API.to_owned(), base.to_owned());
         LocalConfig::set_option(OPTION_BRANDING_REVISION.to_owned(), payload.stored_revision());
@@ -906,6 +1010,7 @@ async fn apply_branding_payload(base: &str, payload: BrandingPayload) -> ResultT
         LocalConfig::set_option(OPTION_BRANDING_LOGO_PATH.to_owned(), "".to_owned());
         LocalConfig::set_option(keys::OPTION_BRANDING_LOGO.to_owned(), "".to_owned());
     }
+    apply_server_icon(payload.icon.as_ref());
 
     LocalConfig::set_option(
         OPTION_BRANDING_SOURCE.to_owned(),

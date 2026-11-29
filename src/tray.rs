@@ -93,6 +93,14 @@ fn make_tray() -> hbb_common::ResultType<()> {
             .unwrap_or(image::load_from_memory(icon).context("Failed to open icon path")?)
             .into_rgba8();
         let (width, height) = image.dimensions();
+        // The hoster's icon from the server's branding, at the size of the
+        // stock one. Read when the tray starts; macOS keeps its template
+        // icon, which the menu bar draws in one colour.
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        let image = match crate::hbbs_http::neodesk::branding_icon_image() {
+            Some(branded) => crate::hbbs_http::branding_icon::tray_image(&branded, width, height),
+            None => image,
+        };
         let rgba = image.into_raw();
         (rgba, width, height)
     };

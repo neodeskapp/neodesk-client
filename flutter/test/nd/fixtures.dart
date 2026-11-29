@@ -2,7 +2,10 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart' show translate;
+import 'package:flutter_hbb/common/widgets/branding_logo.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
+import 'package:flutter_hbb/consts.dart';
+import 'package:flutter_hbb/models/branding_model.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 const fernAccent = '#3aa35c';
@@ -14,14 +17,33 @@ const _fernSvg =
 
 Widget fernLogo() => SvgPicture.string(_fernSvg);
 
+/// Fernhill's square icon as the server sends it, a 256 px PNG (paths are
+/// relative to flutter/, where the tests run).
+const fernIconPath = 'test/nd/fern-icon.png';
+
+/// Fernhill's icon as a square place of [size] shows it: custom branding
+/// with the icon stored, through the same picker as the windows.
+Widget fernIconMark(double size) {
+  const options = {
+    kOptionBrandingSource: kBrandingSourceServer,
+    kOptionBrandingMode: 'custom',
+    kOptionBrandingCompanyName: fernCompany,
+    kOptionBrandingIconPath: fernIconPath,
+  };
+  final b = BrandingModel(readOption: (key) => options[key] ?? '');
+  return brandingSquareMark(b, cacheKeyPrefix: 'shot', size: size)!;
+}
+
 /// The main window's title bar as the app draws it.
 Widget mainTitleBar({
   bool settingsOpen = false,
   bool branded = false,
+  Widget? serverLogo,
 }) {
   return NdTitleBar(
     brand: branded
-        ? NdTitleBrand(serverLogo: fernLogo(), serverName: fernCompany)
+        ? NdTitleBrand(
+            serverLogo: serverLogo ?? fernLogo(), serverName: fernCompany)
         : NdTitleBrand(wordmark: !settingsOpen),
     tabs: settingsOpen
         ? [
@@ -42,9 +64,12 @@ Widget mainTitleBar({
 }
 
 Widget mainWindow(Widget page,
-        {bool settingsOpen = false, bool branded = false}) =>
+        {bool settingsOpen = false,
+        bool branded = false,
+        Widget? serverLogo}) =>
     NdWindowFrame(
-      titleBar: mainTitleBar(settingsOpen: settingsOpen, branded: branded),
+      titleBar: mainTitleBar(
+          settingsOpen: settingsOpen, branded: branded, serverLogo: serverLogo),
       child: page,
     );
 

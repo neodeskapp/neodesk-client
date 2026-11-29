@@ -237,6 +237,16 @@ Future<void> pumpScreen(
   await tester.pump();
 }
 
+/// Lets pictures from files (the hoster's icon) load and lay out; they
+/// decode outside the fake clock.
+Future<void> settleFileImages(WidgetTester tester) async {
+  for (var i = 0; i < 4; i++) {
+    await tester
+        .runAsync(() => Future.delayed(const Duration(milliseconds: 100)));
+    await tester.pump();
+  }
+}
+
 /// Writes the current frame as <name>-<light|dark>.png (2x) into
 /// ND_SHOTS_DIR when it is set.
 Future<void> shot(WidgetTester tester, String name, Brightness b,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
 import 'package:flutter_hbb/desktop/pages/home/home_widgets.dart';
+import 'package:flutter_hbb/common/widgets/branding_logo.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures.dart';
@@ -23,6 +24,7 @@ Widget homeScreen({
   bool branded = false,
   bool empty = false,
   bool offline = false,
+  Widget? serverLogo,
 }) {
   return Builder(builder: (context) {
     final status = offline
@@ -90,7 +92,8 @@ Widget homeScreen({
         list,
       ],
     );
-    return mainWindow(HomeLayout(left: left, right: right), branded: branded);
+    return mainWindow(HomeLayout(left: left, right: right),
+        branded: branded, serverLogo: serverLogo);
   });
 }
 
@@ -105,6 +108,19 @@ void main() {
     await pumpScreen(tester, homeScreen(branded: true),
         size: mainSize, brightness: b, accent: fernAccent);
     await shot(tester, 'client-home-branded', b);
+  });
+
+  // The hoster's square icon in the title bar, in place of the logo
+  forBothThemes('home branded with the icon', (tester, b) async {
+    await pumpScreen(
+        tester, homeScreen(branded: true, serverLogo: fernIconMark(18)),
+        size: mainSize, brightness: b, accent: fernAccent);
+    await settleFileImages(tester);
+    expect(
+        tester.getSize(find.descendant(
+            of: find.byType(BrandingLogoImage), matching: find.byType(Image))),
+        const Size(18, 18));
+    await shot(tester, 'client-home-branded-icon', b);
   });
 
   forBothThemes('home empty', (tester, b) async {

@@ -2,6 +2,29 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_hbb/models/branding_model.dart';
+
+/// The hoster's mark for a square place of [size]: the icon when the
+/// server sent one, else the logo (see [brandingSquarePath]). Null when the
+/// branding has neither. Reads observables, so an Obx around it follows the
+/// branding.
+Widget? brandingSquareMark(BrandingModel b,
+    {required String cacheKeyPrefix, required double size}) {
+  final path = brandingSquarePath(
+    hasIcon: b.hasIcon.value,
+    iconPath: b.iconPath.value,
+    hasLogo: b.hasLogo.value,
+    logoPath: b.logoPath.value,
+  );
+  if (path.isEmpty) return null;
+  return BrandingLogoImage(
+    path: path,
+    cacheKey: '$cacheKeyPrefix-$path-${b.logoEpoch.value}',
+    maxHeight: size,
+    fit: BoxFit.contain,
+    alignment: Alignment.center,
+  );
+}
 
 /// Company logo clipped to rounded corners of the laid-out image,
 /// independent of the source bitmap size.

@@ -110,17 +110,8 @@ class _QuickSupportWindowState extends State<QuickSupportWindow>
     exit(0);
   }
 
-  Widget? _logo() {
-    final b = BrandingModel.current;
-    if (!b.hasLogo.value || b.logoPath.value.isEmpty) return null;
-    return BrandingLogoImage(
-      path: b.logoPath.value,
-      cacheKey: 'branding-qs-${b.logoPath.value}-${b.logoEpoch.value}',
-      maxHeight: 26,
-      fit: BoxFit.contain,
-      alignment: Alignment.center,
-    );
-  }
+  Widget? _logo() => brandingSquareMark(BrandingModel.current,
+      cacheKeyPrefix: 'branding-qs', size: 26);
 
   @override
   Widget build(BuildContext context) {

@@ -7,6 +7,7 @@ import 'package:flutter_hbb/onboarding/onboarding_service.dart';
 import 'package:flutter_hbb/onboarding/quick_support_app.dart';
 import 'package:flutter_hbb/onboarding/quick_support_view.dart';
 import 'package:flutter_hbb/onboarding/session_feedback.dart';
+import 'package:flutter_hbb/common/widgets/branding_logo.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 
@@ -24,6 +25,10 @@ class _NoBranding implements BrandingModel {
   final logoPath = ''.obs;
   @override
   final logoEpoch = 0.obs;
+  @override
+  final hasIcon = false.obs;
+  @override
+  final iconPath = ''.obs;
   @override
   final accentColor = ''.obs;
   @override
@@ -52,11 +57,13 @@ Widget _window(Widget child) => NdWindowFrame(
     );
 
 Widget _qs(OnboardingState s,
-        {List<String>? calls, List<Map<String, Object>>? sent}) =>
+        {List<String>? calls,
+        List<Map<String, Object>>? sent,
+        Widget? logo}) =>
     _window(
       QuickSupportView(
         state: s,
-        logo: fernLogo(),
+        logo: logo ?? fernLogo(),
         poweredBy: NdPoweredBy(form: NdPoweredByForm.compact, onOpen: () {}),
         onFeedback: (answers) => sent?.add(answers),
         onAllow: (grants) => calls?.add(
@@ -136,6 +143,23 @@ void main() {
       await shot(tester, 'client-quick-support-${e.key}', b);
     });
   }
+
+  // The hoster's square icon next to the company, in place of the logo
+  forBothThemes('quick support waiting with the icon', (tester, b) async {
+    await pumpScreen(
+        tester,
+        _qs(_base.copyWith(phase: OnboardingPhase.supportWaiting),
+            logo: fernIconMark(26)),
+        size: qsSize,
+        brightness: b,
+        accent: fernAccent);
+    await settleFileImages(tester);
+    expect(
+        tester.getSize(find.descendant(
+            of: find.byType(BrandingLogoImage), matching: find.byType(Image))),
+        const Size(26, 26));
+    await shot(tester, 'client-quick-support-waiting-icon', b);
+  });
 
   // While the supporter's connection waits in the connection manager, this
   // window sends the person there instead of saying the supporter has not
