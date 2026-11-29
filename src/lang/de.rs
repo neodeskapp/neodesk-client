@@ -1439,7 +1439,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-day-sun", "So"),
         ("nd-unattended-notice", "{} von {} hat sich mit diesem Computer verbunden."),
         ("nd-unattended-notice-nocompany", "{} hat sich mit diesem Computer verbunden."),
-        ("nd-cm-from-app", "Über die NeoDesk-App"),
+        ("nd-cm-from-app", "Über NeoDesk Desktop"),
+        ("nd-companion-connect-title", "NeoDesk Companion verbinden"),
+        ("nd-companion-connect-body", "Gib die öffentliche NeoDesk-Adresse ein. Den Rest der Einrichtung schickt der Server, sobald der Companion aktiviert ist."),
+        ("nd-companion-server-label", "NeoDesk-Server"),
+        ("nd-companion-activate-qr", "Aktiviere diesen Companion in der NeoDesk-Konsole"),
         // End of the NeoDesk client design keys.
     ].iter().cloned().collect();
 }
