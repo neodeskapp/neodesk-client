@@ -2191,3 +2191,34 @@ fn only_a_relayed_login_with_the_caller_secret_and_no_password_is_asked_about() 
         assert_eq!(check(&lr, relay, terminal), None, "{why}");
     }
 }
+
+/// The UI loads the signed client config again once a quick support process
+/// runs. The Companion's package names itself NeoDesk Companion there; a
+/// quick support process started from it keeps the name of quick support's
+/// config folder, so it never stores its options into the config of a
+/// Companion installed on the same computer (B's macOS runs, 03:50).
+#[test]
+fn quick_support_keeps_its_own_config_folder_when_the_config_loads_again() {
+    use std::sync::{OnceLock, RwLock};
+    let app_name = RwLock::new("NeoDesk Quick Support".to_owned());
+    let full = OnceLock::new();
+    super::take_config_app_name_in("NeoDesk Companion", true, &app_name, &full);
+    assert_eq!(*app_name.read().unwrap(), "NeoDesk Quick Support");
+    assert_eq!(full.get().map(String::as_str), Some("NeoDesk Companion"));
+    // The name from before quick support stays the app's own
+    super::take_config_app_name_in("Other", true, &app_name, &full);
+    assert_eq!(full.get().map(String::as_str), Some("NeoDesk Companion"));
+    // Outside quick support the config names the app
+    let app_name = RwLock::new("NeoDesk Desktop".to_owned());
+    super::take_config_app_name_in("NeoDesk Companion", false, &app_name, &OnceLock::new());
+    assert_eq!(*app_name.read().unwrap(), "NeoDesk Companion");
+    // A config's hard settings don't make quick support installable
+    let mut hard: HashMap<String, String> = [
+        ("conn-type".to_owned(), "both".to_owned()),
+        ("disable-installation".to_owned(), "N".to_owned()),
+    ]
+    .into();
+    super::keep_quick_support_settings(&mut hard);
+    assert_eq!(hard["conn-type"], "incoming");
+    assert_eq!(hard["disable-installation"], "Y");
+}

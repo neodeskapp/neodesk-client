@@ -519,12 +519,47 @@ fn enter_quick_support_mode() {
     FULL_APP_NAME.get_or_init(crate::get_app_name);
     std::env::set_var(QUICK_SUPPORT_ENV, "1");
     *config::APP_NAME.write().unwrap() = QUICK_SUPPORT_APP_NAME.to_owned();
-    let mut hard = config::HARD_SETTINGS.write().unwrap();
-    hard.insert("conn-type".to_owned(), "incoming".to_owned());
-    hard.insert("disable-installation".to_owned(), "Y".to_owned());
-    drop(hard);
+    keep_quick_support_settings(&mut config::HARD_SETTINGS.write().unwrap());
     QUICK_SUPPORT.store(true, Ordering::Relaxed);
     use_own_id();
+}
+
+/// The hard settings of a quick support process: incoming only, nothing
+/// installed.
+fn keep_quick_support_settings(hard: &mut std::collections::HashMap<String, String>) {
+    hard.insert("conn-type".to_owned(), "incoming".to_owned());
+    hard.insert("disable-installation".to_owned(), "Y".to_owned());
+}
+
+/// Takes the app name of a signed client config (custom.txt, the config
+/// compiled in, the generic Companion's). The UI loads that config again
+/// once the process runs; in a quick support process the name only becomes
+/// the app's own name (for the offer's install) and the process keeps the
+/// name of quick support's config folder, so it never reads or writes the
+/// config of an app installed on this computer.
+pub(crate) fn take_config_app_name(name: &str) {
+    take_config_app_name_in(name, is_quick_support(), &config::APP_NAME, &FULL_APP_NAME);
+}
+
+/// After a signed client config was loaded again: a quick support process
+/// keeps its own hard settings over the config's.
+pub(crate) fn keep_quick_support_mode() {
+    if is_quick_support() {
+        keep_quick_support_settings(&mut config::HARD_SETTINGS.write().unwrap());
+    }
+}
+
+fn take_config_app_name_in(
+    name: &str,
+    quick: bool,
+    app_name: &std::sync::RwLock<String>,
+    full: &std::sync::OnceLock<String>,
+) {
+    if quick {
+        full.get_or_init(|| name.to_owned());
+    } else {
+        *app_name.write().unwrap() = name.to_owned();
+    }
 }
 
 /// Gives the quick support config an ID of its own. The ID a client derives
