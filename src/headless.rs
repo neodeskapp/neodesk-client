@@ -35,6 +35,9 @@ pub const USAGE: &str = "NeoDesk Headless runs as a service and has no window.
       Join the server. The shell of terminal sessions runs as the account
       (default: the account that ran sudo). Root only with --shell-user root
       or --allow-root-shell.
+  sudo neodesk --enroll --server <host[:port]> --key <key> --token <token> [--api <url>] [--group <folder>]
+      Join with an enrollment or rollout token from Devices, Add computers, Device tokens.
+      Takes --shell-user and --allow-root-shell too.
   neodesk --get-id          Show this computer's NeoDesk ID
   sudo neodesk --password <password>
                             Set the device password, for servers whose policy asks for it
@@ -365,6 +368,121 @@ pub async fn login(session: &str, secret: &str, kind: Kind) -> Decision {
     decide(answer.as_ref().map(|(s, b)| (*s, b)), &Config::get_id(), session, kind)
 }
 
+/// The install-time file of NeoDesk Headless: what `neodesk --enroll`
+/// wrote (server, key, API address, token and folder), in the format of
+/// the Companion's MSI file (onboard/install_file.rs).
+pub const INSTALL_FILE: &str = "/etc/neodesk/neodesk-install.txt";
+
+/// The file's text when only root can change it (owned by root, not
+/// writable by group or others, in a folder of the same kind); None
+/// otherwise, with the reason in the log.
+#[cfg(target_os = "linux")]
+pub fn install_file_text() -> Option<String> {
+    use std::os::unix::fs::MetadataExt;
+    let path = std::path::Path::new(INSTALL_FILE);
+    let only_root = |p: &std::path::Path| {
+        std::fs::symlink_metadata(p)
+            .map(|m| !m.file_type().is_symlink() && m.uid() == 0 && m.mode() & 0o022 == 0)
+            .unwrap_or(false)
+    };
+    if !path.exists() {
+        return None;
+    }
+    if !only_root(path) || !path.parent().map_or(false, only_root) {
+        log::warn!("NeoDesk Headless: {INSTALL_FILE} is not root's alone; it is ignored");
+        return None;
+    }
+    std::fs::read_to_string(path).ok()
+}
+
+/// Writes the install-time file, readable by root only.
+#[cfg(target_os = "linux")]
+pub fn write_install_file(text: &str) -> std::io::Result<()> {
+    use std::{io::Write, os::unix::fs::OpenOptionsExt, os::unix::fs::PermissionsExt};
+    let path = std::path::Path::new(INSTALL_FILE);
+    let dir = path.parent().unwrap_or(std::path::Path::new("/etc"));
+    std::fs::create_dir_all(dir)?;
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755))?;
+    let tmp = dir.join(".neodesk-install.txt.new");
+    let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
+    f.write_all(text.as_bytes())?;
+    f.sync_all()?;
+    std::fs::rename(&tmp, path)
+}
+
+/// The install-time file's text from the arguments of `neodesk --enroll`:
+/// `--server <host[:port]> --key <key> --token <token>` and optionally
+/// `--api <url>` and `--group <folder id or name>`.
+pub fn enroll_file(args: &[String]) -> Result<String, String> {
+    let value = |name: &str| -> Option<String> {
+        args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).map(|v| v.trim().to_owned())
+    };
+    let ok = |v: &str| !v.is_empty() && !v.chars().any(|c| c.is_control() || c.is_whitespace());
+    let need = |name: &str| value(name).filter(|v| ok(v)).ok_or_else(|| format!("{name} is required"));
+    let server = need("--server")?;
+    let key = need("--key")?;
+    let token = need("--token")?;
+    let mut out = format!("server={server}
+key={key}
+");
+    if let Some(api) = value("--api") {
+        if !(api.starts_with("https://") || api.starts_with("http://")) || !ok(&api) {
+            return Err("--api needs an address such as https://support.example.com".to_owned());
+        }
+        out.push_str(&format!("api={api}
+"));
+    }
+    out.push_str(&format!("token={token}
+"));
+    if let Some(group) = value("--group").filter(|g| ok(g)) {
+        out.push_str(&format!("group={group}
+"));
+    }
+    Ok(out)
+}
+
+/// `sudo neodesk --enroll ...`: writes the install-time file, keeps the
+/// shell settings and restarts the service, which registers with the
+/// token. The exit code: 0 done, 1 refused.
+#[cfg(target_os = "linux")]
+pub fn enroll_command(args: &[String]) -> i32 {
+    if !crate::platform::is_root() {
+        eprintln!("Run it with sudo: the service's settings belong to root.");
+        return 1;
+    }
+    let text = match enroll_file(args) {
+        Ok(text) => text,
+        Err(err) => {
+            eprintln!("{err}
+
+  sudo neodesk --enroll --server <host[:port]> --key <key> --token <token> [--api <url>] [--group <folder>] [--shell-user <account>]");
+            return 1;
+        }
+    };
+    let sudo = std::env::var("SUDO_USER").ok();
+    match join_shell(args, sudo.as_deref()) {
+        Ok(shell) => store_join_shell(&shell),
+        Err(err) => {
+            eprintln!("{err}");
+            return 1;
+        }
+    }
+    if let Err(err) = write_install_file(&text) {
+        eprintln!("Could not write {INSTALL_FILE}: {err}");
+        return 1;
+    }
+    let restarted = std::process::Command::new("systemctl")
+        .args(["restart", "neodesk"])
+        .status()
+        .map_or(false, |s| s.success());
+    if restarted {
+        println!("This computer registers with the server now. It shows under Devices once the server let it in.");
+    } else {
+        println!("Saved. Start the service to register: sudo systemctl restart neodesk");
+    }
+    0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -461,5 +579,23 @@ mod tests {
         );
         assert!(matches!(decide(None, "123", "s1", Kind::Terminal), Decision::Refuse(_)));
         assert!(matches!(decide(Some((500, &json!({}))), "123", "s1", Kind::Terminal), Decision::Refuse(_)));
+    }
+
+    #[test]
+    fn the_enroll_command_writes_the_install_file() {
+        let text = enroll_file(&args(&["--server", "sup.example.com:21116", "--key", "K3y=", "--token", "tok-123",
+            "--api", "https://sup.example.com", "--group", "12"])).unwrap();
+        assert_eq!(text, "server=sup.example.com:21116
+key=K3y=
+api=https://sup.example.com
+token=tok-123
+group=12
+");
+        let file = crate::onboard::install_file::InstallFile::parse(&text);
+        assert!(!file.receiver);
+        assert_eq!((file.server.as_str(), file.token.as_str(), file.group.as_str()), ("sup.example.com:21116", "tok-123", "12"));
+        assert!(enroll_file(&args(&["--server", "x", "--key", "k"])).is_err(), "no token");
+        assert!(enroll_file(&args(&["--server", "x y", "--key", "k", "--token", "t"])).is_err());
+        assert!(enroll_file(&args(&["--server", "x", "--key", "k", "--token", "t", "--api", "ftp://x"])).is_err());
     }
 }

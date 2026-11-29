@@ -1,0 +1,19 @@
+[Unit]
+Description=NeoDesk Headless
+Documentation=https://neode.sk/docs/devices/headless
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/neodesk --service
+ExecStop=/usr/bin/pkill -f "neodesk --"
+KillMode=mixed
+TimeoutStopSec=30
+User=root
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=100000
+
+[Install]
+WantedBy=multi-user.target

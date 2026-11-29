@@ -766,6 +766,14 @@ pub fn core_main() -> Option<CoreMainAction> {
             #[cfg(feature = "hwcodec")]
             crate::ipc::hwcodec_process();
             return None;
+        } else if args[0] == "--enroll" {
+            // NeoDesk Headless: join with an enrollment or rollout token
+            #[cfg(target_os = "linux")]
+            if crate::headless::ENABLED {
+                std::process::exit(crate::headless::enroll_command(&args[1..]));
+            }
+            println!("--enroll is part of NeoDesk Headless");
+            return None;
         } else if args[0] == "--file-helper" {
             // NeoDesk Headless: a file session's helper, already running as
             // the shell account (server/file_helper.rs)

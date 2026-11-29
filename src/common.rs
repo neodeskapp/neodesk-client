@@ -2748,6 +2748,11 @@ pub fn load_custom_client() {
     if !crate::onboard::is_quick_support() {
         crate::onboard::companion::load_install_file();
     }
+    // NeoDesk Headless: the root-only file `neodesk --enroll` writes
+    #[cfg(target_os = "linux")]
+    if crate::headless::ENABLED {
+        crate::onboard::companion::load_install_file();
+    }
 }
 
 fn load_signed_client_config() {
