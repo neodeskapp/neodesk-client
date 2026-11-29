@@ -174,17 +174,8 @@ class _CompanionWindowState extends State<CompanionWindow> with WindowListener {
     return await tickets.save(file, path) ? path : null;
   }
 
-  Widget? _logo() {
-    final b = BrandingModel.current;
-    if (!b.hasLogo.value || b.logoPath.value.isEmpty) return null;
-    return BrandingLogoImage(
-      path: b.logoPath.value,
-      cacheKey: 'branding-rcv-${b.logoPath.value}-${b.logoEpoch.value}',
-      maxHeight: 18,
-      fit: BoxFit.contain,
-      alignment: Alignment.center,
-    );
-  }
+  Widget? _logo() => brandingSquareMark(BrandingModel.current,
+      cacheKeyPrefix: 'branding-rcv', size: 18);
 
   @override
   Widget build(BuildContext context) {

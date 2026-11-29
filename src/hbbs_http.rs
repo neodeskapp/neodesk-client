@@ -5,6 +5,9 @@ use serde_json::{Map, Value};
 #[cfg(feature = "flutter")]
 pub mod account;
 mod branding_answer;
+// The image crate is a desktop dependency; elsewhere the icon is ignored.
+#[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+pub mod branding_icon;
 pub mod neodesk;
 pub mod downloader;
 pub mod enrollment;

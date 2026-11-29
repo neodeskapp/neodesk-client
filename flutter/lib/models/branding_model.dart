@@ -9,6 +9,10 @@ import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
 const int kBrandingLogoMaxBytes = 512 * 1024;
+
+/// The server's limit for the icon, checked again when the file is read.
+const int kBrandingIconMaxBytes = 512 * 1024;
+const _pngSignature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const String kBrandingLogoFileName = 'neodesk_branding_logo';
 
 final _brandingLogoExts = <String>{'.png', '.jpg', '.jpeg', '.webp'};
@@ -99,7 +103,51 @@ const kBrandingOptionKeys = [
   kOptionBrandingPoweredBy,
   kOptionBrandingLogo,
   kOptionBrandingLogoPath,
+  kOptionBrandingIconPath,
 ];
+
+/// The stored icon's path when the windows may show it: custom branding
+/// from the server is applied and the file is still a PNG within the limit.
+/// Null otherwise, and the windows show what they showed without an icon.
+String? usableBrandingIcon(
+    {required String source, required String mode, required String path}) {
+  if (source != kBrandingSourceServer) return null;
+  if (mode.trim().toLowerCase() == 'neodesk') return null;
+  final p = path.trim();
+  if (p.isEmpty) return null;
+  try {
+    final f = File(p);
+    if (!f.existsSync()) return null;
+    final len = f.lengthSync();
+    if (len <= 0 || len > kBrandingIconMaxBytes) return null;
+    final raf = f.openSync();
+    try {
+      final head = raf.readSync(_pngSignature.length);
+      for (var i = 0; i < _pngSignature.length; i++) {
+        if (i >= head.length || head[i] != _pngSignature[i]) return null;
+      }
+    } finally {
+      raf.closeSync();
+    }
+    return p;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// The picture for a square place in the windows (title bars, the quick
+/// support and joining screens): the hoster's icon when there is one, else
+/// its logo, else '' for none.
+String brandingSquarePath({
+  required bool hasIcon,
+  required String iconPath,
+  required bool hasLogo,
+  required String logoPath,
+}) {
+  if (hasIcon && iconPath.isNotEmpty) return iconPath;
+  if (hasLogo && logoPath.isNotEmpty) return logoPath;
+  return '';
+}
 
 class BrandingModel {
   /// Where the model reads its options: the process's own copy of the
@@ -147,12 +195,23 @@ class BrandingModel {
   final mode = ''.obs;
   final poweredBy = ''.obs;
 
+  /// The hoster's square icon (see [usableBrandingIcon]).
+  final hasIcon = false.obs;
+  final iconPath = ''.obs;
+
   /// The logo option, set before [hasLogo] has found the file.
   final logoSet = false.obs;
 
-  BrandingModel() {
+  /// The model's own reader, which a test passes; null reads through
+  /// [BrandingModel.readOption].
+  final String Function(String key)? _ownRead;
+
+  BrandingModel({String Function(String key)? readOption})
+      : _ownRead = readOption {
     load();
   }
+
+  String _read(String key) => (_ownRead ?? BrandingModel.readOption)(key);
 
   bool get hasCompanyName => companyName.value.trim().isNotEmpty;
 
@@ -165,11 +224,9 @@ class BrandingModel {
   bool get hasBranding => hasCompanyName || hasContactOrLogo;
 
   bool get isManagedByServer =>
-      readOption(kOptionBrandingSource) ==
-      kBrandingSourceServer;
+      _read(kOptionBrandingSource) == kBrandingSourceServer;
 
-  String get managedRevision =>
-      readOption(kOptionBrandingRevision);
+  String get managedRevision => _read(kOptionBrandingRevision);
 
   AppliedBranding get applied => AppliedBranding(
         source: source.value,
@@ -191,8 +248,8 @@ class BrandingModel {
   /// The branding options as last loaded, to tell when they changed.
   String _loaded = '';
 
-  static String _snapshot() =>
-      kBrandingOptionKeys.map((k) => '$k=${readOption(k)}').join('\n');
+  String _snapshot() =>
+      kBrandingOptionKeys.map((k) => '$k=${_read(k)}').join('\n');
 
   /// Loads the branding again when the options changed since the last
   /// load; returns whether it did. Unchanged options leave the windows
@@ -205,20 +262,24 @@ class BrandingModel {
 
   void load() {
     _loaded = _snapshot();
-    companyName.value =
-        readOption(kOptionBrandingCompanyName);
-    phone.value = readOption(kOptionBrandingPhone);
-    email.value = readOption(kOptionBrandingEmail);
-    website.value = readOption(kOptionBrandingWebsite);
-    accentColor.value =
-        readOption(kOptionBrandingAccentColor);
-    backgroundColor.value =
-        readOption(kOptionBrandingBackgroundColor);
-    source.value = readOption(kOptionBrandingSource);
-    revision.value = readOption(kOptionBrandingRevision);
-    mode.value = readOption(kOptionBrandingMode);
-    poweredBy.value = readOption(kOptionBrandingPoweredBy);
-    final logoFlag = readOption(kOptionBrandingLogo);
+    companyName.value = _read(kOptionBrandingCompanyName);
+    phone.value = _read(kOptionBrandingPhone);
+    email.value = _read(kOptionBrandingEmail);
+    website.value = _read(kOptionBrandingWebsite);
+    accentColor.value = _read(kOptionBrandingAccentColor);
+    backgroundColor.value = _read(kOptionBrandingBackgroundColor);
+    source.value = _read(kOptionBrandingSource);
+    revision.value = _read(kOptionBrandingRevision);
+    mode.value = _read(kOptionBrandingMode);
+    poweredBy.value = _read(kOptionBrandingPoweredBy);
+    final icon = usableBrandingIcon(
+        source: source.value,
+        mode: mode.value,
+        path: _read(kOptionBrandingIconPath));
+    if (icon != null && icon != iconPath.value) logoEpoch.value++;
+    iconPath.value = icon ?? '';
+    hasIcon.value = icon != null;
+    final logoFlag = _read(kOptionBrandingLogo);
     logoSet.value = logoFlag == 'Y';
     if (logoFlag == 'Y') {
       _resolveLogoPath().then((p) {
@@ -238,7 +299,7 @@ class BrandingModel {
   }
 
   Future<String?> _resolveLogoPath() async {
-    final managedPath = readOption(kOptionBrandingLogoPath);
+    final managedPath = _read(kOptionBrandingLogoPath);
     if (managedPath.isNotEmpty && File(managedPath).existsSync()) {
       return managedPath;
     }

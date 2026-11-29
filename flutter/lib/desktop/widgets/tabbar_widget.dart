@@ -619,17 +619,8 @@ class _DesktopTabState extends State<DesktopTab>
       if (branding.hasCompanyName) {
         return NdTitleBrand(
           serverName: branding.companyName.value.trim(),
-          serverLogo:
-              branding.hasLogo.value && branding.logoPath.value.isNotEmpty
-                  ? BrandingLogoImage(
-                      path: branding.logoPath.value,
-                      cacheKey:
-                          'branding-title-${branding.logoPath.value}-${branding.logoEpoch.value}',
-                      maxHeight: 18,
-                      fit: BoxFit.contain,
-                      alignment: Alignment.center,
-                    )
-                  : null,
+          serverLogo: brandingSquareMark(branding,
+              cacheKeyPrefix: 'branding-title', size: 18),
         );
       }
       return const NdTitleBrand();

@@ -117,6 +117,9 @@ const String kOptionBrandingRevision = "branding-revision";
 const String kOptionBrandingAccentColor = "branding-accent-color";
 const String kOptionBrandingBackgroundColor = "branding-background-color";
 const String kOptionBrandingLogoPath = "branding-logo-path";
+/// The hoster's square icon, a PNG the Rust side checked and stored
+/// (src/hbbs_http/branding_icon.rs); empty when the server sent none.
+const String kOptionBrandingIconPath = "branding-icon-path";
 const String kBrandingSourceServer = "server";
 /// The server's branding mode ("neodesk", "custom", or empty from a server
 /// without modes) and its badge decision ("Y", "N", "-" when it sent none),

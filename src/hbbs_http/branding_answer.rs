@@ -31,6 +31,16 @@ pub struct BrandingLogoPayload {
     pub url: String,
 }
 
+/// The hoster's square icon. The server sends PNG only; the client checks
+/// it before use (branding_icon.rs).
+#[derive(Debug, Default, Deserialize)]
+pub struct BrandingIconPayload {
+    #[serde(default)]
+    pub mime: String,
+    #[serde(default)]
+    pub data_base64: String,
+}
+
 #[derive(Debug, Default, Deserialize)]
 pub struct BrandingPayload {
     #[serde(default)]
@@ -51,6 +61,10 @@ pub struct BrandingPayload {
     pub support_contact: String,
     #[serde(default)]
     pub logo: Option<BrandingLogoPayload>,
+    /// Left out when the hoster has none, in NeoDesk mode and by servers
+    /// from before the field.
+    #[serde(default)]
+    pub icon: Option<BrandingIconPayload>,
     /// `neodesk` or `custom`; empty from a server without modes.
     #[serde(default)]
     pub mode: String,
@@ -227,6 +241,28 @@ mod tests {
         let p = parse(r#"{"revision": "0", "company_name": "Fernhill IT", "mode": "partner"}"#);
         assert_eq!(p.mode(), "");
         assert_eq!(p.step(), BrandingStep::Clear);
+    }
+
+    #[test]
+    fn the_icon_is_read_next_to_the_logo() {
+        let p = parse(&with(
+            CUSTOM,
+            r#""mode": "custom", "powered_by": true,
+               "logo": {"mime": "image/png", "data_base64": "bG9nbw=="},
+               "icon": {"mime": "image/png", "data_base64": "aWNvbg=="}"#,
+        ));
+        let icon = p.icon.expect("icon");
+        assert_eq!(icon.mime, "image/png");
+        assert_eq!(icon.data_base64, "aWNvbg==");
+        assert_eq!(p.logo.expect("logo").data_base64, "bG9nbw==");
+        assert_eq!(p.step(), BrandingStep::Apply);
+    }
+
+    #[test]
+    fn an_answer_without_an_icon_has_none() {
+        assert!(parse(CUSTOM).icon.is_none());
+        let p = parse(&with(CUSTOM, r#""mode": "custom", "icon": null"#));
+        assert!(p.icon.is_none());
     }
 
     #[test]
