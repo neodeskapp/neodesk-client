@@ -17,7 +17,9 @@ const _rows = [
 
 void _noop() {}
 
-Widget _home({
+/// The main window's Home with five recent computers (also used by
+/// languages_fit_test.dart).
+Widget homeScreen({
   bool branded = false,
   bool empty = false,
   bool offline = false,
@@ -94,24 +96,24 @@ Widget _home({
 
 void main() {
   forBothThemes('home', (tester, b) async {
-    await pumpScreen(tester, _home(), size: mainSize, brightness: b);
-    expect(find.text('418 205 739'), findsOneWidget);
+    await pumpScreen(tester, homeScreen(), size: mainSize, brightness: b);
+    expect(find.text('418\u00A0205\u00A0739'), findsOneWidget);
     await shot(tester, 'client-home-default', b);
   });
 
   forBothThemes('home branded', (tester, b) async {
-    await pumpScreen(tester, _home(branded: true),
+    await pumpScreen(tester, homeScreen(branded: true),
         size: mainSize, brightness: b, accent: fernAccent);
     await shot(tester, 'client-home-branded', b);
   });
 
   forBothThemes('home empty', (tester, b) async {
-    await pumpScreen(tester, _home(empty: true), size: mainSize, brightness: b);
+    await pumpScreen(tester, homeScreen(empty: true), size: mainSize, brightness: b);
     await shot(tester, 'client-home-empty', b);
   });
 
   forBothThemes('home offline', (tester, b) async {
-    await pumpScreen(tester, _home(offline: true),
+    await pumpScreen(tester, homeScreen(offline: true),
         size: mainSize, brightness: b);
     await shot(tester, 'client-home-offline', b);
   });

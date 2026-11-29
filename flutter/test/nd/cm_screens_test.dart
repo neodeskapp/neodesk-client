@@ -3,11 +3,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart' show translate;
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
 import 'package:flutter_hbb/desktop/pages/cm/cm_widgets.dart';
+import 'package:flutter_hbb/onboarding/joining_view.dart' show formatNdId;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'harness.dart';
 
-const _cmSize = Size(380, 600);
+/// The connection window's size.
+const cmSize = Size(380, 600);
 
 Widget _cmWindow(Widget body, Widget foot) => Builder(
       builder: (context) => NdWindowFrame(
@@ -85,6 +87,53 @@ Widget _request({bool vouched = true}) {
   );
 }
 
+/// The connection window asking to allow a computer from the address book.
+Widget cmRequestScreen() => _cmWindow(
+      SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+        child: CmRequestBody(
+          // As cmCaller names a computer: its ID as formatNdId groups it.
+          header: CmHeader(
+              name: 'Mara Jensen',
+              subtitle: formatNdId('702118446'),
+              mono: true),
+          name: 'Mara Jensen',
+          permissions: _perms(),
+        ),
+      ),
+      CmRequestActions(onDecline: () {}, onAllow: () {}, onAllowElevated: () {}),
+    );
+
+/// The connection window during a session, on its Access tab.
+Widget cmConnectedScreen() => _cmWindow(
+      Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            CmHeader(
+                name: 'Mara Jensen',
+                subtitle: cmConnectedFor(const Duration(minutes: 12))),
+            const SizedBox(height: 16),
+            CmTabs(value: CmTab.access, onChanged: (_) {}),
+          ]),
+        ),
+        Expanded(
+          child: CmTabBody(
+            tab: CmTab.access,
+            access: _perms(all: true),
+            chat: (_) => const SizedBox(),
+            files: (_) => const SizedBox(),
+          ),
+        ),
+      ]),
+      NdButton(
+          label: tr('nd-cm-stop'),
+          kind: NdButtonKind.danger,
+          size: NdButtonSize.lg,
+          block: true,
+          onPressed: () {}),
+    );
+
 void main() {
   // The consent window of the quick support incident (26 Nov): only Decline
   // was there. Allow and Decline are both in the window at its size, at
@@ -94,16 +143,16 @@ void main() {
         (tester) async {
       // The window's texts are made before pumpScreen: the language first
       useLanguage('de');
-      await pumpScreen(tester, _request(), size: _cmSize, lang: 'de');
+      await pumpScreen(tester, _request(), size: cmSize, lang: 'de');
       tester.view.devicePixelRatio = scale;
-      tester.view.physicalSize = _cmSize * scale;
+      tester.view.physicalSize = cmSize * scale;
       await tester.pumpAndSettle();
       for (final label in [tr('nd-allow'), translate('Decline')]) {
         final button = find.widgetWithText(NdButton, label);
         expect(button, findsOneWidget, reason: label);
         final rect = tester.getRect(button);
-        expect(rect.bottom, lessThanOrEqualTo(_cmSize.height), reason: label);
-        expect(rect.right, lessThanOrEqualTo(_cmSize.width), reason: label);
+        expect(rect.bottom, lessThanOrEqualTo(cmSize.height), reason: label);
+        expect(rect.right, lessThanOrEqualTo(cmSize.width), reason: label);
       }
     });
   }
@@ -119,7 +168,7 @@ void main() {
           foot: CmRequestActions(
               onDecline: () => declined++, onAllow: () => allowed++),
         ),
-        size: _cmSize);
+        size: cmSize);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pump();
     expect(allowed, 0);
@@ -178,7 +227,7 @@ void main() {
         quickSupport: true,
         offersAllow: false);
     expect(desktop.name, 'Someone unknown');
-    expect(desktop.line, isNot('828 416 401'));
+    expect(desktop.line, isNot('828\u00A0416\u00A0401'));
     // Vouched without a name names nobody
     expect(
         cmCaller(
@@ -207,7 +256,7 @@ void main() {
         quickSupport: false,
         offersAllow: true);
     expect(desktop().name, 'Mara');
-    expect(desktop().line, '828 416 401');
+    expect(desktop().line, '828\u00A0416\u00A0401');
     expect(desktop().lineIsId, isTrue);
     expect(desktop().warning,
         "NeoDesk can't confirm who is asking. Allow only if you expect this connection.");
@@ -251,13 +300,13 @@ void main() {
                 quickSupport: false,
                 offersAllow: true)
             .line,
-        '828 416 401');
+        formatNdId('828416401'));
   });
 
   testWidgets('an unknown caller in quick support sees Decline only and the warning',
       (tester) async {
     useLanguage('en');
-    await pumpScreen(tester, _request(vouched: false), size: _cmSize);
+    await pumpScreen(tester, _request(vouched: false), size: cmSize);
     expect(find.text('Someone unknown'), findsOneWidget);
     expect(find.text('From the NeoDesk web console'), findsNothing);
     expect(find.textContaining('Olga'), findsNothing);
@@ -270,7 +319,7 @@ void main() {
   testWidgets('a vouched helper in quick support gets Allow and no warning',
       (tester) async {
     useLanguage('en');
-    await pumpScreen(tester, _request(), size: _cmSize);
+    await pumpScreen(tester, _request(), size: cmSize);
     expect(find.text('Olga Operator'), findsOneWidget);
     expect(find.text('From the NeoDesk web console'), findsOneWidget);
     expect(find.widgetWithText(NdButton, tr('nd-allow')), findsOneWidget);
@@ -278,63 +327,12 @@ void main() {
   });
 
   forBothThemes('connection manager request', (tester, b) async {
-    await pumpScreen(
-      tester,
-      _cmWindow(
-        SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
-          child: CmRequestBody(
-            header: const CmHeader(
-                name: 'Mara Jensen', subtitle: '702 118 446', mono: true),
-            name: 'Mara Jensen',
-            permissions: _perms(),
-          ),
-        ),
-        CmRequestActions(
-            onDecline: () {}, onAllow: () {}, onAllowElevated: () {}),
-      ),
-      size: _cmSize,
-      brightness: b,
-    );
+    await pumpScreen(tester, cmRequestScreen(), size: cmSize, brightness: b);
     await shot(tester, 'client-connection-manager-request', b);
   });
 
   forBothThemes('connection manager connected', (tester, b) async {
-    await pumpScreen(
-      tester,
-      _cmWindow(
-        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-            child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  CmHeader(
-                      name: 'Mara Jensen',
-                      subtitle: cmConnectedFor(const Duration(minutes: 12))),
-                  const SizedBox(height: 16),
-                  CmTabs(value: CmTab.access, onChanged: (_) {}),
-                ]),
-          ),
-          Expanded(
-            child: CmTabBody(
-              tab: CmTab.access,
-              access: _perms(all: true),
-              chat: (_) => const SizedBox(),
-              files: (_) => const SizedBox(),
-            ),
-          ),
-        ]),
-        NdButton(
-            label: tr('nd-cm-stop'),
-            kind: NdButtonKind.danger,
-            size: NdButtonSize.lg,
-            block: true,
-            onPressed: () {}),
-      ),
-      size: _cmSize,
-      brightness: b,
-    );
+    await pumpScreen(tester, cmConnectedScreen(), size: cmSize, brightness: b);
     await shot(tester, 'client-connection-manager-connected', b);
   });
 
@@ -392,7 +390,7 @@ void main() {
           ),
         ]),
       ),
-      size: _cmSize,
+      size: cmSize,
     );
     expect(find.text(tr('nd-cm-perm-input')), findsOneWidget);
     await tester.tap(find.text(tr('nd-cm-tab-files')));
@@ -403,7 +401,7 @@ void main() {
     await tester.pump();
     expect(find.text('the chat'), findsOneWidget);
     expect(find.text('the files'), findsNothing);
-    expect(tester.getSize(find.byType(CmTabBody)).width, _cmSize.width);
+    expect(tester.getSize(find.byType(CmTabBody)).width, cmSize.width);
   });
 
   // The switches scroll at the card's full width, so the scrollbar runs

@@ -335,6 +335,90 @@ List<String> shownTexts(WidgetTester tester) => [
         w.message ?? '',
     ].where((t) => t.isNotEmpty).toList();
 
+/// Get help, framed, with a new message from Anna counted on Messages.
+Future<Home> showCompanionHelp(WidgetTester tester,
+    {Brightness brightness = Brightness.light, String lang = 'en'}) async {
+  final home =
+      await pumpHome(tester, brightness: brightness, lang: lang, framed: true);
+  home.openChat();
+  await tester.pump();
+  home.server.last.serve(
+      {'type': 'message.new', 'message': msg(5, text: 'Is the printer on?')});
+  await tester.pump();
+  return home;
+}
+
+/// Messages, framed, with two messages, the person's one seen.
+Future<Home> showCompanionMessages(WidgetTester tester,
+    {Brightness brightness = Brightness.light, String lang = 'en'}) async {
+  final home = await pumpHome(tester,
+      brightness: brightness,
+      lang: lang,
+      area: CompanionArea.messages,
+      framed: true);
+  home.openChat(messages: [
+    msg(1,
+        from: me,
+        text: 'The printer in the office prints nothing since this morning.'),
+    msg(2, text: 'Hi Mara, I am looking at it. Is the printer switched on?'),
+  ]);
+  home.server.last.serve({
+    'type': 'read',
+    'reader': {'kind': 'device', 'id': device},
+    'up_to': '2',
+  });
+  await tester.pump();
+  return home;
+}
+
+/// A new ticket filled in, with a picture of the screen and a file.
+Future<Home> showCompanionTicketForm(WidgetTester tester,
+    {Brightness brightness = Brightness.light, String lang = 'en'}) async {
+  await makeScreenPng(tester);
+  final home = await pumpHome(tester,
+      brightness: brightness,
+      lang: lang,
+      area: CompanionArea.tickets,
+      framed: true);
+  await tester.tap(find.byKey(const ValueKey('rcv-ticket-new')));
+  await tester.pump();
+  await tester.enterText(find.byType(TextField),
+      'The printer prints nothing. It says error 0x0000011b.');
+  await tester.tap(find.byKey(const ValueKey('rcv-form-picture')));
+  await settle(tester);
+  home.picked.add([home.files.logFile]);
+  await tester.tap(find.byKey(const ValueKey('rcv-form-files')));
+  await settle(tester);
+  FocusManager.instance.primaryFocus?.unfocus();
+  await tester.pump();
+  return home;
+}
+
+/// My tickets with two tickets, one with an unread reply from Anna; its
+/// conversation opens with home.router.open('tickets/24').
+Future<Home> showCompanionTickets(WidgetTester tester,
+    {Brightness brightness = Brightness.light, String lang = 'en'}) async {
+  final home = await pumpHome(tester,
+      brightness: brightness,
+      lang: lang,
+      area: CompanionArea.tickets,
+      framed: true,
+      tickets: [
+        ticket(24, 'The printer prints nothing',
+            status: 'in_progress',
+            unread: true,
+            description:
+                'The printer prints nothing. It says error 0x0000011b.'),
+        ticket(23, 'New mouse',
+            status: 'resolved', created: '2026-11-20 14:03:00'),
+      ]);
+  home.console.comments[24] = [
+    comment(81, 'Anna Weber',
+        'I sent a new driver to your computer. Please print a test page and tell me if it works.'),
+  ];
+  return home;
+}
+
 void main() {
   testWidgets(
       'the home window shows exactly Get help, Messages and My tickets, and nothing for settings or other computers',
@@ -629,14 +713,7 @@ void main() {
 
   group('screenshots', () {
     forBothThemes('home window', (tester, b) async {
-      final home = await pumpHome(tester, brightness: b, framed: true);
-      home.openChat();
-      await tester.pump();
-      home.server.last.serve({
-        'type': 'message.new',
-        'message': msg(5, text: 'Is the printer on?')
-      });
-      await tester.pump();
+      await showCompanionHelp(tester, brightness: b);
       await shot(tester, 'companion-home', b);
       await takeDown(tester);
     });
@@ -657,63 +734,19 @@ void main() {
     });
 
     forBothThemes('messages', (tester, b) async {
-      final home = await pumpHome(tester,
-          brightness: b, area: CompanionArea.messages, framed: true);
-      home.openChat(messages: [
-        msg(1,
-            from: me,
-            text:
-                'The printer in the office prints nothing since this morning.'),
-        msg(2,
-            text: 'Hi Mara, I am looking at it. Is the printer switched on?'),
-      ]);
-      home.server.last.serve({
-        'type': 'read',
-        'reader': {'kind': 'device', 'id': device},
-        'up_to': '2',
-      });
-      await tester.pump();
+      await showCompanionMessages(tester, brightness: b);
       await shot(tester, 'companion-messages', b);
       await takeDown(tester);
     });
 
     forBothThemes('ticket form', (tester, b) async {
-      await makeScreenPng(tester);
-      final home = await pumpHome(tester,
-          brightness: b, area: CompanionArea.tickets, framed: true);
-      await tester.tap(find.byKey(const ValueKey('rcv-ticket-new')));
-      await tester.pump();
-      await tester.enterText(find.byType(TextField),
-          'The printer prints nothing. It says error 0x0000011b.');
-      await tester.tap(find.byKey(const ValueKey('rcv-form-picture')));
-      await settle(tester);
-      home.picked.add([home.files.logFile]);
-      await tester.tap(find.byKey(const ValueKey('rcv-form-files')));
-      await settle(tester);
-      FocusManager.instance.primaryFocus?.unfocus();
-      await tester.pump();
+      await showCompanionTicketForm(tester, brightness: b);
       await shot(tester, 'companion-ticket-form', b);
       await takeDown(tester);
     });
 
     forBothThemes('ticket with a reply', (tester, b) async {
-      final home = await pumpHome(tester,
-          brightness: b,
-          area: CompanionArea.tickets,
-          framed: true,
-          tickets: [
-            ticket(24, 'The printer prints nothing',
-                status: 'in_progress',
-                unread: true,
-                description:
-                    'The printer prints nothing. It says error 0x0000011b.'),
-            ticket(23, 'New mouse',
-                status: 'resolved', created: '2026-11-20 14:03:00'),
-          ]);
-      home.console.comments[24] = [
-        comment(81, 'Anna Weber',
-            'I sent a new driver to your computer. Please print a test page and tell me if it works.'),
-      ];
+      final home = await showCompanionTickets(tester, brightness: b);
       await shot(tester, 'companion-tickets', b);
       home.router.open('tickets/24');
       await settle(tester);

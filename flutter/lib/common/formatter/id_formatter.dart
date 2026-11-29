@@ -34,7 +34,7 @@ class IDTextInputFormatter extends TextInputFormatter {
 }
 
 String formatID(String id) {
-  String id2 = id.replaceAll(' ', '');
+  String id2 = trimID(id);
   String suffix = '';
   if (id2.endsWith(r'\r') || id2.endsWith(r'/r')) {
     suffix = id2.substring(id2.length - 2, id2.length);
@@ -55,6 +55,8 @@ String formatID(String id) {
   return newID + suffix;
 }
 
+/// The ID without the spaces between its groups, also the no-break spaces
+/// of an ID copied from the app (formatNdId).
 String trimID(String id) {
-  return id.replaceAll(' ', '');
+  return id.replaceAll(' ', '').replaceAll('\u00A0', '');
 }

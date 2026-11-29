@@ -291,16 +291,17 @@ class _FirstStartViewState extends State<FirstStartView> {
     );
 
     return LayoutBuilder(builder: (context, box) {
-      // The mark's shapes at 350 px a square, running off the right and
-      // bottom edges. Below 1100 wide they keep their place and get cut.
+      // The mark's shapes at 350 px a square, running off the end (right,
+      // or left in a right-to-left language) and bottom edges. Below 1100
+      // wide they keep their place and get cut.
       const unit = 350 / 32;
       const size = 44 * unit;
       final left = (box.maxWidth - 431).clamp(669.0, double.infinity);
       return Stack(
         clipBehavior: Clip.hardEdge,
         children: [
-          Positioned(
-            left: left,
+          PositionedDirectional(
+            start: left,
             top: box.maxHeight - 474,
             width: size,
             height: size,
@@ -318,7 +319,7 @@ class _FirstStartViewState extends State<FirstStartView> {
                 constraints: BoxConstraints(minHeight: box.maxHeight),
                 child: IntrinsicHeight(
                   child: Padding(
-                    padding: const EdgeInsets.only(left: 72, right: 32),
+                    padding: const EdgeInsetsDirectional.only(start: 72, end: 32),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [

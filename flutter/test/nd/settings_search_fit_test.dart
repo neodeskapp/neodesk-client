@@ -10,7 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'harness.dart';
 
 void main() {
-  for (final lang in ['en', 'de']) {
+  for (final lang in checkedLanguages) {
     testWidgets('the search placeholder is not cut ($lang)', (tester) async {
       // tr() below runs before pumpScreen sets the language.
       useLanguage(lang);
