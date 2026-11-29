@@ -14,6 +14,21 @@ import 'tickets_view.dart';
 
 enum CompanionArea { help, messages, tickets }
 
+/// From this width on the areas are a bar at the side. The window opens
+/// narrower than that, in portrait, with the areas as tabs across its top;
+/// the side bar is for a window the person made wide.
+const kCompanionWideAt = 720.0;
+
+/// Whether the window is wide enough for the side bar.
+bool companionIsWide(BuildContext context) =>
+    MediaQuery.sizeOf(context).width >= kCompanionWideAt;
+
+/// The space around a page of the home window: less in the narrow window.
+EdgeInsets companionPagePadding(BuildContext context) =>
+    companionIsWide(context)
+        ? const EdgeInsets.fromLTRB(40, 36, 40, 32)
+        : const EdgeInsets.fromLTRB(24, 24, 24, 24);
+
 /// Which area the home window shows, and which ticket to open: the tray's
 /// entries and the notifications ask for them with a link.
 class CompanionRouter extends ChangeNotifier {
@@ -67,6 +82,7 @@ class CompanionHome extends StatefulWidget {
     required this.ticketActions,
     this.company = '',
     this.poweredBy,
+    this.poweredByCompact,
   });
 
   final CompanionRouter router;
@@ -89,6 +105,9 @@ class CompanionHome extends StatefulWidget {
   /// bar. It is 188 px wide, so it fits the bar's 200 with its clear space
   /// to the bar's edge.
   final Widget? poweredBy;
+
+  /// The badge's one-line form, at the foot of the narrow window.
+  final Widget? poweredByCompact;
 
   @override
   State<CompanionHome> createState() => _CompanionHomeState();
@@ -154,6 +173,39 @@ class _CompanionHomeState extends State<CompanionHome> {
         );
         break;
     }
+    if (!companionIsWide(context)) {
+      final badge = widget.poweredByCompact;
+      return ColoredBox(
+        color: c.bg,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            DecoratedBox(
+              decoration: BoxDecoration(
+                  color: c.bgSubtle,
+                  border: Border(bottom: BorderSide(color: c.rule))),
+              child: _Nav(
+                area: area,
+                tabs: true,
+                messagesNew: widget.chat.unread,
+                ticketsNew: widget.tickets.unread,
+                onGo: widget.router.go,
+              ),
+            ),
+            Expanded(child: page),
+            if (badge != null)
+              DecoratedBox(
+                decoration: BoxDecoration(
+                    border: Border(top: BorderSide(color: c.rule))),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Center(child: badge),
+                ),
+              ),
+          ],
+        ),
+      );
+    }
     return ColoredBox(
       color: c.bg,
       child: Row(
@@ -187,6 +239,7 @@ class _Nav extends StatelessWidget {
     required this.messagesNew,
     required this.ticketsNew,
     required this.onGo,
+    this.tabs = false,
     this.poweredBy,
   });
 
@@ -194,51 +247,73 @@ class _Nav extends StatelessWidget {
   final int messagesNew;
   final int ticketsNew;
   final ValueChanged<CompanionArea> onGo;
+
+  /// Side by side across the top of the narrow window, instead of one
+  /// under the other in the side bar.
+  final bool tabs;
   final Widget? poweredBy;
 
   @override
   Widget build(BuildContext context) {
+    final items = [
+      _NavItem(
+        key: const ValueKey('rcv-nav-help'),
+        icon: NdIcons.help,
+        label: tr('nd-rcv-nav-help'),
+        tab: tabs,
+        selected: area == CompanionArea.help,
+        onPressed: () => onGo(CompanionArea.help),
+      ),
+      _NavItem(
+        key: const ValueKey('rcv-nav-messages'),
+        icon: NdIcons.chat,
+        label: tr('nd-rcv-nav-messages'),
+        tab: tabs,
+        count: messagesNew,
+        selected: area == CompanionArea.messages,
+        onPressed: () => onGo(CompanionArea.messages),
+      ),
+      _NavItem(
+        key: const ValueKey('rcv-nav-tickets'),
+        icon: NdIcons.article,
+        label: tr('nd-rcv-nav-tickets'),
+        tab: tabs,
+        count: ticketsNew,
+        selected: area == CompanionArea.tickets,
+        onPressed: () => onGo(CompanionArea.tickets),
+      ),
+    ];
     return FocusTraversalGroup(
       child: Semantics(
         container: true,
         explicitChildNodes: true,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 16, 12, 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _NavItem(
-                key: const ValueKey('rcv-nav-help'),
-                icon: NdIcons.help,
-                label: tr('nd-rcv-nav-help'),
-                selected: area == CompanionArea.help,
-                onPressed: () => onGo(CompanionArea.help),
+        child: tabs
+            ? Padding(
+                padding: const EdgeInsets.all(8),
+                child: Row(children: [
+                  for (var i = 0; i < items.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 4),
+                    Expanded(child: items[i]),
+                  ],
+                ]),
+              )
+            : Padding(
+                padding: const EdgeInsets.fromLTRB(12, 16, 12, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < items.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 4),
+                      items[i],
+                    ],
+                    if (poweredBy != null) ...[
+                      const Spacer(),
+                      Align(
+                          alignment: Alignment.centerLeft, child: poweredBy!),
+                    ],
+                  ],
+                ),
               ),
-              const SizedBox(height: 4),
-              _NavItem(
-                key: const ValueKey('rcv-nav-messages'),
-                icon: NdIcons.chat,
-                label: tr('nd-rcv-nav-messages'),
-                count: messagesNew,
-                selected: area == CompanionArea.messages,
-                onPressed: () => onGo(CompanionArea.messages),
-              ),
-              const SizedBox(height: 4),
-              _NavItem(
-                key: const ValueKey('rcv-nav-tickets'),
-                icon: NdIcons.article,
-                label: tr('nd-rcv-nav-tickets'),
-                count: ticketsNew,
-                selected: area == CompanionArea.tickets,
-                onPressed: () => onGo(CompanionArea.tickets),
-              ),
-              if (poweredBy != null) ...[
-                const Spacer(),
-                Align(alignment: Alignment.centerLeft, child: poweredBy!),
-              ],
-            ],
-          ),
-        ),
       ),
     );
   }
@@ -252,6 +327,7 @@ class _NavItem extends StatelessWidget {
     required this.selected,
     required this.onPressed,
     this.count = 0,
+    this.tab = false,
   });
 
   final IconData icon;
@@ -260,40 +336,72 @@ class _NavItem extends StatelessWidget {
   final VoidCallback onPressed;
   final int count;
 
+  /// A tab: the icon over the label, the count beside the icon.
+  final bool tab;
+
   @override
   Widget build(BuildContext context) {
     final c = context.nd;
     final t = context.ndText;
     final news = count > 0 ? tr('nd-chat-new', ['$count']) : null;
+    final mark = Icon(icon, size: 20, color: selected ? c.accent : c.textMuted);
+    final weight = selected ? FontWeight.w600 : FontWeight.w500;
+    final newsStyle =
+        t.small.copyWith(color: c.accent, fontWeight: FontWeight.w600);
+    final decoration = BoxDecoration(
+      color: selected ? c.bg : null,
+      borderRadius: NdSize.r,
+      border: Border.all(color: selected ? c.border : Colors.transparent),
+    );
     return NdPressable(
       onPressed: onPressed,
       label: news == null ? label : '$label, $news',
       selected: selected,
-      child: Container(
-        height: 40,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        decoration: BoxDecoration(
-          color: selected ? c.bg : null,
-          borderRadius: NdSize.r,
-          border: Border.all(color: selected ? c.border : Colors.transparent),
-        ),
-        child: Row(children: [
-          Icon(icon, size: 20, color: selected ? c.accent : c.textMuted),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(label,
-                overflow: TextOverflow.ellipsis,
-                style: t.label.copyWith(
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                    color: c.text)),
-          ),
-          if (news != null)
-            Text(news,
-                key: ValueKey('rcv-nav-new-$label'),
-                style: t.small
-                    .copyWith(color: c.accent, fontWeight: FontWeight.w600)),
-        ]),
-      ),
+      child: tab
+          ? Container(
+              height: 54,
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              decoration: decoration,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Row(mainAxisSize: MainAxisSize.min, children: [
+                    mark,
+                    if (news != null) ...[
+                      const SizedBox(width: 4),
+                      Text(news,
+                          key: ValueKey('rcv-nav-new-$label'),
+                          style: newsStyle),
+                    ],
+                  ]),
+                  const SizedBox(height: 4),
+                  Text(label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style:
+                          t.small.copyWith(fontWeight: weight, color: c.text)),
+                ],
+              ),
+            )
+          : Container(
+              height: 40,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: decoration,
+              child: Row(children: [
+                mark,
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(label,
+                      overflow: TextOverflow.ellipsis,
+                      style:
+                          t.label.copyWith(fontWeight: weight, color: c.text)),
+                ),
+                if (news != null)
+                  Text(news,
+                      key: ValueKey('rcv-nav-new-$label'), style: newsStyle),
+              ]),
+            ),
     );
   }
 }

@@ -104,8 +104,8 @@ class _CompanionSessionState extends State<CompanionSession> {
     final service = widget.service;
     return Align(
       alignment: Alignment.topCenter,
-      child: SizedBox(
-        width: 480,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480),
         child: QuickSupportView(
           key: const ValueKey('rcv-session'),
           state: s,

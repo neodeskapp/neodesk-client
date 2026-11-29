@@ -1217,5 +1217,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-scam-text", "Nobody from a bank, Microsoft or the police asks for remote access. If someone called you and asked you to install this app or let them connect, hang up. Whoever connects can see your screen and control your device."),
         ("nd-scam-allow", "I understand, allow"),
         ("nd-scam-understood", "I understand"),
+        ("nd-rcv-setup-title", "Connect to your support team"),
+        ("nd-rcv-setup-lead", "Paste the invite link or code your support team gave you. After that they can help you on this computer."),
+        ("nd-rcv-setup-done-lead", "{} can help you on this computer when you need it. In this window you can write to them or report a problem."),
     ].iter().cloned().collect();
 }
