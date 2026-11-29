@@ -28,6 +28,7 @@
 		<CustomAction Id="CreateStartService.SetParam" Return="check" Property="CreateStartService" Value="$(var.Product);&quot;[INSTALLFOLDER_INNER]$(var.Executable)&quot; --service" />
 		<CustomAction Id="TryStopDeleteService.SetParam" Return="check" Property="TryStopDeleteService" Value="$(var.Product)" />
 		<CustomAction Id="RemoveInstallConfig.SetParam" Return="check" Property="RemoveInstallConfig" Value="[INSTALLFOLDER_INNER]" />
+		<CustomAction Id="CarryInstallConfig.SetParam" Return="check" Property="CarryInstallConfig" Value="[LEGACY_INSTALLFOLDER]|[INSTALLFOLDER_INNER]" />
 
 		<!-- The receiver's MSI properties (lead/receiver-app/MSI-CONTRACT.md).
 		     Secure, so a property given to an install with the dialogs reaches
@@ -66,12 +67,17 @@
 			     running service refuses connections while paused, so an install or
 			     update keeps the pause and the service. -->
 			<!-- The install-time file is there before the service starts, which
-			     enrolls with it (the receiver, src/onboard/receiver.rs). Without
+			     enrolls with it (the Companion, src/onboard). Without
 			     SERVER no file is written, and a file of an earlier install stays. -->
 			<Custom Action="SetInstallConfigData" After="InstallFiles" Condition="SERVER AND (NOT (Installed AND REMOVE AND NOT UPGRADINGPRODUCTCODE))" />
 			<Custom Action="WriteInstallConfig" After="SetInstallConfigData" Condition="SERVER AND (NOT (Installed AND REMOVE AND NOT UPGRADINGPRODUCTCODE))" />
 			<Custom Action="RemoveInstallConfig" Before="RemoveFiles" Condition="Installed AND REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
 			<Custom Action="RemoveInstallConfig.SetParam" Before="RemoveInstallConfig" Condition="Installed AND REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+			<!-- An update of an install under the app's old name: the file moves
+			     into the new folder before the old product goes, whose removal
+			     leaves it alone (no REMOVE=ALL without UPGRADINGPRODUCTCODE). -->
+			<Custom Action="CarryInstallConfig" Before="RemoveExistingProducts" Condition="LEGACY_INSTALLFOLDER AND NOT Installed" />
+			<Custom Action="CarryInstallConfig.SetParam" Before="CarryInstallConfig" Condition="LEGACY_INSTALLFOLDER AND NOT Installed" />
 
 			<Custom Action="CreateStartService" Before="InstallFinalize" Condition="(NOT (Installed AND REMOVE AND NOT UPGRADINGPRODUCTCODE)) AND (NOT CC_CONNECTION_TYPE=&quot;outgoing&quot;)" />
 			<Custom Action="CreateStartService.SetParam" Before="CreateStartService" Condition="(NOT (Installed AND REMOVE AND NOT UPGRADINGPRODUCTCODE)) AND (NOT CC_CONNECTION_TYPE=&quot;outgoing&quot;)" />

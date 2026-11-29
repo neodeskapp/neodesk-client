@@ -21,5 +21,6 @@
 		<CustomAction Id="SetInstallConfigData" DllEntry="SetInstallConfigData" Impersonate="yes" Execute="immediate" Return="check" BinaryRef="Custom_Actions_Dll"/>
 		<CustomAction Id="WriteInstallConfig" DllEntry="WriteInstallConfig" Impersonate="no" Execute="deferred" Return="check" HideTarget="yes" BinaryRef="Custom_Actions_Dll"/>
 		<CustomAction Id="RemoveInstallConfig" DllEntry="RemoveInstallConfig" Impersonate="no" Execute="deferred" Return="ignore" BinaryRef="Custom_Actions_Dll"/>
+		<CustomAction Id="CarryInstallConfig" DllEntry="CarryInstallConfig" Impersonate="no" Execute="deferred" Return="ignore" HideTarget="yes" BinaryRef="Custom_Actions_Dll"/>
 	</Fragment>
 </Wix>

@@ -8,6 +8,16 @@
       		<RegistrySearch Id="InstallFolderSearch" Root="HKCR" Key="$(var.RegKeyRoot)" Name="INSTALLFOLDER" Type="raw" />
     	</Property>
 
+		<!-- The folder of the install this MSI replaces when the app had another
+		     name before (NeoDesk Client, NeoDesk Support Agent). The update goes
+		     into the new name's folder; the install-time file moves over from
+		     the old one (CarryInstallConfig). -->
+		<Property Id="LEGACY_INSTALLFOLDER" Secure="yes">
+<?if $(var.LegacyProduct) != $(var.Product) ?>
+			<RegistrySearch Id="LegacyInstallFolderSearch" Root="HKCR" Key="$(var.LegacyRegKeyRoot)" Name="INSTALLFOLDER" Type="raw" />
+<?endif?>
+		</Property>
+
 		<!-- If a property value has been passed via the command line (which includes when set from the bundle), the registry search will
 				 overwrite the command line value, these actions temporarily store the command line value before the registry search
 				 is performed so they can be restored after the registry search is complete -->

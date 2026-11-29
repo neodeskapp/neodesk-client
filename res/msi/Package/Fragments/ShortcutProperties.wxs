@@ -28,6 +28,24 @@
 			<RegistrySearch Id="InstallPrinterSearch" Root="HKCR" Key="$(var.RegKeyRoot)" Name="PRINTER" Type="raw" />
 		</Property>
 
+<?if $(var.LegacyProduct) != $(var.Product) ?>
+		<!-- The same choices of an install under the app's old name. They count
+		     only when the new name has none yet (the first update after the
+		     rename), and a command-line value still wins. -->
+		<Property Id="LEGACY_CREATESTARTMENUSHORTCUTS" Secure="yes">
+			<RegistrySearch Id="LegacyCreateStartMenuShortcutsSearch" Root="HKCR" Key="$(var.LegacyRegKeyRoot)" Name="STARTMENUSHORTCUTS" Type="raw" />
+		</Property>
+		<Property Id="LEGACY_CREATEDESKTOPSHORTCUTS" Secure="yes">
+			<RegistrySearch Id="LegacyCreateDesktopShortcutsSearch" Root="HKCR" Key="$(var.LegacyRegKeyRoot)" Name="DESKTOPSHORTCUTS" Type="raw" />
+		</Property>
+		<Property Id="LEGACY_INSTALLPRINTER" Secure="yes">
+			<RegistrySearch Id="LegacyInstallPrinterSearch" Root="HKCR" Key="$(var.LegacyRegKeyRoot)" Name="PRINTER" Type="raw" />
+		</Property>
+		<SetProperty Action="SetStartMenuShortcutsFromLegacy" Id="CREATESTARTMENUSHORTCUTS" Value="[LEGACY_CREATESTARTMENUSHORTCUTS]" Before="RestoreSavedStartMenuShortcutsValue" Sequence="first" Condition="NOT CREATESTARTMENUSHORTCUTS AND LEGACY_CREATESTARTMENUSHORTCUTS" />
+		<SetProperty Action="SetDesktopShortcutsFromLegacy" Id="CREATEDESKTOPSHORTCUTS" Value="[LEGACY_CREATEDESKTOPSHORTCUTS]" Before="RestoreSavedDesktopShortcutsValue" Sequence="first" Condition="NOT CREATEDESKTOPSHORTCUTS AND LEGACY_CREATEDESKTOPSHORTCUTS" />
+		<SetProperty Action="SetPrinterFromLegacy" Id="INSTALLPRINTER" Value="[LEGACY_INSTALLPRINTER]" Before="RestoreSavedPrinterValue" Sequence="first" Condition="NOT INSTALLPRINTER AND LEGACY_INSTALLPRINTER" />
+<?endif?>
+
 		<!-- Component that persists the property values to the registry so they are available during an upgrade/modify -->
 		<DirectoryRef Id="INSTALLFOLDER_INNER">
 			<Component Id="Product.Registry.PersistedStartMenuShortcutProperties1" Guid="62F79BCF-3367-4ACF-950F-F8BCABACDDC0" Condition="STARTMENUSHORTCUTS = 1 OR STARTMENUSHORTCUTS = &quot;Y&quot; OR STARTMENUSHORTCUTS = &quot;y&quot;">
