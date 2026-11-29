@@ -32,9 +32,10 @@ import '../a11y/a11y_helpers.dart' show recordAnnouncements;
 import 'fixtures.dart' show fernAccent;
 import 'harness.dart';
 
-const _barSize = Size(760, 64);
+/// The bar's and the card's window sizes.
+const cmBarSize = Size(760, 64);
 const _barPanelSize = Size(760, 472);
-const _cardSize = Size(380, 600);
+const cmCardSize = Size(380, 600);
 
 /// Room for the bar and the card, as the window is either.
 const _windowSize = Size(760, 600);
@@ -177,6 +178,12 @@ List<CmFileLog> _jobs() => [
         ..finishedSize = 1536
         ..state = JobState.done,
     ];
+
+/// The bar of a quick support session with Mara, with the files button.
+Widget cmBarScreen() => _bar([_mara], () {}, files: true);
+
+/// The card the bar expands into.
+Widget cmCardScreen() => _card([_mara], () {});
 
 void main() {
   final viewing = 'Mara Jensen is viewing and controlling your computer';
@@ -379,7 +386,7 @@ void main() {
       (tester) async {
     useLanguage('en');
     await pumpScreen(tester, _bar([_mara], () {}, using: true),
-        size: _barSize);
+        size: cmBarSize);
     expect(find.text('Mara Jensen is using your computer', findRichText: true),
         findsOneWidget);
     useLanguage('de');
@@ -395,7 +402,7 @@ void main() {
     var expanded = 0;
     await pumpScreen(
         tester, _bar([_mara], () => expanded++, calls: calls, files: true),
-        size: _barSize);
+        size: cmBarSize);
     await tester.pump();
     expect(said.map((a) => a.message), contains(viewing));
     expect(said.firstWhere((a) => a.message == viewing).assertive, isTrue);
@@ -428,8 +435,8 @@ void main() {
   });
 
   forBothThemes('connection bar', (tester, b) async {
-    await pumpScreen(tester, _bar([_mara], () {}, files: true),
-        size: _barSize, brightness: b, accent: fernAccent);
+    await pumpScreen(tester, cmBarScreen(),
+        size: cmBarSize, brightness: b, accent: fernAccent);
     await shot(tester, 'client-cm-bar', b);
   });
 
@@ -458,8 +465,8 @@ void main() {
   });
 
   forBothThemes('connection bar expanded', (tester, b) async {
-    await pumpScreen(tester, _card([_mara], () {}),
-        size: _cardSize, brightness: b, accent: fernAccent);
+    await pumpScreen(tester, cmCardScreen(),
+        size: cmCardSize, brightness: b, accent: fernAccent);
     await shot(tester, 'client-cm-bar-expanded', b);
   });
 }

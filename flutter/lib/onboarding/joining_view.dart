@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_hbb/common/formatter/id_formatter.dart' show trimID;
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
 
 import 'onboarding_service.dart';
@@ -219,13 +220,16 @@ String _shortReason(OnboardingError kind) => switch (kind) {
 String onboardingFailedReach(String? server) =>
     tr('nd-invite-error-unreachable', [server ?? '']);
 
-/// An ID grouped in threes with spaces: 418 205 739.
+/// An ID grouped in threes: 418 205 739. The groups are joined with
+/// no-break spaces, which Unicode counts as number separators, so the ID
+/// stays one number in a right-to-left line (not 739 205 418) and doesn't
+/// break across lines.
 String formatNdId(String id) {
-  final digits = id.replaceAll(' ', '');
+  final digits = trimID(id);
   if (!RegExp(r'^\d+$').hasMatch(digits)) return id;
   final b = StringBuffer();
   for (var i = 0; i < digits.length; i++) {
-    if (i > 0 && (digits.length - i) % 3 == 0) b.write(' ');
+    if (i > 0 && (digits.length - i) % 3 == 0) b.write('\u00A0');
     b.write(digits[i]);
   }
   return b.toString();

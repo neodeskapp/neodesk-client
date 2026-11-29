@@ -12,7 +12,8 @@ import 'package:get/get.dart';
 import 'fixtures.dart';
 import 'harness.dart';
 
-const _qsSize = Size(480, 720);
+/// The quick support window's size.
+const qsSize = Size(480, 720);
 
 /// The branding the quick support window reads, without the client core.
 class _NoBranding implements BrandingModel {
@@ -106,22 +107,27 @@ const _form = [
       long: true),
 ];
 
+/// The quick support window's states by the name of their screenshot.
+final quickSupportStates = {
+  'connecting': _base.copyWith(phase: OnboardingPhase.supportConnecting),
+  'consent': _base,
+  'waiting': _base.copyWith(phase: OnboardingPhase.supportWaiting),
+  'ended': _base.copyWith(phase: OnboardingPhase.supportEnded),
+  'expired': _base.copyWith(phase: OnboardingPhase.supportExpired),
+  'ended-summary': _ended,
+  'ended-feedback': _ended.copyWith(feedback: _form),
+  'ended-feedback-sent':
+      _ended.copyWith(feedback: _form, feedbackState: FeedbackState.sent),
+};
+
+/// The quick support window in [state].
+Widget quickSupportScreen(OnboardingState state) => _qs(state);
+
 void main() {
-  final states = {
-    'connecting': _base.copyWith(phase: OnboardingPhase.supportConnecting),
-    'consent': _base,
-    'waiting': _base.copyWith(phase: OnboardingPhase.supportWaiting),
-    'ended': _base.copyWith(phase: OnboardingPhase.supportEnded),
-    'expired': _base.copyWith(phase: OnboardingPhase.supportExpired),
-    'ended-summary': _ended,
-    'ended-feedback': _ended.copyWith(feedback: _form),
-    'ended-feedback-sent':
-        _ended.copyWith(feedback: _form, feedbackState: FeedbackState.sent),
-  };
-  for (final e in states.entries) {
+  for (final e in quickSupportStates.entries) {
     forBothThemes('quick support ${e.key}', (tester, b) async {
       await pumpScreen(tester, _qs(e.value),
-          size: _qsSize, brightness: b, accent: fernAccent);
+          size: qsSize, brightness: b, accent: fernAccent);
       await shot(tester, 'client-quick-support-${e.key}', b);
     });
   }
@@ -136,7 +142,7 @@ void main() {
           tester,
           _qs(_base.copyWith(
               phase: OnboardingPhase.supportWaiting, asking: 'Mara Jensen')),
-          size: _qsSize,
+          size: qsSize,
           lang: lang);
       expect(find.text(tr('nd-qs-asking-title', ['Mara Jensen'])), findsOneWidget);
       expect(find.text(tr('nd-qs-asking-line')), findsOneWidget);
@@ -159,7 +165,7 @@ void main() {
             phase: OnboardingPhase.supportEnded,
             errorKind: OnboardingError.refused,
             reason: words)),
-        size: _qsSize,
+        size: qsSize,
         lang: 'de');
     expect(find.text(tr('nd-qs-refused-title')), findsOneWidget);
     expect(find.text(words), findsOneWidget);
@@ -187,7 +193,7 @@ void main() {
     final service = FakeOnboardingService(
         _base.copyWith(phase: OnboardingPhase.supportWaiting), true);
     await pumpScreen(tester, QuickSupportWindow(service: service),
-        size: _qsSize);
+        size: qsSize);
     await tester.pump();
     expect(calls.map((c) => c.method), isNot(contains('hide')));
 
@@ -216,7 +222,7 @@ void main() {
   testWidgets('consent lists exactly what is given; text and files only when ticked',
       (tester) async {
     final calls = <String>[];
-    await pumpScreen(tester, _qs(_base, calls: calls), size: _qsSize);
+    await pumpScreen(tester, _qs(_base, calls: calls), size: qsSize);
     expect(find.text('See your screen'), findsOneWidget);
     expect(find.text('Use your mouse and keyboard'), findsOneWidget);
     expect(find.text('Only if you tick it, Mara can also:'), findsOneWidget);
@@ -247,7 +253,7 @@ void main() {
   testWidgets('Allow and Decline reach the service; the fake follows them',
       (tester) async {
     final calls = <String>[];
-    await pumpScreen(tester, _qs(_base, calls: calls), size: _qsSize);
+    await pumpScreen(tester, _qs(_base, calls: calls), size: qsSize);
     await tester.tap(find.text('Allow'));
     await tester.tap(find.text('Decline'));
     expect(calls, ['allow', 'decline']);
@@ -260,7 +266,7 @@ void main() {
 
   testWidgets('consent names the supporter and company, and without a company only the supporter',
       (tester) async {
-    await pumpScreen(tester, _qs(_base), size: _qsSize);
+    await pumpScreen(tester, _qs(_base), size: qsSize);
     expect(
         find.text(
             'Mara Jensen from Fernhill IT wants to see your screen to help you'),
@@ -271,14 +277,14 @@ void main() {
         _qs(const OnboardingState(
             phase: OnboardingPhase.supportConsent,
             supporterName: 'Mara Jensen')),
-        size: _qsSize);
+        size: qsSize);
     expect(find.text('Mara Jensen wants to see your screen to help you'),
         findsOneWidget);
   });
 
   testWidgets('the end shows who helped, how long, and the files and messages',
       (tester) async {
-    await pumpScreen(tester, _qs(_ended), size: _qsSize);
+    await pumpScreen(tester, _qs(_ended), size: qsSize);
     expect(find.text(tr('nd-qs-ended-title')), findsOneWidget);
     expect(find.text(tr('nd-qs-summary-helper')), findsOneWidget);
     expect(find.text('Mara Jensen'), findsOneWidget);
@@ -295,7 +301,7 @@ void main() {
     await pumpScreen(
         tester,
         _qs(_ended.copyWith(files: const [], messages: const [])),
-        size: _qsSize);
+        size: qsSize);
     expect(find.text(tr('nd-qs-summary-length')), findsOneWidget);
     expect(find.text(tr('nd-qs-summary-files')), findsNothing);
     expect(find.text(tr('nd-qs-summary-messages')), findsNothing);
@@ -305,7 +311,7 @@ void main() {
       (tester) async {
     final sent = <Map<String, Object>>[];
     await pumpScreen(tester, _qs(_ended.copyWith(feedback: _form), sent: sent),
-        size: _qsSize);
+        size: qsSize);
     expect(find.text('How happy are you with the help?'), findsOneWidget);
     final send = find.text(tr('nd-qs-feedback-send'));
     expect(send, findsOneWidget);
@@ -338,7 +344,7 @@ void main() {
         tester,
         _qs(_ended.copyWith(
             feedback: _form, feedbackState: FeedbackState.sent)),
-        size: _qsSize);
+        size: qsSize);
     expect(find.text(tr('nd-qs-feedback-thanks')), findsOneWidget);
     expect(find.text('How happy are you with the help?'), findsNothing);
     expect(find.text(tr('nd-qs-feedback-send')), findsNothing);
@@ -349,7 +355,7 @@ void main() {
         tester,
         _qs(_ended.copyWith(
             feedback: _form, feedbackState: FeedbackState.failed)),
-        size: _qsSize);
+        size: qsSize);
     expect(find.text(tr('nd-qs-feedback-failed')), findsOneWidget);
     expect(find.text('How happy are you with the help?'), findsOneWidget);
   });

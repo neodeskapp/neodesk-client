@@ -126,6 +126,29 @@ Future<void> key(WidgetTester tester, LogicalKeyboardKey k, {bool shift = false}
   await tester.pump();
 }
 
+/// The chat window's size in the screenshots.
+const chatShotSize = Size(472, 600);
+
+/// Fills [chat] with a conversation about a printer, with a picture, a
+/// file, a reply, a reaction and Anna typing.
+Future<void> showConversation(WidgetTester tester, Chat chat) async {
+  chat.open(helper: 'Anna Weber', messages: [
+    msg(1, from: me, text: 'Hello, my printer stopped working this morning. It blinks orange.'),
+    msg(2, text: 'Hi, I am looking at it now. Can you send a screenshot of the error?'),
+    {...msg(3, from: me, text: ''), 'attachments': [file('error.png', 48213, picture: true)]},
+    {
+      ...msg(4, text: 'Thanks. E-42 is the paper sensor, I will restart the spooler. Steps: https://help.example.com/e42'),
+      'reply_to': {'id': '3', 'from_name': 'reception-01', 'preview': '', 'deleted': false},
+      'reactions': {'👍': [me]},
+    },
+    {...msg(5, text: 'The driver, in case you need it again:'), 'attachments': [file('printer-driver.zip', 3355443)]},
+    msg(6, from: me, text: 'Works again, thank you!'),
+  ], reads: [readOf(anna, 6)]);
+  chat.serve({'type': 'typing', 'conversation_id': device, 'from': anna});
+  await tester.pump();
+  await tester.pump();
+}
+
 void main() {
   testWidgets('says who helps, or that nobody took it yet, or that it was closed', (tester) async {
     await withChat(tester, (chat) async {
@@ -727,22 +750,8 @@ void main() {
   });
 
   forBothThemes('a conversation as the person sees it', (tester, b) async {
-    await withChat(tester, size: const Size(472, 600), brightness: b, (chat) async {
-      chat.open(helper: 'Anna Weber', messages: [
-        msg(1, from: me, text: 'Hello, my printer stopped working this morning. It blinks orange.'),
-        msg(2, text: 'Hi, I am looking at it now. Can you send a screenshot of the error?'),
-        {...msg(3, from: me, text: ''), 'attachments': [file('error.png', 48213, picture: true)]},
-        {
-          ...msg(4, text: 'Thanks. E-42 is the paper sensor, I will restart the spooler. Steps: https://help.example.com/e42'),
-          'reply_to': {'id': '3', 'from_name': 'reception-01', 'preview': '', 'deleted': false},
-          'reactions': {'👍': [me]},
-        },
-        {...msg(5, text: 'The driver, in case you need it again:'), 'attachments': [file('printer-driver.zip', 3355443)]},
-        msg(6, from: me, text: 'Works again, thank you!'),
-      ], reads: [readOf(anna, 6)]);
-      chat.serve({'type': 'typing', 'conversation_id': device, 'from': anna});
-      await tester.pump();
-      await tester.pump();
+    await withChat(tester, size: chatShotSize, brightness: b, (chat) async {
+      await showConversation(tester, chat);
       expect(tester.takeException(), isNull);
       expect(find.text('Anna Weber is typing'), findsOneWidget);
       expect(find.text('Seen'), findsOneWidget);

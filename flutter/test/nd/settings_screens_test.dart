@@ -21,7 +21,7 @@ Widget _row(SettingsIndexEntry e, {bool locked = false}) {
       final current = int.tryParse(e.value) ?? 0;
       control = NdSegmented<int>(
         segments: [
-          for (var i = 0; i < e.options.length; i++) NdSegment(i, e.options[i])
+          for (var i = 0; i < e.options.length; i++) NdSegment(i, translate(e.options[i]))
         ],
         value: e.options.length > 2 && e.label == 'One-time password length'
             ? 1
@@ -35,14 +35,14 @@ Widget _row(SettingsIndexEntry e, {bool locked = false}) {
     case 'select':
       control = NdSelect<String>(
         width: 220,
-        options: [NdOption(e.value, e.value)],
+        options: [NdOption(e.value, translate(e.value))],
         value: e.value,
         onChanged: locked ? null : (_) {},
       );
       break;
     default:
       control = NdButton(
-          label: e.value, size: NdButtonSize.sm, onPressed: locked ? null : () {});
+          label: translate(e.value), size: NdButtonSize.sm, onPressed: locked ? null : () {});
   }
   return SettingsRow(
     label: translate(e.label),
@@ -77,9 +77,9 @@ List<Widget> _sections(String group, {bool locked = false}) {
   return out;
 }
 
-const _groups = ['general', 'security', 'server', 'advanced', 'about'];
+const settingsGroups = ['general', 'security', 'server', 'advanced', 'about'];
 
-Widget _settings(String group, {bool locked = false}) {
+Widget settingsScreen(String group, {bool locked = false}) {
   Widget content;
   if (group == 'about') {
     content = AboutView(
@@ -123,7 +123,7 @@ Widget _settings(String group, {bool locked = false}) {
     Row(children: [
       SettingsNav<String>(
         items: [
-          for (final g in _groups)
+          for (final g in settingsGroups)
             SettingsNavItem(g, tr('nd-set-$g'), dividerBefore: g == 'about'),
         ],
         value: group,
@@ -136,16 +136,116 @@ Widget _settings(String group, {bool locked = false}) {
   );
 }
 
+/// The install window's size.
+const installSize = Size(680, 560);
+
+/// The install window in [state] (default, options, installing, copying
+/// or failed) with [path] in its folder field.
+Widget installScreen(String state, TextEditingController path) =>
+    NdWindowFrame(
+      titleBar: NdTitleBar(
+        brand: NdTitleBrand(title: tr('nd-install-title')),
+        controls: NdWindowControls(onClose: () {}),
+      ),
+      child: InstallView(
+        lead: tr('nd-install-lead-join', [fernCompany, fernServer]),
+        installingLead: tr('nd-install-installing-join', [fernCompany]),
+        pathController: path,
+        startMenu: true,
+        desktopIcon: true,
+        printer: true,
+        onStartMenu: (_) {},
+        onDesktopIcon: (_) {},
+        onPrinter: (_) {},
+        onInstall: () {},
+        onChangePath: () {},
+        onLicence: () {},
+        onRunWithout: () {},
+        optionsOpen: state == 'options',
+        onToggleOptions: () {},
+        installing: state == 'installing' || state == 'copying',
+        step: state == 'copying' ? InstallStep.copying : InstallStep.permission,
+        copyPercent: state == 'copying' ? 45 : null,
+        error: state == 'failed' ? tr('nd-install-cancelled') : null,
+      ),
+    );
+
+/// A session window with the toolbar's buttons, labelled as
+/// remote_toolbar.dart labels them.
+Widget remoteToolbarScreen() =>
+    Builder(
+      builder: (context) => NdWindowFrame(
+        titleBar: NdTitleBar(
+          brand: const NdLogoMark(size: 18),
+          tabs: [
+            NdWindowTab(
+                label: 'Reception PC',
+                leading: const NdOsMark(os: NdOs.windows),
+                selected: true,
+                onClose: () {}),
+          ],
+          controls: NdWindowControls(
+              onMinimize: () {}, onMaximize: () {}, onClose: () {}),
+        ),
+        child: Container(
+          color: context.nd.canvas,
+          alignment: Alignment.topCenter,
+          padding: const EdgeInsets.only(top: 8),
+          child: Container(
+            padding: const EdgeInsets.all(2),
+            decoration: BoxDecoration(
+              color: context.nd.bgFloat,
+              borderRadius: NdSize.r,
+              border: Border.all(color: context.nd.rule),
+              boxShadow: context.nd.shadowFloat,
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              NdToolbarButton(
+                  icon: NdIcons.keyboard,
+                  label: tr('nd-tb-keyboard'),
+                  onPressed: () {}),
+              NdToolbarButton(
+                  icon: NdIcons.files,
+                  label: tr('nd-tb-files'),
+                  onPressed: () {}),
+              NdToolbarButton(
+                  icon: NdIcons.chat,
+                  label: translate('Chat'),
+                  onPressed: () {}),
+              NdToolbarButton(
+                  icon: NdIcons.fullscreen,
+                  label: tr('nd-tb-full-screen'),
+                  onPressed: () {}),
+              NdToolbarButton(
+                  icon: NdIcons.moreHoriz,
+                  label: tr('nd-tb-more'),
+                  onPressed: () {}),
+              Container(
+                  width: 1,
+                  height: 24,
+                  margin: const EdgeInsets.symmetric(horizontal: 6),
+                  color: context.nd.rule),
+              NdToolbarButton(
+                  icon: NdIcons.callEnd,
+                  label: tr('nd-tb-end'),
+                  danger: true,
+                  onPressed: () {}),
+            ]),
+          ),
+        ),
+      ),
+    );
+
 void main() {
-  for (final g in _groups) {
+  for (final g in settingsGroups) {
     forBothThemes('settings $g', (tester, b) async {
-      await pumpScreen(tester, _settings(g), size: mainSize, brightness: b);
+      await pumpScreen(tester, settingsScreen(g), size: mainSize, brightness: b);
       await shot(tester, g == 'about' ? 'client-about' : 'client-settings-$g', b);
     });
   }
 
   forBothThemes('settings security locked', (tester, b) async {
-    await pumpScreen(tester, _settings('security', locked: true),
+    await pumpScreen(tester, settingsScreen('security', locked: true),
         size: mainSize, brightness: b);
     await shot(tester, 'client-settings-security-locked', b);
   });
@@ -182,40 +282,8 @@ void main() {
     forBothThemes('install $state', (tester, b) async {
       final path = TextEditingController(text: r'C:\Program Files\NeoDesk');
       addTearDown(path.dispose);
-      await pumpScreen(
-        tester,
-        NdWindowFrame(
-          titleBar: NdTitleBar(
-            brand: NdTitleBrand(title: tr('nd-install-title')),
-            controls: NdWindowControls(onClose: () {}),
-          ),
-          child: InstallView(
-            lead: tr('nd-install-lead-join', [fernCompany, fernServer]),
-            installingLead: tr('nd-install-installing-join', [fernCompany]),
-            pathController: path,
-            startMenu: true,
-            desktopIcon: true,
-            printer: true,
-            onStartMenu: (_) {},
-            onDesktopIcon: (_) {},
-            onPrinter: (_) {},
-            onInstall: () {},
-            onChangePath: () {},
-            onLicence: () {},
-            onRunWithout: () {},
-            optionsOpen: state == 'options',
-            onToggleOptions: () {},
-            installing: state == 'installing' || state == 'copying',
-            step: state == 'copying'
-                ? InstallStep.copying
-                : InstallStep.permission,
-            copyPercent: state == 'copying' ? 45 : null,
-            error: state == 'failed' ? tr('nd-install-cancelled') : null,
-          ),
-        ),
-        size: const Size(680, 560),
-        brightness: b,
-      );
+      await pumpScreen(tester, installScreen(state, path),
+          size: installSize, brightness: b);
       switch (state) {
         case 'installing':
           expect(find.text('Asking Windows for permission'), findsOneWidget);
@@ -237,71 +305,8 @@ void main() {
   }
 
   forBothThemes('remote toolbar', (tester, b) async {
-    await pumpScreen(
-      tester,
-      Builder(
-        builder: (context) => NdWindowFrame(
-          titleBar: NdTitleBar(
-            brand: const NdLogoMark(size: 18),
-            tabs: [
-              NdWindowTab(
-                  label: 'Reception PC',
-                  leading: const NdOsMark(os: NdOs.windows),
-                  selected: true,
-                  onClose: () {}),
-            ],
-            controls: NdWindowControls(
-                onMinimize: () {}, onMaximize: () {}, onClose: () {}),
-          ),
-          child: Container(
-            color: context.nd.canvas,
-            alignment: Alignment.topCenter,
-            padding: const EdgeInsets.only(top: 8),
-            child: Container(
-              padding: const EdgeInsets.all(2),
-              decoration: BoxDecoration(
-                color: context.nd.bgFloat,
-                borderRadius: NdSize.r,
-                border: Border.all(color: context.nd.rule),
-                boxShadow: context.nd.shadowFloat,
-              ),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                NdToolbarButton(
-                    icon: NdIcons.keyboard,
-                    label: tr('nd-tb-keyboard'),
-                    onPressed: () {}),
-                NdToolbarButton(
-                    icon: NdIcons.files,
-                    label: tr('nd-tb-files'),
-                    onPressed: () {}),
-                NdToolbarButton(
-                    icon: NdIcons.chat, label: 'Chat', onPressed: () {}),
-                NdToolbarButton(
-                    icon: NdIcons.fullscreen,
-                    label: tr('nd-tb-full-screen'),
-                    onPressed: () {}),
-                NdToolbarButton(
-                    icon: NdIcons.moreHoriz,
-                    label: tr('nd-tb-more'),
-                    onPressed: () {}),
-                Container(
-                    width: 1,
-                    height: 24,
-                    margin: const EdgeInsets.symmetric(horizontal: 6),
-                    color: context.nd.rule),
-                NdToolbarButton(
-                    icon: NdIcons.callEnd,
-                    label: tr('nd-tb-end'),
-                    danger: true,
-                    onPressed: () {}),
-              ]),
-            ),
-          ),
-        ),
-      ),
-      size: mainSize,
-      brightness: b,
-    );
+    await pumpScreen(tester, remoteToolbarScreen(),
+        size: mainSize, brightness: b);
     await shot(tester, 'client-remote-default', b);
   });
 }

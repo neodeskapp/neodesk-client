@@ -9,6 +9,28 @@ import 'package:flutter_test/flutter_test.dart';
 import 'fixtures.dart';
 import 'harness.dart';
 
+/// The first start: the field for the invite link or code.
+Widget firstStartScreen(OnboardingService service) => mainWindow(
+    FirstStartView(service: service, onSetUpByHand: () {}, initialText: ''));
+
+const _progress = OnboardingState(
+    phase: OnboardingPhase.joining,
+    joinStep: 1,
+    server: fernServer,
+    company: fernCompany);
+
+/// The end of a join: the computer's name, folder and ID at Fernhill IT.
+Widget joiningDoneScreen() => mainWindow(JoiningView(
+    state: _progress.copyWith(
+        phase: OnboardingPhase.joined,
+        deviceName: 'Reception PC',
+        folder: 'Front desk',
+        deviceId: '418205739'),
+    logo: fernLogo(),
+    onDone: () {},
+    onTryAnother: () {},
+    onSetUpByHand: () {}));
+
 void main() {
   testWidgets('Set up by hand leads from the setup screen to the server settings',
       (tester) async {
@@ -39,12 +61,8 @@ void main() {
 
   forBothThemes('first start', (tester, b) async {
     final svc = FakeOnboardingService();
-    await pumpScreen(
-        tester,
-        mainWindow(FirstStartView(
-            service: svc, onSetUpByHand: () {}, initialText: '')),
-        size: mainSize,
-        brightness: b);
+    await pumpScreen(tester, firstStartScreen(svc),
+        size: mainSize, brightness: b);
     expect(find.text('Set up NeoDesk'), findsOneWidget);
     await shot(tester, 'client-first-start-default', b);
   });
@@ -84,17 +102,11 @@ void main() {
     await shot(tester, 'client-setup-by-hand', b);
   });
 
-  const progress = OnboardingState(
-      phase: OnboardingPhase.joining,
-      joinStep: 1,
-      server: fernServer,
-      company: fernCompany);
-
   forBothThemes('joining progress', (tester, b) async {
     await pumpScreen(
         tester,
         mainWindow(JoiningView(
-            state: progress,
+            state: _progress,
             logo: fernLogo(),
             onDone: () {},
             onTryAnother: () {},
@@ -106,22 +118,9 @@ void main() {
   });
 
   forBothThemes('joining done', (tester, b) async {
-    await pumpScreen(
-        tester,
-        mainWindow(JoiningView(
-            state: progress.copyWith(
-                phase: OnboardingPhase.joined,
-                deviceName: 'Reception PC',
-                folder: 'Front desk',
-                deviceId: '418205739'),
-            logo: fernLogo(),
-            onDone: () {},
-            onTryAnother: () {},
-            onSetUpByHand: () {})),
-        size: mainSize,
-        brightness: b,
-        accent: fernAccent);
-    expect(find.text('418 205 739'), findsOneWidget);
+    await pumpScreen(tester, joiningDoneScreen(),
+        size: mainSize, brightness: b, accent: fernAccent);
+    expect(find.text('418\u00A0205\u00A0739'), findsOneWidget);
     await shot(tester, 'client-joining-done', b);
   });
 

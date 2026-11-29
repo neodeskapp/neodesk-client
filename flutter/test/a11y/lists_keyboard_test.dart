@@ -115,7 +115,7 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.tab);
     await tester.pump();
     expect(focusedName(),
-        'Accounting laptop, 702 118 446, Windows 11, Online, Today, 09:41');
+        'Accounting laptop, 702\u00A0118\u00A0446, Windows 11, Online, Today, 09:41');
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     expect(connects, 1);
     await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);

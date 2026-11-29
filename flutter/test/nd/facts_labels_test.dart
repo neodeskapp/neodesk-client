@@ -22,7 +22,7 @@ Widget _about() => AboutView(
     );
 
 void main() {
-  for (final lang in ['en', 'de']) {
+  for (final lang in checkedLanguages) {
     testWidgets('About keeps every label on one line ($lang)', (tester) async {
       await pumpScreen(tester, _about(),
           size: const Size(900, 700), lang: lang);
@@ -36,7 +36,10 @@ void main() {
         'nd-about-based-on',
         'nd-about-help',
       ]) {
-        expect(tester.getSize(find.text(tr(key))).height, line,
+        // Within a line's height: Arabic and Hebrew come from a fallback
+        // font whose lines differ by a pixel or so.
+        expect(tester.getSize(find.text(tr(key))).height,
+            lessThan(line * 1.5),
             reason: '${tr(key)} breaks');
       }
     });
