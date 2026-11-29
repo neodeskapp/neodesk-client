@@ -704,14 +704,17 @@ class CmBarText {
 /// window names them (cmCaller) and counted once however many connections
 /// they have: "<name> is viewing and controlling your computer", "<name>
 /// is using your computer" while their input arrives, or how many people
-/// are connected.
-CmBarText cmBarText(List<String> names, {required bool using}) {
+/// are connected. A session that is recorded says so after it.
+CmBarText cmBarText(List<String> names,
+    {required bool using, bool recorded = false}) {
+  final note = recorded ? '. ${tr('nd-recording-recorded')}' : '';
   if (names.length > 1) {
-    return CmBarText(tr('nd-cm-bar-count', [names.length]));
+    return CmBarText(tr('nd-cm-bar-count', [names.length]) + note);
   }
   final name = names.isEmpty ? '' : names.first;
   return CmBarText(
-      using ? tr('nd-qs-bar-using', [name]) : tr('nd-qs-bar-viewing', [name]),
+      (using ? tr('nd-qs-bar-using', [name]) : tr('nd-qs-bar-viewing', [name])) +
+          note,
       name: name);
 }
 

@@ -406,6 +406,10 @@ pub struct Connection {
     // handle input messages
     video_ack_required: bool,
     server_audit_conn: String,
+    /// The caller said it records this session (Misc client_record_status)
+    nd_client_records: bool,
+    /// What the connection window was last told about recording
+    nd_recorded: bool,
     server_audit_file: String,
     server_billing_activity: String,
     // Set once authorized when an api server is configured; see `note_remote_activity`.
@@ -644,6 +648,8 @@ impl Connection {
             tx_input,
             video_ack_required: false,
             server_audit_conn: "".to_owned(),
+            nd_client_records: false,
+            nd_recorded: false,
             server_audit_file: "".to_owned(),
             server_billing_activity: "".to_owned(),
             idle_tracker: None,
@@ -1232,10 +1238,16 @@ impl Connection {
                             conn.send(msg_out).await;
                             conn.chat_unanswered = false;
                         }
+                        ipc::Data::RecordingStopped(reason) => {
+                            conn.send_close_reason_no_retry(&reason).await;
+                            conn.on_close("recording stopped", true).await;
+                            break;
+                        }
                         _ => {}
                     }
                 }
                 _ = second_timer.tick() => {
+                    conn.nd_sync_recorded();
                     #[cfg(windows)]
                     conn.portable_check();
                     #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
@@ -2029,6 +2041,16 @@ impl Connection {
         if !self.connect_port_forward_if_needed().await {
             return false;
         }
+        // The server's recording rule says every session is recorded: one that
+        // can't be recorded now doesn't start (hbbs_http::recording_rule)
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        if self.file_transfer.is_none() && self.port_forward_socket.is_none() && !self.terminal {
+            if let Some(refusal) = crate::hbbs_http::recording_rule::check_session().await {
+                log::info!("session refused: {refusal}");
+                self.send_login_error(&refusal).await;
+                return false;
+            }
+        }
         self.authorized = true;
         self.unauthorized_id = None;
         if !self.server_billing_activity.is_empty() && self.port_forward_socket.is_none() {
@@ -2669,6 +2691,23 @@ impl Connection {
     #[inline]
     fn send_to_cm(&mut self, data: ipc::Data) {
         self.tx_to_cm.send(data).ok();
+    }
+
+    /// Tells the connection window whether this session is recorded: the
+    /// caller records it, or this computer does for the server's rule.
+    fn nd_sync_recorded(&mut self) {
+        if !self.authorized || !self.is_remote() {
+            return;
+        }
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        let rule = crate::hbbs_http::recording_rule::records_incoming();
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        let rule = false;
+        let recorded = self.nd_client_records || rule;
+        if recorded != self.nd_recorded {
+            self.nd_recorded = recorded;
+            self.send_to_cm(ipc::Data::Recorded(recorded));
+        }
     }
 
     #[inline]
@@ -4408,10 +4447,15 @@ impl Connection {
                         .lock()
                         .unwrap()
                         .user_auto_adjust_fps(self.inner.id(), fps),
-                    Some(misc::Union::ClientRecordStatus(status)) => video_service::VIDEO_QOS
-                        .lock()
-                        .unwrap()
-                        .user_record(self.inner.id(), status),
+                    Some(misc::Union::ClientRecordStatus(status)) => {
+                        video_service::VIDEO_QOS
+                            .lock()
+                            .unwrap()
+                            .user_record(self.inner.id(), status);
+                        // The person here sees that the caller records the session
+                        self.nd_client_records = status;
+                        self.nd_sync_recorded();
+                    }
                     #[cfg(windows)]
                     Some(misc::Union::SelectedSid(sid)) => {
                         if let Some(current_process_sid) =
@@ -7052,6 +7096,19 @@ fn start_wakelock_thread() -> std::sync::mpsc::Sender<(usize, usize)> {
         }
     });
     tx
+}
+
+/// The recording of incoming sessions broke off while the rule says every
+/// session is recorded: each remote session ends with the reason.
+pub fn recording_stopped(reason: &str) {
+    for c in crate::server::AUTHED_CONNS
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|c| matches!(c.conn_type, AuthConnType::Remote | AuthConnType::ViewCamera))
+    {
+        c.sender.send(Data::RecordingStopped(reason.to_owned())).ok();
+    }
 }
 
 #[cfg(all(target_os = "windows", feature = "flutter"))]

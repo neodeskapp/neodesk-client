@@ -1562,5 +1562,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-scam-text", "Nikt z banku, Microsoftu ani policji nie prosi o zdalny dostęp. Jeśli ktoś do Ciebie zadzwonił i poprosił o zainstalowanie tej aplikacji lub pozwolenie na połączenie, rozłącz się. Kto się połączy, widzi Twój ekran i steruje Twoim urządzeniem."),
         ("nd-scam-allow", "Rozumiem, zezwól"),
         ("nd-scam-understood", "Rozumiem"),
+        ("nd-recording-recorded", "Ta sesja jest nagrywana."),
     ].iter().cloned().collect();
 }
