@@ -1,6 +1,6 @@
 # NeoDesk `custom.txt` signing
 
-Used by the official desktop client and the web panel **Support Generator**.
+Used by NeoDesk Desktop and the console's Companion generator.
 
 ## Files
 
@@ -18,7 +18,7 @@ python scripts/generate_custom_client_signing_key.py
 
 Requires `pynacl`. After generation, rebuild the client so `include_str!` picks up the new `.pub`.
 
-**Production:** do not ship the example seed. Generate a fresh pair, embed the new `.pub` in Client releases, and store the `.seed` only on the NeoDesk console Generator module (`data/modules/neodesk-support-generator/`).
+**Production:** do not ship the example seed. Generate a fresh pair, embed the new `.pub` in NeoDesk Desktop releases, and store the `.seed` only on the NeoDesk console Generator module (`data/modules/neodesk-companion-generator/`, `neodesk-support-generator/` before NeoDesk 3.7).
 
 ## `custom.txt` formats
 
@@ -43,27 +43,27 @@ Server options belong under `default-settings` (user can change) or `override-se
 
 Top-level string keys (e.g. `"conn-type": "incoming"`, `"disable-settings": "Y"`) go into `HARD_SETTINGS`.
 
-### Support Agent (incoming-only)
+### NeoDesk Companion (incoming-only)
 
-- Example: [`examples/neodesk-support-agent.example.json`](../../examples/neodesk-support-agent.example.json)
+- Example: [`examples/neodesk-companion.example.json`](../../examples/neodesk-companion.example.json)
 
 ```bash
-cp examples/neodesk-support-agent.example.json /path/to/Release/custom.txt
-python scripts/sign_custom_client_config.py examples/neodesk-support-agent.example.json > custom.txt
+cp examples/neodesk-companion.example.json /path/to/Release/custom.txt
+python scripts/sign_custom_client_config.py examples/neodesk-companion.example.json > custom.txt
 ```
 
 Runtime branding: `GET /api/branding` (both SKUs). Enrollment: `POST /api/devices/register` (`device_type=neodesk-desktop` + `product_sku` / `conn_mode`).
 
 ### Generator templates (CI)
 
-[`.github/workflows/neodesk-desktop-release.yml`](../../.github/workflows/neodesk-desktop-release.yml) publishes clean desktops + `generator-templates-<version>.tar.gz`.
+[`.github/workflows/neodesk-desktop-release.yml`](../../.github/workflows/neodesk-desktop-release.yml) publishes clean NeoDesk Desktop packages + `generator-templates-<version>.tar.gz`.
 
 ```bash
 python scripts/pack_generator_templates.py --dist-root ./dist --out ./generator-templates --version 1.5.0 --archive
 ```
 
-The NeoDesk console installs the archive from a Client release or accepts a
+The NeoDesk console installs the archive from a NeoDesk Desktop release or accepts a
 local upload. It verifies the archive checksum, manifest schema, platform
 completeness, binary paths and injection markers before replacing an existing
 module. Production builds require `NEODESK_CUSTOM_CLIENT_SIGNING_SEED` or
-`data/custom-client-signing.seed`; the seed is never part of the Client release.
+`data/custom-client-signing.seed`; the seed is never part of a release.

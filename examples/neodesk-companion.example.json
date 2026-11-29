@@ -1,5 +1,5 @@
 {
-  "app-name": "NeoDesk Support Agent",
+  "app-name": "NeoDesk Companion",
   "conn-type": "incoming",
   "disable-settings": "Y",
   "override-settings": {

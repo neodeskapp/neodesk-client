@@ -1,6 +1,6 @@
 # Package repository (pkg.neode.sk)
 
-The apt, dnf and zypper repository of the NeoDesk client. The workflow
+The apt, dnf and zypper repository of NeoDesk Desktop. The workflow
 `.github/workflows/neodesk-packages.yml` runs `build_repo.py` after every
 desktop-v* release and sends the result to the web server, where
 `server/neodesk-pkg-receive` checks it and puts it live.

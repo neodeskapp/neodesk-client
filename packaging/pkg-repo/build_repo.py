@@ -349,7 +349,7 @@ def build_deb(args, picked, out):
                       "-o", f"APT::FTPArchive::Release::Codename={s}",
                       "-o", f"APT::FTPArchive::Release::Architectures={' '.join(DEB_ARCHES)}",
                       "-o", "APT::FTPArchive::Release::Components=main",
-                      "-o", f"APT::FTPArchive::Release::Description=NeoDesk client, {label}",
+                      "-o", f"APT::FTPArchive::Release::Description=NeoDesk Desktop, {label}",
                       "release", dist)
         with open(os.path.join(dist, "Release"), "w", encoding="utf-8") as f:
             f.write(release)
@@ -387,7 +387,7 @@ def build_rpm(args, picked, out, work, live, key_asc):
         log(f"{tree}: repositories for {product} written")
 
 
-README = """NeoDesk client packages, signed with the key at
+README = """NeoDesk Desktop packages, signed with the key at
 https://pkg.neode.sk/neodesk.asc (also as binary keyring: neodesk.gpg).
 Fingerprint: {fpr}
 
