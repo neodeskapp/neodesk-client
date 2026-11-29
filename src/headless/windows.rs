@@ -103,6 +103,14 @@ extern "system" {
     fn LsaNtStatusToWinError(status: NtStatus) -> u32;
     fn AllocateLocallyUniqueId(luid: *mut Luid) -> i32;
     fn GetTokenInformation(token: Handle, class: u32, info: *mut c_void, len: u32, ret: *mut u32) -> i32;
+    fn DuplicateTokenEx(
+        token: Handle,
+        access: u32,
+        attributes: *const c_void,
+        level: u32,
+        kind: u32,
+        new_token: *mut Handle,
+    ) -> i32;
     #[allow(clippy::too_many_arguments)]
     fn LookupAccountSidW(
         system: *const u16,
@@ -115,8 +123,19 @@ extern "system" {
     ) -> i32;
 }
 
+#[link(name = "kernel32")]
+extern "system" {
+    fn CloseHandle(handle: Handle) -> i32;
+}
+
 /// TOKEN_INFORMATION_CLASS TokenUser
 const TOKEN_USER_CLASS: u32 = 1;
+/// MAXIMUM_ALLOWED
+const MAXIMUM_ALLOWED: u32 = 0x0200_0000;
+/// SECURITY_IMPERSONATION_LEVEL SecurityImpersonation
+const SECURITY_IMPERSONATION: u32 = 2;
+/// TOKEN_TYPE TokenPrimary
+const TOKEN_PRIMARY: u32 = 1;
 
 /// The account of a token as `DOMAIN\name`.
 pub fn token_user_name(token: Handle) -> Result<String, String> {
@@ -353,9 +372,24 @@ pub fn terminal_token(user: &str) -> Result<Option<Handle>, String> {
         return Ok(None);
     }
     let token = s4u_token(user)?;
-    let primary = crate::platform::ensure_primary_token(token as _).map_err(|e| e.to_string())?;
-    load_profile(primary as Handle, user);
-    Ok(Some(primary as Handle))
+    let primary = primary_token(token);
+    unsafe { CloseHandle(token) };
+    let primary = primary?;
+    load_profile(primary, user);
+    Ok(Some(primary))
+}
+
+/// A primary token of `token`, which a network logon hands out as an
+/// impersonation token: CreateProcessAsUser takes primary tokens only.
+fn primary_token(token: Handle) -> Result<Handle, String> {
+    let mut primary: Handle = 0;
+    let ok = unsafe {
+        DuplicateTokenEx(token, MAXIMUM_ALLOWED, ptr::null(), SECURITY_IMPERSONATION, TOKEN_PRIMARY, &mut primary)
+    };
+    if ok == 0 {
+        return Err(format!("no primary token: {}", std::io::Error::last_os_error()));
+    }
+    Ok(primary)
 }
 
 /// The install-time file `neodesk --enroll` writes on Windows: under
@@ -484,10 +518,5 @@ mod tests {
         let name = token_user_name(token).expect("token user");
         unsafe { CloseHandle(token) };
         assert!(name.eq_ignore_ascii_case(&user) || name.to_lowercase().ends_with(&format!("\\{}", user.to_lowercase())), "{name}");
-    }
-
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn CloseHandle(handle: Handle) -> i32;
     }
 }
