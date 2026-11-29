@@ -37,6 +37,9 @@ pub mod audio_service;
 pub mod terminal_helper;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod terminal_service;
+// NeoDesk Headless: file sessions as the shell account (A283)
+#[cfg(target_os = "linux")]
+pub mod file_helper;
 cfg_if::cfg_if! {
 if #[cfg(not(target_os = "ios"))] {
 mod clipboard_service;

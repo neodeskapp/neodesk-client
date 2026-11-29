@@ -58,7 +58,9 @@ const OPTION_ENROLLMENT_LAST_ATTEMPT: &str = "neodesk-enrollment-last-attempt";
 /// Applied SKU from bake-in (`conn-type: incoming` → Support Agent).
 #[inline]
 pub fn product_sku() -> &'static str {
-    if config::is_permanent_incoming_only() {
+    if crate::headless::ENABLED {
+        crate::headless::PRODUCT_SKU
+    } else if config::is_permanent_incoming_only() {
         PRODUCT_SKU_SUPPORT
     } else {
         PRODUCT_SKU_DESKTOP
@@ -146,6 +148,12 @@ pub fn device_identity_fields() -> Value {
     }
     if !branding_source.is_empty() {
         out["branding_source"] = Value::String(branding_source);
+    }
+    // NeoDesk Headless names its shell account (A283)
+    if let Some(Value::Object(shell)) = crate::headless::heartbeat_fields() {
+        for (key, value) in shell {
+            out[key] = value;
+        }
     }
     out
 }
@@ -649,7 +657,7 @@ pub async fn sync_device_policy() {
     let token = (!base.is_empty() && !device_id.is_empty())
         .then(|| stored.usable_for(&device_id, &base))
         .flatten();
-    if !policy_reader(companion, &base, token.is_some()) {
+    if !policy_reader(companion || crate::headless::ENABLED, &base, token.is_some()) {
         if !companion {
             crate::onboard::companion::forget_full_client_policy();
         }
@@ -683,6 +691,10 @@ pub async fn sync_device_policy() {
         return;
     }
     match resp.json::<Value>().await {
+        Ok(answer) if crate::headless::ENABLED => {
+            crate::headless::apply_policy(&answer);
+            crate::onboard::companion::apply_full_client_policy(&answer);
+        }
         Ok(answer) if companion => crate::onboard::companion::apply_policy(&answer),
         Ok(answer) => crate::onboard::companion::apply_full_client_policy(&answer),
         Err(err) => log::debug!("Companion policy unreadable: {err}"),

@@ -46,6 +46,9 @@ unix-file-copy-paste = [
     "clipboard/unix-file-copy-paste",
 ]
 screencapturekit = ["cpal/screencapturekit"]
+# NeoDesk Headless: the service-only build for servers without a desktop,
+# without the Flutter window (src/headless.rs)
+headless = []
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -199,7 +202,7 @@ x11-clipboard = {git="https://github.com/clslaid/x11-clipboard", branch = "feat/
 x11rb =  {version = "0.12", features = ["all-extensions"], optional = true}
 percent-encoding = {version = "2.3", optional = true}
 once_cell = {version = "1.18", optional = true}
-nix = { version = "0.29", features = ["term", "process"]}
+nix = { version = "0.29", features = ["term", "process", "user"]}
 gtk = "0.18"
 termios = "0.3"
 terminfo = "0.8"

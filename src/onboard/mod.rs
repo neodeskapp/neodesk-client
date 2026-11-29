@@ -57,6 +57,11 @@ pub use http::OnboardError;
 pub use join::{DeviceIdentity, Joined, ServerSettings};
 pub use link::{Console, Invite, Kind};
 
+/// An HTTP client for the console, for the other modules of the crate.
+pub(crate) async fn http_for(console: Console) -> Option<http::Http> {
+    http::Http::new(console).await.ok()
+}
+
 /// Inherited by the processes a quick support process starts (connection
 /// manager and the like), so they run in the same mode.
 const QUICK_SUPPORT_ENV: &str = "NEODESK_QUICK_SUPPORT";
@@ -1671,7 +1676,20 @@ pub fn core_main_hook(args: &[String]) -> Option<Option<CoreMainAction>> {
             Some(open_in_companion(text))
         }
         Some(Kind::Support) => Some(start_quick_support_process(invite)),
-        _ if args[0] == "--join" => Some(cli_join(invite)),
+        _ if args[0] == "--join" => {
+            // NeoDesk Headless: who the shell runs as (A283)
+            if crate::headless::ENABLED {
+                let sudo = std::env::var("SUDO_USER").ok();
+                match crate::headless::join_shell(args, sudo.as_deref()) {
+                    Ok(shell) => crate::headless::store_join_shell(&shell),
+                    Err(err) => {
+                        say_to(&err, true);
+                        std::process::exit(1);
+                    }
+                }
+            }
+            Some(cli_join(invite))
+        }
         _ => None,
     }
 }

@@ -1179,6 +1179,23 @@ impl TerminalServiceProxy {
         #[allow(unused_mut)]
         let mut cmd = CommandBuilder::new(&shell);
 
+        // NeoDesk Headless (A283): the shell runs as the account the server
+        // vouched for, or the console's or the join's; root only when the
+        // device was joined to take root
+        #[cfg(target_os = "linux")]
+        if crate::headless::ENABLED {
+            let user = crate::headless::run_as_for(&self.service_id).map_err(|e| anyhow!(e))?;
+            let has_runuser = ["/usr/sbin/runuser", "/sbin/runuser", "/usr/bin/runuser"]
+                .iter()
+                .any(|p| std::path::Path::new(p).exists());
+            let (program, args) =
+                crate::headless::login_command(&user, &crate::username(), &shell, has_runuser);
+            log::info!("NeoDesk Headless: terminal as {user} ({program})");
+            cmd = CommandBuilder::new(&program);
+            cmd.args(&args);
+            cmd.env("TERM", "xterm-256color");
+        }
+
         #[cfg(target_os = "windows")]
         configure_utf8_shell_command(&shell, &mut cmd);
 

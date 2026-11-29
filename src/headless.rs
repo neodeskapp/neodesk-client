@@ -1,0 +1,465 @@
+//! NeoDesk Headless: the service-only build for servers without a desktop
+//! (A281 to A285; server side in neodesk-server, PROTOCOL.md "Shell and
+//! file callers").
+//!
+//! Built with `--features headless`, without the Flutter window. It joins
+//! from the command line (`neodesk --join <link>` with `--shell-user` and
+//! `--allow-root-shell`), runs as a service and keeps its `--server`
+//! running whether or not anyone is signed in at the computer. It takes
+//! terminal and file sessions only; a screen session finds no display.
+//!
+//! - Identity: its signed heartbeat names the product `neodesk-headless`,
+//!   the account its shell runs as and whether it takes root from the
+//!   console ([`heartbeat_fields`]).
+//! - Way in: a relayed terminal or file login without a password asks
+//!   `POST /api/nd/shell/caller` with the device token ([`ask`]). Vouched,
+//!   it gets in without anyone clicking Allow and the terminal runs as the
+//!   answer's `run_as`. Not vouched, it is refused with the server's reason.
+//!   The organization's `shell_login: device_password`, or a server that
+//!   doesn't know the route (404), leaves the device password as the only
+//!   way in.
+//! - Run as: the console's account (the `shell` block of the device
+//!   policy), else the one it was joined with; root only when it was
+//!   joined to take root. Never root by default: without an account the
+//!   shell stays closed ([`resolve_run_as`]).
+
+use std::{collections::HashMap, sync::Mutex, time::Duration};
+
+use hbb_common::{config::Config, log, tokio};
+use serde_json::{json, Value};
+
+/// What `neodesk` without a command prints in NeoDesk Headless.
+pub const USAGE: &str = "NeoDesk Headless runs as a service and has no window.
+
+  sudo neodesk --join <invite link or code> [--shell-user <account>] [--allow-root-shell]
+      Join the server. The shell of terminal sessions runs as the account
+      (default: the account that ran sudo). Root only with --shell-user root
+      or --allow-root-shell.
+  neodesk --get-id          Show this computer's NeoDesk ID
+  sudo neodesk --password <password>
+                            Set the device password, for servers whose policy asks for it
+  systemctl status neodesk  See whether the service runs";
+
+/// This build is NeoDesk Headless.
+pub const ENABLED: bool = cfg!(feature = "headless");
+/// The product its heartbeat names.
+pub const PRODUCT_SKU: &str = "neodesk-headless";
+/// The console's route for the shell question.
+pub const PATH: &str = "/api/nd/shell/caller";
+/// How long a login waits for the answer.
+pub const WAIT: Duration = Duration::from_secs(5);
+/// The account the shell runs as, set at join.
+pub const OPTION_SHELL_USER: &str = "headless-shell-user";
+/// "Y": the console may make the shell run as root.
+pub const OPTION_SHELL_ROOT: &str = "headless-shell-root";
+/// The longest account name taken, in characters.
+const USER_MAX_CHARS: usize = 64;
+
+/// The kind of session a login asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Terminal,
+    Files,
+}
+
+impl Kind {
+    pub fn wire(self) -> &'static str {
+        match self {
+            Kind::Terminal => "terminal",
+            Kind::Files => "files",
+        }
+    }
+}
+
+/// An account name a shell can run as: letters, digits and `_ . @ $ \ -`,
+/// not starting with a sign, at most 64 characters (the server's rule).
+pub fn valid_user(name: &str) -> bool {
+    let mut chars = name.chars();
+    match chars.next() {
+        Some(c) if c.is_ascii_alphanumeric() || c == '_' => {}
+        _ => return false,
+    }
+    name.chars().count() <= USER_MAX_CHARS
+        && chars.all(|c| c.is_ascii_alphanumeric() || "_.@$\\-".contains(c))
+}
+
+/// What the join command says about the shell.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct JoinShell {
+    /// The account, "" for none
+    pub user: String,
+    /// The console may set root
+    pub root: bool,
+}
+
+/// The shell settings of a join's arguments: `--shell-user <name>` (root
+/// allows root as well) and `--allow-root-shell`; without a name the
+/// account that ran sudo, when that isn't root. Err names a bad value.
+pub fn join_shell(args: &[String], sudo_user: Option<&str>) -> Result<JoinShell, String> {
+    let mut out = JoinShell::default();
+    let mut named = false;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--shell-user" => {
+                let name = args.get(i + 1).map(|s| s.trim()).unwrap_or("");
+                if !valid_user(name) {
+                    return Err(format!("--shell-user needs an account name, got \"{name}\""));
+                }
+                out.user = name.to_owned();
+                named = true;
+                i += 1;
+            }
+            "--allow-root-shell" => out.root = true,
+            _ => {}
+        }
+        i += 1;
+    }
+    if !named {
+        if let Some(sudo) = sudo_user.map(str::trim).filter(|u| valid_user(u) && *u != "root") {
+            out.user = sudo.to_owned();
+        }
+    }
+    if out.user == "root" {
+        out.root = true;
+    }
+    Ok(out)
+}
+
+/// Stores the join's shell settings: in the running server's config over
+/// its IPC (which writes the file too), else in the file.
+pub fn store_join_shell(shell: &JoinShell) {
+    let root = if shell.root { "Y" } else { "" };
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        crate::ipc::set_option(OPTION_SHELL_USER, &shell.user);
+        crate::ipc::set_option(OPTION_SHELL_ROOT, root);
+    }
+    Config::set_option(OPTION_SHELL_USER.to_owned(), shell.user.clone());
+    Config::set_option(OPTION_SHELL_ROOT.to_owned(), root.to_owned());
+}
+
+pub fn local_user() -> String {
+    Config::get_option(OPTION_SHELL_USER)
+}
+
+pub fn root_allowed() -> bool {
+    Config::get_option(OPTION_SHELL_ROOT) == "Y"
+}
+
+/// The heartbeat's shell fields; none outside NeoDesk Headless.
+pub fn heartbeat_fields() -> Option<Value> {
+    ENABLED.then(|| json!({ "shell_user": local_user(), "shell_root": root_allowed() }))
+}
+
+/// The organization's and the console's word on the shell, from the last
+/// device policy.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShellPolicy {
+    /// The account the console set, "" for none
+    pub user: String,
+    pub allowed: bool,
+    /// "account" or "device_password"
+    pub login: String,
+    pub files_allowed: bool,
+}
+
+impl Default for ShellPolicy {
+    fn default() -> Self {
+        ShellPolicy { user: String::new(), allowed: true, login: "account".to_owned(), files_allowed: true }
+    }
+}
+
+impl ShellPolicy {
+    /// The `shell` block of a device policy answer; a missing block (an
+    /// older server) is the defaults, a bad value its default.
+    pub fn of(answer: &Value) -> Self {
+        let mut out = ShellPolicy::default();
+        let Some(block) = answer.get("shell").filter(|b| b.is_object()) else {
+            return out;
+        };
+        if let Some(user) = block.get("user").and_then(Value::as_str).map(str::trim) {
+            if user.is_empty() || valid_user(user) {
+                out.user = user.to_owned();
+            }
+        }
+        if let Some(allowed) = block.get("allowed").and_then(Value::as_bool) {
+            out.allowed = allowed;
+        }
+        if block.get("login").and_then(Value::as_str) == Some("device_password") {
+            out.login = "device_password".to_owned();
+        }
+        if let Some(files) = block.get("files_allowed").and_then(Value::as_bool) {
+            out.files_allowed = files;
+        }
+        out
+    }
+}
+
+static POLICY: Mutex<Option<ShellPolicy>> = Mutex::new(None);
+
+/// Keeps the shell block of a device policy answer.
+pub fn apply_policy(answer: &Value) {
+    if ENABLED {
+        *POLICY.lock().unwrap() = Some(ShellPolicy::of(answer));
+    }
+}
+
+pub fn policy() -> ShellPolicy {
+    POLICY.lock().unwrap().clone().unwrap_or_default()
+}
+
+/// The account a terminal runs as: the vouch's `run_as`, else the
+/// console's account, else the one the device was joined with. Root only
+/// when the device was joined to take root. Err is the reason the shell
+/// stays closed.
+pub fn resolve_run_as(
+    vouched: Option<&str>,
+    console: &str,
+    local: &str,
+    root_allowed: bool,
+) -> Result<String, &'static str> {
+    let user = [vouched.unwrap_or(""), console, local]
+        .into_iter()
+        .map(str::trim)
+        .find(|u| !u.is_empty())
+        .unwrap_or("");
+    if user.is_empty() {
+        return Err("No shell user is set for this computer. Set one in the console or join it again with --shell-user.");
+    }
+    if !valid_user(user) {
+        return Err("The shell user of this computer is not an account name.");
+    }
+    if user == "root" && !root_allowed {
+        return Err("This computer doesn't run a shell as root. Join it again with --shell-user root to allow it.");
+    }
+    Ok(user.to_owned())
+}
+
+/// The run-as account of each terminal service, set when the server
+/// vouched for its connection.
+static RUN_AS: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+
+pub fn note_run_as(service_id: &str, user: &str) {
+    RUN_AS
+        .lock()
+        .unwrap()
+        .get_or_insert_with(HashMap::new)
+        .insert(service_id.to_owned(), user.to_owned());
+}
+
+/// The account a new terminal of the service runs as.
+pub fn run_as_for(service_id: &str) -> Result<String, &'static str> {
+    let vouched = RUN_AS
+        .lock()
+        .unwrap()
+        .as_ref()
+        .and_then(|m| m.get(service_id).cloned());
+    resolve_run_as(vouched.as_deref(), &policy().user, &local_user(), root_allowed())
+}
+
+/// The program and arguments that start a login shell as `user`, for a
+/// service that runs as `current`: the shell itself for the same account,
+/// else `runuser -l` (util-linux) or `su -l` where runuser is missing.
+pub fn login_command(user: &str, current: &str, shell: &str, has_runuser: bool) -> (String, Vec<String>) {
+    if user == current {
+        return (shell.to_owned(), vec!["-l".to_owned()]);
+    }
+    let program = if has_runuser { "runuser" } else { "su" };
+    (program.to_owned(), vec!["-l".to_owned(), user.to_owned()])
+}
+
+/// What the device does with a passwordless relayed login.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Decision {
+    /// In without Allow; the terminal and the file helper run as `run_as`
+    Allow { helper: String, run_as: String },
+    /// Refused, with the words the caller sees
+    Refuse(String),
+    /// The device password is the way in (policy, or a server without the route)
+    Password,
+}
+
+/// The decision on the server's answer to the shell question.
+pub fn decide(answer: Option<(u16, &Value)>, device_id: &str, session: &str, kind: Kind) -> Decision {
+    let Some((status, body)) = answer else {
+        return Decision::Refuse("The server did not answer whether this account may open a session here. Try again.".to_owned());
+    };
+    let text = |key: &str| body.get(key).and_then(Value::as_str).unwrap_or("").trim().to_owned();
+    match status {
+        200 if body.get("vouched").and_then(Value::as_bool) == Some(true)
+            && text("device_id") == device_id
+            && text("session") == session
+            && text("kind") == kind.wire() =>
+        {
+            let run_as = text("run_as");
+            if !valid_user(&run_as) {
+                return Decision::Refuse("The server named no shell user for this computer.".to_owned());
+            }
+            Decision::Allow { helper: text("helper"), run_as }
+        }
+        200 => Decision::Refuse("The server's answer was for another session.".to_owned()),
+        404 => Decision::Password,
+        409 if text("reason") == "password_login" => Decision::Password,
+        409 => Decision::Refuse(refusal_words(&text("reason"), kind)),
+        _ => Decision::Refuse("The server did not let this account in.".to_owned()),
+    }
+}
+
+/// The words for a refusal reason.
+pub fn refusal_words(reason: &str, kind: Kind) -> String {
+    let what = match kind {
+        Kind::Terminal => "open a shell",
+        Kind::Files => "open the files",
+    };
+    let why = match reason {
+        "not_https" => "the server is not reached over HTTPS",
+        "no_permission" => "this account may not do that on this computer",
+        "feature_off" => "this is turned off for this account",
+        "shell_off" => "the organization's policy turns the shell off",
+        "files_off" => "the organization's policy turns file transfer off",
+        "operator_not_allowed" => "this account is not an allowed operator",
+        "no_shell_user" => "no shell user is set for this computer",
+        "not_headless" => "the server doesn't know this computer as one without a desktop",
+        "too_late" | "already_used" | "session_not_open" => "the session expired; connect again",
+        _ => "the server refused",
+    };
+    format!("Can't {what} here: {why}.")
+}
+
+/// Asks the console about the relay session; the answer's status and body
+/// when it came within [`WAIT`].
+pub async fn ask(session: &str, secret: &str, kind: Kind) -> Option<(u16, Value)> {
+    let access = crate::nd_chat::access()?;
+    let console = crate::onboard::Console::from_base(&access.api)?;
+    let asked = async {
+        let http = crate::onboard::http_for(console).await?;
+        let answer = http
+            .post_with_headers(
+                PATH,
+                &json!({ "session": session, "secret": secret, "kind": kind.wire() }),
+                Some(&access.token),
+                &[("X-Device-Id".to_owned(), access.device_id.clone())],
+            )
+            .await
+            .ok()?;
+        Some((answer.status, answer.body))
+    };
+    let answer = tokio::time::timeout(WAIT, asked).await.ok().flatten();
+    if answer.is_none() {
+        log::warn!("The shell question got no answer within {}s", WAIT.as_secs());
+    }
+    answer
+}
+
+/// The decision for a passwordless relayed login of `kind`.
+pub async fn login(session: &str, secret: &str, kind: Kind) -> Decision {
+    let policy = policy();
+    if policy.login == "device_password" {
+        return Decision::Password;
+    }
+    if secret.is_empty() {
+        return Decision::Refuse("This viewer is too old to open a session here without the device password.".to_owned());
+    }
+    let answer = ask(session, secret, kind).await;
+    decide(answer.as_ref().map(|(s, b)| (*s, b)), &Config::get_id(), session, kind)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn the_join_names_the_shell_user_or_takes_the_sudo_user() {
+        assert_eq!(
+            join_shell(&args(&["--join", "x", "--shell-user", "ops"]), Some("anna")),
+            Ok(JoinShell { user: "ops".into(), root: false })
+        );
+        assert_eq!(join_shell(&args(&["--join", "x"]), Some("anna")), Ok(JoinShell { user: "anna".into(), root: false }));
+        assert_eq!(join_shell(&args(&["--join", "x"]), Some("root")), Ok(JoinShell::default()));
+        assert_eq!(join_shell(&args(&["--join", "x"]), None), Ok(JoinShell::default()));
+        assert_eq!(
+            join_shell(&args(&["--join", "x", "--shell-user", "root"]), None),
+            Ok(JoinShell { user: "root".into(), root: true })
+        );
+        assert_eq!(
+            join_shell(&args(&["--join", "x", "--allow-root-shell"]), Some("anna")),
+            Ok(JoinShell { user: "anna".into(), root: true })
+        );
+        assert!(join_shell(&args(&["--join", "x", "--shell-user", "a b"]), None).is_err());
+        assert!(join_shell(&args(&["--join", "x", "--shell-user"]), None).is_err());
+    }
+
+    #[test]
+    fn account_names_follow_the_servers_rule() {
+        for ok in ["ops", "deploy-1", "LAB\\admin", "anna@corp.example", "svc$", "_x"] {
+            assert!(valid_user(ok), "{ok}");
+        }
+        for bad in ["", "-x", "a b", "a;b", "a'b", &"x".repeat(65)] {
+            assert!(!valid_user(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_shell_runs_as_the_vouch_then_the_console_then_the_join_and_root_only_when_allowed() {
+        assert_eq!(resolve_run_as(Some("web"), "deploy", "ops", false), Ok("web".into()));
+        assert_eq!(resolve_run_as(None, "deploy", "ops", false), Ok("deploy".into()));
+        assert_eq!(resolve_run_as(None, "", "ops", false), Ok("ops".into()));
+        assert!(resolve_run_as(None, "", "", true).is_err());
+        assert!(resolve_run_as(None, "root", "ops", false).is_err());
+        assert!(resolve_run_as(Some("root"), "", "ops", false).is_err());
+        assert_eq!(resolve_run_as(None, "root", "ops", true), Ok("root".into()));
+        assert!(resolve_run_as(None, "a b", "", false).is_err());
+    }
+
+    #[test]
+    fn a_login_shell_drops_to_the_account() {
+        assert_eq!(
+            login_command("ops", "root", "/bin/bash", true),
+            ("runuser".to_owned(), args(&["-l", "ops"]))
+        );
+        assert_eq!(login_command("ops", "root", "/bin/bash", false), ("su".to_owned(), args(&["-l", "ops"])));
+        assert_eq!(login_command("root", "root", "/bin/bash", true), ("/bin/bash".to_owned(), args(&["-l"])));
+    }
+
+    #[test]
+    fn the_policy_block_is_read_with_defaults() {
+        assert_eq!(ShellPolicy::of(&json!({})), ShellPolicy::default());
+        let p = ShellPolicy::of(&json!({"shell": {"user": "deploy", "allowed": false, "login": "device_password", "files_allowed": false}}));
+        assert_eq!(p, ShellPolicy { user: "deploy".into(), allowed: false, login: "device_password".into(), files_allowed: false });
+        assert_eq!(ShellPolicy::of(&json!({"shell": {"user": "a b", "login": "other"}})), ShellPolicy::default());
+    }
+
+    #[test]
+    fn the_decision_follows_the_servers_answer() {
+        let vouched = json!({"success": true, "vouched": true, "device_id": "123", "session": "s1",
+            "kind": "terminal", "helper": "Ada", "run_as": "ops"});
+        assert_eq!(
+            decide(Some((200, &vouched)), "123", "s1", Kind::Terminal),
+            Decision::Allow { helper: "Ada".into(), run_as: "ops".into() }
+        );
+        // Another device, session or kind is no vouch
+        assert!(matches!(decide(Some((200, &vouched)), "999", "s1", Kind::Terminal), Decision::Refuse(_)));
+        assert!(matches!(decide(Some((200, &vouched)), "123", "s2", Kind::Terminal), Decision::Refuse(_)));
+        assert!(matches!(decide(Some((200, &vouched)), "123", "s1", Kind::Files), Decision::Refuse(_)));
+        let no_user = json!({"vouched": true, "device_id": "123", "session": "s1", "kind": "terminal", "run_as": ""});
+        assert!(matches!(decide(Some((200, &no_user)), "123", "s1", Kind::Terminal), Decision::Refuse(_)));
+        let files_no_user = json!({"vouched": true, "device_id": "123", "session": "s1", "kind": "files", "run_as": ""});
+        assert!(matches!(decide(Some((200, &files_no_user)), "123", "s1", Kind::Files), Decision::Refuse(_)));
+        assert_eq!(decide(Some((404, &json!({}))), "123", "s1", Kind::Terminal), Decision::Password);
+        assert_eq!(
+            decide(Some((409, &json!({"error": "not_vouched", "reason": "password_login"}))), "123", "s1", Kind::Files),
+            Decision::Password
+        );
+        assert_eq!(
+            decide(Some((409, &json!({"error": "not_vouched", "reason": "no_permission"}))), "123", "s1", Kind::Terminal),
+            Decision::Refuse("Can't open a shell here: this account may not do that on this computer.".into())
+        );
+        assert!(matches!(decide(None, "123", "s1", Kind::Terminal), Decision::Refuse(_)));
+        assert!(matches!(decide(Some((500, &json!({}))), "123", "s1", Kind::Terminal), Decision::Refuse(_)));
+    }
+}

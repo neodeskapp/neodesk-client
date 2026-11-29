@@ -216,9 +216,11 @@ pub fn need_fs_cm_send_files() -> bool {
     {
         is_server()
     }
+    // NeoDesk Headless reads files in its helper as the shell account
+    // (server/file_helper.rs), never in the root service
     #[cfg(not(windows))]
     {
-        false
+        crate::headless::ENABLED && is_server()
     }
 }
 
