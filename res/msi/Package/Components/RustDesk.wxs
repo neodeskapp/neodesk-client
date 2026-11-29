@@ -73,10 +73,13 @@
 			<Custom Action="WriteInstallConfig" After="SetInstallConfigData" Condition="SERVER AND (NOT (Installed AND REMOVE AND NOT UPGRADINGPRODUCTCODE))" />
 			<Custom Action="RemoveInstallConfig" Before="RemoveFiles" Condition="Installed AND REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
 			<Custom Action="RemoveInstallConfig.SetParam" Before="RemoveInstallConfig" Condition="Installed AND REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
-			<!-- An update of an install under the app's old name: the file moves
-			     into the new folder before the old product goes, whose removal
-			     leaves it alone (no REMOVE=ALL without UPGRADINGPRODUCTCODE). -->
-			<Custom Action="CarryInstallConfig" Before="RemoveExistingProducts" Condition="LEGACY_INSTALLFOLDER AND NOT Installed" />
+			<!-- An update of an install under the app's old name: the old product's
+			     removal leaves the file in its folder (RemoveInstallConfig runs on
+			     REMOVE=ALL without UPGRADINGPRODUCTCODE only), and right after it
+			     the file moves into the new folder. Nothing that writes the script
+			     may come between InstallInitialize and RemoveExistingProducts
+			     (error 2613), so it can't go before. -->
+			<Custom Action="CarryInstallConfig" After="RemoveExistingProducts" Condition="LEGACY_INSTALLFOLDER AND NOT Installed" />
 			<Custom Action="CarryInstallConfig.SetParam" Before="CarryInstallConfig" Condition="LEGACY_INSTALLFOLDER AND NOT Installed" />
 
 			<Custom Action="CreateStartService" Before="InstallFinalize" Condition="(NOT (Installed AND REMOVE AND NOT UPGRADINGPRODUCTCODE)) AND (NOT CC_CONNECTION_TYPE=&quot;outgoing&quot;)" />

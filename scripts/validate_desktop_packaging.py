@@ -432,7 +432,11 @@ for needle in ('Name="STARTMENUSHORTCUTS"', 'Name="DESKTOPSHORTCUTS"', 'Name="PR
     if shortcut_props.count(needle) < 4:
         failures.append(f"res/msi/Package/Fragments/ShortcutProperties.wxs: {needle} is not read from the old name's key")
 require("res/msi/Package/Package.wxs", read("res/msi/Package/Package.wxs"), "LEGACY_APP_WINDOWS_INSTALLER=&quot;#0&quot;")
-require("res/msi/Package/Components/RustDesk.wxs", msi_components, '<Custom Action="CarryInstallConfig" Before="RemoveExistingProducts"')
+require("res/msi/Package/Components/RustDesk.wxs", msi_components, '<Custom Action="CarryInstallConfig" After="RemoveExistingProducts"')
+# Windows refuses an MSI whose script has anything between InstallInitialize
+# and RemoveExistingProducts (error 2613, update fails with 1603).
+for match in re.finditer(r'<Custom Action="([^"]+)" Before="RemoveExistingProducts"', msi_components):
+    failures.append(f"res/msi/Package/Components/RustDesk.wxs: {match.group(1)} runs before RemoveExistingProducts (error 2613)")
 install_config = read("res/msi/CustomActions/InstallConfig.cpp")
 require("res/msi/CustomActions/InstallConfig.cpp", install_config, 'L"companion=Y\\n"')
 require("res/msi/CustomActions/CustomActions.def", read("res/msi/CustomActions/CustomActions.def"), "CarryInstallConfig")
