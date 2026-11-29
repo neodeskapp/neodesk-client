@@ -1002,8 +1002,25 @@ def build_flutter_dmg(version, features):
     system2(
         f'FLUTTER_XCODE_ARCHS={mac_arch} FLUTTER_XCODE_ONLY_ACTIVE_ARCH=YES flutter build macos --release')
     app = macos_app_name()
-    system2(f'cp -rf ../target/release/service "./build/macos/Build/Products/Release/{app}.app/Contents/MacOS/"')
+    bundle = f'./build/macos/Build/Products/Release/{app}.app'
+    system2(f'cp -rf ../target/release/service "{bundle}/Contents/MacOS/"')
+    reseal_macos_bundle(bundle)
     os.chdir("..")
+
+
+def reseal_macos_bundle(bundle):
+    """Xcode seals the bundle before the service goes into Contents/MacOS, so
+    the seal no longer covers every file and macOS calls a downloaded copy
+    damaged. An ad-hoc signed bundle is signed again over the service; the
+    entitlements, identifier and hardened runtime stay as Xcode set them. A
+    bundle Xcode signed with a certificate is left to whoever signs it."""
+    details = subprocess.run(['codesign', '-dv', bundle], capture_output=True, text=True)
+    if 'Signature=adhoc' not in details.stderr:
+        print(f'{bundle} is not ad-hoc signed, leaving its signature alone')
+        return
+    system2(f'codesign --force --sign - "{bundle}/Contents/MacOS/service"')
+    system2(f'codesign --force --sign - --preserve-metadata=identifier,entitlements,requirements,flags,runtime "{bundle}"')
+    system2(f'codesign --verify --deep --strict --verbose=2 "{bundle}"')
 
 
 def build_flutter_arch_manjaro(version, features):
