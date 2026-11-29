@@ -208,9 +208,7 @@ HRESULT    AddFirewallRuleWithEdgeTraversal(
     }
     //    Examples of using indirect strings -
     //    hr = StringCchPrintfW(pwszTemp, STRING_BUFFER_SIZE, L"@EdgeTraversalOptions.exe,-129");
-    hr = StringCchPrintfW(pwszTemp, STRING_BUFFER_SIZE, L"Allow %ls to receive \
-       inbound traffic from remote machines located within your network as well as \
-       from the Internet", exeName);
+    hr = StringCchPrintfW(pwszTemp, STRING_BUFFER_SIZE, L"Lets %ls take connections from other computers on your network and the internet.", exeName);
     if (FAILED(hr))
     {
         WcaLog(LOGMSG_STANDARD, "Failed to compose a resource identifier string: 0x%08lx\n", hr);
