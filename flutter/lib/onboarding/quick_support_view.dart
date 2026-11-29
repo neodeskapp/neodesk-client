@@ -101,6 +101,22 @@ class _QuickSupportViewState extends State<QuickSupportView> {
     };
   }
 
+  /// Why the start failed: the core's sentence (it names the server and
+  /// the server's own reason), else the app's sentence for the kind.
+  String _failureLine(OnboardingState s) {
+    final reason = (s.reason ?? '').trim();
+    if (s.errorKind == OnboardingError.refused && reason.isNotEmpty) {
+      return reason;
+    }
+    final said = (s.error ?? '').trim();
+    if (said.isNotEmpty) return said;
+    return switch (s.errorKind) {
+      OnboardingError.tooManyTries => tr('nd-invite-error-too-many'),
+      OnboardingError.refused => tr('nd-join-failed-lead-refused'),
+      _ => '',
+    };
+  }
+
   void _armTimer() {
     _waitTimer?.cancel();
     if (widget.state.phase == OnboardingPhase.supportWaiting && !_long) {
@@ -137,12 +153,30 @@ class _QuickSupportViewState extends State<QuickSupportView> {
         (s.phase == OnboardingPhase.supportConnecting ||
             s.phase == OnboardingPhase.supportWaiting);
 
-    if (offline) {
-      body.addAll([
-        Text(tr('nd-qs-offline-title'), style: title),
-        const SizedBox(height: 16),
-        Text(tr('nd-qs-offline-lead', [companyOrServer]), style: lead),
-      ]);
+    // The start failed for another reason (too many tries, a certificate
+    // that isn't valid, a computer the server keeps out, a server error):
+    // the core's sentence for it, not the spinner for ever
+    final failed = !offline &&
+        s.phase == OnboardingPhase.supportConnecting &&
+        s.errorKind != null;
+
+    if (offline || failed) {
+      if (offline) {
+        body.addAll([
+          Text(tr('nd-qs-offline-title'), style: title),
+          const SizedBox(height: 16),
+          Text(tr('nd-qs-offline-lead', [companyOrServer]), style: lead),
+        ]);
+      } else {
+        final why = _failureLine(s);
+        body.addAll([
+          Text(tr('nd-join-failed-title'), style: title),
+          if (why.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Text(why, style: lead),
+          ],
+        ]);
+      }
       primary = NdButton.primary(
           label: tr('nd-try-again'),
           size: NdButtonSize.lg,
