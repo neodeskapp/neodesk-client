@@ -129,6 +129,17 @@ This file contains the declaration of all the localizable strings.
 	<String Id="ResumeDlgTitle" Value="{\WixUI_Font_Bigger}Finish setting up [ProductName]" />
 	<String Id="ResumeDlgDescription" Value="Setup finishes installing [ProductName] on this computer.&#13;&#10;&#13;&#10;Click Install to continue." />
 	<String Id="UITextScriptInProgress" Value="Getting ready…" />
+	<String Id="OutOfDiskDlg_Title" Value="[ProductName] setup" />
+	<String Id="OutOfDiskDlgTitle" Value="{\WixUI_Font_Title}Not enough disk space" />
+	<String Id="OutOfDiskDlgDescription" Value="[ProductName] needs more space than the drive has free." />
+	<String Id="OutOfDiskDlgText" Value="The highlighted drives don't have enough free space. Free up space on them or pick a folder on another drive." />
+	<String Id="OutOfRbDiskDlg_Title" Value="[ProductName] setup" />
+	<String Id="OutOfRbDiskDlgTitle" Value="{\WixUI_Font_Title}Not enough disk space" />
+	<String Id="OutOfRbDiskDlgDescription" Value="[ProductName] needs more space than the drive has free." />
+	<String Id="OutOfRbDiskDlgText" Value="The highlighted drives don't have enough free space. Free up space on them or pick a folder on another drive." />
+	<String Id="OutOfRbDiskDlgText2" Value="Setup can also continue without a way to undo its changes. If setup is then interrupted, it can't put this computer back the way it was. Click Yes to continue that way." />
+	<String Id="WaitForCostingDlg_Title" Value="[ProductName] setup" />
+	<String Id="WaitForCostingDlgText" Value="Setup is still working out how much disk space it needs." />
 
 	<!-- The finish page (UI/MyExitDlg.wxs). -->
 	<String Id="MyExitDialog_Title" Value="[ProductName] setup" />
