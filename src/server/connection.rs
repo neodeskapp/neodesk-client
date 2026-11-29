@@ -479,6 +479,10 @@ pub struct Connection {
     nd_unattended: Option<crate::onboard::Unattended>,
     #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
     nd_unattended_asked: bool,
+    // Privacy mode and blocking input got the defaults of the session's
+    // caller (onboard/scam_guard.rs hiding_allowed)
+    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+    nd_hiding_guarded: bool,
     // When the connection window last heard that this peer's input arrived (ms)
     nd_input_told_ms: AtomicI64,
 }
@@ -693,6 +697,8 @@ impl Connection {
             nd_unattended: None,
             #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
             nd_unattended_asked: false,
+            #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+            nd_hiding_guarded: false,
             nd_input_told_ms: AtomicI64::new(0),
         };
         let addr = hbb_common::try_into_v4(addr);
@@ -1913,6 +1919,8 @@ impl Connection {
         if self.authorized {
             return true;
         }
+        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+        self.nd_guard_hiding();
         if self.require_2fa.is_some() && !self.is_recent_session(true) && !self.from_switch {
             self.require_2fa.as_ref().map(|totp| {
                 let bot = crate::auth_2fa::TelegramBot::get();
@@ -2459,7 +2467,45 @@ impl Connection {
         self.nd_unattended.is_some()
     }
 
+    /// Privacy mode and blocking the person's input (onboard/scam_guard.rs):
+    /// off by default for a caller the server did not vouch for on a device
+    /// no server manages, unless the device's option turns them on (the
+    /// owner in Settings, or the organization's access rule). Runs once per
+    /// connection, before the connection window hears of the session and
+    /// before the session starts, so a switch the person turns on in the
+    /// window afterwards stays on.
+    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+    fn nd_guard_hiding(&mut self) {
+        if self.nd_hiding_guarded {
+            return;
+        }
+        self.nd_hiding_guarded = true;
+        use crate::onboard::scam_guard::{choice_of, hiding_allowed};
+        let vouched = self.nd_caller.is_some();
+        let managed = crate::onboard::device_managed();
+        #[cfg(feature = "flutter")]
+        let access_mode = Config::get_option("access-mode");
+        #[cfg(not(feature = "flutter"))]
+        let access_mode = String::new();
+        let allowed = |option: &str| {
+            hiding_allowed(
+                choice_of(&access_mode, &Config::get_option(option)),
+                vouched,
+                managed,
+            )
+        };
+        let block_input = allowed(keys::OPTION_ENABLE_BLOCK_INPUT);
+        let privacy_mode = allowed(keys::OPTION_ENABLE_PRIVACY_MODE);
+        if (self.block_input && !block_input) || (self.privacy_mode && !privacy_mode) {
+            log::info!("Privacy mode and blocking input stay off: nobody vouched for the caller and the device chose nothing");
+        }
+        self.block_input &= block_input;
+        self.privacy_mode &= privacy_mode;
+    }
+
     fn try_start_cm(&mut self, peer_id: String, name: String, authorized: bool) {
+        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+        self.nd_guard_hiding();
         // The connection manager names the caller only when the server
         // vouched for it, with the server's name for the helper (A271)
         #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]

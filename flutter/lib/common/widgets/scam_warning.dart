@@ -21,6 +21,24 @@ const kScamSeenPassword = 'nd-scam-warning-password';
 /// device policy (onboard/mod.rs OPTION_ORG_MANAGED).
 const kOptionOrgManaged = 'nd-org-managed';
 
+/// Whether an organization's server manages this computer
+/// (onboard/mod.rs device_managed): the Companion, or a full client that
+/// follows its server's device policy.
+bool ndDeviceManaged() =>
+    bind.mainOnboardIsCompanion() ||
+    bind.mainGetOptionSync(key: kOptionOrgManaged) == 'Y';
+
+/// What Settings shows for "Enable privacy mode" and "Enable blocking user
+/// input" with the option's [value] (scam_guard.rs hiding_allowed): what
+/// someone chose, and when nobody did, on only on a managed computer,
+/// where sessions keep them by default.
+bool hidingOptionShownOn(String value, {required bool managed}) =>
+    value == 'N' ? false : value.isNotEmpty || managed;
+
+/// The option's value when the owner ticks or clears the box: "Y" for on,
+/// so the choice holds where the default is off, and "N" for off.
+String hidingOptionValue(bool on) => on ? 'Y' : 'N';
+
 /// Whether the connection window warns for a session: the connection said
 /// it may ([eligible], scam_guard.rs), the person has not understood the
 /// warning yet ([seen]), the session still runs, and the window can let it
@@ -88,8 +106,7 @@ Future<bool> scamWarningBeforePassword() async {
   final alreadySet =
       (await bind.mainGetCommon(key: 'permanent-password-set')) == 'true';
   final due = scamWarningBeforePasswordDue(
-    managed: bind.mainOnboardIsCompanion() ||
-        bind.mainGetOptionSync(key: kOptionOrgManaged) == 'Y',
+    managed: ndDeviceManaged(),
     quickSupport: bind.mainOnboardIsQuickSupport(),
     alreadySet: alreadySet,
     seen: bind.mainGetLocalOption(key: kScamSeenPassword) == 'Y',
