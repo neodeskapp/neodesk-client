@@ -1,0 +1,129 @@
+<#
+.SYNOPSIS
+Installs NeoDesk Headless on Windows Server (Core or with a desktop) and
+joins it to a NeoDesk server.
+
+.DESCRIPTION
+Copies neodesk.exe from this folder to Program Files\NeoDesk Headless and
+sets it up as the NeoDesk Headless service, which starts at boot and runs as SYSTEM. Terminal
+and file sessions run as the shell account, never as SYSTEM unless the
+join allows it. Run it in an elevated PowerShell; running it again updates
+the program and keeps the ID and the join.
+
+  .\install.ps1                                      install or update
+  .\install.ps1 -Join "<invite link or code>" [-ShellUser <account>] [-AllowRootShell]
+  .\install.ps1 -Enroll -Server <host[:port]> -Key <key> -Token <token> [-Api <url>] [-Group <folder>] [-ShellUser <account>]
+  .\install.ps1 -Uninstall
+
+Without -ShellUser the shell runs as the account that runs this script.
+#>
+[CmdletBinding(DefaultParameterSetName = 'Install')]
+param(
+    [Parameter(ParameterSetName = 'Join', Mandatory = $true)][string]$Join,
+    [Parameter(ParameterSetName = 'Enroll', Mandatory = $true)][switch]$Enroll,
+    [Parameter(ParameterSetName = 'Enroll', Mandatory = $true)][string]$Server,
+    [Parameter(ParameterSetName = 'Enroll', Mandatory = $true)][string]$Key,
+    [Parameter(ParameterSetName = 'Enroll', Mandatory = $true)][string]$Token,
+    [Parameter(ParameterSetName = 'Enroll')][string]$Api,
+    [Parameter(ParameterSetName = 'Enroll')][string]$Group,
+    [Parameter(ParameterSetName = 'Join')][Parameter(ParameterSetName = 'Enroll')][string]$ShellUser,
+    [Parameter(ParameterSetName = 'Join')][Parameter(ParameterSetName = 'Enroll')][switch]$AllowRootShell,
+    [Parameter(ParameterSetName = 'Uninstall', Mandatory = $true)][switch]$Uninstall
+)
+
+$ErrorActionPreference = 'Stop'
+$service = 'NeoDesk Headless'
+$dir = Join-Path $env:ProgramFiles 'NeoDesk Headless'
+$exe = Join-Path $dir 'neodesk.exe'
+
+$principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    Write-Error 'Run it in an elevated PowerShell: the service belongs to the administrators.'
+    exit 1
+}
+
+function Stop-NeoDesk {
+    if (Get-Service -Name $service -ErrorAction SilentlyContinue) {
+        & sc.exe stop $service | Out-Null
+        $until = (Get-Date).AddSeconds(20)
+        while ((Get-Service -Name $service).Status -ne 'Stopped' -and (Get-Date) -lt $until) {
+            Start-Sleep -Milliseconds 500
+        }
+    }
+    # The service's server process and any helper still running
+    Get-Process -Name neodesk -ErrorAction SilentlyContinue |
+        Where-Object { $_.Path -eq $exe } |
+        Stop-Process -Force -ErrorAction SilentlyContinue
+}
+
+if ($Uninstall) {
+    Stop-NeoDesk
+    if (Get-Service -Name $service -ErrorAction SilentlyContinue) {
+        & sc.exe delete $service | Out-Null
+    }
+    if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+    Write-Output 'NeoDesk Headless is removed. Remove the device under Devices in the console too.'
+    exit 0
+}
+
+# NeoDesk Desktop runs the same program on the same ports; the two don't
+# go together
+if ((Get-Service -Name 'NeoDesk Desktop' -ErrorAction SilentlyContinue) -or
+    (Test-Path (Join-Path $env:ProgramFiles 'NeoDesk Desktop\neodesk.exe'))) {
+    Write-Error 'NeoDesk Desktop is installed on this computer. Uninstall it first, NeoDesk Headless takes its place.'
+    exit 1
+}
+
+$source = Join-Path $PSScriptRoot 'neodesk.exe'
+if (-not (Test-Path $source)) {
+    Write-Error "neodesk.exe is missing next to install.ps1 ($PSScriptRoot)."
+    exit 1
+}
+
+Stop-NeoDesk
+New-Item -ItemType Directory -Force -Path $dir | Out-Null
+Copy-Item -Force $source $exe
+
+$binPath = "`"$exe`" --service"
+if (Get-Service -Name $service -ErrorAction SilentlyContinue) {
+    & sc.exe config $service binPath= $binPath start= auto DisplayName= $service | Out-Null
+} else {
+    & sc.exe create $service binPath= $binPath start= auto DisplayName= $service | Out-Null
+}
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "The NeoDesk Headless service could not be set up (sc.exe exit code $LASTEXITCODE)."
+    exit 1
+}
+& sc.exe description $service 'Remote shell and files from the NeoDesk web console.' | Out-Null
+& sc.exe failure $service reset= 86400 actions= restart/5000/restart/10000/restart/30000 | Out-Null
+& sc.exe failureflag $service 1 | Out-Null
+& sc.exe start $service | Out-Null
+$until = (Get-Date).AddSeconds(20)
+while ((Get-Service -Name $service).Status -ne 'Running' -and (Get-Date) -lt $until) {
+    Start-Sleep -Milliseconds 500
+}
+if ((Get-Service -Name $service).Status -ne 'Running') {
+    Write-Error "The NeoDesk Headless service did not start. Its log is in $env:ProgramData\NeoDesk Headless\log."
+    exit 1
+}
+# The service starts its server process, which takes the join
+Start-Sleep -Seconds 3
+Write-Output "NeoDesk Headless runs as the service '$service' ($exe)."
+
+$shell = @()
+if ($ShellUser) { $shell += @('--shell-user', $ShellUser) }
+if ($AllowRootShell) { $shell += '--allow-root-shell' }
+
+if ($Join) {
+    & $exe --join $Join @shell
+    exit $LASTEXITCODE
+}
+if ($Enroll) {
+    $enrollArgs = @('--enroll', '--server', $Server, '--key', $Key, '--token', $Token)
+    if ($Api) { $enrollArgs += @('--api', $Api) }
+    if ($Group) { $enrollArgs += @('--group', $Group) }
+    & $exe @enrollArgs @shell
+    exit $LASTEXITCODE
+}
+Write-Output "Join it to your server: & '$exe' --join `"<invite link or code>`" --shell-user <account>"
+exit 0

@@ -29,6 +29,7 @@ use hbb_common::{config::Config, log, tokio};
 use serde_json::{json, Value};
 
 /// What `neodesk` without a command prints in NeoDesk Headless.
+#[cfg(not(windows))]
 pub const USAGE: &str = "NeoDesk Headless runs as a service and has no window.
 
   sudo neodesk --join <invite link or code> [--shell-user <account>] [--allow-root-shell]
@@ -43,11 +44,35 @@ pub const USAGE: &str = "NeoDesk Headless runs as a service and has no window.
                             Set the device password, for servers whose policy asks for it
   systemctl status neodesk  See whether the service runs";
 
-/// This build is NeoDesk Headless.
+/// What `neodesk.exe` without a command prints in NeoDesk Headless for
+/// Windows (install.ps1 puts it in Program Files\NeoDesk Headless).
+#[cfg(windows)]
+pub const USAGE: &str = "NeoDesk Headless runs as a service and has no window. Run these in an
+elevated PowerShell, in the folder of neodesk.exe.
+
+  .\\neodesk.exe --join <invite link or code> [--shell-user <account>] [--allow-root-shell]
+      Join the server. The shell of terminal sessions runs as the account,
+      a local one (admin) or a domain one (CORP\\admin); default: the account
+      of the prompt. SYSTEM only with --shell-user SYSTEM or --allow-root-shell.
+  .\\neodesk.exe --enroll --server <host[:port]> --key <key> --token <token> [--api <url>] [--group <folder>]
+      Join with an enrollment or rollout token from Devices, Add computers, Device tokens.
+      Takes --shell-user and --allow-root-shell too.
+  .\\neodesk.exe --get-id     Show this computer's NeoDesk ID
+  .\\neodesk.exe --password <password>
+                            Set the device password, for servers whose policy asks for it
+  sc.exe query \"NeoDesk Headless\"
+                            See whether the service runs";
+
 #[cfg(windows)]
 pub mod windows;
 
+/// This build is NeoDesk Headless.
 pub const ENABLED: bool = cfg!(feature = "headless");
+/// The app name of NeoDesk Headless for Windows: its service's, its
+/// folders' in Program Files and ProgramData, its pipes'. Not NeoDesk
+/// Desktop's, whose service and config are another computer's role.
+#[cfg(windows)]
+pub const WINDOWS_APP_NAME: &str = "NeoDesk Headless";
 /// The product its heartbeat names.
 pub const PRODUCT_SKU: &str = "neodesk-headless";
 /// The console's route for the shell question.
@@ -565,9 +590,13 @@ pub fn enroll_command(args: &[String]) -> i32 {
     let text = match enroll_file(args) {
         Ok(text) => text,
         Err(err) => {
+            #[cfg(windows)]
+            let command = ".\\neodesk.exe --enroll";
+            #[cfg(not(windows))]
+            let command = "sudo neodesk --enroll";
             eprintln!("{err}
 
-  sudo neodesk --enroll --server <host[:port]> --key <key> --token <token> [--api <url>] [--group <folder>] [--shell-user <account>]");
+  {command} --server <host[:port]> --key <key> --token <token> [--api <url>] [--group <folder>] [--shell-user <account>]");
             return 1;
         }
     };

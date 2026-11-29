@@ -1,6 +1,8 @@
-# NeoDesk Headless: the service-only build for Linux servers without a
-# desktop (cargo build --release --features headless, no Flutter), packed
+# NeoDesk Headless: the service-only build for servers without a desktop
+# (cargo build --release --features headless, no Flutter). Linux: packed
 # as deb, rpm and portable tar.gz by packaging/headless/build-packages.sh.
+# Windows (Server Core too): a zip of neodesk.exe and install.ps1, which
+# sets up the service; tested on the runner as SYSTEM and installed once.
 # The same toolchain, vcpkg and Ubuntu 18.04 container as the desktop's
 # Linux job (flutter-build.yml), so the packages run on the same systems.
 #
@@ -23,7 +25,9 @@ on:
   pull_request:
     paths:
       - "src/headless.rs"
+      - "src/headless/**"
       - "src/server/file_helper.rs"
+      - "src/server/file_helper/**"
       - "packaging/headless/**"
       - "src/platform/windows.rs"
       - "src/server/terminal_helper.rs"
@@ -215,4 +219,92 @@ jobs:
 
       - name: Unit tests
         shell: bash
-        run: cargo test --locked --release --features headless --lib -- "headless::"
+        run: cargo test --locked --release --features headless --lib -- "headless::" "file_helper::"
+
+      # The tests that start a shell or a file helper as another account
+      # need SYSTEM (the S4U logon) and an account that is no administrator:
+      # a scheduled task runs them as SYSTEM with a throwaway local account
+      - name: Tests as SYSTEM
+        shell: pwsh
+        run: |
+          $bytes = New-Object byte[] 24
+          [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+          $password = ConvertTo-SecureString ([Convert]::ToBase64String($bytes) + 'aA1!') -AsPlainText -Force
+          New-LocalUser -Name ndshell -Password $password -PasswordNeverExpires | Out-Null
+          Add-LocalGroupMember -Group Users -Member ndshell
+          $exe = cargo test --locked --release --features headless --lib --no-run --message-format=json |
+            ForEach-Object { $_ | ConvertFrom-Json } |
+            Where-Object { $_.reason -eq 'compiler-artifact' -and $_.executable -and $_.target.kind -contains 'lib' } |
+            ForEach-Object { $_.executable } | Select-Object -First 1
+          if (-not $exe) { throw 'no test binary' }
+          # The account runs the test binary as the helper
+          icacls (Split-Path $exe) /grant '*S-1-5-32-545:(OI)(CI)RX' | Out-Null
+          $out = Join-Path $env:RUNNER_TEMP 'system-tests.txt'
+          $cmd = Join-Path $env:RUNNER_TEMP 'system-tests.cmd'
+          Set-Content -Encoding ascii -Path $cmd -Value @(
+            '@echo off',
+            'set NEODESK_TEST_S4U_USER=ndshell',
+            "`"$exe`" headless::windows:: server::file_helper::windows:: --test-threads 1 --nocapture > `"$out`" 2>&1",
+            "echo EXIT %ERRORLEVEL% >> `"$out`""
+          )
+          schtasks /create /tn ndtests /tr $cmd /sc once /st 23:59 /ru SYSTEM /rl HIGHEST /f | Out-Null
+          schtasks /run /tn ndtests | Out-Null
+          $until = (Get-Date).AddMinutes(10)
+          while (-not (Select-String -Path $out -Pattern '^EXIT ' -Quiet -ErrorAction SilentlyContinue)) {
+            if ((Get-Date) -gt $until) { Get-Content $out -ErrorAction SilentlyContinue; throw 'the tests as SYSTEM did not end' }
+            Start-Sleep -Seconds 2
+          }
+          Get-Content $out
+          if (-not (Select-String -Path $out -Pattern '^EXIT 0' -Quiet)) { exit 1 }
+          # Every test that needs SYSTEM ran
+          if (Select-String -Path $out -Pattern 'skipped: ' -Quiet) { Write-Error 'a test as SYSTEM skipped'; exit 1 }
+
+      - name: Pack
+        shell: pwsh
+        run: |
+          $name = 'neodesk-headless-${{ steps.version.outputs.version }}-windows-x86_64'
+          New-Item -ItemType Directory -Force "dist\$name" | Out-Null
+          Copy-Item target\release\rustdesk.exe "dist\$name\neodesk.exe"
+          Copy-Item packaging\headless\windows\install.ps1 "dist\$name\"
+          Compress-Archive -Path "dist\$name" -DestinationPath "dist\$name.zip"
+          Remove-Item -Recurse "dist\$name"
+
+      # The zip on this runner as on a server: install.ps1 sets up the
+      # service, which starts its server process and answers --get-id;
+      # -Uninstall removes it again
+      - name: Install from the zip
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem dist\*.zip | Select-Object -First 1
+          Expand-Archive $zip.FullName "$env:RUNNER_TEMP\ndh" -Force
+          $dir = Get-ChildItem "$env:RUNNER_TEMP\ndh" -Directory | Select-Object -First 1
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$($dir.FullName)\install.ps1"
+          if ($LASTEXITCODE -ne 0) { throw "install.ps1 exit code $LASTEXITCODE" }
+          $svc = Get-Service -Name 'NeoDesk Headless'
+          if ($svc.Status -ne 'Running') { throw "the service is $($svc.Status)" }
+          $exe = Join-Path $env:ProgramFiles 'NeoDesk Headless\neodesk.exe'
+          $usage = & $exe 2>&1 | Out-String
+          if ($usage -notmatch '--join') { throw "no usage: $usage" }
+          $id = ''
+          $until = (Get-Date).AddSeconds(60)
+          while ((Get-Date) -lt $until) {
+            $id = (& $exe --get-id 2>&1 | Out-String).Trim()
+            if ($id -match '^\d{6,}$') { break }
+            Start-Sleep -Seconds 3
+          }
+          Write-Output "ID: $id"
+          if ($id -notmatch '^\d{6,}$') {
+            Get-ChildItem "$env:ProgramData\NeoDesk Headless\log" -Recurse -File -ErrorAction SilentlyContinue |
+              ForEach-Object { Write-Output "== $($_.FullName)"; Get-Content $_.FullName -Tail 60 }
+            throw 'the service did not answer --get-id'
+          }
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$($dir.FullName)\install.ps1" -Uninstall
+          if (Get-Service -Name 'NeoDesk Headless' -ErrorAction SilentlyContinue) { throw 'the service is still there' }
+          if (Test-Path $exe) { throw 'the program is still there' }
+
+      - name: Upload the zip
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: neodesk-headless-windows-x86_64
+          path: dist/*.zip
+          if-no-files-found: error

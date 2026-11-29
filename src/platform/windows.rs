@@ -937,7 +937,11 @@ async fn serve() -> ResultType<()> {
 /// elevated (L540). True to look again later: nobody is signed in yet, or
 /// starting it failed.
 fn bring_back_tray(session: DWORD, since_start: Duration) -> bool {
-    if since_start > crate::tray::SERVICE_TRAY_WINDOW || config::is_outgoing_only() {
+    // NeoDesk Headless has no tray: nobody sits at the computer
+    if crate::headless::ENABLED
+        || since_start > crate::tray::SERVICE_TRAY_WINDOW
+        || config::is_outgoing_only()
+    {
         return false;
     }
     let app_exe_name = format!("{}.exe", crate::get_exe_name());

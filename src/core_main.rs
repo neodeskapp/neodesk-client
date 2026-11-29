@@ -51,6 +51,12 @@ pub fn core_main() -> Option<CoreMainAction> {
         crate::platform::linux::dispatch_wayland_display_probe();
         crate::load_custom_client();
     }
+    // NeoDesk Headless for Windows is an app of its own name, set before
+    // anything reads Config, whose folder is named after the app
+    #[cfg(all(windows, feature = "headless"))]
+    {
+        *config::APP_NAME.write().unwrap() = crate::headless::WINDOWS_APP_NAME.to_owned();
+    }
     if !crate::common::global_init() {
         return None;
     }
@@ -205,7 +211,10 @@ pub fn core_main() -> Option<CoreMainAction> {
     }
     #[cfg(windows)]
     {
-        _is_quick_support |= !crate::platform::is_installed()
+        // NeoDesk Headless is never quick support: without a command it
+        // prints its usage
+        _is_quick_support |= !crate::headless::ENABLED
+            && !crate::platform::is_installed()
             && args.is_empty()
             && (is_quick_support_exe(&arg_exe)
                 || config::LocalConfig::get_option("pre-elevate-service") == "Y"

@@ -362,7 +362,7 @@ pub fn terminal_token(user: &str) -> Result<Option<Handle>, String> {
 /// %ProgramData%, readable by Administrators and SYSTEM only.
 pub fn install_file_path() -> std::path::PathBuf {
     let base = std::env::var_os("ProgramData").unwrap_or_else(|| "C:\\ProgramData".into());
-    std::path::Path::new(&base).join("NeoDesk").join("neodesk-install.txt")
+    std::path::Path::new(&base).join(crate::get_app_name()).join("neodesk-install.txt")
 }
 
 /// Writes the install-time file and takes its inherited rights away:
