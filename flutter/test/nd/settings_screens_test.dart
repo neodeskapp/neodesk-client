@@ -227,7 +227,7 @@ void main() {
           expect(find.byType(NdSpinner), findsOneWidget);
           break;
         case 'failed':
-          expect(find.textContaining('Windows did not get permission'),
+          expect(find.textContaining("Windows didn't get permission"),
               findsOneWidget);
           expect(find.text('Install'), findsOneWidget);
           break;

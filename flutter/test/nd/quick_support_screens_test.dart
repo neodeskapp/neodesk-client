@@ -152,7 +152,7 @@ void main() {
   testWidgets('a refused computer says why the session ended', (tester) async {
     useLanguage('de');
     const words =
-        'Dieser Computer wurde auf diesem Server widerrufen. Bitte die Person, die dir den Link geschickt hat, ihn in der Konsole zu entsperren, und öffne den Link dann noch einmal.';
+        'Der Zugang dieses Computers wurde auf diesem Server widerrufen. Bitte die Person, die dir den Link geschickt hat, ihn in der Konsole zu entsperren, und öffne den Link dann noch einmal.';
     await pumpScreen(
         tester,
         _qs(_base.copyWith(

@@ -138,7 +138,7 @@ void main() {
           reason: 'focus moves to the first toolbar control');
       expect(said.last,
           'Keyboard released. Press Ctrl+Alt+Shift+G to give it back to the '
-          'remote computer.');
+          'other computer.');
 
       // Keys now stay on this computer.
       s.toRemote.clear();

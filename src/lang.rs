@@ -336,10 +336,10 @@ mod test {
         }
         let credit = "Based on RustDesk, copyright Purslane Ltd. and the RustDesk contributors.";
         assert!(super::en::T["nd-about-copyright"].contains(credit));
-        let status = "Connecting to the RustDesk network...".to_owned();
+        let permission = super::en::T["config_acc"].to_owned();
         assert_eq!(
-            f("connecting_status", status, "NeoDesk Desktop"),
-            "Connecting to the NeoDesk Desktop network..."
+            f("config_acc", permission, "NeoDesk Desktop"),
+            "To control this computer remotely, allow \"Accessibility\" for NeoDesk Desktop."
         );
         assert_eq!(
             f("connecting_status", "RustDesk".to_owned(), "RustDesk-Admin"),

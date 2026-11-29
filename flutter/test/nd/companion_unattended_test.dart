@@ -36,13 +36,13 @@ void main() {
   testWidgets('with a schedule the line names the days and times', (tester) async {
     await _pump(tester, _office);
     expect(_line(tester),
-        "Your company's support can connect to this computer without asking you, Mon to Fri 8:00 to 18:00.");
+        "Your support team can connect to this computer without asking you, Mon to Fri 8:00 to 18:00.");
   });
 
   testWidgets('without a schedule the line has no time part', (tester) async {
     await _pump(tester, const UnattendedAccess());
     expect(_line(tester),
-        "Your company's support can connect to this computer without asking you.");
+        "Your support team can connect to this computer without asking you.");
   });
 
   testWidgets('with the line the lead no longer says they see the screen only after Allow',
@@ -77,7 +77,7 @@ void main() {
   testWidgets('the line in German', (tester) async {
     await _pump(tester, _office, lang: 'de');
     expect(_line(tester),
-        'Der Support deiner Firma kann sich ohne Nachfrage mit diesem Computer verbinden, Mo bis Fr 8:00 bis 18:00.');
+        'Dein Support-Team kann sich ohne Nachfrage mit diesem Computer verbinden, Mo bis Fr 8:00 bis 18:00.');
   });
 
   test('days read as a range only for three or more days in a row', () {
@@ -92,11 +92,11 @@ void main() {
         unattendedLineText(const UnattendedAccess(
             schedule: UnattendedSchedule(
                 days: ['sat', 'sun'], start: '0:00', end: '0:00', allDay: true))),
-        "Your company's support can connect to this computer without asking you, Sat, Sun.");
+        "Your support team can connect to this computer without asking you, Sat, Sun.");
     expect(
         unattendedLineText(const UnattendedAccess(
             schedule:
                 UnattendedSchedule(days: ['fri'], start: '22:00', end: '6:00'))),
-        "Your company's support can connect to this computer without asking you, Fri 22:00 to 6:00.");
+        "Your support team can connect to this computer without asking you, Fri 22:00 to 6:00.");
   });
 }

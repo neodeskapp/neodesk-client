@@ -25,8 +25,8 @@ void main() {
     final text = groupPullErrorText('neodesk_service_unavailable');
     expect(
         text,
-        "The NeoDesk service isn't running on this computer, so the device "
-        "list can't load. Start the service, then click Retry.");
+        "The NeoDesk service isn't running on this computer, so the list of "
+        "computers can't load. Start the service, then click Retry.");
     expect(text, isNot(contains('neodesk_service_unavailable')));
     expect(text, isNot(contains('Failed to parse response')));
   });
@@ -34,8 +34,8 @@ void main() {
   test('a refused envelope is explained, not shown raw', () {
     expect(
         groupPullErrorText('secure_envelope_rejected'),
-        "The server didn't take this computer's signed request for the device "
-        "list. You're still signed in. Click Retry in a moment.");
+        "The server didn't take this computer's signed request for the list "
+        "of computers. You're still signed in. Click Retry in a moment.");
   });
 
   test('both sentences in German', () {
@@ -43,12 +43,12 @@ void main() {
     expect(
         groupPullErrorText('neodesk_service_unavailable'),
         'Der NeoDesk-Dienst läuft auf diesem Computer nicht, darum lädt die '
-        'Geräteliste nicht. Starte den Dienst und klick dann auf Erneut '
+        'Liste der Computer nicht. Starte den Dienst und klick dann auf Erneut '
         'versuchen.');
     expect(
         groupPullErrorText('secure_envelope_rejected'),
         'Der Server hat die signierte Anfrage dieses Computers für die '
-        'Geräteliste nicht angenommen. Du bist weiter angemeldet. Klick gleich '
+        'Liste der Computer nicht angenommen. Du bist weiter angemeldet. Klick gleich '
         'auf Erneut versuchen.');
   });
 

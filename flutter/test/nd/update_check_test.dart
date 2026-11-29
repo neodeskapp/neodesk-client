@@ -56,9 +56,9 @@ void main() {
 
     test('a managed setting says who manages it', () {
       useLanguage('en');
-      expect(translate('nd-managed-by-admin'), 'Managed by your administrator');
+      expect(translate('nd-managed-by-admin'), 'Managed by your admin');
       useLanguage('de');
-      expect(translate('nd-managed-by-admin'), 'Von deinem Administrator verwaltet');
+      expect(translate('nd-managed-by-admin'), 'Von deinem Admin verwaltet');
     });
   });
 

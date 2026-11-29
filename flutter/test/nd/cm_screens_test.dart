@@ -165,7 +165,7 @@ void main() {
     // Claims to be the web console (its peer ID and name): unknown
     final forged = _qsCaller(vouched: false);
     expect(forged.name, 'Someone unknown');
-    expect(forged.line, 'The server did not confirm who this is');
+    expect(forged.line, "The server didn't confirm who this is");
     expect(forged.unknown, isTrue);
     expect(cmOffersAllow('password', vouched: false), isFalse);
     expect(forged.warning,

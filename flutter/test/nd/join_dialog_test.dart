@@ -97,7 +97,7 @@ void main() {
         find.descendant(
             of: dialog,
             matching: find.text(
-                'When your administrator has done that, try the same invite again. It still works.')),
+                'When your admin has done that, try the same invite again. It still works.')),
         findsOneWidget);
     // The invite stays in the field for the next try.
     expect(find.descendant(of: dialog, matching: find.text(_link)),

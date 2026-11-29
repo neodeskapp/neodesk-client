@@ -16,7 +16,7 @@ import 'harness.dart';
 
 const _server = '10.10.10.74';
 const _cantReach = "Can't reach 10.10.10.74.";
-const _approval = 'Waiting for an administrator to approve this computer.';
+const _approval = 'Waiting for an admin to approve this computer.';
 
 HomeStatus _of(SvcStatus status,
         {String standing = '', String reason = 'offline'}) =>
@@ -41,8 +41,8 @@ void main() {
     expect(s.kind, NdStatusKind.bad);
     expect(
         s.text,
-        "10.10.10.74 does not accept this computer's new key. Ask your "
-        'administrator to approve it or to delete the device in the console.');
+        "10.10.10.74 doesn't accept this computer's new key. Ask your "
+        'admin to approve it or to delete the device in the console.');
     expect(s.linkLabel, isNull);
   });
 
@@ -113,7 +113,7 @@ void main() {
         server: _server, status: SvcStatus.ready, serviceStopped: true));
     expect(off.kind, NdStatusKind.offline);
     expect(off.text,
-        'Paused. This computer does not accept connections right now.');
+        "Paused. This computer doesn't accept connections right now.");
     expect(off.linkLabel, 'Accept connections');
     final none = homeStatusOf(const HomeStatusFacts(
         server: '', status: SvcStatus.notReady, noServer: true));
