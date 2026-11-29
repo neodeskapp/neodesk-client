@@ -274,7 +274,8 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
         case SettingsTabKey.network:
           children.add(SettingsGroupPage(
             title: tr('nd-set-server'),
-            lead: tr('nd-set-server-lead'),
+            lead: serverPageLead(
+                bind.mainGetOptionSync(key: 'neodesk-console')),
             children: const [_Network()],
           ));
           break;
