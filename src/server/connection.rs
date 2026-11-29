@@ -224,6 +224,25 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
+/// Whether an audit post's 2xx answer says the record is stored: an empty
+/// body (hbbs), or a JSON object without an error (the NeoDesk server
+/// answers `{}`). A body with an error, or one that isn't JSON (a proxy's
+/// page), is not storage and is retried.
+fn audit_body_stored(text: &str) -> bool {
+    let text = text.trim();
+    if text.is_empty() {
+        return true;
+    }
+    match serde_json::from_str::<Value>(text) {
+        Ok(Value::Object(map)) => match map.get("error") {
+            None | Some(Value::Null) => true,
+            Some(Value::String(e)) => e.is_empty(),
+            Some(_) => false,
+        },
+        _ => false,
+    }
+}
+
 fn should_use_terminal_os_login_scope(is_terminal: bool, os_login_username: &str) -> bool {
     cfg!(target_os = "windows") && is_terminal && !os_login_username.trim().is_empty()
 }
@@ -1859,7 +1878,7 @@ impl Connection {
                             // handler (a proxy interposing a 2xx maintenance
                             // page, a malformed error) and must not be mistaken
                             // for storage, so it is retried rather than dropped.
-                            if text.trim().is_empty() {
+                            if audit_body_stored(&text) {
                                 return Ok(text);
                             }
                             let server_err = serde_json::from_str::<Value>(&text)
@@ -7708,6 +7727,21 @@ mod test {
 
     fn unauthorized_count() -> usize {
         UNAUTHORIZED_CONNS.lock().unwrap().len()
+    }
+
+    #[test]
+    fn an_audit_answer_without_an_error_is_stored() {
+        // hbbs answers nothing, the NeoDesk server an empty object
+        assert!(audit_body_stored(""));
+        assert!(audit_body_stored("{}
+"));
+        assert!(audit_body_stored(r#"{"error":""}"#));
+        assert!(audit_body_stored(r#"{"error":null}"#));
+        // A handler's error and a page that isn't JSON are retried
+        assert!(!audit_body_stored(r#"{"error":"database is locked"}"#));
+        assert!(!audit_body_stored("<html>maintenance</html>"));
+        assert!(!audit_body_stored("[]"));
+        assert!(!audit_body_stored(r#"{"error":{"code":1}}"#));
     }
 
     #[test]
