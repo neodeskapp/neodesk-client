@@ -42,8 +42,8 @@ class BindOnboardingNative implements OnboardingNative {
       bind.mainSetCommon(key: 'nd-support-dismiss', value: '');
 
   @override
-  void installReceiver() =>
-      bind.mainSetCommon(key: 'nd-receiver-install', value: '');
+  void installCompanion() =>
+      bind.mainSetCommon(key: 'nd-companion-install', value: '');
 }
 
 /// The one onboarding service of the app. The link handler in common.dart

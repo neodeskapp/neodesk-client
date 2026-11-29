@@ -418,8 +418,8 @@ pub enum Data {
     /// the device token (nd_chat.rs).
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     NdChat(crate::nd_chat::NdChat),
-    /// The installed receiver's window and tray ask the service's process,
-    /// which runs its support sessions, as JSON (onboard/receiver.rs).
+    /// The installed Companion's window and tray ask the service's process,
+    /// which runs its support sessions, as JSON (onboard/companion.rs).
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     NdSupport(String),
     RawMessage(Vec<u8>),
@@ -751,7 +751,7 @@ pub const IPC_PUBLIC_KEY: &str = "public-key";
 /// Whether 2FA is on ("Y" or "N"). The 2FA secret itself stays in the
 /// process that holds the device's secrets (L442).
 pub const IPC_2FA_SET: &str = "2fa-set";
-/// The receiver's tickets with something unread (nd_tickets.rs), which the
+/// The Companion's tickets with something unread (nd_tickets.rs), which the
 /// tray asks the process with the device token for.
 pub const IPC_TICKETS_UNREAD: &str = "nd-tickets-unread";
 
@@ -1042,7 +1042,7 @@ async fn handle(data: Data, stream: &mut Connection) {
         Data::NdSupport(request) => {
             // The session's requests run blocking calls of their own
             let answer = tokio::task::spawn_blocking(move || {
-                crate::onboard::receiver::service_request(&request)
+                crate::onboard::companion::service_request(&request)
             })
             .await
             .unwrap_or_default();
@@ -1151,7 +1151,7 @@ async fn handle(data: Data, stream: &mut Connection) {
                 } else if name == "trusted-devices" {
                     value = Some(Config::get_trusted_devices_json());
                 } else if name == IPC_TICKETS_UNREAD {
-                    // The receiver's tray: tickets with something unread
+                    // The Companion's tray: tickets with something unread
                     #[cfg(not(any(target_os = "android", target_os = "ios")))]
                     {
                         value = crate::nd_tickets::unread().map(|n| n.to_string());
@@ -1586,7 +1586,7 @@ where
 #[inline]
 /// Connects to the pipe `postfix` by its plain name, also from a quick
 /// support process, whose own names are namespaced: a quick support app
-/// hands its link to the installed receiver this way (onboard/receiver.rs).
+/// hands its link to the installed Companion this way (onboard/companion.rs).
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub(crate) async fn connect_unnamespaced(
     ms_timeout: u64,

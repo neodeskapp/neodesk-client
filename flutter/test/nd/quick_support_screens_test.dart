@@ -163,7 +163,7 @@ void main() {
     expect(find.text(tr('nd-qs-ended-title')), findsNothing);
   });
 
-  // One in-session UI (receiver step 1): during the session the shared
+  // One in-session UI (Companion step 1): during the session the shared
   // connection window is the bar. The quick support window no longer turns
   // into one: it hides while the supporter is connected and comes back for
   // the end and the feedback.

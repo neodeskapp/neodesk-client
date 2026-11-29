@@ -75,12 +75,14 @@ void main() {
   // Branded builds (another app name from a custom client config, or a
   // company's branding) belong to whoever branded them: no NeoDesk Discord.
   const cases = <(String, bool, bool)>[
+    ('NeoDesk Desktop', false, true),
+    ('NeoDesk Companion', false, true),
     ('NeoDesk Client', false, true),
     ('NeoDesk Support Agent', false, true),
     ('NeoDesk Quick Support', false, true),
     ('Fernhill Remote', false, false),
-    ('NeoDesk Client', true, false),
-    ('NeoDesk Support Agent', true, false),
+    ('NeoDesk Desktop', true, false),
+    ('NeoDesk Companion', true, false),
   ];
   for (final (appName, companyBranded, shows) in cases) {
     testWidgets(

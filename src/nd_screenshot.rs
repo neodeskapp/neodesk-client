@@ -1,6 +1,6 @@
-//! A picture of the screen for the receiver: the person adds it to a
+//! A picture of the screen for the Companion: the person adds it to a
 //! message or a ticket ("Add a picture of my screen"). The window hides
-//! itself before it asks (flutter/lib/receiver/receiver_screenshot.dart),
+//! itself before it asks (flutter/lib/companion/companion_screenshot.dart),
 //! so the picture shows what the person sees behind it. The main screen
 //! only, as a PNG file in the temporary folder.
 

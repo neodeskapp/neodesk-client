@@ -1853,7 +1853,7 @@ pub fn install_me(options: &str, path: String, silent: bool, debug: bool) -> Res
 }
 
 /// [`install_me`] with `files` (name and text) written into the install
-/// folder before the service starts: the receiver's install-time file of
+/// folder before the service starts: the Companion's install-time file of
 /// the offer after quick support.
 fn install_me_with(
     options: &str,
@@ -2027,6 +2027,7 @@ copy /Y \"{tmp_path}\\{app_name} Tray.lnk\" \"%PROGRAMDATA%\\Microsoft\\Windows\
 {uninstall_str}
 chcp 65001
 md \"{path}\"
+{remove_renamed}
 {copy_exe}
 {extra_files}
 reg add {subkey} /f
@@ -2071,6 +2072,7 @@ copy /Y \"{tmp_path}\\Uninstall {app_name}.lnk\" \"{path}\\\"
         copy_exe = copy_exe_cmd(&src_exe, &exe, &path)?,
         marker_font = add_marker_font_commands(),
         import_config = get_import_config(&exe),
+        remove_renamed = remove_renamed_install_commands(&path),
     );
     install_progress::begin(&path, size);
     run_cmds(cmds, debug, "install")?;
@@ -2078,6 +2080,80 @@ copy /Y \"{tmp_path}\\Uninstall {app_name}.lnk\" \"{path}\\\"
     announce_marker_font();
     run_after_run_cmds(silent);
     Ok(())
+}
+
+/// The install of this app under its name before the rename
+/// (hbb_common config/app_rename.rs): the old name, its folder, and the
+/// product code when the MSI installed it. None when the app kept its name
+/// or nothing is installed under the old one.
+fn renamed_install() -> Option<(&'static str, String, Option<String>)> {
+    let old = hbb_common::config::app_rename::old_app_name(&crate::get_app_name())?;
+    let product_code = msi_registry::find_product_code(old).ok().flatten();
+    let path = [
+        format!("{HKLM_PREFIX}Software\\{old}\\InstallState\\{old}"),
+        get_subkey(old, false),
+        get_subkey(old, true),
+    ]
+    .iter()
+    .map(|subkey| get_reg_of(subkey, "InstallLocation"))
+    .find(|path| !path.is_empty())
+    .map(|path| path.trim_end_matches('\\').to_owned());
+    match path {
+        Some(path) => Some((old, path, product_code)),
+        None => {
+            let exe = install_exe_of(old);
+            let folder = exe.parent()?.to_string_lossy().into_owned();
+            (exe.exists() || product_code.is_some()).then_some((old, folder, product_code))
+        }
+    }
+}
+
+/// The lines of the install script that remove the install under the app's
+/// old name, which the install to `path` replaces: the MSI's uninstall, or
+/// the exe install's service, entries, shortcuts and folder. The
+/// Companion's install-time file comes over to `path` first.
+fn remove_renamed_install_commands(path: &str) -> String {
+    let Some((old, old_path, product_code)) = renamed_install() else {
+        return String::new();
+    };
+    log::info!("The install replaces {old} in {old_path}");
+    let carry = install_commands::carry_install_file(&old_path, path);
+    match product_code {
+        Some(code) => format!("{carry}\n{}", build_msi_uninstall_command(&code)),
+        None => install_commands::remove_renamed_install(
+            old,
+            &old_path,
+            path,
+            &crate::get_exe_name(),
+            &format!(" /FI \"PID ne {}\"", get_current_pid()),
+        ),
+    }
+}
+
+/// The install options of the install under the app's old name: its
+/// shortcuts and printer as it kept them, else the silent install's.
+fn renamed_install_options(old: &str) -> String {
+    let subkey = format!(".{}", old.to_lowercase());
+    let set = |name: &str| get_reg_of_hkcr(&subkey, name);
+    let (desktop, start_menu, printer) = (
+        set(REG_NAME_INSTALL_DESKTOPSHORTCUTS),
+        set(REG_NAME_INSTALL_STARTMENUSHORTCUTS),
+        set(REG_NAME_INSTALL_PRINTER),
+    );
+    if desktop.is_none() && start_menu.is_none() {
+        return get_silent_install_options(None).to_owned();
+    }
+    let mut options = Vec::new();
+    if desktop.as_deref() == Some("1") {
+        options.push("desktopicon");
+    }
+    if start_menu.as_deref() == Some("1") {
+        options.push("startmenu");
+    }
+    if printer.as_deref() == Some("1") && is_win_10_or_greater() {
+        options.push("printer");
+    }
+    options.join(" ")
 }
 
 pub fn run_after_install() -> ResultType<()> {
@@ -3836,6 +3912,12 @@ pub fn update_me(debug: bool) -> ResultType<()> {
     let (subkey, path, _, exe) = get_install_info();
     let is_installed = std::fs::metadata(&exe).is_ok();
     if !is_installed {
+        // The app is installed under its name before the rename: the update
+        // installs it under the new name, which removes the old install
+        if let Some((old, old_path, _)) = renamed_install() {
+            log::info!("{app_name} is installed as {old} in {old_path}, the update installs it anew");
+            return install_me(&renamed_install_options(old), "".to_owned(), true, debug);
+        }
         bail!("{} is not installed.", &app_name);
     }
     let is_msi = is_msi_installed().ok();
@@ -5242,12 +5324,13 @@ pub(super) fn get_pids_with_first_arg_by_wmic<S1: AsRef<str>, S2: AsRef<str>>(
         .unwrap_or_default()
 }
 
-/// Whether a NeoDesk is installed: the client `app_name` (the name before
-/// quick support renamed the app) or the receiver's Support Agent.
+/// Whether a NeoDesk is installed: the app `app_name` (the name before
+/// quick support renamed the app) or the Companion, each also under its
+/// name before the rename.
 pub fn neodesk_installed(app_name: &str) -> bool {
-    [app_name, "NeoDesk Support Agent"]
-        .iter()
-        .any(|name| install_exe_of(name).exists())
+    let mut names = vec![app_name, "NeoDesk Companion", "NeoDesk Support Agent"];
+    names.extend(hbb_common::config::app_rename::old_app_name(app_name));
+    names.iter().any(|name| install_exe_of(name).exists())
 }
 
 /// Where the exe install puts the program of the app `app_name`.
@@ -5260,16 +5343,16 @@ pub fn install_exe_of(app_name: &str) -> PathBuf {
     folder.join(format!("{}.exe", crate::get_exe_name()))
 }
 
-/// `--install-receiver <request>`: installs this program, run as the
-/// client, as the receiver of the offer after quick support. The request
+/// `--install-Companion <request>`: installs this program, run as the
+/// client, as the Companion of the offer after quick support. The request
 /// is the install-time file the quick support app wrote; it goes into the
 /// install folder with the admission and without anything else that admits
 /// a computer.
-pub fn install_receiver_from(request: &str) -> ResultType<()> {
+pub fn install_companion_from(request: &str) -> ResultType<()> {
     let text = fs::read_to_string(request)?;
     fs::remove_file(request).ok();
     let Some(file) = crate::onboard::install_file::offer_request(&text) else {
-        bail!("The request is not a receiver's");
+        bail!("The request is not a Companion's");
     };
     install_me_with(
         get_silent_install_options(None),
@@ -5280,11 +5363,11 @@ pub fn install_receiver_from(request: &str) -> ResultType<()> {
     )
 }
 
-/// The receiver's install-time file in this app's folder
+/// The Companion's install-time file in this app's folder
 /// (onboard/install_file.rs), when the app may take it: the folder is
 /// below Program Files, neither the folder nor the file is a link, and
 /// only the system, administrators and TrustedInstaller can change either.
-pub fn receiver_install_file_text() -> Option<String> {
+pub fn companion_install_file_text() -> Option<String> {
     use crate::onboard::install_file;
     use windows::Win32::UI::Shell::{FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86};
     let exe = std::env::current_exe().ok()?;
@@ -5335,7 +5418,7 @@ pub fn receiver_install_file_text() -> Option<String> {
 
 /// Writes the install-time file anew (the service, without the token once
 /// the server saw it): next to it first, then in its place.
-pub fn write_receiver_install_file(text: &str) -> ResultType<()> {
+pub fn write_companion_install_file(text: &str) -> ResultType<()> {
     let exe = std::env::current_exe()?;
     let dir = exe
         .parent()
@@ -5349,7 +5432,7 @@ pub fn write_receiver_install_file(text: &str) -> ResultType<()> {
 
 /// The registry key of this app's entry in Settings › Apps: the MSI's
 /// product entry, or the entry the exe install writes.
-fn receiver_uninstall_key() -> ResultType<String> {
+fn companion_uninstall_key() -> ResultType<String> {
     let (subkey, _, _, _) = get_install_info();
     let state = get_windows_installer_state(&subkey)?;
     if let Some(code) = get_msi_product_code(&subkey, state)? {
@@ -5360,7 +5443,7 @@ fn receiver_uninstall_key() -> ResultType<String> {
 
 /// The Start menu shortcut that removes the app, and where it waits while
 /// removing is blocked.
-fn receiver_uninstall_shortcut() -> Option<(PathBuf, PathBuf)> {
+fn companion_uninstall_shortcut() -> Option<(PathBuf, PathBuf)> {
     let app = crate::get_app_name();
     let data = installer_shell::get_known_folder(&windows::Win32::UI::Shell::FOLDERID_ProgramData).ok()?;
     let shortcut = data
@@ -5374,15 +5457,15 @@ fn receiver_uninstall_shortcut() -> Option<(PathBuf, PathBuf)> {
 /// Shows or hides the app's entry in Settings › Apps and its Start menu
 /// shortcut "Uninstall": blocked, the entry gets SystemComponent=1 and
 /// NoRemove=1 and the shortcut waits in the app's folder
-/// (onboard/receiver_policy.rs). Runs in the service's process, which may
+/// (onboard/companion_policy.rs). Runs in the service's process, which may
 /// change both.
-pub fn set_receiver_uninstall_allowed(allowed: bool) -> ResultType<()> {
-    let subkey = receiver_uninstall_key()?;
+pub fn set_companion_uninstall_allowed(allowed: bool) -> ResultType<()> {
+    let subkey = companion_uninstall_key()?;
     let path = subkey.strip_prefix(HKLM_PREFIX).unwrap_or(&subkey);
     let key = RegKey::predef(HKEY_LOCAL_MACHINE)
         .open_subkey_with_flags(path, KEY_READ | KEY_SET_VALUE)
         .map_err(|err| anyhow!("Failed to open {subkey}: {err}"))?;
-    for (name, value) in crate::onboard::receiver_policy::uninstall_entry_values(allowed) {
+    for (name, value) in crate::onboard::companion_policy::uninstall_entry_values(allowed) {
         match value {
             Some(value) => key.set_value(name, &value)?,
             None => match key.delete_value(name) {
@@ -5392,7 +5475,7 @@ pub fn set_receiver_uninstall_allowed(allowed: bool) -> ResultType<()> {
             },
         }
     }
-    if let Some((shortcut, parked)) = receiver_uninstall_shortcut() {
+    if let Some((shortcut, parked)) = companion_uninstall_shortcut() {
         let (from, to) = if allowed {
             (parked, shortcut)
         } else {
@@ -5407,10 +5490,10 @@ pub fn set_receiver_uninstall_allowed(allowed: bool) -> ResultType<()> {
     Ok(())
 }
 
-/// Whether the receiver's policy blocks removing the app (NoRemove=1 on its
+/// Whether the Companion's policy blocks removing the app (NoRemove=1 on its
 /// uninstall entry).
-pub fn receiver_uninstall_blocked() -> bool {
-    let Ok(subkey) = receiver_uninstall_key() else {
+pub fn companion_uninstall_blocked() -> bool {
+    let Ok(subkey) = companion_uninstall_key() else {
         return false;
     };
     let path = subkey.strip_prefix(HKLM_PREFIX).unwrap_or(&subkey);
@@ -5418,7 +5501,7 @@ pub fn receiver_uninstall_blocked() -> bool {
         .open_subkey(path)
         .and_then(|key| key.get_value::<u32, _>("NoRemove"))
         .ok();
-    crate::onboard::receiver_policy::uninstall_blocked(no_remove)
+    crate::onboard::companion_policy::uninstall_blocked(no_remove)
 }
 
 #[cfg(test)]

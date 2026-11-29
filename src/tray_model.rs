@@ -56,7 +56,7 @@ pub struct Facts {
     /// The chat with support: None while this computer has none (not
     /// approved, chat off, no chat on the server), else its new messages.
     pub chat: Option<u32>,
-    /// The receiver's tickets with something unread (nd_tickets.rs).
+    /// The Companion's tickets with something unread (nd_tickets.rs).
     pub tickets: u32,
 }
 
@@ -162,12 +162,12 @@ pub enum Action {
     AcceptConnections,
     /// Opens Settings at About.
     About,
-    /// Opens the chat with support in the main window; the receiver's
+    /// Opens the chat with support in the main window; the Companion's
     /// Messages.
     Chat,
-    /// The receiver: opens Get help in the home window.
+    /// The Companion: opens Get help in the home window.
     GetHelp,
-    /// The receiver: opens My tickets in the home window.
+    /// The Companion: opens My tickets in the home window.
     Tickets,
 }
 
@@ -212,8 +212,8 @@ pub struct Offers {
     pub settings: bool,
     /// Turning connections off (not with hide-stop-service).
     pub stop_service: bool,
-    /// The receiver (onboard::is_receiver): its own short menu.
-    pub receiver: bool,
+    /// The Companion (onboard::is_companion): its own short menu.
+    pub companion: bool,
 }
 
 /// The menu, top to bottom: the state line, the ID, Open, the chat with
@@ -222,8 +222,8 @@ pub struct Offers {
 /// the service isn't running; then About. The ID is left out until the
 /// service has told it.
 pub fn menu(facts: &Facts, id: &str, version: &str, offers: Offers) -> Vec<Item> {
-    if offers.receiver {
-        return receiver_menu(facts);
+    if offers.companion {
+        return companion_menu(facts);
     }
     let state = state_of(facts);
     let (key, names_server) = state.line();
@@ -267,10 +267,10 @@ pub fn menu(facts: &Facts, id: &str, version: &str, offers: Offers) -> Vec<Item>
     items
 }
 
-/// The receiver's menu: the home window and its three areas, Messages and
+/// The Companion's menu: the home window and its three areas, Messages and
 /// My tickets with what is new. Nothing opens settings or connects to
 /// another computer.
-fn receiver_menu(facts: &Facts) -> Vec<Item> {
+fn companion_menu(facts: &Facts) -> Vec<Item> {
     let messages = match facts.chat {
         Some(n) if n > 0 => Item::entry(Action::Chat, "nd-rcv-tray-messages-new", &n.to_string()),
         _ => Item::entry(Action::Chat, "nd-rcv-tray-messages", ""),
@@ -301,7 +301,7 @@ pub fn badge(facts: &Facts) -> u32 {
     facts.chat.unwrap_or(0).saturating_add(facts.tickets)
 }
 
-/// The tooltip's line about the tickets of the receiver: a translation key
+/// The tooltip's line about the tickets of the Companion: a translation key
 /// and its count, when some have something unread.
 pub fn tickets_tooltip(tickets: u32) -> Option<(&'static str, String)> {
     (tickets > 0).then(|| ("nd-rcv-tray-tickets-tooltip", tickets.to_string()))
@@ -405,13 +405,13 @@ mod tests {
     const ON: Offers = Offers {
         settings: true,
         stop_service: true,
-        receiver: false,
+        companion: false,
     };
 
-    const RECEIVER: Offers = Offers {
+    const COMPANION: Offers = Offers {
         settings: true,
         stop_service: true,
-        receiver: true,
+        companion: true,
     };
 
     fn facts(online: Online, reason: &str, standing: Standing) -> Facts {
@@ -628,7 +628,7 @@ mod tests {
         let none = Offers {
             settings: false,
             stop_service: false,
-            receiver: false,
+            companion: false,
         };
         assert_eq!(
             lines(&menu(&ready(), "123456789", "1.5.0", none)),
@@ -641,7 +641,7 @@ mod tests {
         let stop_only = Offers {
             settings: false,
             stop_service: true,
-            receiver: false,
+            companion: false,
         };
         assert_eq!(
             lines(&menu(&ready(), "", "1.5.0", stop_only)),
@@ -654,14 +654,14 @@ mod tests {
         );
     }
 
-    /// The receiver's tray: Open, Get help, Messages, My tickets, and
+    /// The Companion's tray: Open, Get help, Messages, My tickets, and
     /// nothing that opens settings or connects to another computer, in every
     /// state, even where the build would offer settings.
     #[test]
-    fn the_receiver_menu_has_its_home_and_three_areas_and_nothing_else() {
+    fn the_companion_menu_has_its_home_and_three_areas_and_nothing_else() {
         let mut f = ready();
         assert_eq!(
-            lines(&menu(&f, "123456789", "1.5.0", RECEIVER)),
+            lines(&menu(&f, "123456789", "1.5.0", COMPANION)),
             [
                 "nd-tray-open",
                 "-",
@@ -673,7 +673,7 @@ mod tests {
         f.chat = Some(2);
         f.tickets = 1;
         assert_eq!(
-            lines(&menu(&f, "123456789", "1.5.0", RECEIVER))[2..],
+            lines(&menu(&f, "123456789", "1.5.0", COMPANION))[2..],
             [
                 "nd-rcv-tray-help",
                 "nd-rcv-tray-messages-new 2",
@@ -684,7 +684,7 @@ mod tests {
         off.service_stopped = true;
         let down = facts(Online::NotReady, "ipc_disconnected", Standing::default());
         for f in [ready(), off, down] {
-            let actions: Vec<_> = menu(&f, "123456789", "1.5.0", RECEIVER)
+            let actions: Vec<_> = menu(&f, "123456789", "1.5.0", COMPANION)
                 .iter()
                 .filter_map(Item::action)
                 .collect();

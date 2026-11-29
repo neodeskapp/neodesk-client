@@ -34,13 +34,13 @@ const NOTE_CHARS: usize = 120;
 pub const NOT_CHAT: u16 = 3;
 
 /// A notification to show: the staff member's name and the start of the
-/// message, and the page a click opens. For a ticket of the receiver the
+/// message, and the page a click opens. For a ticket of the Companion the
 /// title and the body are translation keys ([`Note::keys`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Note {
     pub title: String,
     pub body: String,
-    /// What a click opens: "chat", or "tickets/<id>" in the receiver.
+    /// What a click opens: "chat", or "tickets/<id>" in the Companion.
     pub link: String,
     pub keys: bool,
 }
@@ -55,7 +55,7 @@ impl Note {
         }
     }
 
-    /// The receiver's ticket `id` has news from staff.
+    /// The Companion's ticket `id` has news from staff.
     fn ticket(id: u64) -> Self {
         Note {
             title: "nd-rcv-note-ticket".to_owned(),
@@ -93,8 +93,8 @@ pub struct TrayChat {
     notified: u64,
     /// The main window shows the chat in front.
     front: bool,
-    /// The receiver: news about its tickets notifies too.
-    pub receiver: bool,
+    /// The Companion: news about its tickets notifies too.
+    pub companion: bool,
 }
 
 fn id_of(v: &serde_json::Value) -> Option<u64> {
@@ -190,7 +190,7 @@ impl TrayChat {
             }
             // A ticket the person opened has an answer or a new status
             // (PROTOCOL.md, ticket.updated)
-            "ticket.updated" if self.receiver && v["unread"] == true => {
+            "ticket.updated" if self.companion && v["unread"] == true => {
                 Ok(id_of(&v["ticket_id"]).map(Note::ticket).into_iter().collect())
             }
             _ => Ok(vec![]),
@@ -351,7 +351,7 @@ pub fn watch(sender: std::sync::mpsc::Sender<ChatReport>) {
     };
     runtime.block_on(async move {
         let mut chat = TrayChat {
-            receiver: crate::onboard::is_receiver(),
+            companion: crate::onboard::is_companion(),
             ..Default::default()
         };
         let mut last = None;
@@ -529,13 +529,13 @@ mod tests {
         assert_eq!(chat.frame(&new(staff(5, "e"))), Ok(vec![]), "a message is told once");
     }
 
-    /// The receiver: staff answered a ticket of this computer or changed
+    /// The Companion: staff answered a ticket of this computer or changed
     /// its status. The notification opens that ticket; a message's opens
     /// Messages.
     #[test]
-    fn news_about_a_ticket_notifies_the_receiver_and_opens_that_ticket() {
+    fn news_about_a_ticket_notifies_the_companion_and_opens_that_ticket() {
         let mut chat = connected();
-        chat.receiver = true;
+        chat.companion = true;
         chat.frame(&history(vec![], 0)).unwrap();
         let notes = chat.frame(&ticket_updated(24, true)).unwrap();
         assert_eq!(notes.len(), 1);
@@ -548,7 +548,7 @@ mod tests {
     }
 
     #[test]
-    fn outside_the_receiver_news_about_tickets_says_nothing() {
+    fn outside_the_companion_news_about_tickets_says_nothing() {
         let mut chat = connected();
         chat.frame(&history(vec![], 0)).unwrap();
         assert_eq!(chat.frame(&ticket_updated(24, true)), Ok(vec![]));

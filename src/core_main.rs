@@ -279,10 +279,10 @@ pub fn core_main() -> Option<CoreMainAction> {
         {
             use crate::platform;
             if args[0] == "--uninstall" {
-                // The receiver's policy keeps the app on this computer
-                // (onboard/receiver_policy.rs); an administrator can still
+                // The Companion's policy keeps the app on this computer
+                // (onboard/companion_policy.rs); an administrator can still
                 // run the MSI's msiexec /x
-                if crate::onboard::is_receiver() && platform::windows::receiver_uninstall_blocked() {
+                if crate::onboard::is_companion() && platform::windows::companion_uninstall_blocked() {
                     log::warn!("Removing the app is blocked by the server's policy");
                     return None;
                 }
@@ -1025,7 +1025,7 @@ mod tests {
     }
 }
 
-/// Check if the executable is a Quick Support version.
+/// Check if the executable is a quick support version.
 /// Note: This function must be kept in sync with `libs/portable/src/main.rs`.
 #[cfg(windows)]
 #[inline]

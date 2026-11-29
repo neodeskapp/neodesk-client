@@ -1,4 +1,4 @@
-// A support session in the installed receiver (receiver plan, step 5): the
+// A support session in the installed Companion (Companion plan, step 5): the
 // service runs it with the computer's own ID, the home window shows its
 // screens instead of a second app, hides for the bar while the supporter is
 // connected and goes back to its home after Close.
@@ -7,7 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart' show translate;
 import 'package:flutter_hbb/common/widgets/nd/nd.dart' show tr;
 import 'package:flutter_hbb/onboarding/onboarding_service.dart';
-import 'package:flutter_hbb/receiver/receiver_session.dart';
+import 'package:flutter_hbb/companion/companion_session.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures.dart';
@@ -23,17 +23,17 @@ const _consent = OnboardingState(
 void main() {
   setUpAll(loadNdFonts);
 
-  testWidgets('a session of the receiver shows in its own window and ends at home',
+  testWidgets('a session of the Companion shows in its own window and ends at home',
       (tester) async {
     final service =
         FakeOnboardingService(const OnboardingState(phase: OnboardingPhase.joined));
     final window = <String>[];
     await pumpScreen(
       tester,
-      ReceiverSession(
+      CompanionSession(
         service: service,
         home: const Text('home', key: ValueKey('rcv-home')),
-        window: ReceiverWindowActions(
+        window: CompanionWindowActions(
           toFront: () async => window.add('front'),
           hide: () async => window.add('hide'),
           show: () async => window.add('show'),
@@ -45,7 +45,7 @@ void main() {
     expect(find.byKey(const ValueKey('rcv-home')), findsOneWidget);
     expect(window, isEmpty);
 
-    // The link of the receiver's server: consent in this window, which
+    // The link of the Companion's server: consent in this window, which
     // comes to the front
     service.emit(_consent);
     await tester.pump();

@@ -92,7 +92,7 @@ fn entry(id: i64, status: &str, result: Value) -> Value {
 /// or the result of a command that ran before.
 pub fn accept(id: i64, command: &str, args: &Value, refused: bool) -> Option<Value> {
     // The support agent takes no fleet work (fleet-contract.md); the
-    // receiver takes it like the full client
+    // Companion takes it like the full client
     if refused {
         let mut result = json!({"code": "support_agent_restricted"});
         if command == RUN {

@@ -45,7 +45,7 @@ import 'onboarding/onboarding_flow.dart' show confirmOnboardingLink;
 import 'onboarding/onboarding_service_bind.dart';
 import 'desktop/pages/settings_link.dart' show openSettingsLink;
 import 'models/nd_chat_bridge.dart' show openChatLink;
-import 'receiver/receiver_links.dart';
+import 'companion/companion_links.dart';
 
 import 'package:flutter_hbb/native/win32.dart'
     if (dart.library.html) 'package:flutter_hbb/web/win32.dart';
@@ -2067,8 +2067,8 @@ bool handleUriLink({List<String>? cmdArgs, Uri? uri, String? uriString}) {
     windowOnTop(null);
     return true;
   }
-  // The receiver makes no connections to other computers
-  if (isDesktop && ndReceiverMode) return false;
+  // The Companion makes no connections to other computers
+  if (isDesktop && ndCompanionMode) return false;
 
   UriLinkType? type;
   String? id;
@@ -2190,18 +2190,18 @@ List<String>? urlLinkToCmdArgs(Uri uri) {
     "terminal",
     "terminal-admin",
   ];
-  if (isDesktop && ndReceiverMode) {
-    // A support link runs its session in the receiver (the core decides
-    // whether the link is of its own server, receiver.rs)
+  if (isDesktop && ndCompanionMode) {
+    // A support link runs its session in the Companion (the core decides
+    // whether the link is of its own server, companion.rs)
     if (uri.authority == 'support') {
-      ndReceiverOpen?.call('help');
+      ndCompanionOpen?.call('help');
       onboardingService.handleLink(uri.toString());
       return null;
     }
-    // The receiver opens its own pages and nothing else (receiver_links.dart)
-    final page = ndReceiverPage(uri);
+    // The Companion opens its own pages and nothing else (companion_links.dart)
+    final page = ndCompanionPage(uri);
     if (page.isEmpty) return [];
-    ndReceiverOpen?.call(page);
+    ndCompanionOpen?.call(page);
     return null;
   }
   if (uri.authority.isEmpty &&
@@ -3915,7 +3915,7 @@ void earlyAssert() {
   assert('\1' == '1');
 }
 
-/// Looks for a newer NeoDesk Client release a second after start, when
+/// Looks for a newer NeoDesk Desktop release a second after start, when
 /// updates are checked at start; the home screen shows it.
 void checkUpdate() {
   if (!isDesktop) return;

@@ -1,4 +1,4 @@
-//! The receiver's tickets: the person opens, reads and answers the tickets
+//! The Companion's tickets: the person opens, reads and answers the tickets
 //! of this computer from the home window (My tickets), through the device
 //! routes of the console under /api/tickets/nd
 //! (neodesk-server/console/routes/tickets/device.go). They are reached on the
@@ -189,9 +189,9 @@ pub fn refresh_unread() {
 
 // --------------------------------------------------------- the window's side
 
-/// The receiver window's side: Flutter calls these through
+/// The Companion window's side: Flutter calls these through
 /// `main_get_common` with keys starting "nd-tickets-"
-/// (flutter/lib/receiver/tickets_model.dart).
+/// (flutter/lib/companion/tickets_model.dart).
 #[cfg(feature = "flutter")]
 pub mod window {
     use super::*;
