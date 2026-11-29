@@ -286,6 +286,13 @@ require(".github/actions/sign-windows/action.yml", sign_action, "--name")
 flutter_build = read(".github/workflows/flutter-build.yml")
 require(".github/workflows/flutter-build.yml", flutter_build, "description: ${{ env.WINDOWS_SIGNING_DESCRIPTION }}")
 
+# A signed build signs the app before it is packed and uploaded; signing
+# after the upload left the release with the unsigned dmg.
+mac_upload = flutter_build.find("name: neodesk-unsigned-macos-${{ matrix.job.arch }}")
+mac_sign = flutter_build.find("name: Codesign the app")
+if mac_upload < 0 or mac_sign < 0 or mac_sign > mac_upload or "codesign" in flutter_build[mac_upload:flutter_build.find("build-rustdesk-linux:")]:
+    failures.append(".github/workflows/flutter-build.yml: the macOS app is signed after its artifact is uploaded")
+
 mac_xcconfig = read("flutter/macos/Runner/Configs/AppInfo.xcconfig")
 require("flutter/macos/Runner/Configs/AppInfo.xcconfig", mac_xcconfig, "PRODUCT_NAME = NeoDesk Desktop")
 # The bundle is "<app name>.app" in the project too (the target's settings win

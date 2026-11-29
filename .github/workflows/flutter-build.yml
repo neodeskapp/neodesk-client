@@ -896,16 +896,33 @@ jobs:
           fi
           ./build.py --flutter --hwcodec --unix-file-copy-paste ${{ matrix.job.extra-build-args }}
 
-      - name: create unsigned dmg
+      # With the Apple certificate (MACOS_P12_BASE64) the app is signed before
+      # it goes into the dmg, the tarball and the zip, and the dmg is signed
+      # and notarized; without it all three carry the build's ad-hoc
+      # signature. The artifact keeps its name either way.
+      - name: Codesign the app
+        if: env.MACOS_P12_BASE64 != null && env.UPLOAD_ARTIFACT == 'true'
+        run: |
+          security default-keychain -s rustdesk.keychain
+          security unlock-keychain -p ${{ secrets.MACOS_P12_PASSWORD }} rustdesk.keychain
+          codesign --force --options runtime -s ${{ secrets.MACOS_CODESIGN_IDENTITY }} --deep --strict "./flutter/build/macos/Build/Products/Release/${APP_DISPLAY_NAME}.app" -vvv
+
+      - name: Create the dmg
         if: env.UPLOAD_ARTIFACT == 'true'
         run: |
+          # Patch create-dmg to give more attempts to unmount image
           CREATE_DMG="$(command -v create-dmg)"
           CREATE_DMG="$(readlink -f "$CREATE_DMG")"
           sed -i -e 's/MAXIMUM_UNMOUNTING_ATTEMPTS=3/MAXIMUM_UNMOUNTING_ATTEMPTS=7/' "$CREATE_DMG"
+          dmg="neodesk-${{ env.VERSION }}-${{ matrix.job.arch }}.dmg"
           test -d "./flutter/build/macos/Build/Products/Release/${APP_DISPLAY_NAME}.app"
-          create-dmg --volname "${APP_DISPLAY_NAME}" --icon "${APP_DISPLAY_NAME}.app" 200 190 --hide-extension "${APP_DISPLAY_NAME}.app" --window-size 800 400 --app-drop-link 600 185 neodesk-${{ env.VERSION }}-${{ matrix.job.arch }}.dmg "./flutter/build/macos/Build/Products/Release/${APP_DISPLAY_NAME}.app"
+          create-dmg --volname "${APP_DISPLAY_NAME}" --icon "${APP_DISPLAY_NAME}.app" 200 190 --hide-extension "${APP_DISPLAY_NAME}.app" --window-size 800 400 --app-drop-link 600 185 "$dmg" "./flutter/build/macos/Build/Products/Release/${APP_DISPLAY_NAME}.app"
+          if [ -n "${MACOS_P12_BASE64}" ]; then
+            codesign --force --options runtime -s ${{ secrets.MACOS_CODESIGN_IDENTITY }} --deep --strict "$dmg" -vvv
+            rcodesign notary-submit --api-key-path ${{ github.workspace }}/rustdesk.json --staple "$dmg"
+          fi
 
-      - name: Upload unsigned macOS app
+      - name: Pack the macOS app
         if: env.UPLOAD_ARTIFACT == 'true'
         run: |
           tar -C "./flutter/build/macos/Build/Products/Release" \
@@ -916,7 +933,7 @@ jobs:
           ditto -c -k --keepParent "./flutter/build/macos/Build/Products/Release/${APP_DISPLAY_NAME}.app" \
             "neodesk-${{ env.VERSION }}-${{ matrix.job.arch }}-app.zip"
 
-      - name: Upload unsigned macOS app artifacts
+      - name: Upload the macOS app artifacts
         if: env.UPLOAD_ARTIFACT == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -925,31 +942,6 @@ jobs:
             neodesk-${{ env.VERSION }}-${{ matrix.job.arch }}.dmg
             neodesk-${{ env.VERSION }}-${{ matrix.job.arch }}-app.tar.gz
             neodesk-${{ env.VERSION }}-${{ matrix.job.arch }}-app.zip
-
-      - name: Codesign app and create signed dmg
-        if: env.MACOS_P12_BASE64 != null && env.UPLOAD_ARTIFACT == 'true'
-        run: |
-          # Patch create-dmg to give more attempts to unmount image
-          CREATE_DMG="$(command -v create-dmg)"
-          CREATE_DMG="$(readlink -f "$CREATE_DMG")"
-          sed -i -e 's/MAXIMUM_UNMOUNTING_ATTEMPTS=3/MAXIMUM_UNMOUNTING_ATTEMPTS=7/' "$CREATE_DMG"
-          # Unlock keychain
-          security default-keychain -s rustdesk.keychain
-          security unlock-keychain -p ${{ secrets.MACOS_P12_PASSWORD }} rustdesk.keychain
-          # start sign the rustdesk.app and dmg
-          rm -rf *.dmg || true
-          codesign --force --options runtime -s ${{ secrets.MACOS_CODESIGN_IDENTITY }} --deep --strict "./flutter/build/macos/Build/Products/Release/${APP_DISPLAY_NAME}.app" -vvv
-          create-dmg --volname "${APP_DISPLAY_NAME}" --icon "${APP_DISPLAY_NAME}.app" 200 190 --hide-extension "${APP_DISPLAY_NAME}.app" --window-size 800 400 --app-drop-link 600 185 neodesk-${{ env.VERSION }}.dmg "./flutter/build/macos/Build/Products/Release/${APP_DISPLAY_NAME}.app"
-          codesign --force --options runtime -s ${{ secrets.MACOS_CODESIGN_IDENTITY }} --deep --strict neodesk-${{ env.VERSION }}.dmg -vvv
-          # notarize the neodesk-${{ env.VERSION }}.dmg
-          rcodesign notary-submit --api-key-path ${{ github.workspace }}/rustdesk.json  --staple neodesk-${{ env.VERSION }}.dmg
-
-      - name: Rename rustdesk
-        if: env.UPLOAD_ARTIFACT == 'true'
-        run: |
-          for name in neodesk*??.dmg; do
-              mv "$name" "${name%%.dmg}-${{ matrix.job.arch }}.dmg"
-          done
 
   build-rustdesk-linux:
     needs: [plan, generate-bridge]
