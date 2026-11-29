@@ -43,6 +43,8 @@ Widget _qs(OnboardingState s) => NdWindowFrame(
     );
 
 void main() {
+  // The window's texts are made before pumpScreen: the language first
+  setUp(() => useLanguage('en'));
   final phases = {
     'connecting': _base.copyWith(phase: OnboardingPhase.supportConnecting),
     'consent': _base,
