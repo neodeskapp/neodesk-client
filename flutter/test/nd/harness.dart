@@ -59,7 +59,8 @@ Future<void> loadNdFonts() async {
         '$root/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf');
     if (f.existsSync()) {
       final loader = FontLoader('MaterialIcons');
-      loader.addFont(Future.value(ByteData.view(f.readAsBytesSync().buffer)));
+      loader.addFont(
+          Future.value(ByteData.view(f.readAsBytesSync().buffer)));
       await loader.load();
     }
   }

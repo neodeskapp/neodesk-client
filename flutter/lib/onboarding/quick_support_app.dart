@@ -91,8 +91,7 @@ class _QuickSupportWindowState extends State<QuickSupportWindow>
             closeTooltip: translate('Close'),
             children: const [],
             actions: [
-              NdButton(
-                  label: translate('Cancel'), onPressed: () => close(false)),
+              NdButton(label: translate('Cancel'), onPressed: () => close(false)),
               NdButton(
                   label: tr('nd-end-session'),
                   kind: NdButtonKind.danger,

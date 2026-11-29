@@ -58,8 +58,8 @@ Widget mainTitleBar({
     actions: settingsOpen
         ? const []
         : [NdTitleBarText(label: translate('Settings'), onTap: () {})],
-    controls:
-        NdWindowControls(onMinimize: () {}, onMaximize: () {}, onClose: () {}),
+    controls: NdWindowControls(
+        onMinimize: () {}, onMaximize: () {}, onClose: () {}),
   );
 }
 

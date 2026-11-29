@@ -28,8 +28,8 @@ Widget homeScreen({
 }) {
   return Builder(builder: (context) {
     final status = offline
-        ? HomeStatus(
-            NdStatusKind.bad, tr('nd-home-status-offline', [fernServer]),
+        ? HomeStatus(NdStatusKind.bad,
+            tr('nd-home-status-offline', [fernServer]),
             linkLabel: tr('nd-home-try-now'), onLink: () {})
         : HomeStatus(
             NdStatusKind.good, tr('nd-home-status-ready', [fernServer]));
@@ -112,7 +112,8 @@ void main() {
 
   // The hoster's square icon in the title bar, in place of the logo
   forBothThemes('home branded with the icon', (tester, b) async {
-    await pumpScreen(tester, homeScreen(branded: true, serverLogo: fernIconMark(18)),
+    await pumpScreen(
+        tester, homeScreen(branded: true, serverLogo: fernIconMark(18)),
         size: mainSize, brightness: b, accent: fernAccent);
     await settleFileImages(tester);
     expect(
@@ -123,8 +124,7 @@ void main() {
   });
 
   forBothThemes('home empty', (tester, b) async {
-    await pumpScreen(tester, homeScreen(empty: true),
-        size: mainSize, brightness: b);
+    await pumpScreen(tester, homeScreen(empty: true), size: mainSize, brightness: b);
     await shot(tester, 'client-home-empty', b);
   });
 
@@ -160,8 +160,7 @@ void main() {
     expect(find.text('Copied'), findsNothing);
   });
 
-  testWidgets(
-      'the password shows only after Show and the row hides for Only Allow',
+  testWidgets('the password shows only after Show and the row hides for Only Allow',
       (tester) async {
     await pumpScreen(
         tester,

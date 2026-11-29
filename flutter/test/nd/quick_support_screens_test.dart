@@ -50,21 +50,24 @@ Widget _window(Widget child) => NdWindowFrame(
       titleBar: NdTitleBar(
         height: 36,
         brand: NdTitleBrand(title: tr('nd-qs-window-title')),
-        controls:
-            NdWindowControls(onMinimize: () {}, onClose: () {}, height: 36),
+        controls: NdWindowControls(
+            onMinimize: () {}, onClose: () {}, height: 36),
       ),
       child: child,
     );
 
 Widget _qs(OnboardingState s,
-        {List<String>? calls, List<Map<String, Object>>? sent, Widget? logo}) =>
+        {List<String>? calls,
+        List<Map<String, Object>>? sent,
+        Widget? logo}) =>
     _window(
       QuickSupportView(
         state: s,
         logo: logo ?? fernLogo(),
         poweredBy: NdPoweredBy(form: NdPoweredByForm.compact, onOpen: () {}),
         onFeedback: (answers) => sent?.add(answers),
-        onAllow: (grants) => calls?.add(['allow', ...grants.names].join(' ')),
+        onAllow: (grants) => calls?.add(
+            ['allow', ...grants.names].join(' ')),
         onDecline: () => calls?.add('decline'),
         onCancel: () => calls?.add('cancel'),
         onClose: () => calls?.add('close'),
@@ -162,8 +165,7 @@ void main() {
   // window sends the person there instead of saying the supporter has not
   // connected (L553)
   for (final lang in ['en', 'de']) {
-    testWidgets(
-        'a waiting request sends the person to the other window ($lang)',
+    testWidgets('a waiting request sends the person to the other window ($lang)',
         (tester) async {
       await pumpScreen(
           tester,
@@ -171,8 +173,7 @@ void main() {
               phase: OnboardingPhase.supportWaiting, asking: 'Mara Jensen')),
           size: qsSize,
           lang: lang);
-      expect(
-          find.text(tr('nd-qs-asking-title', ['Mara Jensen'])), findsOneWidget);
+      expect(find.text(tr('nd-qs-asking-title', ['Mara Jensen'])), findsOneWidget);
       expect(find.text(tr('nd-qs-asking-line')), findsOneWidget);
       expect(find.text(tr('nd-qs-waiting-title', ['Mara'])), findsNothing);
       if (lang == 'de') {
@@ -294,13 +295,13 @@ void main() {
     service.emit(_ended.copyWith(feedback: _form));
     await tester.pump();
     await tester.pump();
-    expect(calls.map((c) => c.method), containsAllInOrder(['show', 'focus']));
+    expect(calls.map((c) => c.method),
+        containsAllInOrder(['show', 'focus']));
     expect(find.text(tr('nd-qs-ended-title')), findsOneWidget);
     expect(find.text(tr('nd-qs-feedback-title')), findsOneWidget);
   });
 
-  testWidgets(
-      'consent lists exactly what is given; text and files only when ticked',
+  testWidgets('consent lists exactly what is given; text and files only when ticked',
       (tester) async {
     final calls = <String>[];
     await pumpScreen(tester, _qs(_base, calls: calls), size: qsSize);
@@ -345,8 +346,7 @@ void main() {
     expect(svc.current.declined, isTrue);
   });
 
-  testWidgets(
-      'consent names the supporter and company, and without a company only the supporter',
+  testWidgets('consent names the supporter and company, and without a company only the supporter',
       (tester) async {
     await pumpScreen(tester, _qs(_base), size: qsSize);
     expect(
@@ -381,7 +381,8 @@ void main() {
   testWidgets('a session without files or chat leaves those rows out',
       (tester) async {
     await pumpScreen(
-        tester, _qs(_ended.copyWith(files: const [], messages: const [])),
+        tester,
+        _qs(_ended.copyWith(files: const [], messages: const [])),
         size: qsSize);
     expect(find.text(tr('nd-qs-summary-length')), findsOneWidget);
     expect(find.text(tr('nd-qs-summary-files')), findsNothing);
@@ -444,9 +445,9 @@ void main() {
   test('a session length reads as people say it', () {
     useLanguage('en');
     expect(sessionLengthText(const Duration(seconds: 40)), 'Under a minute');
-    expect(
-        sessionLengthText(const Duration(minutes: 14, seconds: 50)), '14 min');
-    expect(
-        sessionLengthText(const Duration(hours: 1, minutes: 5)), '1 h 5 min');
+    expect(sessionLengthText(const Duration(minutes: 14, seconds: 50)),
+        '14 min');
+    expect(sessionLengthText(const Duration(hours: 1, minutes: 5)),
+        '1 h 5 min');
   });
 }

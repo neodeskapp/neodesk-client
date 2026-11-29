@@ -33,8 +33,7 @@ Widget joiningDoneScreen() => mainWindow(JoiningView(
     onSetUpByHand: () {}));
 
 void main() {
-  testWidgets(
-      'Set up by hand leads from the setup screen to the server settings',
+  testWidgets('Set up by hand leads from the setup screen to the server settings',
       (tester) async {
     useLanguage('en');
     final svc = FakeOnboardingService();
@@ -174,8 +173,8 @@ void main() {
     expect(find.text('10.10.10.74 answered: $keyRefusal'), findsOneWidget);
     expect(find.textContaining("didn't accept this computer:"), findsNothing);
     expect(find.textContaining('for a new one'), findsNothing);
-    expect(
-        find.text("The server didn't accept this computer."), findsOneWidget);
+    expect(find.text("The server didn't accept this computer."),
+        findsOneWidget);
     expect(find.textContaining('try the same invite again'), findsOneWidget);
     await tester.tap(find.text('Try again'));
     expect(triedAgain, 1);
