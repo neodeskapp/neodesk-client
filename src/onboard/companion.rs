@@ -58,7 +58,9 @@ static INSERTED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 pub fn load_install_file() {
     #[cfg(windows)]
     let text = crate::platform::windows::companion_install_file_text();
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    let text = crate::headless::install_file_text();
+    #[cfg(not(any(windows, target_os = "linux")))]
     let text: Option<String> = None;
     let Some(text) = text else {
         return;
@@ -154,6 +156,11 @@ pub fn enrollment_answered(status: &str, error: &str) {
     let kept = current.without_secrets();
     #[cfg(windows)]
     match crate::platform::windows::write_companion_install_file(&kept.render()) {
+        Ok(()) => log::info!("The enrollment token left the install-time file"),
+        Err(err) => log::warn!("The install-time file kept its token: {err}"),
+    }
+    #[cfg(target_os = "linux")]
+    match crate::headless::write_install_file(&kept.render()) {
         Ok(()) => log::info!("The enrollment token left the install-time file"),
         Err(err) => log::warn!("The install-time file kept its token: {err}"),
     }

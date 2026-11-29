@@ -224,6 +224,25 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
+/// Whether an audit post's 2xx answer says the record is stored: an empty
+/// body (hbbs), or a JSON object without an error (the NeoDesk server
+/// answers `{}`). A body with an error, or one that isn't JSON (a proxy's
+/// page), is not storage and is retried.
+fn audit_body_stored(text: &str) -> bool {
+    let text = text.trim();
+    if text.is_empty() {
+        return true;
+    }
+    match serde_json::from_str::<Value>(text) {
+        Ok(Value::Object(map)) => match map.get("error") {
+            None | Some(Value::Null) => true,
+            Some(Value::String(e)) => e.is_empty(),
+            Some(_) => false,
+        },
+        _ => false,
+    }
+}
+
 fn should_use_terminal_os_login_scope(is_terminal: bool, os_login_username: &str) -> bool {
     cfg!(target_os = "windows") && is_terminal && !os_login_username.trim().is_empty()
 }
@@ -491,6 +510,9 @@ pub struct Connection {
     // caller (onboard/scam_guard.rs hiding_allowed)
     #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
     nd_hiding_guarded: bool,
+    // NeoDesk Headless (A282): the account the server vouched the terminal
+    // to run as
+    nd_shell_run_as: Option<String>,
     // When the connection window last heard that this peer's input arrived (ms)
     nd_input_told_ms: AtomicI64,
 }
@@ -711,6 +733,7 @@ impl Connection {
             nd_unattended_asked: false,
             #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
             nd_hiding_guarded: false,
+            nd_shell_run_as: None,
             nd_input_told_ms: AtomicI64::new(0),
         };
         let addr = hbb_common::try_into_v4(addr);
@@ -1855,7 +1878,7 @@ impl Connection {
                             // handler (a proxy interposing a 2xx maintenance
                             // page, a malformed error) and must not be mistaken
                             // for storage, so it is retried rather than dropped.
-                            if text.trim().is_empty() {
+                            if audit_body_stored(&text) {
                                 return Ok(text);
                             }
                             let server_err = serde_json::from_str::<Value>(&text)
@@ -1993,6 +2016,17 @@ impl Connection {
         }
         #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
         self.nd_guard_hiding();
+        // NeoDesk Headless: a file session works in a helper that runs as
+        // the shell account; no helper, no session (A283)
+        #[cfg(target_os = "linux")]
+        if crate::headless::ENABLED && self.file_transfer.is_some() {
+            if let Err(err) = self.start_file_helper() {
+                log::warn!("NeoDesk Headless: {err}");
+                self.send_login_error(format!("Can't open the files here: {err}")).await;
+                sleep(1.).await;
+                return false;
+            }
+        }
         if self.require_2fa.is_some() && !self.is_recent_session(true) && !self.from_switch {
             self.require_2fa.as_ref().map(|totp| {
                 let bot = crate::auth_2fa::TelegramBot::get();
@@ -3204,7 +3238,38 @@ impl Connection {
     }
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    /// NeoDesk Headless: starts the file helper as the shell account and
+    /// puts it where the connection manager would be.
+    #[cfg(target_os = "linux")]
+    fn start_file_helper(&mut self) -> Result<(), String> {
+        let policy = crate::headless::policy();
+        let user = crate::headless::resolve_run_as(
+            self.nd_shell_run_as.as_deref(),
+            &policy.user,
+            &crate::headless::local_user(),
+            crate::headless::root_allowed(),
+        )
+        .map_err(str::to_owned)?;
+        let Some(para) = self.start_cm_ipc_para.take() else {
+            return Err("the session already has a helper".to_owned());
+        };
+        let (child, stream) =
+            super::file_helper::spawn(&user, self.inner.id()).map_err(|e| e.to_string())?;
+        super::CHILD_PROCESS.lock().unwrap().push(child);
+        tokio::spawn(async move {
+            if let Err(err) = super::file_helper::bridge(stream, para.rx_to_cm, para.tx_from_cm).await {
+                log::info!("NeoDesk Headless: file helper bridge ends: {err}");
+            }
+        });
+        Ok(())
+    }
+
     fn try_start_cm_ipc(&mut self) {
+        // NeoDesk Headless has no connection manager; a file session gets
+        // its helper once it is let in (start_file_helper)
+        if crate::headless::ENABLED {
+            return;
+        }
         if let Some(p) = self.start_cm_ipc_para.take() {
             tokio::spawn(async move {
                 #[cfg(windows)]
@@ -3378,6 +3443,55 @@ impl Connection {
                     crate::get_builtin_option(keys::OPTION_ALLOW_LOGON_SCREEN_PASSWORD) == "Y";
                 crate::onboard::logon_screen_password_allowed(option_on, option_on && is_logon())
             };
+
+            // NeoDesk Headless (A282): nobody sits at the computer to click
+            // Allow. A relayed terminal or file login without a password gets
+            // in when the server vouches for its account under the shell's
+            // rules, and is refused otherwise; the organization's
+            // device_password setting, or a server without the route, leaves
+            // the device password as the way in
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            if crate::headless::ENABLED
+                && (self.terminal || self.file_transfer.is_some())
+                && lr.password.is_empty()
+                && !should_use_terminal_os_login_scope(self.terminal, &lr.os_login.username)
+            {
+                let session = self.nd_relay_uuid.clone().unwrap_or_default();
+                let kind = if self.terminal {
+                    crate::headless::Kind::Terminal
+                } else {
+                    crate::headless::Kind::Files
+                };
+                let decision = if !self.stream.is_secured() || session.is_empty() {
+                    crate::headless::Decision::Refuse(
+                        "Connect through the server's relay with an encrypted connection.".to_owned(),
+                    )
+                } else {
+                    crate::headless::login(&session, &lr.nd_caller_secret, kind).await
+                };
+                match decision {
+                    crate::headless::Decision::Allow { helper, run_as } => {
+                        log::info!("NeoDesk Headless: the server vouched for {helper} ({})", kind.wire());
+                        self.nd_shell_run_as = Some(run_as);
+                        self.set_conn_audit_primary_auth(ConnAuditPrimaryAuth::Click);
+                        self.require_2fa.take();
+                        if !self.send_logon_response_and_keep_alive().await {
+                            return false;
+                        }
+                        return true;
+                    }
+                    crate::headless::Decision::Refuse(words) => {
+                        self.send_login_error(words).await;
+                        sleep(1.).await;
+                        return false;
+                    }
+                    crate::headless::Decision::Password => {
+                        self.send_login_error(crate::client::LOGIN_MSG_PASSWORD_EMPTY)
+                            .await;
+                        return true;
+                    }
+                }
+            }
 
             // Unattended access on the Companion (A279): a relayed caller the
             // server vouches for gets in without Allow when the device's rule
@@ -6678,6 +6792,9 @@ impl Connection {
         if self.terminal_service_id.is_empty() {
             self.terminal_service_id = terminal_service::generate_service_id();
         }
+        if let Some(run_as) = self.nd_shell_run_as.as_deref() {
+            crate::headless::note_run_as(&self.terminal_service_id, run_as);
+        }
         let s = Box::new(terminal_service::new(
             self.terminal_service_id.clone(),
             self.terminal_persistent,
@@ -7610,6 +7727,21 @@ mod test {
 
     fn unauthorized_count() -> usize {
         UNAUTHORIZED_CONNS.lock().unwrap().len()
+    }
+
+    #[test]
+    fn an_audit_answer_without_an_error_is_stored() {
+        // hbbs answers nothing, the NeoDesk server an empty object
+        assert!(audit_body_stored(""));
+        assert!(audit_body_stored("{}
+"));
+        assert!(audit_body_stored(r#"{"error":""}"#));
+        assert!(audit_body_stored(r#"{"error":null}"#));
+        // A handler's error and a page that isn't JSON are retried
+        assert!(!audit_body_stored(r#"{"error":"database is locked"}"#));
+        assert!(!audit_body_stored("<html>maintenance</html>"));
+        assert!(!audit_body_stored("[]"));
+        assert!(!audit_body_stored(r#"{"error":{"code":1}}"#));
     }
 
     #[test]

@@ -1368,6 +1368,9 @@ fn force_stop_server() {
 }
 
 pub fn start_os_service() {
+    if crate::headless::ENABLED {
+        return run_headless_service();
+    }
     stop_rustdesk_servers();
     start_uinput_service();
 
@@ -1499,6 +1502,42 @@ pub fn start_os_service() {
 
     if let Some(ps) = user_server.take().as_mut() {
         allow_err!(ps.kill());
+    }
+    if let Some(ps) = server.take().as_mut() {
+        allow_err!(ps.kill());
+    }
+    log::info!("Exit");
+}
+
+/// The service of NeoDesk Headless: one root `--server`, whether or not
+/// anybody is signed in at the computer, started again when it ends. It
+/// takes terminal and file sessions; nothing here waits for a desktop.
+fn run_headless_service() {
+    stop_rustdesk_servers();
+    std::thread::spawn(|| {
+        allow_err!(crate::ipc::start(crate::POSTFIX_SERVICE));
+    });
+    let running = Arc::new(AtomicBool::new(true));
+    let r = running.clone();
+    if let Err(err) = ctrlc::set_handler(move || {
+        r.store(false, Ordering::SeqCst);
+    }) {
+        println!("Failed to set Ctrl-C handler: {}", err);
+    }
+    let mut server: Option<Child> = None;
+    let mut last_start: Option<Instant> = None;
+    while running.load(Ordering::SeqCst) {
+        let alive = server
+            .as_mut()
+            .map_or(false, |ps| matches!(ps.try_wait(), Ok(None)));
+        // At most one start every five seconds when the server keeps ending
+        if !alive && last_start.map_or(true, |t| t.elapsed() > Duration::from_secs(5)) {
+            server = None;
+            log::info!("NeoDesk Headless: starting --server");
+            start_server(None, &mut server);
+            last_start = Some(Instant::now());
+        }
+        sleep_millis(500);
     }
     if let Some(ps) = server.take().as_mut() {
         allow_err!(ps.kill());

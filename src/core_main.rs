@@ -458,8 +458,9 @@ pub fn core_main() -> Option<CoreMainAction> {
             return None;
         } else if args[0] == "--server" {
             log::info!("start --server with user {}", crate::username());
+            // NeoDesk Headless has no tray: nobody sits at the computer
             #[cfg(target_os = "linux")]
-            {
+            if !crate::headless::ENABLED {
                 hbb_common::allow_err!(crate::platform::check_autostart_config());
                 std::process::Command::new("pkill")
                     .arg("-f")
@@ -765,6 +766,20 @@ pub fn core_main() -> Option<CoreMainAction> {
             #[cfg(feature = "hwcodec")]
             crate::ipc::hwcodec_process();
             return None;
+        } else if args[0] == "--enroll" {
+            // NeoDesk Headless: join with an enrollment or rollout token
+            #[cfg(target_os = "linux")]
+            if crate::headless::ENABLED {
+                std::process::exit(crate::headless::enroll_command(&args[1..]));
+            }
+            println!("--enroll is part of NeoDesk Headless");
+            return None;
+        } else if args[0] == "--file-helper" {
+            // NeoDesk Headless: a file session's helper, already running as
+            // the shell account (server/file_helper.rs)
+            #[cfg(target_os = "linux")]
+            crate::server::file_helper::run(&args[1..]);
+            return None;
         } else if args[0] == "--terminal-helper" {
             // Terminal helper process - runs as user to create ConPTY
             // This is needed because ConPTY has compatibility issues with CreateProcessAsUserW
@@ -802,6 +817,11 @@ pub fn core_main() -> Option<CoreMainAction> {
     }
     #[cfg(target_os = "macos")]
     crate::platform::macos::ensure_marker_font();
+    #[cfg(feature = "headless")]
+    {
+        println!("{}", crate::headless::USAGE);
+        return None;
+    }
     #[cfg(feature = "flutter")]
     return Some(CoreMainAction::StartUi(flutter_args));
     #[cfg(not(feature = "flutter"))]

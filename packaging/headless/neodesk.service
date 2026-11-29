@@ -1,0 +1,21 @@
+[Unit]
+Description=NeoDesk Headless
+Documentation=https://neode.sk/docs/console/servers-without-a-desktop
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/neodesk --service
+# Stopping ends the service's own processes (its cgroup): the server, its
+# terminals and file helpers. A pkill of "neodesk --" would also end the
+# `neodesk --join` or `--enroll` that restarts the service.
+KillMode=control-group
+TimeoutStopSec=30
+User=root
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=100000
+
+[Install]
+WantedBy=multi-user.target

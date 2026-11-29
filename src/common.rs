@@ -216,9 +216,11 @@ pub fn need_fs_cm_send_files() -> bool {
     {
         is_server()
     }
+    // NeoDesk Headless reads files in its helper as the shell account
+    // (server/file_helper.rs), never in the root service
     #[cfg(not(windows))]
     {
-        false
+        crate::headless::ENABLED && is_server()
     }
 }
 
@@ -2744,6 +2746,11 @@ pub fn load_custom_client() {
     // process started from the Companion's folder is not the Companion.
     #[cfg(windows)]
     if !crate::onboard::is_quick_support() {
+        crate::onboard::companion::load_install_file();
+    }
+    // NeoDesk Headless: the root-only file `neodesk --enroll` writes
+    #[cfg(target_os = "linux")]
+    if crate::headless::ENABLED {
         crate::onboard::companion::load_install_file();
     }
 }
