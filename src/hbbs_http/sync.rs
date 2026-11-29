@@ -278,6 +278,10 @@ async fn start_hbbs_sync_async() {
                     && telemetry_results.is_empty()
                     && last_sent.map(|x| x.elapsed() < TIME_HEARTBEAT).unwrap_or(false)
                 {
+                    // No heartbeat this tick, but a device that waits for
+                    // its approval asks every few seconds (enrollment.rs
+                    // approval_retry), not at the heartbeat's pace
+                    crate::hbbs_http::neodesk::sync_device_enrollment().await;
                     continue;
                 }
                 last_sent = Some(Instant::now());
