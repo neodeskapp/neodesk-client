@@ -440,6 +440,10 @@ for match in re.finditer(r'<Custom Action="([^"]+)" Before="RemoveExistingProduc
 install_config = read("res/msi/CustomActions/InstallConfig.cpp")
 require("res/msi/CustomActions/InstallConfig.cpp", install_config, 'L"companion=Y\\n"')
 require("res/msi/CustomActions/CustomActions.def", read("res/msi/CustomActions/CustomActions.def"), "CarryInstallConfig")
+# The old name's service goes once the old product is removed: the old app
+# registers it again during that removal (seen on the Windows runner).
+require("res/msi/Package/Components/RustDesk.wxs", msi_components, 'Property="TryStopDeleteLegacyService" Value="$(var.LegacyProduct)"')
+require("res/msi/Package/Components/RustDesk.wxs", msi_components, '<Custom Action="TryStopDeleteLegacyService" After="CarryInstallConfig"')
 
 # Release workflows under the new names. Consoles of 3.6.0 dispatch
 # support-build.yml by name, so it stays, under the old artifact names.

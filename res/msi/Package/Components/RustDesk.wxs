@@ -27,6 +27,7 @@
 		<CustomAction Id="RemoveFirewallRules.SetParam" Return="check" Property="RemoveFirewallRules" Value="0[INSTALLFOLDER_INNER]$(var.Executable)" />
 		<CustomAction Id="CreateStartService.SetParam" Return="check" Property="CreateStartService" Value="$(var.Product);&quot;[INSTALLFOLDER_INNER]$(var.Executable)&quot; --service" />
 		<CustomAction Id="TryStopDeleteService.SetParam" Return="check" Property="TryStopDeleteService" Value="$(var.Product)" />
+		<CustomAction Id="TryStopDeleteLegacyService.SetParam" Return="check" Property="TryStopDeleteLegacyService" Value="$(var.LegacyProduct)" />
 		<CustomAction Id="RemoveInstallConfig.SetParam" Return="check" Property="RemoveInstallConfig" Value="[INSTALLFOLDER_INNER]" />
 		<CustomAction Id="CarryInstallConfig.SetParam" Return="check" Property="CarryInstallConfig" Value="[LEGACY_INSTALLFOLDER]|[INSTALLFOLDER_INNER]" />
 
@@ -80,6 +81,14 @@
 			     may come between InstallInitialize and RemoveExistingProducts
 			     (error 2613), so it can't go before. -->
 			<Custom Action="CarryInstallConfig" After="RemoveExistingProducts" Condition="LEGACY_INSTALLFOLDER AND NOT Installed" />
+<?if $(var.HasLegacyProduct) = yes ?>
+			<!-- The service under the app's old name. The old product's removal
+			     deletes it while the old app's tray and server still run, and
+			     they register it again before they are ended; once the old
+			     product is gone nothing does. -->
+			<Custom Action="TryStopDeleteLegacyService" After="CarryInstallConfig" Condition="NOT Installed" />
+			<Custom Action="TryStopDeleteLegacyService.SetParam" Before="TryStopDeleteLegacyService" Condition="NOT Installed" />
+<?endif?>
 			<Custom Action="CarryInstallConfig.SetParam" Before="CarryInstallConfig" Condition="LEGACY_INSTALLFOLDER AND NOT Installed" />
 
 			<Custom Action="CreateStartService" Before="InstallFinalize" Condition="(NOT (Installed AND REMOVE AND NOT UPGRADINGPRODUCTCODE)) AND (NOT CC_CONNECTION_TYPE=&quot;outgoing&quot;)" />
