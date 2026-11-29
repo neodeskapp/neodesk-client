@@ -111,6 +111,10 @@ const _form = [
 /// The quick support window's states by the name of their screenshot.
 final quickSupportStates = {
   'connecting': _base.copyWith(phase: OnboardingPhase.supportConnecting),
+  'connecting-failed': _base.copyWith(
+      phase: OnboardingPhase.supportConnecting,
+      errorKind: OnboardingError.tooManyTries,
+      error: 'Too many tries. Wait a minute and try again.'),
   'consent': _base,
   'waiting': _base.copyWith(phase: OnboardingPhase.supportWaiting),
   'ended': _base.copyWith(phase: OnboardingPhase.supportEnded),
