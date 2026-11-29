@@ -1646,7 +1646,8 @@ impl Connection {
         if self.server_billing_activity.is_empty() {
             return;
         }
-        let v = json!({
+        #[allow(unused_mut)]
+        let mut v = json!({
             "id": Config::get_id(),
             "uuid": crate::encode64(hbb_common::get_uuid()),
             "peer_id": self.lr.my_id,
@@ -1655,6 +1656,12 @@ impl Connection {
             "state": report.state(),
             "idle_seconds": report.idle_seconds(),
         });
+        // The relay names the billed session: a controller with a desktop and
+        // a file transfer open has one per connection, and they go idle apart
+        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+        if let Some(relay_uuid) = self.nd_relay_uuid.as_deref() {
+            v["relay_uuid"] = json!(relay_uuid);
+        }
         allow_err!(self
             .tx_post_seq
             .send((self.server_billing_activity.clone(), v)));
