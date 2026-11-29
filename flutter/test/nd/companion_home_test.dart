@@ -1,4 +1,4 @@
-// The receiver's home window (receiver plan, step 4): exactly Get help,
+// The Companion's home window (Companion plan, step 4): exactly Get help,
 // Messages and My tickets, the ticket form in the shape of the console's
 // POST /api/tickets/nd, news about a ticket and new messages with their
 // notification, count and page. With ND_SHOTS_DIR set it writes the
@@ -15,9 +15,9 @@ import 'package:flutter_hbb/common/widgets/nd/nd.dart'
 import 'package:flutter_hbb/desktop/pages/nd_chat_page.dart';
 import 'package:flutter_hbb/models/nd_chat_model.dart';
 import 'package:flutter_hbb/onboarding/onboarding_service.dart';
-import 'package:flutter_hbb/receiver/receiver_home.dart';
-import 'package:flutter_hbb/receiver/tickets_model.dart';
-import 'package:flutter_hbb/receiver/tickets_view.dart';
+import 'package:flutter_hbb/companion/companion_home.dart';
+import 'package:flutter_hbb/companion/tickets_model.dart';
+import 'package:flutter_hbb/companion/tickets_view.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'chat_fakes.dart';
@@ -25,7 +25,7 @@ import 'harness.dart';
 
 /// The console's device routes as a test double: answers the list and the
 /// tickets it keeps, records every request.
-class FakeConsole implements ReceiverBackend {
+class FakeConsole implements CompanionBackend {
   final requests = <(String, String, Map<String, Object?>?)>[];
   final notes = <(String, String, String)>[];
   final tickets = <Map<String, Object?>>[];
@@ -202,7 +202,7 @@ Future<void> makeScreenPng(WidgetTester tester) async {
 class Home {
   Home(
       {List<Map<String, Object?>> tickets = const [],
-      this.area = ReceiverArea.help}) {
+      this.area = CompanionArea.help}) {
     console.tickets.addAll([for (final t in tickets) Map.of(t)]);
     chatModel = NdChatModel(
         connect: server.connect,
@@ -211,19 +211,19 @@ class Home {
         random: Random(1),
         now: () => t0.add(const Duration(minutes: 5)));
     chatModel.start();
-    router = ReceiverRouter(area);
+    router = CompanionRouter(area);
     // Read at once: file IO doesn't finish under the test's fake clock
     model = NdTicketsModel(
         backend: console,
         readFile: (path) async => File(path).readAsBytesSync());
   }
 
-  final ReceiverArea area;
+  final CompanionArea area;
   final console = FakeConsole();
   final server = Server();
   final chatNotes = <(String, String)>[];
   late final NdChatModel chatModel;
-  late final ReceiverRouter router;
+  late final CompanionRouter router;
   late final NdTicketsModel model;
   final onboarding = FakeOnboardingService();
   final files = Files();
@@ -231,7 +231,7 @@ class Home {
   var screenshots = 0;
   bool screenshotFails = false;
 
-  Widget widget() => ReceiverHome(
+  Widget widget() => CompanionHome(
         router: router,
         onboarding: onboarding,
         chat: chatModel,
@@ -278,7 +278,7 @@ class Home {
 
 Future<Home> pumpHome(WidgetTester tester,
     {List<Map<String, Object?>> tickets = const [],
-    ReceiverArea area = ReceiverArea.help,
+    CompanionArea area = CompanionArea.help,
     Brightness brightness = Brightness.light,
     String lang = 'en',
     bool framed = false}) async {
@@ -361,7 +361,7 @@ void main() {
       'favorites',
     ];
     const outsideExact = ['ID', 'Connect', 'Settings'];
-    for (final area in ReceiverArea.values) {
+    for (final area in CompanionArea.values) {
       home.router.go(area);
       await settle(tester);
       final texts = shownTexts(tester);
@@ -378,7 +378,7 @@ void main() {
     expect(find.byKey(const ValueKey('rcv-tickets')), findsOneWidget);
 
     // Get help starts quick support with the code
-    home.router.go(ReceiverArea.help);
+    home.router.go(CompanionArea.help);
     await settle(tester);
     await tester.enterText(find.byType(TextField), '7kq4-m2xd');
     await tester.pump();
@@ -412,7 +412,7 @@ void main() {
   testWidgets(
       'the ticket form sends what is wrong, the person, the system, the picture and the files as POST /api/tickets/nd takes them',
       (tester) async {
-    final home = await pumpHome(tester, area: ReceiverArea.tickets);
+    final home = await pumpHome(tester, area: CompanionArea.tickets);
     await tester.tap(find.byKey(const ValueKey('rcv-ticket-new')));
     await tester.pump();
     await tester.enterText(find.byType(TextField),
@@ -469,7 +469,7 @@ void main() {
 
   testWidgets('without a picture or files the ticket carries none',
       (tester) async {
-    final home = await pumpHome(tester, area: ReceiverArea.tickets);
+    final home = await pumpHome(tester, area: CompanionArea.tickets);
     await tester.tap(find.byKey(const ValueKey('rcv-ticket-new')));
     await tester.pump();
     await tester.enterText(
@@ -557,7 +557,7 @@ void main() {
       (tester) async {
     final home = await pumpHome(tester,
         tickets: [ticket(24, 'The printer prints nothing')],
-        area: ReceiverArea.tickets);
+        area: CompanionArea.tickets);
     await tester.tap(find.byKey(const ValueKey('rcv-ticket-row-24')));
     await settle(tester);
     await tester.enterText(find.byType(TextField), 'It works again, thank you');
@@ -596,7 +596,7 @@ void main() {
 
   testWidgets('Messages takes a picture of the screen as a file of the message',
       (tester) async {
-    final home = await pumpHome(tester, area: ReceiverArea.messages);
+    final home = await pumpHome(tester, area: CompanionArea.messages);
     home.openChat();
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('nd-chat-screenshot')));
@@ -606,16 +606,16 @@ void main() {
   });
 
   test('links open their page and nothing else', () {
-    final r = ReceiverRouter();
+    final r = CompanionRouter();
     expect(r.open('tickets/24'), isTrue);
-    expect((r.area, r.ticket), (ReceiverArea.tickets, 24));
+    expect((r.area, r.ticket), (CompanionArea.tickets, 24));
     expect(r.open('help'), isTrue);
-    expect(r.area, ReceiverArea.help);
+    expect(r.area, CompanionArea.help);
     expect(r.open('messages'), isTrue);
-    expect(r.area, ReceiverArea.messages);
+    expect(r.area, CompanionArea.messages);
     expect(r.open('settings'), isFalse);
     expect(r.open('connection/new/123456789'), isFalse);
-    expect(r.area, ReceiverArea.messages);
+    expect(r.area, CompanionArea.messages);
   });
 
   test('the console\'s times read as UTC', () {
@@ -636,13 +636,13 @@ void main() {
         'message': msg(5, text: 'Is the printer on?')
       });
       await tester.pump();
-      await shot(tester, 'receiver-home', b);
+      await shot(tester, 'companion-home', b);
       await takeDown(tester);
     });
 
     forBothThemes('messages', (tester, b) async {
       final home = await pumpHome(tester,
-          brightness: b, area: ReceiverArea.messages, framed: true);
+          brightness: b, area: CompanionArea.messages, framed: true);
       home.openChat(messages: [
         msg(1,
             from: me,
@@ -657,14 +657,14 @@ void main() {
         'up_to': '2',
       });
       await tester.pump();
-      await shot(tester, 'receiver-messages', b);
+      await shot(tester, 'companion-messages', b);
       await takeDown(tester);
     });
 
     forBothThemes('ticket form', (tester, b) async {
       await makeScreenPng(tester);
       final home = await pumpHome(tester,
-          brightness: b, area: ReceiverArea.tickets, framed: true);
+          brightness: b, area: CompanionArea.tickets, framed: true);
       await tester.tap(find.byKey(const ValueKey('rcv-ticket-new')));
       await tester.pump();
       await tester.enterText(find.byType(TextField),
@@ -676,14 +676,14 @@ void main() {
       await settle(tester);
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pump();
-      await shot(tester, 'receiver-ticket-form', b);
+      await shot(tester, 'companion-ticket-form', b);
       await takeDown(tester);
     });
 
     forBothThemes('ticket with a reply', (tester, b) async {
       final home = await pumpHome(tester,
           brightness: b,
-          area: ReceiverArea.tickets,
+          area: CompanionArea.tickets,
           framed: true,
           tickets: [
             ticket(24, 'The printer prints nothing',
@@ -698,10 +698,10 @@ void main() {
         comment(81, 'Anna Weber',
             'I sent a new driver to your computer. Please print a test page and tell me if it works.'),
       ];
-      await shot(tester, 'receiver-tickets', b);
+      await shot(tester, 'companion-tickets', b);
       home.router.open('tickets/24');
       await settle(tester);
-      await shot(tester, 'receiver-ticket', b);
+      await shot(tester, 'companion-ticket', b);
       await takeDown(tester);
     });
   });

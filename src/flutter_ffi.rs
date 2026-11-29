@@ -1285,15 +1285,16 @@ pub fn main_onboard_is_quick_support() -> SyncReturn<bool> {
     SyncReturn(quick)
 }
 
-/// True when this process is the receiver: the app on a supported computer
+/// True when this process is the Companion: the app on a supported computer
 /// with one home window (Get help, Messages, My tickets). The signed client
-/// config carries `receiver=Y`; a debug build also takes NEODESK_RECEIVER=1.
-pub fn main_onboard_is_receiver() -> SyncReturn<bool> {
+/// config carries `companion=Y` (or `receiver=Y`); a debug build also takes
+/// NEODESK_COMPANION=1.
+pub fn main_onboard_is_companion() -> SyncReturn<bool> {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    let receiver = crate::onboard::is_receiver();
+    let companion = crate::onboard::is_companion();
     #[cfg(any(target_os = "android", target_os = "ios"))]
-    let receiver = false;
-    SyncReturn(receiver)
+    let companion = false;
+    SyncReturn(companion)
 }
 
 pub fn main_get_local_option(key: String) -> SyncReturn<String> {
@@ -2775,7 +2776,7 @@ pub fn main_get_common(key: String) -> String {
     if key.starts_with("nd-chat-") {
         return crate::nd_chat::window::get(&key);
     }
-    // The receiver's tickets and the picture of the screen
+    // The Companion's tickets and the picture of the screen
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     if key.starts_with("nd-tickets-") {
         return crate::nd_tickets::window::get(&key);
@@ -2933,7 +2934,7 @@ pub fn main_set_common(_key: String, _value: String) {
         crate::nd_chat::window::set(&_key, &_value);
         return;
     }
-    // Close on the installed receiver's end screen (onboard/receiver.rs)
+    // Close on the installed Companion's end screen (onboard/companion.rs)
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     if _key == "nd-support-dismiss" {
         std::thread::spawn(crate::onboard::dismiss_support);
@@ -2941,8 +2942,8 @@ pub fn main_set_common(_key: String, _value: String) {
     }
     // Install on the offer after quick support
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    if _key == "nd-receiver-install" {
-        crate::onboard::install_receiver();
+    if _key == "nd-companion-install" || _key == "nd-receiver-install" {
+        crate::onboard::install_companion();
         return;
     }
     // The install page of an exe next to an installed client of another

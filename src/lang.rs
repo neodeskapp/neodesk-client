@@ -331,15 +331,15 @@ mod test {
         for (lang, texts) in langs {
             for key in ["nd-about-copyright", "neodesk_fork_attribution_tip", "powered_by_me"] {
                 let text = texts.get(key).copied().unwrap_or_default();
-                assert_eq!(f(key, text.to_owned(), "NeoDesk Client"), text, "{lang} {key}");
+                assert_eq!(f(key, text.to_owned(), "NeoDesk Desktop"), text, "{lang} {key}");
             }
         }
         let credit = "Based on RustDesk, copyright Purslane Ltd. and the RustDesk contributors.";
         assert!(super::en::T["nd-about-copyright"].contains(credit));
         let status = "Connecting to the RustDesk network...".to_owned();
         assert_eq!(
-            f("connecting_status", status, "NeoDesk Client"),
-            "Connecting to the NeoDesk Client network..."
+            f("connecting_status", status, "NeoDesk Desktop"),
+            "Connecting to the NeoDesk Desktop network..."
         );
         assert_eq!(
             f("connecting_status", "RustDesk".to_owned(), "RustDesk-Admin"),
@@ -354,13 +354,13 @@ mod test {
         let hint = super::with_app_name(
             "id_input_tip",
             super::en::T["id_input_tip"].to_owned(),
-            "NeoDesk Client",
+            "NeoDesk Desktop",
         );
         assert!(
             hint.contains("Public servers (@public) are off in NeoDesk."),
             "{hint}"
         );
-        assert!(!hint.contains("NeoDesk Client servers"), "{hint}");
+        assert!(!hint.contains("NeoDesk Desktop servers"), "{hint}");
         assert!(!hint.contains('\u{2014}'), "{hint}");
     }
 

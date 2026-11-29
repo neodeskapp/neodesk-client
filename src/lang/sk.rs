@@ -145,7 +145,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Failed to make direct connection to remote desktop", "Nepodarilo sa nadviazať priamu komunikáciu so vzdialenou plochou"),
         ("Set Password", "Nastaviť heslo"),
         ("OS Password", "Heslo do operačného systému"),
-        ("install_tip", "Kvôli UAC nainštalujte NeoDesk Client do systému pre spoľahlivý vzdialený prístup."),
+        ("install_tip", "Kvôli UAC nainštalujte NeoDesk Desktop do systému pre spoľahlivý vzdialený prístup."),
         ("Click to upgrade", "Kliknutím nainštalujete aktualizáciu"),
         ("Configure", "Nastaviť"),
         ("config_acc", "Aby bolo možné na diaľku ovládať vašu plochu, je potrebné aplikácii RustDesk udeliť práva \"Dostupnosť\"."),

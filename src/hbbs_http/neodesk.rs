@@ -26,7 +26,8 @@ pub const CLIENT_PRODUCT: &str = config::NEODESK_CLIENT_PRODUCT;
 
 /// Generator SKU: full desktop client (outbound + inbound).
 pub const PRODUCT_SKU_DESKTOP: &str = "neodesk-desktop";
-/// Generator SKU: Support Agent (hard `conn-type: incoming`).
+/// Generator SKU of the Companion (hard `conn-type: incoming`). The app keeps
+/// sending the name from before the rename; the server reads both.
 pub const PRODUCT_SKU_SUPPORT: &str = "neodesk-support";
 
 pub const CONN_MODE_NORMAL: &str = "normal";
@@ -45,7 +46,7 @@ const TELEMETRY_KEY_POLL_INTERVAL: Duration = Duration::from_secs(3600);
 const OPTION_ENROLLMENT_STATUS: &str = "neodesk-enrollment-status";
 const OPTION_ENROLLMENT_LAST_ATTEMPT: &str = "neodesk-enrollment-last-attempt";
 
-/// Applied SKU from bake-in (`conn-type: incoming` → Support Agent).
+/// Applied SKU from bake-in (`conn-type: incoming` → the Companion).
 #[inline]
 pub fn product_sku() -> &'static str {
     if config::is_permanent_incoming_only() {
@@ -397,7 +398,7 @@ fn note_rejection(answer: &Value) {
 /// POST `{api}/api/devices/register` for NeoDesk desktop / Support (incoming-only).
 ///
 /// Uses `device_type: neodesk-desktop` so the server does **not** apply the
-/// legacy CDAP Support Agent proof path. Managed mode → pending queue; open → approved.
+/// legacy CDAP Companion proof path. Managed mode → pending queue; open → approved.
 /// Requests carry the device key proof and, when one is stored for this device
 /// and server, the device token (see [`enrollment`]). Once the device is
 /// approved and holds a token, only a status check runs every 10 minutes, so a
@@ -462,10 +463,10 @@ pub async fn sync_device_enrollment() {
         body["public_key"] = Value::String(public_key);
     }
     merge_device_identity(&mut body);
-    // The installed receiver's token, group or admission from its
-    // install-time file (onboard/receiver.rs)
+    // The installed Companion's token, group or admission from its
+    // install-time file (onboard/companion.rs)
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    let install_fields = crate::onboard::receiver::enrollment_fields();
+    let install_fields = crate::onboard::companion::enrollment_fields();
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     add_enrollment_fields(&mut body, &install_fields);
 
@@ -498,7 +499,7 @@ pub async fn sync_device_enrollment() {
     // computer or refused them, so they leave the install-time file
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     if !install_fields.is_empty() {
-        crate::onboard::receiver::enrollment_answered(&enroll_status);
+        crate::onboard::companion::enrollment_answered(&enroll_status);
     }
     record_enrollment_answer(
         &enroll_status,
@@ -525,15 +526,15 @@ lazy_static::lazy_static! {
     static ref LAST_POLICY_POLL: Mutex<Option<Instant>> = Mutex::new(None);
 }
 
-/// How often the receiver reads its policy.
+/// How often the Companion reads its policy.
 const POLICY_POLL_INTERVAL: Duration = Duration::from_secs(300);
 
 /// GET `{api}/api/nd/device-policy` with the device token, for the
-/// receiver, which applies it (onboard/receiver.rs). Runs in the sync
+/// Companion, which applies it (onboard/companion.rs). Runs in the sync
 /// loop of the process that keeps the token, every five minutes.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-pub async fn sync_receiver_policy() {
-    if !crate::onboard::is_receiver() || crate::onboard::is_quick_support() {
+pub async fn sync_companion_policy() {
+    if !crate::onboard::is_companion() || crate::onboard::is_quick_support() {
         return;
     }
     let base = api_base();
@@ -561,17 +562,17 @@ pub async fn sync_receiver_policy() {
     let resp = match request.send().await {
         Ok(resp) => resp,
         Err(err) => {
-            log::debug!("receiver policy skipped: {err}");
+            log::debug!("Companion policy skipped: {err}");
             return;
         }
     };
     if !resp.status().is_success() {
-        log::debug!("receiver policy HTTP {}", resp.status());
+        log::debug!("Companion policy HTTP {}", resp.status());
         return;
     }
     match resp.json::<Value>().await {
-        Ok(answer) => crate::onboard::receiver::apply_policy(&answer),
-        Err(err) => log::debug!("receiver policy unreadable: {err}"),
+        Ok(answer) => crate::onboard::companion::apply_policy(&answer),
+        Err(err) => log::debug!("Companion policy unreadable: {err}"),
     }
 }
 

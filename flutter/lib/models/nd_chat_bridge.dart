@@ -117,8 +117,8 @@ class NdChatService with WindowListener {
   /// The chat window is shown in place of Home.
   final open = false.obs;
 
-  /// The receiver opens the chat in its home window instead, and a
-  /// notification's page ("chat", "tickets/<id>") there (receiver_app.dart).
+  /// The Companion opens the chat in its home window instead, and a
+  /// notification's page ("chat", "tickets/<id>") there (companion_app.dart).
   void Function(String link)? openLink;
 
   /// The app's window has the focus.
@@ -216,7 +216,7 @@ class NdChatService with WindowListener {
 
   void close() => open.value = false;
 
-  /// The chat page; the receiver's has no back button and a button for a
+  /// The chat page; the Companion's has no back button and a button for a
   /// picture of the screen ([screenshot]).
   Widget page(
           {bool showClose = true,

@@ -151,10 +151,10 @@ void main() {
     expect(cmOffersAllow('password', vouched: true), isTrue);
     useLanguage('de');
     expect(_qsCaller(vouched: true).line, 'Über die NeoDesk-Webkonsole');
-    // One name for quick support in each language, the quick support
-    // window's (L554)
+    // Quick support's windows carry the Companion's name in every language
+    // (L554); product names are not translated
     expect(cmWindowTitle('NeoDesk Quick Support', quickSupport: true),
-        'NeoDesk Schnellhilfe');
+        'NeoDesk Companion');
     expect(cmWindowTitle('NeoDesk', quickSupport: false), 'NeoDesk');
     useLanguage('en');
   });

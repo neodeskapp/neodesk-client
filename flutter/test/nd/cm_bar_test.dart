@@ -1,4 +1,4 @@
-// The connection window as the one in-session UI (receiver step 1): the bar
+// The connection window as the one in-session UI (Companion step 1): the bar
 // at the top of the screen during a session, the card with the switches
 // when the person expands it, and the people it names (A271).
 //

@@ -125,7 +125,7 @@ async fn start_hbbs_sync_async() {
                     crate::hbbs_http::neodesk::sync_client_branding().await;
                     crate::hbbs_http::neodesk::sync_device_enrollment().await;
                     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-                    crate::hbbs_http::neodesk::sync_receiver_policy().await;
+                    crate::hbbs_http::neodesk::sync_companion_policy().await;
                     continue;
                 }
                 if config::option2bool("stop-service", &Config::get_option("stop-service")) {
@@ -408,16 +408,16 @@ async fn start_hbbs_sync_async() {
                                 );
                             }
                         }
-                        // The device's own access policy, which the receiver
-                        // follows (onboard/receiver.rs); only a sealed answer
+                        // The device's own access policy, which the Companion
+                        // follows (onboard/companion.rs); only a sealed answer
                         // says whether it has one
                         #[cfg(not(any(target_os = "android", target_os = "ios")))]
                         if secure_response {
-                            crate::onboard::receiver::note_access_policy(
+                            crate::onboard::companion::note_access_policy(
                                 sealed_only.get("access_policy"),
                             );
                         }
-                        // The receiver's badge while the chat socket is down
+                        // The Companion's badge while the chat socket is down
                         #[cfg(not(any(target_os = "android", target_os = "ios")))]
                         if let Some(count) = sealed_only.remove("tickets_unread").and_then(|v| v.as_u64()) {
                             crate::nd_tickets::set_unread(count);
@@ -432,7 +432,7 @@ async fn start_hbbs_sync_async() {
                 crate::hbbs_http::neodesk::sync_client_branding().await;
                 crate::hbbs_http::neodesk::sync_device_enrollment().await;
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-                crate::hbbs_http::neodesk::sync_receiver_policy().await;
+                crate::hbbs_http::neodesk::sync_companion_policy().await;
             }
         }
     }
@@ -575,7 +575,7 @@ fn strategy_option_locked(key: &str) -> bool {
     if matches!(key, "conn-type" | "remote-connection-mode") {
         return true;
     }
-    // Support Agent: never accept server/network flips that would leave incoming-only fleet.
+    // Incoming-only Companion: never accept server/network flips that would leave incoming-only fleet.
     if config::is_incoming_only() {
         matches!(
             key,
@@ -994,7 +994,7 @@ mod tests {
         assert_eq!(answer.sealed_only.get("strategy"), Some(&strategy));
     }
 
-    /// The receiver's badge counts tickets_unread only from the sealed
+    /// The Companion's badge counts tickets_unread only from the sealed
     /// answer, where the server puts it.
     #[test]
     fn the_unread_tickets_count_only_from_inside_the_envelope() {

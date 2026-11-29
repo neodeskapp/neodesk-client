@@ -1,6 +1,6 @@
-//! What the receiver does with its server's policy (A277).
+//! What the Companion does with its server's policy (A277).
 //!
-//! The installed receiver reads `GET /api/nd/device-policy` with its device
+//! The installed Companion reads `GET /api/nd/device-policy` with its device
 //! token and the access policy of the sealed heartbeat answer, and follows
 //! them as the device's resolved policy; it has no default of its own.
 //!
@@ -14,9 +14,9 @@
 //!   Settings › Apps and blocks its removal there ([`uninstall_entry_values`]).
 //!
 //! This file uses nothing but std, so its tests also run on their own:
-//! `rustc --edition 2021 --test src/onboard/receiver_policy.rs`.
+//! `rustc --edition 2021 --test src/onboard/companion_policy.rs`.
 
-/// The policy as the receiver applies it.
+/// The policy as the Companion applies it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Resolved {
     /// An operator may connect without the person's Allow.
@@ -76,20 +76,21 @@ pub fn uninstall_blocked(no_remove: Option<u32>) -> bool {
     no_remove == Some(1)
 }
 
-/// The only telemetry command an incoming-only Support Agent runs.
+/// The only telemetry command an incoming-only app (the Companion before it
+/// is installed, incoming-only bundles) runs.
 pub const SUPPORT_AGENT_COMMAND: &str = "collect.metrics";
 
 /// Whether a telemetry command is refused with support_agent_restricted:
-/// an incoming-only build runs only collect.metrics, the receiver the full
+/// an incoming-only build runs only collect.metrics, the Companion the full
 /// client's commands.
-pub fn telemetry_command_refused(incoming_only: bool, receiver: bool, command: &str) -> bool {
-    incoming_only && !receiver && command != SUPPORT_AGENT_COMMAND
+pub fn telemetry_command_refused(incoming_only: bool, companion: bool, command: &str) -> bool {
+    incoming_only && !companion && command != SUPPORT_AGENT_COMMAND
 }
 
 /// Whether fleet work (fleet-contract.md) is refused: an incoming-only
-/// Support Agent takes none, the receiver takes it like the full client.
-pub fn fleet_refused(incoming_only: bool, receiver: bool) -> bool {
-    incoming_only && !receiver
+/// app takes none, the Companion takes it like the full client.
+pub fn fleet_refused(incoming_only: bool, companion: bool) -> bool {
+    incoming_only && !companion
 }
 
 #[cfg(test)]
@@ -149,15 +150,15 @@ mod tests {
     }
 
     #[test]
-    fn the_receiver_runs_the_full_clients_telemetry_commands() {
+    fn the_companion_runs_the_full_clients_telemetry_commands() {
         for command in ["collect.metrics", "collect.processes", "collect.services", "service.control", "files.browse"] {
             assert!(
                 !telemetry_command_refused(true, true, command),
-                "the receiver refused {command}"
+                "the Companion refused {command}"
             );
             assert!(!telemetry_command_refused(false, false, command));
         }
-        // A plain incoming-only Support Agent keeps collect.metrics alone
+        // A plain incoming-only app keeps collect.metrics alone
         assert!(!telemetry_command_refused(true, false, "collect.metrics"));
         assert!(telemetry_command_refused(true, false, "collect.processes"));
         assert!(telemetry_command_refused(true, false, "service.control"));

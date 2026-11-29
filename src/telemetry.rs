@@ -1117,13 +1117,13 @@ fn execute_command(command: &str, args: &Value) -> Value {
 }
 
 /// Whether a telemetry command is refused with support_agent_restricted:
-/// an incoming-only Support Agent runs collect.metrics alone, the receiver
-/// the full client's commands (onboard/receiver_policy.rs).
+/// an incoming-only app runs collect.metrics alone, the Companion
+/// the full client's commands (onboard/companion_policy.rs).
 fn command_refused(command: &str) -> bool {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    return crate::onboard::receiver_policy::telemetry_command_refused(
+    return crate::onboard::companion_policy::telemetry_command_refused(
         config::is_incoming_only(),
-        crate::onboard::is_receiver(),
+        crate::onboard::is_companion(),
         command,
     );
     #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -1144,9 +1144,9 @@ pub fn process_commands(commands: &[Value]) -> Vec<Value> {
         #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
         if crate::fleet::is_fleet_command(command_name) {
             let args = command.get("args").cloned().unwrap_or_else(|| json!({}));
-            let refused = crate::onboard::receiver_policy::fleet_refused(
+            let refused = crate::onboard::companion_policy::fleet_refused(
                 config::is_incoming_only(),
-                crate::onboard::is_receiver(),
+                crate::onboard::is_companion(),
             );
             if let Some(result) = crate::fleet::accept(id, command_name, &args, refused) {
                 results.push(result);

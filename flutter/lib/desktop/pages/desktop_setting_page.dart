@@ -2643,7 +2643,7 @@ class _AboutState extends State<_About> {
   UpdateCheckResult? _found;
 
   Future<void> _checkForUpdates() async {
-    // Builds the desktop releases don't update (Support Agents, branded
+    // Builds the desktop releases don't update (the Companion, branded
     // builds) keep the releases page.
     if (!isUpdatableBuild()) {
       launchUrlString('$kNeoDeskClientRepoUrl/releases');

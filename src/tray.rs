@@ -27,10 +27,10 @@ pub fn start_tray() {
     #[cfg(target_os = "linux")]
     crate::server::check_zombie();
 
-    // The installed receiver takes the support links of quick support
-    // files started in this session (onboard/receiver.rs)
+    // The installed Companion takes the support links of quick support
+    // files started in this session (onboard/companion.rs)
     #[cfg(windows)]
-    crate::onboard::receiver::listen_for_handoffs();
+    crate::onboard::companion::listen_for_handoffs();
 
     allow_err!(make_tray());
 }
@@ -96,7 +96,7 @@ fn make_tray() -> hbb_common::ResultType<()> {
         let rgba = image.into_raw();
         (rgba, width, height)
     };
-    // The receiver's icon while something is new: the same with a dot
+    // The Companion's icon while something is new: the same with a dot
     #[cfg(not(target_os = "macos"))]
     let dot_icon = tray_icon::Icon::from_rgba(
         crate::tray_model::with_dot(

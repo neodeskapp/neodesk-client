@@ -1,9 +1,9 @@
 on run {daemon_file, agent_file, user}
 
-  set prefs_dir to "/Users/" & user & "/Library/Preferences/sk.neode.NeoDesk Client/"
-  set prefs_toml to quoted form of (prefs_dir & "NeoDesk Client.toml")
-  set prefs2_toml to quoted form of (prefs_dir & "NeoDesk Client2.toml")
-  set root_prefs_dir to quoted form of "/var/root/Library/Preferences/sk.neode.NeoDesk Client/"
+  set prefs_dir to "/Users/" & user & "/Library/Preferences/sk.neode.RustDesk/"
+  set prefs_toml to quoted form of (prefs_dir & "RustDesk.toml")
+  set prefs2_toml to quoted form of (prefs_dir & "RustDesk2.toml")
+  set root_prefs_dir to quoted form of "/var/root/Library/Preferences/sk.neode.RustDesk/"
 
   set sh1 to "echo " & quoted form of daemon_file & " > /Library/LaunchDaemons/sk.neode.neodesk_service.plist && chown root:wheel /Library/LaunchDaemons/sk.neode.neodesk_service.plist;"
 

@@ -27,8 +27,8 @@ mod http;
 pub(crate) mod install_file;
 mod join;
 mod link;
-pub mod receiver;
-pub(crate) mod receiver_policy;
+pub mod companion;
+pub(crate) mod companion_policy;
 mod support;
 
 pub use caller::Helper;
@@ -73,11 +73,13 @@ const FILE_LINES_KEPT: usize = 200;
 static QUICK_SUPPORT: AtomicBool = AtomicBool::new(false);
 static LAST_INPUT_MS: AtomicI64 = AtomicI64::new(0);
 /// The offer to keep the app runs its install (A277).
-static RECEIVER_INSTALLING: AtomicBool = AtomicBool::new(false);
+static COMPANION_INSTALLING: AtomicBool = AtomicBool::new(false);
 /// The client's own name, before quick support mode renames the app.
 static FULL_APP_NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 /// The argument the offer's install starts this program with.
-const INSTALL_RECEIVER_ARG: &str = "--install-receiver";
+const INSTALL_COMPANION_ARG: &str = "--install-companion";
+/// The same argument of a version before the rename.
+const INSTALL_COMPANION_ARG_OLD: &str = "--install-receiver";
 
 /// Where onboarding stands, as the UI shows it. The names are the ones of
 /// the UI's `OnboardingPhase`.
@@ -253,7 +255,7 @@ lazy_static::lazy_static! {
     static ref JOINING: Mutex<Option<String>> = Mutex::new(None);
     static ref GRANTS: Mutex<Grants> = Mutex::new(Grants::default());
     /// What the app installs when the person keeps it after quick support:
-    /// the receiver of the session's server with the session's admission.
+    /// the Companion of the session's server with the session's admission.
     static ref OFFER: Mutex<Option<install_file::InstallFile>> = Mutex::new(None);
 }
 
@@ -263,52 +265,167 @@ pub fn is_quick_support() -> bool {
 }
 
 /// True while a supporter's session follows quick support's rules: in a
-/// quick support process, and while the installed receiver's service runs
-/// a support session ([`receiver`]).
+/// quick support process, and while the installed Companion's service runs
+/// a support session ([`companion`]).
 pub fn in_support_session() -> bool {
-    is_quick_support() || receiver::SESSION.load(Ordering::Relaxed)
+    is_quick_support() || companion::SESSION.load(Ordering::Relaxed)
 }
 
 /// The key of the signed client config (custom.txt or the config compiled
-/// in) that makes this client the receiver: the app on a supported
+/// in) that makes this client the Companion: the app on a supported
 /// computer with one home window (Get help, Messages, My tickets) and no
-/// settings or outgoing connections. The receiver MSI writes it too
+/// settings or outgoing connections. The Companion MSI writes it too
 /// (lead/receiver-app/MSI-CONTRACT.md).
-const RECEIVER_KEY: &str = "receiver";
-/// A debug build turns receiver mode on with NEODESK_RECEIVER=1, to run and
-/// test it without a signed config.
-const RECEIVER_ENV: &str = "NEODESK_RECEIVER";
+const COMPANION_KEY: &str = "companion";
+/// The same key before the rename. Still read: configs and install-time
+/// files written before carry it, and the server writes both.
+const COMPANION_KEY_OLD: &str = "receiver";
+/// A debug build turns Companion mode on with NEODESK_COMPANION=1, to run
+/// and test it without a signed config.
+const COMPANION_ENV: &str = "NEODESK_COMPANION";
+/// The same variable before the rename.
+const COMPANION_ENV_OLD: &str = "NEODESK_RECEIVER";
 
-/// True when this client is the receiver. A quick support process started
-/// from it (Get help) is quick support, not the receiver.
-pub fn is_receiver() -> bool {
-    let hard = config::HARD_SETTINGS
-        .read()
-        .unwrap()
-        .get(RECEIVER_KEY)
-        .cloned();
-    receiver_mode(
-        hard.as_deref(),
-        std::env::var(RECEIVER_ENV).ok().as_deref(),
+/// True when this client is the Companion. A quick support process started
+/// from it (Get help) is quick support, not the Companion.
+pub fn is_companion() -> bool {
+    let hard = config::HARD_SETTINGS.read().unwrap();
+    companion_mode(
+        companion_value(&hard),
+        companion_env().as_deref(),
         cfg!(debug_assertions),
         is_quick_support(),
     )
 }
 
-/// Receiver mode for the config's `receiver` value, the NEODESK_RECEIVER
+/// The config's Companion value: `companion`, or `receiver` of a config
+/// from before the rename.
+fn companion_value(hard: &std::collections::HashMap<String, String>) -> Option<&str> {
+    let new = hard.get(COMPANION_KEY).map(String::as_str);
+    let old = hard.get(COMPANION_KEY_OLD).map(String::as_str);
+    if is_yes(new) {
+        new
+    } else {
+        old.or(new)
+    }
+}
+
+/// NEODESK_COMPANION, or NEODESK_RECEIVER when it is not set.
+fn companion_env() -> Option<String> {
+    std::env::var(COMPANION_ENV)
+        .or_else(|_| std::env::var(COMPANION_ENV_OLD))
+        .ok()
+}
+
+fn is_yes(value: Option<&str>) -> bool {
+    value.map_or(false, |v| {
+        let v = v.trim();
+        v.eq_ignore_ascii_case("y") || v == "1"
+    })
+}
+
+/// Companion mode for the config's Companion value, the NEODESK_COMPANION
 /// variable, whether this is a debug build and whether this process is
 /// quick support.
-fn receiver_mode(config: Option<&str>, env: Option<&str>, debug: bool, quick: bool) -> bool {
+fn companion_mode(config: Option<&str>, env: Option<&str>, debug: bool, quick: bool) -> bool {
     if quick {
         return false;
     }
-    let set = |v: Option<&str>| {
-        v.map_or(false, |v| {
-            let v = v.trim();
-            v.eq_ignore_ascii_case("y") || v == "1"
-        })
+    is_yes(config) || (debug && is_yes(env))
+}
+
+/// What a process of this app starts as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StartMode {
+    /// NeoDesk Desktop: makes connections and takes them.
+    Desktop,
+    /// Desktop's outgoing-only mode (`conn-type` outgoing).
+    OutgoingOnly,
+    /// An app that only takes connections, without the Companion's home
+    /// window (`conn-type` incoming): the Companion's package before it is
+    /// installed, and incoming-only bundles.
+    IncomingOnly,
+    /// The installed Companion (`companion=Y`, or `receiver=Y` of a config
+    /// from before the rename).
+    Companion,
+    /// A quick support session: started from a quick support file or link.
+    QuickSupport,
+}
+
+/// What decides the mode a process starts in.
+pub(crate) struct StartFacts<'a> {
+    /// The program's path as it was started (argv[0]).
+    pub exe: Option<&'a str>,
+    /// The file name the portable packer passes on (Windows).
+    pub packed: Option<&'a str>,
+    /// The arguments after the program.
+    pub args: &'a [String],
+    /// NEODESK_QUICK_SUPPORT=1: a quick support process started this one.
+    pub quick_env: bool,
+    /// The hard settings of the signed config and the install-time file.
+    pub hard: &'a std::collections::HashMap<String, String>,
+    /// NEODESK_COMPANION (debug builds only).
+    pub companion_env: Option<&'a str>,
+    pub debug: bool,
+    /// File names carry invites on Windows only.
+    pub windows: bool,
+    /// Whether the installed Companion runs this support invite itself: a
+    /// link of its own server.
+    pub companion_takes: &'a dyn Fn(&Invite) -> bool,
+}
+
+/// The mode a process starts in, with the invite it was started with and
+/// the name of the invite's file.
+pub(crate) fn start_mode(facts: &StartFacts) -> (StartMode, Option<Invite>, Option<String>) {
+    let config_mode = |quick: bool| {
+        if quick {
+            return StartMode::QuickSupport;
+        }
+        let companion_value = companion_value(facts.hard);
+        if companion_mode(companion_value, facts.companion_env, facts.debug, false) {
+            return StartMode::Companion;
+        }
+        match facts.hard.get("conn-type").map(|v| v.trim()) {
+            Some("incoming") => StartMode::IncomingOnly,
+            Some("outgoing") => StartMode::OutgoingOnly,
+            _ => StartMode::Desktop,
+        }
     };
-    set(config) || (debug && set(env))
+    // The offer's install runs as the app itself, not as quick support
+    if matches!(
+        facts.args.first().map(String::as_str),
+        Some(INSTALL_COMPANION_ARG | INSTALL_COMPANION_ARG_OLD)
+    ) {
+        return (config_mode(false), None, None);
+    }
+    let started = started_file(facts.exe, facts.packed);
+    let mut pending = None;
+    if facts.windows {
+        if let Some(exe) = started {
+            pending = link::parse_file_name(exe);
+        }
+    }
+    let file_name = pending
+        .as_ref()
+        .and(started)
+        .map(|exe| exe.rsplit(['/', '\\']).next().unwrap_or(exe).to_owned());
+    if let Some(text) = invite_argument(facts.args) {
+        match link::parse(text) {
+            Ok(invite) if facts.args[0] == "--join" || invite.kind == Some(Kind::Support) => {
+                pending = Some(invite)
+            }
+            _ => {}
+        }
+    }
+    // The installed Companion runs a support link of its own server with
+    // its own ID, in its service (companion.rs)
+    let companion_link = pending.as_ref().map_or(false, |invite| {
+        invite.kind == Some(Kind::Support) && (facts.companion_takes)(invite)
+    });
+    let quick = facts.quick_env
+        || (!companion_link
+            && pending.as_ref().map_or(false, |invite| invite.kind == Some(Kind::Support)));
+    (config_mode(quick), pending, file_name)
 }
 
 /// The IPC path a quick support process uses instead of `path`: the same
@@ -345,46 +462,38 @@ fn packed_file_name() -> Option<String> {
 pub fn init_process_mode() {
     let args: Vec<String> = std::env::args().collect();
     // The offer's install runs as the client itself, not as quick support
-    if args.get(1).map(String::as_str) == Some(INSTALL_RECEIVER_ARG) {
+    if matches!(
+        args.get(1).map(String::as_str),
+        Some(INSTALL_COMPANION_ARG | INSTALL_COMPANION_ARG_OLD)
+    ) {
         return;
     }
     let packed = packed_file_name();
-    let started = started_file(args.first().map(String::as_str), packed.as_deref());
-    let mut pending = None;
-    #[cfg(windows)]
-    if let Some(exe) = started {
-        pending = link::parse_file_name(exe);
-    }
-    let file_name = pending
-        .as_ref()
-        .and(started)
-        .and_then(|exe| std::path::Path::new(exe).file_name())
-        .map(|name| name.to_string_lossy().into_owned());
-    if let Some(text) = invite_argument(args.get(1..).unwrap_or(&[])) {
-        match link::parse(text) {
-            Ok(invite) if args[1] == "--join" || invite.kind == Some(Kind::Support) => {
-                pending = Some(invite)
-            }
-            _ => {}
-        }
-    }
-    // The installed receiver runs a support link of its own server with its
-    // own ID, in its service (receiver.rs)
-    let receiver_link = pending.as_ref().map_or(false, |invite| {
-        invite.kind == Some(Kind::Support)
-            && receiver::installed()
+    let hard = config::HARD_SETTINGS.read().unwrap().clone();
+    let env = companion_env();
+    let companion_takes = |invite: &Invite| {
+        companion::installed()
             && invite
                 .console
                 .as_ref()
-                .map_or(false, |c| receiver::takes_link_of(&c.host_port()))
+                .map_or(false, |c| companion::takes_link_of(&c.host_port()))
+    };
+    let (mode, pending, file_name) = start_mode(&StartFacts {
+        exe: args.first().map(String::as_str),
+        packed: packed.as_deref(),
+        args: args.get(1..).unwrap_or(&[]),
+        quick_env: std::env::var(QUICK_SUPPORT_ENV).map_or(false, |v| v == "1"),
+        hard: &hard,
+        companion_env: env.as_deref(),
+        debug: cfg!(debug_assertions),
+        windows: cfg!(windows),
+        companion_takes: &companion_takes,
     });
-    let quick = std::env::var(QUICK_SUPPORT_ENV).map_or(false, |v| v == "1")
-        || (!receiver_link
-            && pending.as_ref().map_or(false, |invite| invite.kind == Some(Kind::Support)));
+    let quick = mode == StartMode::QuickSupport;
     if quick {
         enter_quick_support_mode();
-    } else if is_receiver() {
-        // The receiver takes connections and never makes one
+    } else if mode == StartMode::Companion {
+        // The Companion takes connections and never makes one
         config::HARD_SETTINGS
             .write()
             .unwrap()
@@ -404,7 +513,7 @@ pub fn init_process_mode() {
 }
 
 fn enter_quick_support_mode() {
-    receiver::forget_install_file();
+    companion::forget_install_file();
     FULL_APP_NAME.get_or_init(crate::get_app_name);
     std::env::set_var(QUICK_SUPPORT_ENV, "1");
     *config::APP_NAME.write().unwrap() = QUICK_SUPPORT_APP_NAME.to_owned();
@@ -509,11 +618,11 @@ pub fn note_file_transfer(to_this_computer: bool, path: &str, files: &[(String, 
 }
 
 /// The state as JSON for the UI, with `inputActive` and `quickSupport`. In
-/// the installed receiver's window it is the state of the session in the
+/// the installed Companion's window it is the state of the session in the
 /// service.
 pub fn state_json() -> String {
-    if receiver::forwards_to_service() {
-        if let Some(state) = receiver::ask_service(json!({ "do": "state" })) {
+    if companion::forwards_to_service() {
+        if let Some(state) = companion::ask_service(json!({ "do": "state" })) {
             return state.to_string();
         }
     }
@@ -526,9 +635,9 @@ fn local_state_json() -> String {
     value["inputActive"] = Value::Bool(input_active());
     value["filesOpen"] = Value::Bool(files_open());
     value["quickSupport"] = Value::Bool(is_quick_support());
-    value["receiverSession"] = Value::Bool(receiver::SESSION.load(Ordering::Relaxed));
-    value["offerReceiver"] = Value::Bool(can_offer_receiver());
-    value["receiverInstalling"] = Value::Bool(RECEIVER_INSTALLING.load(Ordering::Relaxed));
+    value["companionSession"] = Value::Bool(companion::SESSION.load(Ordering::Relaxed));
+    value["offerCompanion"] = Value::Bool(can_offer_companion());
+    value["companionInstalling"] = Value::Bool(COMPANION_INSTALLING.load(Ordering::Relaxed));
     value["hasServer"] = Value::Bool(has_server());
     value.to_string()
 }
@@ -848,16 +957,16 @@ pub fn redeem_support(text: String) {
     let Some(console) = invite.console.clone().or_else(known_console) else {
         return STATE.update(|s| s.fail(&OnboardError::NeedsServer));
     };
-    // The installed receiver runs a link of its own server in its service
-    if receiver::forwards_to_service() {
-        if let Some(link) = receiver::own_support_link(&text) {
+    // The installed Companion runs a link of its own server in its service
+    if companion::forwards_to_service() {
+        if let Some(link) = companion::own_support_link(&text) {
             STATE.update(|s| {
                 s.phase = Phase::SupportConnecting;
                 s.server = Some(console.host.clone());
                 s.link = Some(text.trim().to_owned());
                 s.clear_error();
             });
-            if receiver::ask_service(json!({ "do": "start", "link": link }))
+            if companion::ask_service(json!({ "do": "start", "link": link }))
                 .and_then(|a| a.get("ok").and_then(Value::as_bool))
                 != Some(true)
             {
@@ -882,12 +991,12 @@ pub fn redeem_support(text: String) {
 }
 
 /// What the session needs from this process: the quick support app, or
-/// the installed receiver's service.
+/// the installed Companion's service.
 fn host() -> &'static dyn support::SupportHost {
     if is_quick_support() {
         &AppHost
     } else {
-        &receiver::ServiceHost
+        &companion::ServiceHost
     }
 }
 
@@ -898,7 +1007,7 @@ fn start_support(console: Console, code: String) {
         return;
     }
     if !is_quick_support() {
-        receiver::SESSION.store(true, Ordering::Relaxed);
+        companion::SESSION.store(true, Ordering::Relaxed);
     }
     STATE.update(|s| {
         s.messages.clear();
@@ -914,15 +1023,15 @@ fn start_support(console: Console, code: String) {
     std::thread::spawn(move || {
         support::run(console, code, host(), &STATE, &rx, support::Timing::default());
         *SUPPORT.lock().unwrap() = None;
-        receiver::SESSION.store(false, Ordering::Relaxed);
+        companion::SESSION.store(false, Ordering::Relaxed);
     });
 }
 
 /// The person's answer on the consent screen, with what they ticked besides
 /// the screen, the mouse and the keyboard.
 pub fn consent(allow: bool, grants: Grants) {
-    if receiver::forwards_to_service() {
-        receiver::ask_service(json!({
+    if companion::forwards_to_service() {
+        companion::ask_service(json!({
             "do": "consent",
             "allow": allow,
             "clipboard": grants.clipboard,
@@ -939,8 +1048,8 @@ pub fn consent(allow: bool, grants: Grants) {
 /// the person allowed it, the supporter is cut off here at once, even while
 /// the session waits for an answer of the console.
 pub fn end_support() {
-    if receiver::forwards_to_service() {
-        receiver::ask_service(json!({ "do": "end" }));
+    if companion::forwards_to_service() {
+        companion::ask_service(json!({ "do": "end" }));
         return;
     }
     if let Some(tx) = SUPPORT.lock().unwrap().as_ref() {
@@ -958,8 +1067,8 @@ pub fn end_support() {
 /// question id) to the console of the session that ended. The end screen
 /// follows `feedbackState`; after "failed" it may send again.
 pub fn send_feedback(answers: String) {
-    if receiver::forwards_to_service() {
-        receiver::ask_service(json!({ "do": "feedback", "answers": answers }));
+    if companion::forwards_to_service() {
+        companion::ask_service(json!({ "do": "feedback", "answers": answers }));
         return;
     }
     let Some(channel) = feedback::current() else {
@@ -1003,12 +1112,12 @@ fn send_feedback_now(channel: &feedback::Channel, body: &Value) -> &'static str 
 }
 
 /// The install-time file the offer after quick support installs: the
-/// receiver of the session's server, its key and API, the console, and the
+/// Companion of the session's server, its key and API, the console, and the
 /// one-time admission that lets the server take the computer (A277).
 fn offer_install_file(console: &Console, redeemed: &support::Redeemed) -> install_file::InstallFile {
     let server = &redeemed.server;
     install_file::InstallFile {
-        receiver: true,
+        companion: true,
         server: server.id_server.trim().to_owned(),
         key: server.key.trim().to_owned(),
         api: server.api_server.trim().to_owned(),
@@ -1023,7 +1132,7 @@ fn offer_install_file(console: &Console, redeemed: &support::Redeemed) -> instal
 
 /// Whether the end screen of quick support offers to keep the app: the
 /// console allowed it, on Windows, and no NeoDesk is installed here.
-fn can_offer_receiver() -> bool {
+fn can_offer_companion() -> bool {
     if !is_quick_support() || !cfg!(windows) || OFFER.lock().unwrap().is_none() {
         return false;
     }
@@ -1037,61 +1146,61 @@ fn can_offer_receiver() -> bool {
     false
 }
 
-/// Install on the offer after quick support: installs the receiver from
+/// Install on the offer after quick support: installs the Companion from
 /// this file with the session's server and admission, after the person
 /// allowed it in Windows' prompt. Once it is installed its window opens and
 /// this app quits; otherwise the offer stays.
-pub fn install_receiver() {
-    if !can_offer_receiver() || RECEIVER_INSTALLING.swap(true, Ordering::Relaxed) {
+pub fn install_companion() {
+    if !can_offer_companion() || COMPANION_INSTALLING.swap(true, Ordering::Relaxed) {
         return;
     }
     let Some(file) = OFFER.lock().unwrap().clone() else {
-        RECEIVER_INSTALLING.store(false, Ordering::Relaxed);
+        COMPANION_INSTALLING.store(false, Ordering::Relaxed);
         return;
     };
     std::thread::spawn(move || {
         #[cfg(windows)]
         {
             let full = FULL_APP_NAME.get().cloned().unwrap_or_else(crate::get_app_name);
-            match run_receiver_install(&file, &full) {
+            match run_companion_install(&file, &full) {
                 Ok(exe) => {
-                    log::info!("The receiver is installed at {}", exe.display());
+                    log::info!("The Companion is installed at {}", exe.display());
                     let mut open = std::process::Command::new(&exe);
                     open.env_remove(QUICK_SUPPORT_ENV)
                         .env_remove(crate::common::PORTABLE_APPNAME_RUNTIME_ENV_KEY);
                     if let Err(err) = open.spawn() {
-                        log::warn!("The receiver's window did not start: {err}");
+                        log::warn!("The Companion's window did not start: {err}");
                     }
                     std::thread::sleep(Duration::from_secs(1));
                     std::process::exit(0);
                 }
-                Err(err) => log::error!("The receiver was not installed: {err}"),
+                Err(err) => log::error!("The Companion was not installed: {err}"),
             }
         }
         #[cfg(not(windows))]
         let _ = file;
-        RECEIVER_INSTALLING.store(false, Ordering::Relaxed);
+        COMPANION_INSTALLING.store(false, Ordering::Relaxed);
     });
 }
 
-/// Runs `--install-receiver` with the install-time file of the offer: this
+/// Runs `--install-Companion` with the install-time file of the offer: this
 /// program as the client (not quick support), which installs itself and
 /// asks Windows for administrator rights for it. The installed program.
 #[cfg(windows)]
-fn run_receiver_install(
+fn run_companion_install(
     file: &install_file::InstallFile,
     app_name: &str,
 ) -> hbb_common::ResultType<std::path::PathBuf> {
     use hbb_common::rand::Rng;
     let dir = std::env::temp_dir().join(format!(
-        "neodesk-receiver-{:016x}",
+        "neodesk-companion-{:016x}",
         hbb_common::rand::thread_rng().gen::<u64>()
     ));
     std::fs::create_dir(&dir)?;
     let request = dir.join("request.txt");
     let ran = std::fs::write(&request, file.render()).and_then(|_| {
         std::process::Command::new(std::env::current_exe()?)
-            .arg(INSTALL_RECEIVER_ARG)
+            .arg(INSTALL_COMPANION_ARG)
             .arg(&request)
             .env_remove(QUICK_SUPPORT_ENV)
             .env_remove(crate::common::PORTABLE_APPNAME_RUNTIME_ENV_KEY)
@@ -1109,10 +1218,13 @@ fn run_receiver_install(
     Ok(exe)
 }
 
-/// `--install-receiver <file>`: installs this program as the receiver with
+/// `--install-Companion <file>`: installs this program as the Companion with
 /// the offer's install-time file. Windows only.
-pub fn install_receiver_command(args: &[String]) -> Option<Option<CoreMainAction>> {
-    if args.first().map(String::as_str) != Some(INSTALL_RECEIVER_ARG) {
+pub fn install_companion_command(args: &[String]) -> Option<Option<CoreMainAction>> {
+    if !matches!(
+        args.first().map(String::as_str),
+        Some(INSTALL_COMPANION_ARG | INSTALL_COMPANION_ARG_OLD)
+    ) {
         return None;
     }
     #[cfg(windows)]
@@ -1120,20 +1232,20 @@ pub fn install_receiver_command(args: &[String]) -> Option<Option<CoreMainAction
         let done = args
             .get(1)
             .ok_or_else(|| hbb_common::anyhow::anyhow!("no request"))
-            .and_then(|request| crate::platform::windows::install_receiver_from(request));
+            .and_then(|request| crate::platform::windows::install_companion_from(request));
         if let Err(err) = done {
-            log::error!("The receiver was not installed: {err}");
+            log::error!("The Companion was not installed: {err}");
             std::process::exit(1);
         }
     }
     Some(None)
 }
 
-/// Close on the installed receiver's end screen: the window shows its home
+/// Close on the installed Companion's end screen: the window shows its home
 /// again. Nothing changes while a session runs.
 pub fn dismiss_support() {
-    if receiver::forwards_to_service() {
-        receiver::ask_service(json!({ "do": "dismiss" }));
+    if companion::forwards_to_service() {
+        companion::ask_service(json!({ "do": "dismiss" }));
         return;
     }
     if SUPPORT.lock().unwrap().is_none() {
@@ -1352,11 +1464,11 @@ impl support::SupportHost for AppHost {
 /// Handles `--join <link or code>` and a support link as the only argument.
 /// None lets `core_main` go on.
 pub fn core_main_hook(args: &[String]) -> Option<Option<CoreMainAction>> {
-    if let Some(action) = install_receiver_command(args) {
+    if let Some(action) = install_companion_command(args) {
         return Some(action);
     }
     // A quick support file started on a computer with the installed
-    // receiver: the receiver runs the session with the computer's own ID
+    // Companion: the Companion runs the session with the computer's own ID
     if is_quick_support() {
         let link = PENDING
             .lock()
@@ -1364,7 +1476,7 @@ pub fn core_main_hook(args: &[String]) -> Option<Option<CoreMainAction>> {
             .as_ref()
             .filter(|invite| invite.kind == Some(Kind::Support))
             .and_then(Invite::deep_link);
-        if link.map_or(false, |link| receiver::hand_to_receiver(&link)) {
+        if link.map_or(false, |link| companion::hand_to_companion(&link)) {
             return Some(None);
         }
     }
@@ -1375,8 +1487,8 @@ pub fn core_main_hook(args: &[String]) -> Option<Option<CoreMainAction>> {
         Err(_) => return None,
     };
     match invite.kind {
-        Some(Kind::Support) if !is_quick_support() && receiver::installed() => {
-            Some(open_in_receiver(text))
+        Some(Kind::Support) if !is_quick_support() && companion::installed() => {
+            Some(open_in_companion(text))
         }
         Some(Kind::Support) => Some(start_quick_support_process(invite)),
         _ if args[0] == "--join" => Some(cli_join(invite)),
@@ -1384,12 +1496,12 @@ pub fn core_main_hook(args: &[String]) -> Option<Option<CoreMainAction>> {
     }
 }
 
-/// A support link of its own server opened in the installed receiver (a
-/// browser link): the service runs the session and the receiver's window
+/// A support link of its own server opened in the installed Companion (a
+/// browser link): the service runs the session and the Companion's window
 /// shows it.
-fn open_in_receiver(text: &str) -> Option<CoreMainAction> {
-    if let Some(link) = receiver::own_support_link(text) {
-        receiver::ask_service(json!({ "do": "start", "link": link }));
+fn open_in_companion(text: &str) -> Option<CoreMainAction> {
+    if let Some(link) = companion::own_support_link(text) {
+        companion::ask_service(json!({ "do": "start", "link": link }));
     }
     if crate::check_process("", true) {
         // The window that runs comes up for the session

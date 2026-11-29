@@ -1,4 +1,4 @@
-// The window of an incoming-only client (the Support Agent) takes the size
+// The window of an incoming-only client (the Companion) takes the size
 // of Home's ID column whenever the column's size changes. The column sits
 // in HomeLayout's padding, so the window has to include it, or each round
 // makes the column, and with it the next window, narrower until only the

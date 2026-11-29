@@ -32,15 +32,15 @@ mod tests {
     /// Output" (L477).
     #[test]
     fn the_result_box_carries_the_clients_name() {
-        assert_eq!(output_box_caption_of("NeoDesk Client"), "NeoDesk Client");
+        assert_eq!(output_box_caption_of("NeoDesk Desktop"), "NeoDesk Desktop");
         assert_eq!(output_box_caption_of("Fernhill Support"), "Fernhill Support");
     }
 
     #[test]
     fn authenticator_apps_list_the_client_under_its_own_name() {
         assert_eq!(
-            totp_issuer_of("NeoDesk Client"),
-            "NeoDesk Client Connection"
+            totp_issuer_of("NeoDesk Desktop"),
+            "NeoDesk Desktop Connection"
         );
     }
 }

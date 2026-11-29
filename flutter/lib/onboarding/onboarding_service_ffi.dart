@@ -45,11 +45,11 @@ abstract class OnboardingNative {
   /// The feedback answers as a JSON object by question id.
   void sendFeedback(String answers);
 
-  /// Leaves the installed receiver's ended session.
+  /// Leaves the installed Companion's ended session.
   void dismissSupport();
 
   /// Install on the offer after quick support.
-  void installReceiver();
+  void installCompanion();
 }
 
 const _activePhases = {
@@ -215,8 +215,11 @@ OnboardingState parseOnboardingState(String json) {
     sessionEnded: _timeOf(map['sessionEnded']),
     feedback: _feedbackOf(map['feedback']),
     feedbackState: _feedbackStateOf(map['feedbackState']),
-    offerReceiver: map['offerReceiver'] == true,
-    receiverInstalling: map['receiverInstalling'] == true,
+    // A core from before the rename names them offerReceiver and
+    // receiverInstalling
+    offerCompanion: (map['offerCompanion'] ?? map['offerReceiver']) == true,
+    companionInstalling:
+        (map['companionInstalling'] ?? map['receiverInstalling']) == true,
   );
 }
 
@@ -240,8 +243,8 @@ bool _sameState(OnboardingState a, OnboardingState b) =>
     a.sessionStarted == b.sessionStarted &&
     a.sessionEnded == b.sessionEnded &&
     a.feedbackState == b.feedbackState &&
-    a.offerReceiver == b.offerReceiver &&
-    a.receiverInstalling == b.receiverInstalling &&
+    a.offerCompanion == b.offerCompanion &&
+    a.companionInstalling == b.companionInstalling &&
     listEquals(a.feedback, b.feedback) &&
     listEquals(a.files, b.files) &&
     _sameMessages(a.messages, b.messages);
@@ -337,8 +340,8 @@ class FfiOnboardingService extends OnboardingService {
   }
 
   @override
-  void installReceiver() {
-    _native.installReceiver();
+  void installCompanion() {
+    _native.installCompanion();
     _called();
   }
 

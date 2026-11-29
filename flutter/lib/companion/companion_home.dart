@@ -1,5 +1,5 @@
-// The receiver's home window: the app on a supported computer opens on
-// exactly three things, Get help, Messages and My tickets (receiver plan,
+// The Companion's home window: the app on a supported computer opens on
+// exactly three things, Get help, Messages and My tickets (Companion plan,
 // step 4). No settings, no address book, no connections to other
 // computers, no ID or password.
 
@@ -12,19 +12,19 @@ import 'get_help_view.dart';
 import 'tickets_model.dart';
 import 'tickets_view.dart';
 
-enum ReceiverArea { help, messages, tickets }
+enum CompanionArea { help, messages, tickets }
 
 /// Which area the home window shows, and which ticket to open: the tray's
 /// entries and the notifications ask for them with a link.
-class ReceiverRouter extends ChangeNotifier {
-  ReceiverRouter([this.area = ReceiverArea.help]);
+class CompanionRouter extends ChangeNotifier {
+  CompanionRouter([this.area = CompanionArea.help]);
 
-  ReceiverArea area;
+  CompanionArea area;
 
   /// A ticket to open once My tickets shows; taken by the home window.
   int? ticket;
 
-  void go(ReceiverArea to) {
+  void go(CompanionArea to) {
     area = to;
     notifyListeners();
   }
@@ -38,14 +38,14 @@ class ReceiverRouter extends ChangeNotifier {
     if (parts.isEmpty) return false;
     switch (parts.first) {
       case 'help':
-        area = ReceiverArea.help;
+        area = CompanionArea.help;
         break;
       case 'chat':
       case 'messages':
-        area = ReceiverArea.messages;
+        area = CompanionArea.messages;
         break;
       case 'tickets':
-        area = ReceiverArea.tickets;
+        area = CompanionArea.tickets;
         ticket = parts.length > 1 ? int.tryParse(parts[1]) : null;
         break;
       default:
@@ -56,8 +56,8 @@ class ReceiverRouter extends ChangeNotifier {
   }
 }
 
-class ReceiverHome extends StatefulWidget {
-  const ReceiverHome({
+class CompanionHome extends StatefulWidget {
+  const CompanionHome({
     super.key,
     required this.router,
     required this.onboarding,
@@ -68,7 +68,7 @@ class ReceiverHome extends StatefulWidget {
     this.company = '',
   });
 
-  final ReceiverRouter router;
+  final CompanionRouter router;
 
   /// Get help starts quick support with the code through it.
   final OnboardingService onboarding;
@@ -85,10 +85,10 @@ class ReceiverHome extends StatefulWidget {
   final String company;
 
   @override
-  State<ReceiverHome> createState() => _ReceiverHomeState();
+  State<CompanionHome> createState() => _CompanionHomeState();
 }
 
-class _ReceiverHomeState extends State<ReceiverHome> {
+class _CompanionHomeState extends State<CompanionHome> {
   @override
   void initState() {
     super.initState();
@@ -114,7 +114,7 @@ class _ReceiverHomeState extends State<ReceiverHome> {
     if (!mounted) return;
     final r = widget.router;
     final id = r.ticket;
-    if (r.area == ReceiverArea.tickets && id != null) {
+    if (r.area == CompanionArea.tickets && id != null) {
       r.ticket = null;
       widget.tickets.openTicket(id);
     }
@@ -127,20 +127,20 @@ class _ReceiverHomeState extends State<ReceiverHome> {
     final area = widget.router.area;
     final Widget page;
     switch (area) {
-      case ReceiverArea.help:
+      case CompanionArea.help:
         page = GetHelpView(
           key: const ValueKey('rcv-help'),
           service: widget.onboarding,
           company: widget.company,
-          onMessages: () => widget.router.go(ReceiverArea.messages),
+          onMessages: () => widget.router.go(CompanionArea.messages),
         );
         break;
-      case ReceiverArea.messages:
+      case CompanionArea.messages:
         page = KeyedSubtree(
             key: const ValueKey('rcv-messages'),
             child: widget.messages(context));
         break;
-      case ReceiverArea.tickets:
+      case CompanionArea.tickets:
         page = TicketsView(
           key: const ValueKey('rcv-tickets'),
           model: widget.tickets,
@@ -182,10 +182,10 @@ class _Nav extends StatelessWidget {
     required this.onGo,
   });
 
-  final ReceiverArea area;
+  final CompanionArea area;
   final int messagesNew;
   final int ticketsNew;
-  final ValueChanged<ReceiverArea> onGo;
+  final ValueChanged<CompanionArea> onGo;
 
   @override
   Widget build(BuildContext context) {
@@ -202,8 +202,8 @@ class _Nav extends StatelessWidget {
                 key: const ValueKey('rcv-nav-help'),
                 icon: NdIcons.help,
                 label: tr('nd-rcv-nav-help'),
-                selected: area == ReceiverArea.help,
-                onPressed: () => onGo(ReceiverArea.help),
+                selected: area == CompanionArea.help,
+                onPressed: () => onGo(CompanionArea.help),
               ),
               const SizedBox(height: 4),
               _NavItem(
@@ -211,8 +211,8 @@ class _Nav extends StatelessWidget {
                 icon: NdIcons.chat,
                 label: tr('nd-rcv-nav-messages'),
                 count: messagesNew,
-                selected: area == ReceiverArea.messages,
-                onPressed: () => onGo(ReceiverArea.messages),
+                selected: area == CompanionArea.messages,
+                onPressed: () => onGo(CompanionArea.messages),
               ),
               const SizedBox(height: 4),
               _NavItem(
@@ -220,8 +220,8 @@ class _Nav extends StatelessWidget {
                 icon: NdIcons.article,
                 label: tr('nd-rcv-nav-tickets'),
                 count: ticketsNew,
-                selected: area == ReceiverArea.tickets,
-                onPressed: () => onGo(ReceiverArea.tickets),
+                selected: area == CompanionArea.tickets,
+                onPressed: () => onGo(CompanionArea.tickets),
               ),
             ],
           ),

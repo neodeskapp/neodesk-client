@@ -1027,11 +1027,13 @@ pub fn is_modifier(evt: &KeyEvent) -> bool {
     }
 }
 
-/// The plain NeoDesk Client build, the one desktop-v* releases update.
-/// Support Agents, Quick Support and branded builds (another app name from a
-/// custom client config) come from elsewhere and get no update checks.
+/// The plain NeoDesk Desktop build, the one desktop-v* releases update.
+/// The Companion, quick support and branded builds (another app name from a
+/// custom client config) come from elsewhere and get no update checks. A
+/// custom config of a server from before the rename may still name the
+/// plain build NeoDesk Client.
 pub fn is_neodesk_client_build() -> bool {
-    get_app_name() == "NeoDesk Client"
+    matches!(get_app_name().as_str(), "NeoDesk Desktop" | "NeoDesk Client")
         && !config::is_incoming_only()
         && !is_generic_support_client()
         && EMBEDDED_SUPPORT_CONFIG_B64.map_or(true, |config| config.trim().is_empty())
@@ -1076,7 +1078,7 @@ fn clear_software_update_url() {
     *update_url = String::new();
 }
 
-/// Checks the NeoDesk Client releases for a newer version on this
+/// Checks the NeoDesk Desktop releases for a newer version on this
 /// computer's update channel and sets [`SOFTWARE_UPDATE_URL`] to its release
 /// page, or clears it. The window hears about a new one through the
 /// check_software_update_finish event.
@@ -2560,13 +2562,13 @@ pub fn rustdesk_interval(i: Interval) -> ThrottledInterval {
 const EMBEDDED_SUPPORT_CONFIG_B64: Option<&str> = option_env!("NEODESK_SUPPORT_CONFIG_B64");
 const GENERIC_SUPPORT_BUILD: Option<&str> = option_env!("NEODESK_GENERIC_SUPPORT");
 
-/// Returns true for the GitHub-built generic Support Agent. It is permanently
+/// Returns true for the GitHub-built generic Companion. It is permanently
 /// incoming-only, but receives its server endpoints during first-run pairing.
 pub fn is_generic_support_client() -> bool {
     matches!(GENERIC_SUPPORT_BUILD.map(str::trim), Some("1" | "true" | "yes"))
 }
 
-/// Loads the signed Support configuration compiled into this binary.
+/// Loads the signed Companion configuration compiled into this binary.
 ///
 /// The payload is intentionally supplied only at build time. A non-empty
 /// value takes precedence over every filesystem or caller-provided config so
@@ -2583,7 +2585,7 @@ pub fn load_embedded_support_client() -> bool {
     read_custom_client(config);
     if !config::is_permanent_incoming_only() {
         log::error!(
-            "Embedded NeoDesk Support config was rejected: \
+            "Embedded Companion config was rejected: \
              the binary did not enter permanent incoming-only mode"
         );
     }
@@ -2592,10 +2594,10 @@ pub fn load_embedded_support_client() -> bool {
 
 pub fn load_custom_client() {
     load_signed_client_config();
-    // The receiver's install-time file next to the app, after the signed
-    // config, whose settings win (onboard/receiver.rs)
+    // The Companion's install-time file next to the app, after the signed
+    // config, whose settings win (onboard/companion.rs)
     #[cfg(windows)]
-    crate::onboard::receiver::load_install_file();
+    crate::onboard::companion::load_install_file();
 }
 
 fn load_signed_client_config() {
@@ -2604,7 +2606,7 @@ fn load_signed_client_config() {
     }
     if is_generic_support_client() {
         apply_custom_client_map(
-            br#"{"app-name":"NeoDesk Support Agent","conn-type":"incoming","disable-settings":"N","override-settings":{"hide-server-settings":"N","hide-help-cards":"N"}}"#,
+            br#"{"app-name":"NeoDesk Companion","conn-type":"incoming","disable-settings":"N","override-settings":{"hide-server-settings":"N","hide-help-cards":"N"}}"#,
         );
         return;
     }
