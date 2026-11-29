@@ -154,10 +154,17 @@ class Tree:
         return dict(clk.check(str(self.root), **kw).groups)
 
 
+# The repository requires every language file to be complete. The test tree
+# has a fr.rs with one nd- key, so the tests name the complete files.
+SHIPPED_COMPLETE = clk.COMPLETE
+
+
 class CheckTestCase(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.tree = Tree(Path(self._tmp.name))
+        clk.COMPLETE = ("en", "de", "template")
+        self.addCleanup(setattr, clk, "COMPLETE", SHIPPED_COMPLETE)
 
     def tearDown(self):
         self._tmp.cleanup()
@@ -315,6 +322,9 @@ class Rule2KeySets(CheckTestCase):
     def test_all_requires_every_file(self):
         report = self.tree.report(all_complete=True)
         self.assertEqual(len(self.group(report, "2. fr.rs lacks")), len([k for k in EN if k.startswith("nd-")]) - 1)
+
+    def test_the_repository_requires_every_file(self):
+        self.assertIsNone(SHIPPED_COMPLETE)
 
     def test_complete_none_requires_every_file(self):
         with _patched(clk, "COMPLETE", None):
