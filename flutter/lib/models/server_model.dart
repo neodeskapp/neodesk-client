@@ -43,6 +43,10 @@ class ServerModel with ChangeNotifier {
   int _zeroClientLengthCounter = 0;
 
   late String _emptyIdShow;
+
+  /// What the ID field shows until the service has reported the ID. The text
+  /// is translated, so compare with this and not with an English literal.
+  String get emptyIdShow => _emptyIdShow;
   late final IDTextEditingController _serverId;
   final _serverPasswd =
       TextEditingController(text: translate("Generating ..."));

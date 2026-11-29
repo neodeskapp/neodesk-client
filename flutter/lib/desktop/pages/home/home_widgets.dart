@@ -738,3 +738,11 @@ class PeerListEmpty extends StatelessWidget {
 
 /// Puts [text] on the clipboard.
 void ndCopy(String text) => Clipboard.setData(ClipboardData(text: text));
+
+/// The ID to put into the pairing QR code, or '' while the ID field still
+/// shows [placeholder]. The placeholder is a translated text, so it differs
+/// per language.
+String pairingDeviceId(String shown, String placeholder) {
+  final id = shown.trim();
+  return id == placeholder.trim() ? '' : id;
+}
