@@ -632,6 +632,7 @@ class _NdChatPageState extends State<NdChatPage> {
           maxLines: 5,
           keyboardType: TextInputType.multiline,
           textInputAction: TextInputAction.newline,
+          textDirection: ndTextDirection(_text.text),
           style: t.body,
           cursorColor: c.text,
           cursorWidth: 1,
@@ -941,6 +942,7 @@ class _MessageRow extends StatelessWidget {
                   color: c.accent, decoration: TextDecoration.underline),
               actions.openLink),
         ),
+        textDirection: ndTextDirection(m.text),
       ));
     }
     for (final f in m.files) {
@@ -1060,6 +1062,8 @@ class _Quote extends StatelessWidget {
                         .copyWith(color: c.text, fontWeight: FontWeight.w600)),
                 Text(
                   reply.deleted ? tr('nd-chat-deleted') : reply.preview,
+                  textDirection:
+                      reply.deleted ? null : ndTextDirection(reply.preview),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: t.small.copyWith(
@@ -1293,7 +1297,10 @@ class _PendingRow extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (p.text.isNotEmpty) Text(p.text, style: t.body),
+                          if (p.text.isNotEmpty)
+                            Text(p.text,
+                                textDirection: ndTextDirection(p.text),
+                                style: t.body),
                           for (final path in p.paths)
                             Text(_baseName(path),
                                 style: t.small.copyWith(color: c.textMuted)),
@@ -1394,6 +1401,7 @@ class _ComposeContext extends StatelessWidget {
                         ),
                       Flexible(
                         child: Text(text.replaceAll('\n', ' '),
+                            textDirection: ndTextDirection(text),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: t.small.copyWith(

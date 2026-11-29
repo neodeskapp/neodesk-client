@@ -771,3 +771,24 @@ class NdStepRow extends StatelessWidget {
     ));
   }
 }
+
+/// The direction of text a person wrote, from its first letter: right to
+/// left for Hebrew, Arabic and the scripts beside them, left to right for
+/// every other letter. Null when [text] has no letter (digits, emoji), so it
+/// follows the app. Messages and tickets come in any language, whatever the
+/// app's language is.
+TextDirection? ndTextDirection(String text) {
+  for (final r in text.runes) {
+    if ((r >= 0x0590 && r <= 0x08FF) ||
+        (r >= 0xFB1D && r <= 0xFDFF) ||
+        (r >= 0xFE70 && r <= 0xFEFC) ||
+        (r >= 0x10800 && r <= 0x10FFF) ||
+        (r >= 0x1E800 && r <= 0x1EFFF)) {
+      return TextDirection.rtl;
+    }
+    if (_letter.hasMatch(String.fromCharCode(r))) return TextDirection.ltr;
+  }
+  return null;
+}
+
+final _letter = RegExp(r'\p{L}', unicode: true);

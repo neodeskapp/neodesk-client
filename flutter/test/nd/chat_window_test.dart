@@ -11,7 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd.dart'
-    show NdIcons, NdMenuItem, tr;
+    show NdIcons, NdMenuItem, ndTextDirection, tr;
 import 'package:flutter_hbb/desktop/pages/nd_chat_page.dart';
 import 'package:flutter_hbb/models/nd_chat_model.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -222,6 +222,50 @@ void main() {
       expect(find.text('Message deleted'), findsNWidgets(2));
       expect(find.text('The printer blinks orange'), findsNWidgets(2));
       expect(find.text('Restart it please'), findsOneWidget);
+    });
+  });
+
+  test('a text takes its direction from its first letter', () {
+    expect(ndTextDirection('The printer blinks orange'), TextDirection.ltr);
+    expect(ndTextDirection('الطابعة لا تعمل'), TextDirection.rtl);
+    expect(ndTextDirection('המדפסת לא עובדת'), TextDirection.rtl);
+    expect(ndTextDirection('123 الطابعة HP'), TextDirection.rtl,
+        reason: 'digits and signs before the first letter do not decide');
+    expect(ndTextDirection('HP الطابعة'), TextDirection.ltr);
+    expect(ndTextDirection('Übung'), TextDirection.ltr);
+    expect(ndTextDirection('打印机'), TextDirection.ltr);
+    expect(ndTextDirection('12:30 👍'), isNull, reason: 'no letter: follows the app');
+    expect(ndTextDirection(''), isNull);
+  });
+
+  testWidgets('each message, quote and the field run in the direction of their own text', (tester) async {
+    const arabic = 'الطابعة لا تعمل';
+    await withChat(tester, (chat) async {
+      chat.open(messages: [
+        msg(1, text: arabic, from: me),
+        {
+          ...msg(2, text: 'Restart it please'),
+          'reply_to': {'id': '1', 'from_name': 'reception-01', 'preview': arabic, 'deleted': false},
+        },
+      ]);
+      await tester.pump();
+      TextDirection? of(Finder f) => tester.widget<Text>(f).textDirection;
+      Finder rich(String text) => find.byWidgetPredicate(
+          (w) => w is Text && w.textSpan != null && w.textSpan!.toPlainText() == text);
+      expect(of(rich(arabic)), TextDirection.rtl);
+      expect(of(rich('Restart it please')), TextDirection.ltr);
+      expect(of(find.byWidgetPredicate((w) => w is Text && w.data == arabic)), TextDirection.rtl,
+          reason: 'the quote of message 1');
+
+      await tester.enterText(find.byType(TextField), arabic);
+      await tester.pump();
+      expect(tester.widget<TextField>(find.byType(TextField)).textDirection, TextDirection.rtl);
+      // The placeholder fades out; the picture waits for it.
+      await tester.pump(const Duration(milliseconds: 300));
+      await shot(tester, 'chat-text-direction', Brightness.light);
+      await tester.enterText(find.byType(TextField), 'Thanks');
+      await tester.pump();
+      expect(tester.widget<TextField>(find.byType(TextField)).textDirection, TextDirection.ltr);
     });
   });
 
