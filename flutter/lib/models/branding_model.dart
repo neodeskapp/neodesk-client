@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/painting.dart';
@@ -49,6 +50,12 @@ class AppliedBranding {
   final String accentColor;
 }
 
+/// The hoster's name as a window shows it next to the hoster's picture:
+/// empty in NeoDesk mode, whatever is stored, so the window shows NeoDesk's
+/// own.
+String brandedCompanyName(AppliedBranding b) =>
+    b.mode.trim().toLowerCase() == 'neodesk' ? '' : b.companyName.trim();
+
 /// Whether the windows show the "Powered by NeoDesk" badge. Every place
 /// that shows it asks this.
 ///
@@ -77,7 +84,48 @@ bool poweredByBadgeShown(AppliedBranding b) {
       (accent.isNotEmpty && accent != kServerDefaultAccent);
 }
 
+/// The options [BrandingModel] reads and [BrandingModel.reloadIfSaved]
+/// compares.
+const kBrandingOptionKeys = [
+  kOptionBrandingCompanyName,
+  kOptionBrandingPhone,
+  kOptionBrandingEmail,
+  kOptionBrandingWebsite,
+  kOptionBrandingAccentColor,
+  kOptionBrandingBackgroundColor,
+  kOptionBrandingSource,
+  kOptionBrandingRevision,
+  kOptionBrandingMode,
+  kOptionBrandingPoweredBy,
+  kOptionBrandingLogo,
+  kOptionBrandingLogoPath,
+];
+
 class BrandingModel {
+  /// Where the model reads its options: the process's own copy of the
+  /// local options. The connection manager reads the saved file instead
+  /// ([followSavedFile]): its process keeps the options it started with,
+  /// while the main window's process applies the server's branding.
+  static String Function(String key) readOption =
+      (key) => bind.mainGetLocalOption(key: key);
+
+  /// How often the connection manager looks for branding the main window
+  /// saved.
+  static const savedCheckInterval = Duration(seconds: 5);
+
+  static Timer? _savedTimer;
+
+  /// For the connection manager: read the branding from the saved local
+  /// options and follow what the main window saves there while the window
+  /// is open.
+  static void followSavedFile() {
+    readOption = (key) => bind.mainGetLocalOptionFromFile(key: key);
+    if (Get.isRegistered<BrandingModel>()) current.load();
+    _savedTimer?.cancel();
+    _savedTimer =
+        Timer.periodic(savedCheckInterval, (_) => current.reloadIfSaved());
+  }
+
   static BrandingModel get current {
     if (!Get.isRegistered<BrandingModel>()) {
       Get.put(BrandingModel(), permanent: true);
@@ -117,11 +165,11 @@ class BrandingModel {
   bool get hasBranding => hasCompanyName || hasContactOrLogo;
 
   bool get isManagedByServer =>
-      bind.mainGetLocalOption(key: kOptionBrandingSource) ==
+      readOption(kOptionBrandingSource) ==
       kBrandingSourceServer;
 
   String get managedRevision =>
-      bind.mainGetLocalOption(key: kOptionBrandingRevision);
+      readOption(kOptionBrandingRevision);
 
   AppliedBranding get applied => AppliedBranding(
         source: source.value,
@@ -140,21 +188,37 @@ class BrandingModel {
   /// badge follows the branding.
   bool get showsPoweredBy => poweredByBadgeShown(applied);
 
+  /// The branding options as last loaded, to tell when they changed.
+  String _loaded = '';
+
+  static String _snapshot() =>
+      kBrandingOptionKeys.map((k) => '$k=${readOption(k)}').join('\n');
+
+  /// Loads the branding again when the options changed since the last
+  /// load; returns whether it did. Unchanged options leave the windows
+  /// alone (a load shows the logo afresh).
+  bool reloadIfSaved() {
+    if (_snapshot() == _loaded) return false;
+    load();
+    return true;
+  }
+
   void load() {
+    _loaded = _snapshot();
     companyName.value =
-        bind.mainGetLocalOption(key: kOptionBrandingCompanyName);
-    phone.value = bind.mainGetLocalOption(key: kOptionBrandingPhone);
-    email.value = bind.mainGetLocalOption(key: kOptionBrandingEmail);
-    website.value = bind.mainGetLocalOption(key: kOptionBrandingWebsite);
+        readOption(kOptionBrandingCompanyName);
+    phone.value = readOption(kOptionBrandingPhone);
+    email.value = readOption(kOptionBrandingEmail);
+    website.value = readOption(kOptionBrandingWebsite);
     accentColor.value =
-        bind.mainGetLocalOption(key: kOptionBrandingAccentColor);
+        readOption(kOptionBrandingAccentColor);
     backgroundColor.value =
-        bind.mainGetLocalOption(key: kOptionBrandingBackgroundColor);
-    source.value = bind.mainGetLocalOption(key: kOptionBrandingSource);
-    revision.value = bind.mainGetLocalOption(key: kOptionBrandingRevision);
-    mode.value = bind.mainGetLocalOption(key: kOptionBrandingMode);
-    poweredBy.value = bind.mainGetLocalOption(key: kOptionBrandingPoweredBy);
-    final logoFlag = bind.mainGetLocalOption(key: kOptionBrandingLogo);
+        readOption(kOptionBrandingBackgroundColor);
+    source.value = readOption(kOptionBrandingSource);
+    revision.value = readOption(kOptionBrandingRevision);
+    mode.value = readOption(kOptionBrandingMode);
+    poweredBy.value = readOption(kOptionBrandingPoweredBy);
+    final logoFlag = readOption(kOptionBrandingLogo);
     logoSet.value = logoFlag == 'Y';
     if (logoFlag == 'Y') {
       _resolveLogoPath().then((p) {
@@ -174,7 +238,7 @@ class BrandingModel {
   }
 
   Future<String?> _resolveLogoPath() async {
-    final managedPath = bind.mainGetLocalOption(key: kOptionBrandingLogoPath);
+    final managedPath = readOption(kOptionBrandingLogoPath);
     if (managedPath.isNotEmpty && File(managedPath).existsSync()) {
       return managedPath;
     }

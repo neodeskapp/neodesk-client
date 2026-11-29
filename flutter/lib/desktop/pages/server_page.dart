@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
+import 'package:flutter_hbb/desktop/pages/cm/cm_branding.dart';
 import 'package:flutter_hbb/desktop/pages/cm/cm_widgets.dart';
 import 'package:flutter_hbb/common/widgets/audio_input.dart';
 import 'package:flutter_hbb/common/widgets/scam_warning.dart';
@@ -126,18 +127,23 @@ class CmWindowShaper {
   CmWindowShaper(this._apply, {required Future<void> started})
       : _started = started;
 
-  final Future<void> Function(CmShape shape, CmShape? before) _apply;
+  final Future<void> Function(CmShape shape, CmShape? before, bool wide)
+      _apply;
   final Future<void> _started;
 
   /// The shape the window has now; null when something else set its size.
   CmShape? current;
 
-  Future<void> shape(CmShape shape) async {
+  /// Whether the bar has its wide window now (cmBarWide).
+  bool _wide = false;
+
+  Future<void> shape(CmShape shape, {bool wide = false}) async {
     await _started;
     final before = current;
-    if (before == shape) return;
+    if (before == shape && _wide == wide) return;
     current = shape;
-    await _apply(shape, before);
+    _wide = wide;
+    await _apply(shape, before, wide);
   }
 
   /// Something else sized the window: the next build shapes it again.
@@ -152,14 +158,17 @@ final cmWindowShaper = CmWindowShaper(_applyCmShape, started: cmWindowStarted.fu
 /// Whether the window has the bar's frame (none) now.
 bool _cmFramelessBar = false;
 
-/// Gives the connection window [shape] (through [cmWindowShaper]).
-Future<void> applyCmShape(CmShape shape) => cmWindowShaper.shape(shape);
+/// Gives the connection window [shape] (through [cmWindowShaper]), with
+/// the wide bar when [wide].
+Future<void> applyCmShape(CmShape shape, {bool wide = false}) =>
+    cmWindowShaper.shape(shape, wide: wide);
 
 /// The bar is frameless, always on top, at the top centre of the screen
 /// and not in the taskbar; the card gets its frame back at the top right.
 /// Between the bar and the bar with a panel only the height changes, so a
-/// bar the person moved stays there.
-Future<void> _applyCmShape(CmShape shape, CmShape? before) async {
+/// bar the person moved stays there. The hoster's name and the "Powered by
+/// NeoDesk" line widen the bar's window ([wide]).
+Future<void> _applyCmShape(CmShape shape, CmShape? before, bool wide) async {
   final bar = shape != CmShape.card;
   final barBefore = before != null && before != CmShape.card;
   try {
@@ -176,8 +185,8 @@ Future<void> _applyCmShape(CmShape shape, CmShape? before) async {
     await windowManager.setResizable(true);
     await windowManager.setSize(switch (shape) {
       CmShape.card => kConnectionManagerWindowSizeClosedChat,
-      CmShape.bar => kCmBarWindow,
-      CmShape.barPanel => kCmBarWindowPanel,
+      CmShape.bar => wide ? kCmBarWindowWide : kCmBarWindow,
+      CmShape.barPanel => wide ? kCmBarWindowWidePanel : kCmBarWindowPanel,
     });
     if (bar != barBefore || before == null) {
       await windowManager.setAlwaysOnTop(true);
@@ -334,13 +343,17 @@ class ConnectionManagerState extends State<ConnectionManager>
         cmBarAllowed(clients,
             warns: (c) => cmScamWarningShown(c, serverModel.approveMode));
     final tab = primary == null ? CmTab.access : chat.cmTabOf(primary.id);
-    return CmBarOrCard(
-      barAllowed: barAllowed,
-      panelOpen: barAllowed && tab != CmTab.access,
-      onShape: applyCmShape,
-      bar: (expand) => _bar(context, serverModel, primary!, tab, expand),
-      card: (collapse) => _cardFrame(context, _card(serverModel, collapse)),
-    );
+    // The branding decides the bar's width, so a change shapes it again
+    return Obx(() {
+      final wide = cmBarWide(currentCmBrand());
+      return CmBarOrCard(
+        barAllowed: barAllowed,
+        panelOpen: barAllowed && tab != CmTab.access,
+        onShape: (shape) => applyCmShape(shape, wide: wide),
+        bar: (expand) => _bar(context, serverModel, primary!, tab, expand),
+        card: (collapse) => _cardFrame(context, _card(serverModel, collapse)),
+      );
+    });
   }
 
   /// The bar of the session, with the chat or the files of [primary] open
@@ -382,6 +395,7 @@ class ConnectionManagerState extends State<ConnectionManager>
         bar: ExcludeFocus(
           excluding: guard,
           child: CmSessionBar(
+            brand: currentCmBrand(),
             text: cmBarText(people, using: using),
             onDrag: () => windowManager.startDragging(),
             onFiles: showFiles
@@ -443,6 +457,7 @@ class ConnectionManagerState extends State<ConnectionManager>
                   child: Text(translate("Waiting"), style: context.ndText.body),
                 ),
               ),
+              Obx(() => cmPoweredBy(currentCmBrand()) ?? const SizedBox()),
             ],
           )
         : DesktopTab(
@@ -530,9 +545,10 @@ class ConnectionManagerState extends State<ConnectionManager>
                 padding: const EdgeInsets.only(left: 14),
                 child: Align(
                   alignment: Alignment.centerLeft,
-                  child: NdTitleBrand(
+                  child: Obx(() => CmTitleBrand(
+                      brand: currentCmBrand(),
                       title: cmWindowTitle(bind.mainGetAppNameSync(),
-                          quickSupport: bind.mainOnboardIsQuickSupport())),
+                          quickSupport: bind.mainOnboardIsQuickSupport()))),
                 ),
               ),
             ),
@@ -851,10 +867,11 @@ class _CmCardState extends State<_CmCard> with AutomaticKeepAliveClientMixin {
         ],
       );
     }
-    return CmScreen(
+    return Obx(() => CmScreen(
+        brand: currentCmBrand(),
         body: body,
         foot: foot,
-        onReportAbuse: () => checkClickTime(client.id, openNdAbuseReport));
+        onReportAbuse: () => checkClickTime(client.id, openNdAbuseReport)));
   }
 }
 

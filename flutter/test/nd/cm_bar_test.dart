@@ -357,7 +357,7 @@ void main() {
       () async {
     final started = Completer<void>();
     final applied = <CmShape>[];
-    final shaper = CmWindowShaper((shape, _) async => applied.add(shape),
+    final shaper = CmWindowShaper((shape, _, __) async => applied.add(shape),
         started: started.future);
     // A session let in without Allow asks for the bar before the start
     // sized the window as the card
@@ -372,6 +372,23 @@ void main() {
     shaper.forget();
     await shaper.shape(CmShape.bar);
     expect(applied, [CmShape.bar, CmShape.bar]);
+  });
+
+  test('a change of branding widens the bar window again', () async {
+    final started = Completer<void>()..complete();
+    final applied = <(CmShape, bool)>[];
+    final shaper = CmWindowShaper(
+        (shape, _, wide) async => applied.add((shape, wide)),
+        started: started.future);
+    await shaper.shape(CmShape.bar);
+    await shaper.shape(CmShape.bar, wide: true);
+    await shaper.shape(CmShape.bar, wide: true);
+    await shaper.shape(CmShape.bar);
+    expect(applied, [
+      (CmShape.bar, false),
+      (CmShape.bar, true),
+      (CmShape.bar, false),
+    ]);
   });
 
   test('Chat and Files belong to the selected remote session', () {

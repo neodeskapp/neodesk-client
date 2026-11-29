@@ -6,6 +6,7 @@ import 'package:flutter_hbb/common.dart' show translate;
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
 import 'package:flutter_hbb/common/widgets/scam_warning.dart';
 import 'package:flutter_hbb/consts.dart' show kNdAbuseReportUrl;
+import 'package:flutter_hbb/models/branding_model.dart';
 import 'package:flutter_hbb/onboarding/joining_view.dart' show formatNdId;
 import 'package:url_launcher/url_launcher.dart';
 
@@ -13,6 +14,61 @@ import 'package:url_launcher/url_launcher.dart';
 /// support window has, in the language of the app (L554).
 String cmWindowTitle(String appName, {required bool quickSupport}) =>
     quickSupport ? tr('nd-qs-window-title') : appName;
+
+/// The hoster's branding as the connection window shows it: the name and
+/// picture where the main window's title bar shows them, and the "Powered
+/// by NeoDesk" badge.
+class CmBrand {
+  const CmBrand({this.name = '', this.logo, this.poweredBy = false});
+
+  /// NeoDesk's own look: the mark and the window's name, no badge.
+  static const none = CmBrand();
+
+  /// The hoster's name; empty shows NeoDesk's own.
+  final String name;
+
+  /// The hoster's picture, 18 px high, next to [name].
+  final Widget? logo;
+
+  /// Whether the window shows the badge (poweredByBadgeShown).
+  final bool poweredBy;
+
+  bool get named => name.isNotEmpty;
+}
+
+/// What the window shows of [applied], with [logo] as the hoster's picture
+/// when the branding has one. The name and picture follow the main
+/// window's title bar, the badge [poweredByBadgeShown]. NeoDesk mode shows
+/// neither, whatever is stored.
+CmBrand cmBrandOf(AppliedBranding applied, {Widget? logo}) {
+  final name = brandedCompanyName(applied);
+  return CmBrand(
+      name: name,
+      logo: name.isEmpty ? null : logo,
+      poweredBy: poweredByBadgeShown(applied));
+}
+
+/// Opens [kNeoDeskSiteUrl], where the badge leads.
+Future<bool> openNeoDeskSite() => _launchExternal(Uri.parse(kNeoDeskSiteUrl));
+
+/// The start of the card's title bar: the hoster's picture and name as the
+/// main window shows them, otherwise the mark and [title].
+class CmTitleBrand extends StatelessWidget {
+  const CmTitleBrand({super.key, required this.brand, required this.title});
+
+  final CmBrand brand;
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => brand.named
+      ? NdTitleBrand(serverName: brand.name, serverLogo: brand.logo)
+      : NdTitleBrand(title: title);
+}
+
+/// The full badge where the card has room for it; null without one.
+Widget? cmPoweredBy(CmBrand brand, {VoidCallback? onOpen}) => brand.poweredBy
+    ? NdPoweredBy(onOpen: onOpen ?? () => openNeoDeskSite())
+    : null;
 
 /// Whether [peerId] is a NeoDesk ID (digits). The console's web viewer
 /// names itself with an id of its own, which means nothing to the person.
@@ -111,13 +167,16 @@ Future<bool> _launchExternal(Uri url) =>
 
 /// The window of a request or a session: the body takes the room left, the
 /// buttons stay at the foot whatever the body holds, with Report abuse
-/// under them.
+/// under them and the "Powered by NeoDesk" badge under that when [brand]
+/// asks for it.
 class CmScreen extends StatelessWidget {
   const CmScreen(
       {super.key,
       required this.body,
       required this.foot,
-      required this.onReportAbuse});
+      required this.onReportAbuse,
+      this.brand = CmBrand.none,
+      this.onPoweredBy});
 
   final Widget body;
   final Widget foot;
@@ -125,14 +184,21 @@ class CmScreen extends StatelessWidget {
   /// Report abuse, which opens the website's abuse page.
   final VoidCallback onReportAbuse;
 
+  final CmBrand brand;
+
+  /// The badge's link; null opens [kNeoDeskSiteUrl].
+  final VoidCallback? onPoweredBy;
+
   @override
   Widget build(BuildContext context) {
+    final badge = cmPoweredBy(brand, onOpen: onPoweredBy);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Expanded(child: body),
         Container(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+          // Under the badge its own clear space is the foot's margin
+          padding: EdgeInsets.fromLTRB(20, 16, 20, badge == null ? 8 : 0),
           decoration: BoxDecoration(
               border: Border(top: BorderSide(color: context.nd.rule))),
           child: Column(
@@ -142,6 +208,7 @@ class CmScreen extends StatelessWidget {
               foot,
               const SizedBox(height: 4),
               Center(child: CmReportAbuseLink(onPressed: onReportAbuse)),
+              if (badge != null) Center(child: badge),
             ],
           ),
         ),
@@ -544,6 +611,15 @@ enum CmShape { card, bar, barPanel }
 const kCmBarWindow = Size(760, 64);
 const kCmBarWindowPanel = Size(760, 64 + 8 + 400);
 
+/// The bar's window when the bar also shows the hoster's name or the
+/// "Powered by NeoDesk" line (cmBarWide).
+const kCmBarWindowWide = Size(1000, 64);
+const kCmBarWindowWidePanel = Size(1000, 64 + 8 + 400);
+
+/// Whether the bar of [brand] needs the wide window: the hoster's name and
+/// the badge's line take room next to the sentence.
+bool cmBarWide(CmBrand brand) => brand.named || brand.poweredBy;
+
 /// The connection window during a session: the [bar] while [barAllowed]
 /// (someone was let in and nobody waits for Allow), the [card] once the
 /// person expands the bar, and the bar again when they collapse the card.
@@ -639,9 +715,11 @@ CmBarText cmBarText(List<String> names, {required bool using}) {
       name: name);
 }
 
-/// The bar at the top of the screen during a session: drag handle, mark,
-/// who is connected, Files once files move, Chat, Stop and Expand. When it
-/// appears, the screen reader says who is on the computer.
+/// The bar at the top of the screen during a session: drag handle, the
+/// mark (or the hoster's picture and name), who is connected, the "Powered
+/// by NeoDesk" line when [brand] asks for it, Files once files move, Chat,
+/// Stop and Expand. When it appears, the screen reader says who is on the
+/// computer.
 class CmSessionBar extends StatefulWidget {
   const CmSessionBar({
     super.key,
@@ -653,7 +731,14 @@ class CmSessionBar extends StatefulWidget {
     this.filesLabel,
     this.filesOpen = false,
     this.onDrag,
+    this.brand = CmBrand.none,
+    this.onPoweredBy,
   });
+
+  final CmBrand brand;
+
+  /// The badge's link; null opens [kNeoDeskSiteUrl].
+  final VoidCallback? onPoweredBy;
 
   final CmBarText text;
   final VoidCallback onStop;
@@ -687,6 +772,7 @@ class _CmSessionBarState extends State<CmSessionBar> {
   Widget build(BuildContext context) {
     final c = context.nd;
     final t = context.ndText;
+    final brand = widget.brand;
     final sentence = widget.text.sentence;
     final name = widget.text.name;
     // The name in bold inside the translated sentence
@@ -726,10 +812,33 @@ class _CmSessionBarState extends State<CmSessionBar> {
           ),
         ),
         const SizedBox(width: 4),
-        const NdLogoMark(size: 18),
-        const SizedBox(width: 10),
+        if (!brand.named) ...[
+          const NdLogoMark(size: 18),
+          const SizedBox(width: 10),
+        ] else ...[
+          if (brand.logo != null) ...[
+            SizedBox(height: 18, width: 18, child: brand.logo),
+            const SizedBox(width: 8),
+          ],
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 160),
+            child: Text(brand.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: t.label.copyWith(fontWeight: FontWeight.w600)),
+          ),
+          const SizedBox(width: 12),
+          Container(width: 1, height: 20, color: c.rule),
+          const SizedBox(width: 12),
+        ],
         Flexible(child: text),
         const SizedBox(width: 14),
+        if (brand.poweredBy) ...[
+          NdPoweredBy(
+              form: NdPoweredByForm.compact,
+              onOpen: widget.onPoweredBy ?? () => openNeoDeskSite()),
+          const SizedBox(width: 14),
+        ],
         if (widget.onFiles != null) ...[
           NdButton(
               label: widget.filesLabel ?? tr('nd-qs-files'),

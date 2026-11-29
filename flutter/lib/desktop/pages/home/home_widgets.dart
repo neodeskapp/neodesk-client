@@ -236,7 +236,8 @@ class _ThisComputerColumnState extends State<ThisComputerColumn> {
     );
 
     final support = widget.support;
-    List<Widget> children(Widget gap) => [
+    // [badge] false leaves the badge to the caller, which pins it
+    List<Widget> children(Widget gap, {bool badge = true}) => [
       Text(tr('nd-home-this-computer'), style: t.title),
       const SizedBox(height: 6),
       statusLine,
@@ -283,7 +284,7 @@ class _ThisComputerColumnState extends State<ThisComputerColumn> {
               link: true,
               onTap: support.onWebsite),
       ],
-      if (widget.poweredBy != null) ...[
+      if (badge && widget.poweredBy != null) ...[
         const SizedBox(height: 14),
         widget.poweredBy!,
       ],
@@ -291,7 +292,7 @@ class _ThisComputerColumnState extends State<ThisComputerColumn> {
         const SizedBox(height: 16),
         widget.footer!,
       ],
-      const SizedBox(height: 20),
+      SizedBox(height: badge || widget.poweredBy == null ? 20 : 14),
         ];
     return LayoutBuilder(builder: (context, box) {
       // Alone on an incoming-only Home the column sits in a scroll view
@@ -305,16 +306,29 @@ class _ThisComputerColumnState extends State<ThisComputerColumn> {
           children: children(const SizedBox.shrink()),
         );
       }
-      return SingleChildScrollView(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: box.maxHeight),
-          child: IntrinsicHeight(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: children(const Spacer()),
+      Widget scroll(bool badge) => LayoutBuilder(
+            builder: (context, box) => SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: box.maxHeight),
+                child: IntrinsicHeight(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: children(const Spacer(), badge: badge),
+                  ),
+                ),
+              ),
             ),
-          ),
-        ),
+          );
+      if (widget.poweredBy == null) return scroll(true);
+      // The badge stays at the foot of the column, in view at the window's
+      // first size; the rest scrolls above it.
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: scroll(false)),
+          widget.poweredBy!,
+          const SizedBox(height: 2),
+        ],
       );
     });
   }

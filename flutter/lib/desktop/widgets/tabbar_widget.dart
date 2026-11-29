@@ -9,6 +9,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/material.dart' hide TabBarTheme;
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
 import 'package:flutter_hbb/common/widgets/branding_logo.dart';
+import 'package:flutter_hbb/desktop/pages/cm/cm_branding.dart';
+import 'package:flutter_hbb/desktop/pages/cm/cm_widgets.dart' show CmTitleBrand;
 import 'package:flutter_hbb/models/branding_model.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/consts.dart';
@@ -603,7 +605,8 @@ class _DesktopTabState extends State<DesktopTab>
   /// in the others.
   Widget _brand() {
     if (tabType == DesktopTabType.cm) {
-      return NdTitleBrand(title: bind.mainGetAppNameSync());
+      return Obx(() => CmTitleBrand(
+          brand: currentCmBrand(), title: bind.mainGetAppNameSync()));
     }
     if (tabType == DesktopTabType.install) {
       return NdTitleBrand(title: tr('nd-install-title'));
