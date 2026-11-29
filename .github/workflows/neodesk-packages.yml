@@ -17,8 +17,9 @@
 #
 # For stable releases, the other jobs write the packages of the package
 # managers and keep each as an artifact:
-# - winget: manifests (packaging/winget). Submitting them to
-#   microsoft/winget-pkgs is done by hand.
+# - winget: manifests (packaging/winget). Submitted to microsoft/winget-pkgs
+#   with komac when WINGET_TOKEN is set, unless that version is already
+#   there or has an open pull request.
 # - aur: neodesk-bin (packaging/aur), built and checked with namcap in an
 #   Arch Linux container. Pushed to the AUR when AUR_SSH_KEY is set.
 # - chocolatey: neodesk (packaging/chocolatey), packed, installed and
@@ -26,12 +27,14 @@
 #   CHOCOLATEY_API_KEY is set.
 # - scoop: neodesk.json (packaging/scoop), checked with Scoop's checkver
 #   and autoupdate, installed and uninstalled on the runner.
-# With check_only, nothing is pushed anywhere.
+# With check_only, nothing is pushed or submitted anywhere.
 #
 # Repository secrets: PKG_SIGNING_KEY (armored private key),
 # PKG_SIGNING_PASSPHRASE, PKG_SSH_KEY (key of the user neodesk-pkg on the
 # web server), PKG_SSH_HOST, PKG_KNOWN_HOSTS; optional: AUR_SSH_KEY (private
-# key of the AUR account that maintains neodesk-bin), CHOCOLATEY_API_KEY.
+# key of the AUR account that maintains neodesk-bin), CHOCOLATEY_API_KEY,
+# WINGET_TOKEN (classic token with public_repo of the user that owns the
+# winget-pkgs fork the pull requests come from).
 name: NeoDesk packages
 
 on:
@@ -57,7 +60,7 @@ on:
         required: false
         default: "3"
       check_only:
-        description: "Build and check, but don't go live or push to the AUR or Chocolatey"
+        description: "Build and check, but don't go live, push to the AUR or Chocolatey or submit to winget"
         type: boolean
         default: false
   release:
@@ -237,6 +240,51 @@ jobs:
           path: winget/manifests
           if-no-files-found: error
           retention-days: 90
+
+      # komac submits the folder as it is: it reads the manifests, writes them
+      # back with its own header comment and opens the pull request from the
+      # fork of the WINGET_TOKEN user (rathlinus/winget-pkgs).
+      - name: Submit to winget-pkgs
+        if: ${{ !inputs.check_only }}
+        env:
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.stable.outputs.version }}
+          IDENTIFIER: NeoDesk.NeoDesk
+          KOMAC_VERSION: 2.17.2
+          KOMAC_SHA256: b03b020eec98acfb0b53e284a6e21815b884be33de6785b97e7a120f0e748966
+        run: |
+          set -euo pipefail
+          if [ -z "${WINGET_TOKEN}" ]; then
+            echo "::notice::WINGET_TOKEN is not set; the manifests are kept as an artifact only"
+            exit 0
+          fi
+          path="manifests/n/${IDENTIFIER//.//}/${VERSION}"
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${GH_TOKEN}" \
+            "https://api.github.com/repos/microsoft/winget-pkgs/contents/${path}")
+          case "${code}" in
+            200)
+              echo "::notice::${IDENTIFIER} ${VERSION} is already in winget-pkgs"
+              exit 0 ;;
+            404) ;;
+            *)
+              echo "::error::can't look up ${path} in winget-pkgs (HTTP ${code})"
+              exit 1 ;;
+          esac
+          open=$(gh api -X GET search/issues \
+            -f q="repo:microsoft/winget-pkgs is:pr is:open in:title ${IDENTIFIER} ${VERSION}" \
+            --jq '.items[] | select(.title | split(" ") | any(. == env.IDENTIFIER) and any(. == env.VERSION)) | .html_url')
+          if [ -n "${open}" ]; then
+            echo "::notice::${IDENTIFIER} ${VERSION} already has an open pull request: ${open//$'\n'/ }"
+            exit 0
+          fi
+          curl -fsSL -o "${RUNNER_TEMP}/komac.tar.gz" \
+            "https://github.com/russellbanks/Komac/releases/download/v${KOMAC_VERSION}/komac-${KOMAC_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${KOMAC_SHA256}  ${RUNNER_TEMP}/komac.tar.gz" | sha256sum -c -
+          mkdir -p "${RUNNER_TEMP}/komac"
+          tar -xzf "${RUNNER_TEMP}/komac.tar.gz" -C "${RUNNER_TEMP}/komac" komac
+          GITHUB_TOKEN="${WINGET_TOKEN}" "${RUNNER_TEMP}/komac/komac" submit --yes "winget/${path}"
+          echo "::notice::${IDENTIFIER} ${VERSION} submitted to winget-pkgs"
 
   aur:
     name: AUR package neodesk-bin
