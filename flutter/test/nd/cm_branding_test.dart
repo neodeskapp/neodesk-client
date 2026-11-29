@@ -337,9 +337,10 @@ void main() {
     Future<List<String>> shownPaths(WidgetTester tester, String state,
         {Brightness b = Brightness.light}) async {
       final (build, size, _) = _states[state]!;
-      final brand = currentCmBrand();
-      await pumpScreen(tester, build(brand),
-          size: size(brand), brightness: b, accent: fernAccent);
+      // As in the window, an Obx follows the branding: the logo's file is
+      // found after the model loads
+      await pumpScreen(tester, Obx(() => build(currentCmBrand())),
+          size: size(currentCmBrand()), brightness: b, accent: fernAccent);
       await settleFileImages(tester);
       return [
         for (final e in find.byType(BrandingLogoImage).evaluate())
