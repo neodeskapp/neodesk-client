@@ -9,7 +9,7 @@
 //!   the console confirmed, the supporter the one-time password went to,
 //!   and a caller let in by unattended access ([`super::caller`],
 //!   [`super::unattended`]).
-//! - A managed device never warns: the installed receiver, and a full client
+//! - A managed device never warns: the installed Companion, and a full client
 //!   enrolled in its server that reads the organization's device policy
 //!   over HTTPS ([`super::device_managed`]). An organization's helpdesk
 //!   sees no warning on its own devices.
