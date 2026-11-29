@@ -58,13 +58,15 @@ Widget mainTitleBar({
     actions: settingsOpen
         ? const []
         : [NdTitleBarText(label: translate('Settings'), onTap: () {})],
-    controls: NdWindowControls(
-        onMinimize: () {}, onMaximize: () {}, onClose: () {}),
+    controls:
+        NdWindowControls(onMinimize: () {}, onMaximize: () {}, onClose: () {}),
   );
 }
 
 Widget mainWindow(Widget page,
-        {bool settingsOpen = false, bool branded = false, Widget? serverLogo}) =>
+        {bool settingsOpen = false,
+        bool branded = false,
+        Widget? serverLogo}) =>
     NdWindowFrame(
       titleBar: mainTitleBar(
           settingsOpen: settingsOpen, branded: branded, serverLogo: serverLogo),

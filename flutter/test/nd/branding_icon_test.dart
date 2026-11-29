@@ -4,7 +4,6 @@
 
 import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common/widgets/branding_logo.dart';
 import 'package:flutter_hbb/consts.dart';
@@ -42,7 +41,8 @@ void main() {
   }
 
   group('usableBrandingIcon', () {
-    String? usable(String path, {String source = 'server', String mode = 'custom'}) =>
+    String? usable(String path,
+            {String source = 'server', String mode = 'custom'}) =>
         usableBrandingIcon(source: source, mode: mode, path: path);
 
     test('a stored PNG from custom branding is used', () {
@@ -60,7 +60,8 @@ void main() {
     test('a file that is gone, not a PNG or too big is not used', () {
       expect(usable(''), isNull);
       expect(usable('${tmp.path}/missing.png'), isNull);
-      expect(usable(file('jpeg.png', [0xff, 0xd8, 0xff, 0xe0, 0, 0x10])), isNull);
+      expect(
+          usable(file('jpeg.png', [0xff, 0xd8, 0xff, 0xe0, 0, 0x10])), isNull);
       expect(usable(file('svg.png', '<svg/>'.codeUnits)), isNull);
       expect(usable(file('empty.png', [])), isNull);
       final png = File(fernIconPath).readAsBytesSync();

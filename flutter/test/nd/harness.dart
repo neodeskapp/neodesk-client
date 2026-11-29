@@ -59,8 +59,7 @@ Future<void> loadNdFonts() async {
         '$root/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf');
     if (f.existsSync()) {
       final loader = FontLoader('MaterialIcons');
-      loader.addFont(
-          Future.value(ByteData.view(f.readAsBytesSync().buffer)));
+      loader.addFont(Future.value(ByteData.view(f.readAsBytesSync().buffer)));
       await loader.load();
     }
   }
@@ -241,7 +240,8 @@ Future<void> pumpScreen(
 /// decode outside the fake clock.
 Future<void> settleFileImages(WidgetTester tester) async {
   for (var i = 0; i < 4; i++) {
-    await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 100)));
+    await tester
+        .runAsync(() => Future.delayed(const Duration(milliseconds: 100)));
     await tester.pump();
   }
 }

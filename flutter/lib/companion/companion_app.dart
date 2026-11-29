@@ -221,27 +221,27 @@ class _CompanionWindowState extends State<CompanionWindow> with WindowListener {
             },
           ),
           home: CompanionHome(
-          router: router,
-          onboarding: widget.onboarding,
-          chat: _chat.model,
-          company: company,
-          poweredBy: poweredByBadge(),
-          messages: (_) => _chat.page(
-            showClose: false,
-            screenshot: () async {
-              final p = await takeScreenshotHidden();
-              return p == null ? null : NdChatLocalFile(p.path, p.size);
-            },
-          ),
-          tickets: tickets,
-          ticketActions: NdTicketActions(
-            pickFiles: _pickFiles,
-            saveFile: _saveFile,
-            screenshot: () async {
-              final p = await takeScreenshotHidden();
-              return p == null ? null : NdTicketLocalFile(p.path, p.size);
-            },
-          ),
+            router: router,
+            onboarding: widget.onboarding,
+            chat: _chat.model,
+            company: company,
+            poweredBy: poweredByBadge(),
+            messages: (_) => _chat.page(
+              showClose: false,
+              screenshot: () async {
+                final p = await takeScreenshotHidden();
+                return p == null ? null : NdChatLocalFile(p.path, p.size);
+              },
+            ),
+            tickets: tickets,
+            ticketActions: NdTicketActions(
+              pickFiles: _pickFiles,
+              saveFile: _saveFile,
+              screenshot: () async {
+                final p = await takeScreenshotHidden();
+                return p == null ? null : NdTicketLocalFile(p.path, p.size);
+              },
+            ),
           ),
         ),
       );

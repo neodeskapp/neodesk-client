@@ -338,8 +338,7 @@ class BrandingModel {
     await for (final entity in dir.list()) {
       if (entity is! File) continue;
       if (!_isBrandingLogoFile(entity.path)) continue;
-      if (keepPath != null &&
-          path.equals(entity.path, keepPath)) {
+      if (keepPath != null && path.equals(entity.path, keepPath)) {
         continue;
       }
       _evictLogoImage(entity.path);
@@ -376,8 +375,7 @@ class BrandingModel {
     // Unique destination avoids Flutter Image cache + Windows file locks
     // when replacing a logo that is still displayed from the old path.
     final stamp = DateTime.now().millisecondsSinceEpoch;
-    final dest =
-        path.join(dir.path, '${kBrandingLogoFileName}_$stamp$ext');
+    final dest = path.join(dir.path, '${kBrandingLogoFileName}_$stamp$ext');
     await src.copy(dest);
 
     await bind.mainSetLocalOption(key: kOptionBrandingLogo, value: 'Y');
@@ -424,7 +422,8 @@ class BrandingModel {
     await bind.mainSetLocalOption(key: kOptionBrandingPhone, value: p);
     await bind.mainSetLocalOption(key: kOptionBrandingEmail, value: e);
     await bind.mainSetLocalOption(key: kOptionBrandingWebsite, value: w);
-    await bind.mainSetLocalOption(key: kOptionBrandingAccentColor, value: accent);
+    await bind.mainSetLocalOption(
+        key: kOptionBrandingAccentColor, value: accent);
     await bind.mainSetLocalOption(
         key: kOptionBrandingBackgroundColor, value: background);
     companyName.value = c;

@@ -65,7 +65,8 @@ class _BrandingLogoImageState extends State<BrandingLogoImage> {
   @override
   void didUpdateWidget(BrandingLogoImage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.path != widget.path || oldWidget.cacheKey != widget.cacheKey) {
+    if (oldWidget.path != widget.path ||
+        oldWidget.cacheKey != widget.cacheKey) {
       _pixelSize = null;
       _failed = false;
       _subscribe();
@@ -95,7 +96,8 @@ class _BrandingLogoImageState extends State<BrandingLogoImage> {
   }
 
   void _handleImage(ImageInfo info, bool synchronousCall) {
-    final size = Size(info.image.width.toDouble(), info.image.height.toDouble());
+    final size =
+        Size(info.image.width.toDouble(), info.image.height.toDouble());
     if (_pixelSize == size && !_failed) return;
     if (synchronousCall) {
       _pixelSize = size;
@@ -126,7 +128,8 @@ class _BrandingLogoImageState extends State<BrandingLogoImage> {
       maxW = maxW.isFinite ? math.min(maxW, widget.maxWidth) : widget.maxWidth;
     }
     if (widget.maxHeight.isFinite) {
-      maxH = maxH.isFinite ? math.min(maxH, widget.maxHeight) : widget.maxHeight;
+      maxH =
+          maxH.isFinite ? math.min(maxH, widget.maxHeight) : widget.maxHeight;
     }
     if (!maxW.isFinite) maxW = pixels.width;
     if (!maxH.isFinite) maxH = pixels.height;
@@ -146,7 +149,8 @@ class _BrandingLogoImageState extends State<BrandingLogoImage> {
         final scale = math.max(maxW / pixels.width, maxH / pixels.height);
         return Size(pixels.width * scale, pixels.height * scale);
       case BoxFit.none:
-        return Size(math.min(pixels.width, maxW), math.min(pixels.height, maxH));
+        return Size(
+            math.min(pixels.width, maxW), math.min(pixels.height, maxH));
       case BoxFit.scaleDown:
         if (pixels.width <= maxW && pixels.height <= maxH) return pixels;
         return _contain(pixels, maxW, maxH);

@@ -117,10 +117,12 @@ const String kOptionBrandingRevision = "branding-revision";
 const String kOptionBrandingAccentColor = "branding-accent-color";
 const String kOptionBrandingBackgroundColor = "branding-background-color";
 const String kOptionBrandingLogoPath = "branding-logo-path";
+
 /// The hoster's square icon, a PNG the Rust side checked and stored
 /// (src/hbbs_http/branding_icon.rs); empty when the server sent none.
 const String kOptionBrandingIconPath = "branding-icon-path";
 const String kBrandingSourceServer = "server";
+
 /// The server's branding mode ("neodesk", "custom", or empty from a server
 /// without modes) and its badge decision ("Y", "N", "-" when it sent none),
 /// stored by src/hbbs_http/neodesk.rs.
@@ -173,8 +175,7 @@ const String kOptionRemoteMenubarDragLeft = "remote-menubar-drag-left";
 const String kOptionRemoteMenubarDragRight = "remote-menubar-drag-right";
 const String kOptionRemoteMenubarEdge = "remote-menubar-edge";
 const String kOptionRemoteMenubarFraction = "remote-menubar-frac";
-const String kOptionAllowMultiEdgeToolbarDock =
-    "allow-multi-edge-toolbar-dock";
+const String kOptionAllowMultiEdgeToolbarDock = "allow-multi-edge-toolbar-dock";
 const String kOptionHideAbTagsPanel = "hideAbTagsPanel";
 const String kOptionRemoteMenubarState = "remoteMenubarState";
 const String kOptionPeerSorting = "peer-sorting";
@@ -186,9 +187,11 @@ const String kOptionCurrentAbName = "current-ab-name";
 const String kOptionEnableConfirmClosingTabs = "enable-confirm-closing-tabs";
 const String kOptionAllowAlwaysSoftwareRender = "allow-always-software-render";
 const String kOptionEnableCheckUpdate = "enable-check-update";
+
 /// "beta" or "stable"; empty is stable, on every build (A267).
 const String kOptionUpdateChannel = "update-channel";
 const String kOptionAllowAutoUpdate = "allow-auto-update";
+
 /// The options the server's strategy manages, comma separated (A267).
 const String kOptionServerManaged = "nd-server-managed";
 const String kOptionAllowRemoveWallpaper = "allow-remove-wallpaper";
@@ -204,9 +207,12 @@ const String kOptionShowVirtualMouse = "show-virtual-mouse";
 const String kOptionVirtualMouseScale = "virtual-mouse-scale";
 const String kOptionShowVirtualJoystick = "show-virtual-joystick";
 const String kOptionAllowAskForNoteAtEndOfConnection = "allow-ask-for-note";
-const String kOptionAllowMonitorSwitchMainToolbar = "allow-monitor-switch-main-toolbar";
-const String kOptionAllowMonitorSwitchMinToolbar = "allow-monitor-switch-min-toolbar";
-const String kOptionEnableShowTerminalExtraKeys = "enable-show-terminal-extra-keys";
+const String kOptionAllowMonitorSwitchMainToolbar =
+    "allow-monitor-switch-main-toolbar";
+const String kOptionAllowMonitorSwitchMinToolbar =
+    "allow-monitor-switch-min-toolbar";
+const String kOptionEnableShowTerminalExtraKeys =
+    "enable-show-terminal-extra-keys";
 const String kOptionShowTerminalCtrlKeys = "show-terminal-extra-ctrl-keys";
 
 // network options
@@ -243,8 +249,10 @@ const String kOptionDisableFloatingWindow = "disable-floating-window";
 
 const String kOptionKeepScreenOn = "keep-screen-on";
 
-const String kOptionKeepAwakeDuringIncomingSessions = "keep-awake-during-incoming-sessions";
-const String kOptionKeepAwakeDuringOutgoingSessions = "keep-awake-during-outgoing-sessions";
+const String kOptionKeepAwakeDuringIncomingSessions =
+    "keep-awake-during-incoming-sessions";
+const String kOptionKeepAwakeDuringOutgoingSessions =
+    "keep-awake-during-outgoing-sessions";
 
 const String kOptionShowMobileAction = "showMobileActions";
 
@@ -739,8 +747,7 @@ const kCheckSoftwareUpdateFinish = 'check_software_update_finish';
 
 /// AGPL attribution — NeoDesk is a fork of RustDesk.
 const kUpstreamRepoUrl = 'https://github.com/rustdesk/rustdesk';
-const kNeoDeskClientRepoUrl =
-    'https://github.com/neodeskapp/neodesk-client';
+const kNeoDeskClientRepoUrl = 'https://github.com/neodeskapp/neodesk-client';
 const kNeoDeskDiscordUrl = 'https://discord.gg/nwERSawufr';
 
 /// The website's page for reporting misuse of NeoDesk, such as a scam call.
@@ -751,4 +758,5 @@ const kNeoDeskLicenseName = 'GNU Affero General Public License v3.0';
 const kNeoDeskClientProduct = 'neodesk-desktop';
 
 /// The client's page on reaching a Linux computer at its login screen (Wayland and X11).
-const kNdLinuxLoginScreenDocs = 'getting-started/connect-a-client/linux-login-screen';
+const kNdLinuxLoginScreenDocs =
+    'getting-started/connect-a-client/linux-login-screen';

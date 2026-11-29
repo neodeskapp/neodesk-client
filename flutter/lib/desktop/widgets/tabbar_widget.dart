@@ -652,7 +652,9 @@ class _DesktopTabState extends State<DesktopTab>
                               .then((value) => stateGlobal.setMaximized(value));
                         }
                       }
-                    : (isIncomingHomePage ? () {} : null), // Keep tap recognizer for Windows touch.
+                    : (isIncomingHomePage
+                        ? () {}
+                        : null), // Keep tap recognizer for Windows touch.
                 onDragStart: () => startDragging(isMainWindow),
                 onDragCancel: () {
                   // We want to disable dragging of the tab area in the tab bar.
@@ -686,34 +688,34 @@ class _DesktopTabState extends State<DesktopTab>
                         child: Offstage(
                             offstage: tabType == DesktopTabType.main,
                             child: Listener(
-                            // handle mouse wheel
-                            onPointerSignal: (e) {
-                              if (e is PointerScrollEvent) {
-                                final sc =
-                                    controller.state.value.scrollController;
-                                if (!sc.canScroll) return;
-                                _scrollDebounce.call(() {
-                                  double adjust = 2.5;
-                                  sc.animateTo(
-                                      sc.offset + e.scrollDelta.dy * adjust,
-                                      duration: Duration(milliseconds: 200),
-                                      curve: Curves.ease);
-                                });
-                              }
-                            },
-                            child: _ListView(
-                              controller: controller,
-                              invisibleTabKeys: invisibleTabKeys,
-                              tabBuilder: tabBuilder,
-                              tabMenuBuilder: tabMenuBuilder,
-                              labelGetter: labelGetter,
-                              maxLabelWidth: maxLabelWidth,
-                              selectedTabBackgroundColor:
-                                  selectedTabBackgroundColor,
-                              unSelectedTabBackgroundColor:
-                                  unSelectedTabBackgroundColor,
-                              selectedBorderColor: selectedBorderColor,
-                            )))),
+                                // handle mouse wheel
+                                onPointerSignal: (e) {
+                                  if (e is PointerScrollEvent) {
+                                    final sc =
+                                        controller.state.value.scrollController;
+                                    if (!sc.canScroll) return;
+                                    _scrollDebounce.call(() {
+                                      double adjust = 2.5;
+                                      sc.animateTo(
+                                          sc.offset + e.scrollDelta.dy * adjust,
+                                          duration: Duration(milliseconds: 200),
+                                          curve: Curves.ease);
+                                    });
+                                  }
+                                },
+                                child: _ListView(
+                                  controller: controller,
+                                  invisibleTabKeys: invisibleTabKeys,
+                                  tabBuilder: tabBuilder,
+                                  tabMenuBuilder: tabMenuBuilder,
+                                  labelGetter: labelGetter,
+                                  maxLabelWidth: maxLabelWidth,
+                                  selectedTabBackgroundColor:
+                                      selectedTabBackgroundColor,
+                                  unSelectedTabBackgroundColor:
+                                      unSelectedTabBackgroundColor,
+                                  selectedBorderColor: selectedBorderColor,
+                                )))),
                   ],
                 ))),
         // hide simulated action buttons when we in compatible ui mode, because of reusing system title bar.
@@ -917,8 +919,7 @@ Future<bool> closeConfirmDialog() async {
 
     return CustomAlertDialog(
       title: Row(children: [
-        Icon(NdIcons.warning,
-            color: context.nd.danger, size: 28),
+        Icon(NdIcons.warning, color: context.nd.danger, size: 28),
         const SizedBox(width: 10),
         Text(translate("Warning")),
       ]),
@@ -1322,40 +1323,40 @@ class _ActionIconState extends State<ActionIcon> {
     final name = widget.message != null ? translate(widget.message!) : '';
     return MergeSemantics(
         child: Semantics(
-      button: true,
-      label: name.isEmpty ? null : name,
-      child: Tooltip(
-      message: name,
-      excludeFromSemantics: true,
-      waitDuration: const Duration(seconds: 1),
-      child: InkWell(
-        hoverColor: widget.isClose
-            ? context.nd.windowCloseHover
-            : MyTheme.tabbar(context).hoverColor,
-        onHover: (value) => hover.value = value,
-        onTap: widget.onTap,
-        onTapDown: widget.onTapDown,
-        child: SizedBox(
-          height: widget.boxSize,
-          width: widget.boxSize,
-          child: widget.onTap == null
-              ? Icon(
-                  widget.icon,
-                  color: context.nd.textMuted,
-                  size: widget.iconSize,
-                )
-              : Obx(
-                  () => Icon(
-                    widget.icon,
-                    color: hover.value && widget.isClose
-                        ? context.nd.onWindowCloseHover
-                        : MyTheme.tabbar(context).unSelectedIconColor,
-                    size: widget.iconSize,
-                  ),
+            button: true,
+            label: name.isEmpty ? null : name,
+            child: Tooltip(
+              message: name,
+              excludeFromSemantics: true,
+              waitDuration: const Duration(seconds: 1),
+              child: InkWell(
+                hoverColor: widget.isClose
+                    ? context.nd.windowCloseHover
+                    : MyTheme.tabbar(context).hoverColor,
+                onHover: (value) => hover.value = value,
+                onTap: widget.onTap,
+                onTapDown: widget.onTapDown,
+                child: SizedBox(
+                  height: widget.boxSize,
+                  width: widget.boxSize,
+                  child: widget.onTap == null
+                      ? Icon(
+                          widget.icon,
+                          color: context.nd.textMuted,
+                          size: widget.iconSize,
+                        )
+                      : Obx(
+                          () => Icon(
+                            widget.icon,
+                            color: hover.value && widget.isClose
+                                ? context.nd.onWindowCloseHover
+                                : MyTheme.tabbar(context).unSelectedIconColor,
+                            size: widget.iconSize,
+                          ),
+                        ),
                 ),
-        ),
-      ),
-    )));
+              ),
+            )));
   }
 }
 
@@ -1457,8 +1458,9 @@ class _TabDropDownButtonState extends State<_TabDropDownButton> {
                                   onExit: (event) =>
                                       setState(() => btnHover.value = false),
                                   child: Icon(NdIcons.close,
-                                      color:
-                                          btnHover.value ? context.nd.danger : null)));
+                                      color: btnHover.value
+                                          ? context.nd.danger
+                                          : null)));
                         } else {
                           return Offstage();
                         }
