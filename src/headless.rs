@@ -449,6 +449,16 @@ pub fn before_join_settings() {
     log::warn!("NeoDesk Headless: the service did not answer after its restart");
 }
 
+/// After a `--join` stored its settings: the service starts again, so the
+/// server, key and API it uses all come from the join. A running service
+/// keeps what it took from the server it was with before (its pushed
+/// client settings, the key of its relay connections) until it restarts.
+#[cfg(target_os = "linux")]
+pub fn after_join_settings() {
+    log::info!("NeoDesk Headless: restarting the service with the joined server's settings");
+    let _ = std::process::Command::new("systemctl").args(["restart", "neodesk"]).status();
+}
+
 /// The install-time file's text from the arguments of `neodesk --enroll`:
 /// `--server <host[:port]> --key <key> --token <token>` and optionally
 /// `--api <url>` and `--group <folder id or name>`.

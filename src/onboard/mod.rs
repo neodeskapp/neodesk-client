@@ -866,6 +866,10 @@ fn join_with(console: Option<Console>, code: &str) -> Result<(Joined, Console), 
         crate::headless::before_join_settings();
     }
     apply_join(&joined, &device.device_id);
+    #[cfg(target_os = "linux")]
+    if crate::headless::ENABLED {
+        crate::headless::after_join_settings();
+    }
     STATE.update(|s| {
         s.join_step = 2;
         s.device_id = Some(device.device_id.clone());
