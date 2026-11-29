@@ -17,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 /// Asset paths the app may still name, with the reason they stay.
 const _keptAssets = <String, String>{
   'assets/nd-logo-': 'the NeoDesk logo',
+  'assets/nd-powered-by-': 'the Powered by NeoDesk badge',
   'assets/nd-os-': 'operating system marks (Phosphor, as in the console)',
   'assets/flags/': 'language flags (Twemoji)',
   r'assets/auth-$svgFile.svg': 'logos of the sign-in providers',
@@ -31,6 +32,8 @@ const _keptAssets = <String, String>{
 /// Files that pass a variable to SvgPicture.asset, with the reason.
 const _variableSvgFiles = <String, String>{
   'lib/common/widgets/nd/nd_misc.dart': 'logo and OS marks',
+  'lib/common/widgets/nd/nd_powered_by.dart':
+      'the badge for a light or a dark background',
 };
 
 const _retiredFonts = [
