@@ -56,8 +56,13 @@ static INSERTED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// the signed config, whose settings win.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn load_install_file() {
+    // NeoDesk Headless on Windows has its own file, which --enroll writes
     #[cfg(windows)]
-    let text = crate::platform::windows::companion_install_file_text();
+    let text = if crate::headless::ENABLED {
+        crate::headless::install_file_text()
+    } else {
+        crate::platform::windows::companion_install_file_text()
+    };
     #[cfg(target_os = "linux")]
     let text = crate::headless::install_file_text();
     #[cfg(not(any(windows, target_os = "linux")))]
@@ -155,7 +160,11 @@ pub fn enrollment_answered(status: &str, error: &str) {
     };
     let kept = current.without_secrets();
     #[cfg(windows)]
-    match crate::platform::windows::write_companion_install_file(&kept.render()) {
+    match if crate::headless::ENABLED {
+        crate::headless::write_install_file(&kept.render())
+    } else {
+        crate::platform::windows::write_companion_install_file(&kept.render())
+    } {
         Ok(()) => log::info!("The enrollment token left the install-time file"),
         Err(err) => log::warn!("The install-time file kept its token: {err}"),
     }

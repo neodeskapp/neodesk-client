@@ -861,12 +861,12 @@ fn join_with(console: Option<Console>, code: &str) -> Result<(Joined, Console), 
     };
     let (joined, answered) = redeem_at(console, from_invite, redeem)?;
     STATE.update(|s| s.join_step = 1);
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     if crate::headless::ENABLED {
         crate::headless::before_join_settings();
     }
     apply_join(&joined, &device.device_id);
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     if crate::headless::ENABLED {
         crate::headless::after_join_settings();
     }
@@ -1687,8 +1687,8 @@ pub fn core_main_hook(args: &[String]) -> Option<Option<CoreMainAction>> {
         _ if args[0] == "--join" => {
             // NeoDesk Headless: who the shell runs as (A283)
             if crate::headless::ENABLED {
-                let sudo = std::env::var("SUDO_USER").ok();
-                match crate::headless::join_shell(args, sudo.as_deref()) {
+                let invoking = crate::headless::invoking_user();
+                match crate::headless::join_shell(args, invoking.as_deref()) {
                     Ok(shell) => crate::headless::store_join_shell(&shell),
                     Err(err) => {
                         say_to(&err, true);

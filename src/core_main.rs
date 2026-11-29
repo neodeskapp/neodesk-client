@@ -768,7 +768,7 @@ pub fn core_main() -> Option<CoreMainAction> {
             return None;
         } else if args[0] == "--enroll" {
             // NeoDesk Headless: join with an enrollment or rollout token
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             if crate::headless::ENABLED {
                 std::process::exit(crate::headless::enroll_command(&args[1..]));
             }
@@ -777,7 +777,7 @@ pub fn core_main() -> Option<CoreMainAction> {
         } else if args[0] == "--file-helper" {
             // NeoDesk Headless: a file session's helper, already running as
             // the shell account (server/file_helper.rs)
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             crate::server::file_helper::run(&args[1..]);
             return None;
         } else if args[0] == "--terminal-helper" {

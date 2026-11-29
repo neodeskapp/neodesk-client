@@ -115,6 +115,7 @@ impl UserToken {
 // Windows pipe access mode constants (not exported by windows crate)
 const PIPE_ACCESS_INBOUND: u32 = 0x00000001;
 const PIPE_ACCESS_OUTBOUND: u32 = 0x00000002;
+const PIPE_ACCESS_DUPLEX: u32 = 0x00000003;
 
 // Named pipe configuration constants
 const PIPE_BUFFER_SIZE: u32 = 65536; // 64KB for better throughput with large terminal output
@@ -506,6 +507,22 @@ pub fn create_named_pipe_server(
     for_input: bool,
     user_token: UserToken,
 ) -> Result<HANDLE> {
+    let access = if for_input {
+        PIPE_ACCESS_INBOUND
+    } else {
+        PIPE_ACCESS_OUTBOUND
+    };
+    create_pipe_server(pipe_name, access, user_token)
+}
+
+/// A named pipe both ways, only the token's account (and SYSTEM) may
+/// open: the NeoDesk Headless file helper's (server/file_helper/windows.rs).
+pub fn create_duplex_named_pipe_server(pipe_name: &str, user_token: UserToken) -> Result<HANDLE> {
+    create_pipe_server(pipe_name, PIPE_ACCESS_DUPLEX, user_token)
+}
+
+fn create_pipe_server(pipe_name: &str, access: u32, user_token: UserToken) -> Result<HANDLE> {
+    let for_input = access == PIPE_ACCESS_INBOUND;
     // SECURITY_DESCRIPTOR minimum length is 40 bytes on x64.
     const SD_BUFFER_SIZE: usize = 64;
     const _: () = assert!(
@@ -551,11 +568,7 @@ pub fn create_named_pipe_server(
         .chain(std::iter::once(0))
         .collect();
 
-    let access_mode = if for_input {
-        FILE_FLAGS_AND_ATTRIBUTES(PIPE_ACCESS_INBOUND | FILE_FLAG_OVERLAPPED.0)
-    } else {
-        FILE_FLAGS_AND_ATTRIBUTES(PIPE_ACCESS_OUTBOUND | FILE_FLAG_OVERLAPPED.0)
-    };
+    let access_mode = FILE_FLAGS_AND_ATTRIBUTES(access | FILE_FLAG_OVERLAPPED.0);
 
     log::debug!(
         "Creating named pipe: {} (for_input={}, restricted_dacl=true)",
@@ -708,9 +721,6 @@ pub fn launch_terminal_helper_with_token(
     rows: u16,
     cols: u16,
 ) -> Result<HelperProcessInfo> {
-    let exe_path =
-        std::env::current_exe().map_err(|e| anyhow!("Failed to get current exe path: {}", e))?;
-
     // Build command line arguments (without exe path to avoid escaping issues)
     // lpApplicationName will contain the exe path separately
     let cmd_args = format!(
@@ -719,6 +729,14 @@ pub fn launch_terminal_helper_with_token(
     );
 
     log::debug!("Launching terminal helper for terminal {}", terminal_id);
+    launch_with_token(user_token, &cmd_args)
+}
+
+/// Starts this program with `cmd_args` as the token's account, with the
+/// account's environment and no window.
+pub fn launch_with_token(user_token: UserToken, cmd_args: &str) -> Result<HelperProcessInfo> {
+    let exe_path =
+        std::env::current_exe().map_err(|e| anyhow!("Failed to get current exe path: {}", e))?;
 
     // Convert exe path to wide string for lpApplicationName
     let exe_path_wide: Vec<u16> = OsStr::new(exe_path.as_os_str())
@@ -735,6 +753,13 @@ pub fn launch_terminal_helper_with_token(
 
     let mut si: STARTUPINFOW = unsafe { std::mem::zeroed() };
     si.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
+    // NeoDesk Headless: the shell account's S4U token belongs to no signed-in
+    // session, so the helper can't use the console's desktop. An empty name
+    // gives it the non-interactive window station of its own logon session.
+    let mut no_desktop: [u16; 1] = [0];
+    if crate::headless::ENABLED {
+        si.lpDesktop = PWSTR::from_raw(no_desktop.as_mut_ptr());
+    }
 
     let mut pi: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
 
@@ -797,7 +822,7 @@ pub fn launch_terminal_helper_with_token(
         let _ = CloseHandle(pi.hThread);
     }
 
-    log::info!("Terminal helper launched with PID {}", pi.dwProcessId);
+    log::info!("Helper launched with PID {}", pi.dwProcessId);
     // Return process info for tracking
     Ok(HelperProcessInfo {
         handle: pi.hProcess,
