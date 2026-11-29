@@ -240,7 +240,7 @@ pub fn is_installed_daemon(prompt: bool) -> bool {
         };
         // The jobs of the app's bundle before the rename (the same labels)
         // are not this app's: the install writes them for this bundle
-        return renamed_bundle::plists_start(&[&daemon_body, &agent_body], &own_bundle);
+        return renamed_bundle::plists_start(&[daemon_body.as_str(), agent_body.as_str()], &own_bundle);
     }
     // What the install removes as root: the bundle of the app's old name and
     // a bundle of an old name the jobs start (renamed_bundle.rs)
@@ -2198,7 +2198,7 @@ pub fn retire_renamed_bundles() {
         let pattern = format!("{bundle}/Contents/MacOS/");
         let uid = unsafe { hbb_common::libc::getuid() }.to_string();
         Command::new("/usr/bin/pkill")
-            .args(["-U", &uid, "-f", &pattern])
+            .args(["-U", uid.as_str(), "-f", pattern.as_str()])
             .status()
             .ok();
         std::thread::sleep(std::time::Duration::from_secs(1));
