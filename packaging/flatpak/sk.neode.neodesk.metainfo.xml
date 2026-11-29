@@ -16,7 +16,7 @@
     </p>
     <ul>
       <li>Join your server with an invite code or a pairing code from the NeoDesk console</li>
-      <li>Connect to another computer by its ID, or from your recent computers, favourites, the local network or your address book</li>
+      <li>Connect to another computer by its ID, or from your recent computers, favorites, the local network or your address book</li>
       <li>Control the other computer with keyboard and mouse, transfer files, chat, and open a terminal or a TCP tunnel to it</li>
       <li>Let your support team connect to this computer with its ID and a one-time password</li>
       <li>Sign in with your account on the server to get your address book and the contacts your organization shares</li>
@@ -47,7 +47,7 @@
   </branding>
   <screenshots>
     <screenshot type="default">
-      <caption>Setting up NeoDesk with an invite from your IT support</caption>
+      <caption>Setting up NeoDesk with an invite from your admin</caption>
       <image>https://img.rath.li/neodeskapp/neodesk-client/flathub/setup-light-bb5b8336.png</image>
     </screenshot>
     <screenshot>
