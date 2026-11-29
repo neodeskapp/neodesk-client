@@ -21,6 +21,7 @@ class QuickSupportView extends StatefulWidget {
     this.onFeedback,
     this.onInstallCompanion,
     this.logo,
+    this.poweredBy,
     this.waitedLong = false,
   });
 
@@ -43,6 +44,10 @@ class QuickSupportView extends StatefulWidget {
   /// Install on the offer to keep the app after the session (A277).
   final VoidCallback? onInstallCompanion;
   final Widget? logo;
+
+  /// The "Powered by NeoDesk" line under the buttons (NdPoweredBy, compact:
+  /// the buttons take the height a 48 px badge would need).
+  final Widget? poweredBy;
 
   /// Shows the "hasn't connected yet" line at once (screenshots).
   final bool waitedLong;
@@ -421,6 +426,10 @@ class _QuickSupportViewState extends State<QuickSupportView> {
           if (secondary != null) secondary,
           if (under != null) ...[const SizedBox(height: 16), under],
           if (under == null) const SizedBox(height: 8),
+          if (widget.poweredBy != null) ...[
+            const SizedBox(height: 16),
+            widget.poweredBy!,
+          ],
         ],
       ),
     );

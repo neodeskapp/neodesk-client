@@ -558,6 +558,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Multiple Windows sessions found", "Useita Windows istuntoja havaittu"),
         ("Please select the session you want to connect to", "Valitse istunto, johon haluat muodostaa yhteyden"),
         ("powered_by_me", "Ylpeästi kehitetty omavaraisesti"),
+        ("Powered by NeoDesk", "Toimii NeoDeskillä"),
         ("outgoing_only_desk_tip", "Tämä asennus tukee vain lähteviä yhteyksiä."),
         ("preset_password_warning", "Esiasetettu salasana voi olla turvaton — vaihda se suojataksesi yhteytesi."),
         ("Security Alert", "Turvailmoitus"),

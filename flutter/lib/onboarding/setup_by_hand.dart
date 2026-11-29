@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart' show translate;
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
 
+import 'docs_server.dart';
+
 /// What the hand setup saves.
 class HandSetup {
   const HandSetup({
@@ -103,7 +105,27 @@ class _SetupByHandDialogState extends State<SetupByHandDialog> {
     super.dispose();
   }
 
+  /// The docs' example server under each field that names it.
+  HandSetupErrors _docsExample() {
+    String? check(TextEditingController c) =>
+        isDocsExampleServer(c.text) ? tr(docsExampleServerKey) : null;
+    return HandSetupErrors(
+      idServer: check(_id),
+      relayServer: check(_relay),
+      apiServer: check(_api),
+    );
+  }
+
   Future<void> _save() async {
+    final docs = _docsExample();
+    if (!docs.isEmpty) {
+      setState(() {
+        _errors = docs;
+        _insecure = null;
+        if (docs.relayServer != null || docs.apiServer != null) _more = true;
+      });
+      return;
+    }
     final plain = _typedPlainHttp();
     if (plain != null && plain != _insecure) {
       setState(() {

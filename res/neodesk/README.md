@@ -52,7 +52,7 @@ cp examples/neodesk-companion.example.json /path/to/Release/custom.txt
 python scripts/sign_custom_client_config.py examples/neodesk-companion.example.json > custom.txt
 ```
 
-Runtime branding: `GET /api/branding` (both SKUs). Enrollment: `POST /api/devices/register` (`device_type=neodesk-desktop` + `product_sku` / `conn_mode`).
+Runtime branding: `GET /api/branding` (both SKUs). Its `mode` (`neodesk` or `custom`) and `powered_by` decide on the "Powered by NeoDesk" badge in the home window, the support session screens and About; a server without these fields gets the badge whenever its branding is its own (`src/hbbs_http/branding_answer.rs`, `poweredByBadgeShown` in `flutter/lib/models/branding_model.dart`). Enrollment: `POST /api/devices/register` (`device_type=neodesk-desktop` + `product_sku` / `conn_mode`).
 
 ### Generator templates (CI)
 

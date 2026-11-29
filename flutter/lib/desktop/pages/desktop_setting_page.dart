@@ -23,6 +23,7 @@ import 'package:flutter_hbb/desktop/widgets/remote_toolbar.dart';
 import 'package:flutter_hbb/desktop/widgets/update_check.dart';
 import 'package:flutter_hbb/desktop/widgets/update_progress.dart';
 import 'package:flutter_hbb/models/branding_model.dart';
+import 'package:flutter_hbb/common/widgets/powered_by_badge.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/printer_model.dart';
 import 'package:flutter_hbb/models/server_model.dart';
@@ -2717,6 +2718,7 @@ class _AboutState extends State<_About> {
             _found?.actionLabel(canInstall: canInstallUpdates()),
         onUpdateAction: _found == null ? null : () => _takeUpdate(_found!),
         sourceLabel: kNeoDeskClientRepoUrl.replaceFirst('https://', ''),
+        poweredBy: poweredByBadge(),
       ));
     });
   }

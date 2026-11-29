@@ -57,6 +57,7 @@ import 'package:flutter_hbb/common/widgets/nd/nd_misc.dart'
     show NdOsMark, ndOsFromPlatform;
 import 'package:flutter_hbb/common/linux_field_semantics.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd_announce.dart';
+import 'package:flutter_hbb/onboarding/docs_server.dart';
 
 final globalKey = GlobalKey<NavigatorState>();
 final navigationBarKey = GlobalKey();
@@ -3439,6 +3440,19 @@ Future<bool> setServerConfig(
     controllers[1].text = config.relayServer;
     controllers[2].text = config.apiServer;
     controllers[3].text = config.key;
+  }
+  // The docs' example server answers with a joke site: named under its
+  // field, nothing is tested or saved.
+  final typed = [config.idServer, config.relayServer, config.apiServer];
+  if (typed.any(isDocsExampleServer)) {
+    if (errMsgs != null) {
+      for (var i = 0; i < typed.length && i < errMsgs.length; i++) {
+        errMsgs[i].value = isDocsExampleServer(typed[i])
+            ? translate(docsExampleServerKey)
+            : '';
+      }
+    }
+    return false;
   }
   // id
   if (config.idServer.isNotEmpty && errMsgs != null) {

@@ -558,6 +558,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Multiple Windows sessions found", "נמצאו מספר הפעלות Windows"),
         ("Please select the session you want to connect to", "אנא בחר את ההפעלה שברצונך להתחבר אליה"),
         ("powered_by_me", "מופעל דרכי"),
+        ("Powered by NeoDesk", "מופעל על ידי NeoDesk"),
         ("outgoing_only_desk_tip", "זוהי מהדורה מותאמת אישית.\nניתן להתחבר למכשירים אחרים, אך מכשירים אחרים לא יכולים להתחבר אליך."),
         ("preset_password_warning", "שימו לב: שימוש בסיסמה קבועה עלול להפחית את רמת האבטחה"),
         ("Security Alert", "התראת אבטחה"),

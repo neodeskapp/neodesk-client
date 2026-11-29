@@ -44,6 +44,7 @@ class CompanionSession extends StatefulWidget {
     required this.home,
     required this.window,
     this.logo,
+    this.poweredBy,
   });
 
   final OnboardingService service;
@@ -52,6 +53,9 @@ class CompanionSession extends StatefulWidget {
   final Widget home;
   final CompanionWindowActions window;
   final Widget? logo;
+
+  /// The "Powered by NeoDesk" line of the session screens.
+  final Widget? poweredBy;
 
   @override
   State<CompanionSession> createState() => _CompanionSessionState();
@@ -106,6 +110,7 @@ class _CompanionSessionState extends State<CompanionSession> {
           key: const ValueKey('rcv-session'),
           state: s,
           logo: widget.logo,
+          poweredBy: widget.poweredBy,
           onAllow: (grants) => service.consent(true, grants),
           onDecline: () => service.consent(false),
           onCancel: () => service.endSupport(),

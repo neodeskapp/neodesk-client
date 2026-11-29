@@ -578,6 +578,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Multiple Windows sessions found", "متعدد ونڈوز سیشن ملے"),
         ("Please select the session you want to connect to", "براہ کرم وہ سیشن منتخب کریں جس سے آپ منسلک ہونا چاہتے ہیں"),
         ("powered_by_me", "میں کی طرف سے طاقتور"),
+        ("Powered by NeoDesk", "NeoDesk کے ذریعے چلتا ہے"),
         ("outgoing_only_desk_tip", ""),
         ("preset_password_warning", ""),
         ("Security Alert", "سیکورٹی الرٹ"),

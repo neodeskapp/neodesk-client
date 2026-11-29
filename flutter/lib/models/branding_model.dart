@@ -12,6 +12,71 @@ const String kBrandingLogoFileName = 'neodesk_branding_logo';
 
 final _brandingLogoExts = <String>{'.png', '.jpg', '.jpeg', '.webp'};
 
+/// The accent an older server sends while its hoster hasn't picked one.
+const String kServerDefaultAccent = '#4f6ef7';
+
+/// What the client stored of the branding it applied: enough to decide on
+/// the "Powered by NeoDesk" badge.
+class AppliedBranding {
+  const AppliedBranding({
+    this.source = '',
+    this.revision = '',
+    this.mode = '',
+    this.poweredBy = '',
+    this.companyName = '',
+    this.logo = false,
+    this.phone = '',
+    this.email = '',
+    this.website = '',
+    this.accentColor = '',
+  });
+
+  /// "server" when the branding came from the server.
+  final String source;
+  final String revision;
+
+  /// The server's mode: "neodesk", "custom", or empty from an older server.
+  final String mode;
+
+  /// The server's badge decision: "Y", "N", "-" when it sent none, empty
+  /// before the client read an answer with the field.
+  final String poweredBy;
+  final String companyName;
+  final bool logo;
+  final String phone;
+  final String email;
+  final String website;
+  final String accentColor;
+}
+
+/// Whether the windows show the "Powered by NeoDesk" badge. Every place
+/// that shows it asks this.
+///
+/// - No server branding applied, or NeoDesk mode: never.
+/// - The server sent powered_by: exactly when it is true.
+/// - It didn't: custom mode shows it. An older server has no mode; there a
+///   saved revision with a name other than NeoDesk, a logo, contact details
+///   or an accent of its own counts as custom, so an older server is no way
+///   to lose the badge.
+bool poweredByBadgeShown(AppliedBranding b) {
+  if (b.source != kBrandingSourceServer) return false;
+  final mode = b.mode.trim().toLowerCase();
+  if (mode == 'neodesk') return false;
+  if (b.poweredBy == 'Y') return true;
+  if (b.poweredBy == 'N') return false;
+  if (mode == 'custom') return true;
+  final revision = b.revision.trim();
+  if (revision.isEmpty || revision == '0') return false;
+  final name = b.companyName.trim();
+  final accent = b.accentColor.trim().toLowerCase();
+  return (name.isNotEmpty && name.toLowerCase() != 'neodesk') ||
+      b.logo ||
+      b.phone.trim().isNotEmpty ||
+      b.email.trim().isNotEmpty ||
+      b.website.trim().isNotEmpty ||
+      (accent.isNotEmpty && accent != kServerDefaultAccent);
+}
+
 class BrandingModel {
   static BrandingModel get current {
     if (!Get.isRegistered<BrandingModel>()) {
@@ -29,6 +94,13 @@ class BrandingModel {
   final logoEpoch = 0.obs;
   final accentColor = ''.obs;
   final backgroundColor = ''.obs;
+  final source = ''.obs;
+  final revision = ''.obs;
+  final mode = ''.obs;
+  final poweredBy = ''.obs;
+
+  /// The logo option, set before [hasLogo] has found the file.
+  final logoSet = false.obs;
 
   BrandingModel() {
     load();
@@ -51,6 +123,23 @@ class BrandingModel {
   String get managedRevision =>
       bind.mainGetLocalOption(key: kOptionBrandingRevision);
 
+  AppliedBranding get applied => AppliedBranding(
+        source: source.value,
+        revision: revision.value,
+        mode: mode.value,
+        poweredBy: poweredBy.value,
+        companyName: companyName.value,
+        logo: logoSet.value,
+        phone: phone.value,
+        email: email.value,
+        website: website.value,
+        accentColor: accentColor.value,
+      );
+
+  /// See [poweredByBadgeShown]. Reads observables, so an Obx around the
+  /// badge follows the branding.
+  bool get showsPoweredBy => poweredByBadgeShown(applied);
+
   void load() {
     companyName.value =
         bind.mainGetLocalOption(key: kOptionBrandingCompanyName);
@@ -61,7 +150,12 @@ class BrandingModel {
         bind.mainGetLocalOption(key: kOptionBrandingAccentColor);
     backgroundColor.value =
         bind.mainGetLocalOption(key: kOptionBrandingBackgroundColor);
+    source.value = bind.mainGetLocalOption(key: kOptionBrandingSource);
+    revision.value = bind.mainGetLocalOption(key: kOptionBrandingRevision);
+    mode.value = bind.mainGetLocalOption(key: kOptionBrandingMode);
+    poweredBy.value = bind.mainGetLocalOption(key: kOptionBrandingPoweredBy);
     final logoFlag = bind.mainGetLocalOption(key: kOptionBrandingLogo);
+    logoSet.value = logoFlag == 'Y';
     if (logoFlag == 'Y') {
       _resolveLogoPath().then((p) {
         if (p != null && File(p).existsSync()) {
@@ -162,6 +256,7 @@ class BrandingModel {
     await src.copy(dest);
 
     await bind.mainSetLocalOption(key: kOptionBrandingLogo, value: 'Y');
+    logoSet.value = true;
     logoPath.value = dest;
     hasLogo.value = true;
     logoEpoch.value++;
@@ -183,6 +278,7 @@ class BrandingModel {
     }
     await _deleteLogoFiles();
     await bind.mainSetLocalOption(key: kOptionBrandingLogo, value: '');
+    logoSet.value = false;
   }
 
   Future<void> save({

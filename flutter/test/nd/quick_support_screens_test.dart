@@ -25,6 +25,8 @@ class _NoBranding implements BrandingModel {
   @override
   final accentColor = ''.obs;
   @override
+  bool get showsPoweredBy => false;
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
@@ -53,6 +55,7 @@ Widget _qs(OnboardingState s,
       QuickSupportView(
         state: s,
         logo: fernLogo(),
+        poweredBy: NdPoweredBy(form: NdPoweredByForm.compact, onOpen: () {}),
         onFeedback: (answers) => sent?.add(answers),
         onAllow: (grants) => calls?.add(
             ['allow', ...grants.names].join(' ')),

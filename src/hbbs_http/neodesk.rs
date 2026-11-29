@@ -16,9 +16,9 @@ use hbb_common::{
     config::{keys, Config, LocalConfig},
     log, ResultType,
 };
-use serde::Deserialize;
 use serde_json::Value;
 
+use super::branding_answer::{self, BrandingLogoPayload, BrandingPayload, BrandingStep};
 use super::{create_http_client_async_with_url, enrollment};
 
 /// Product marker sent as `device_type` / `client_product` (legacy CDAP-safe).
@@ -38,6 +38,10 @@ const OPTION_BRANDING_ACCENT: &str = "branding-accent-color";
 const OPTION_BRANDING_BACKGROUND: &str = "branding-background-color";
 const OPTION_BRANDING_LOGO_PATH: &str = "branding-logo-path";
 const OPTION_BRANDING_SYNCED_API: &str = "branding-synced-api";
+/// The server's branding mode and its badge decision from the last answer
+/// (branding_answer.rs); the windows read them for the badge.
+const OPTION_BRANDING_MODE: &str = "branding-mode";
+const OPTION_BRANDING_POWERED_BY: &str = "branding-powered-by";
 const BRANDING_SOURCE_SERVER: &str = "server";
 const BRANDING_LOGO_MAX_BYTES: usize = 512 * 1024;
 const BRANDING_POLL_INTERVAL: Duration = Duration::from_secs(60);
@@ -182,7 +186,9 @@ pub async fn fetch_health() -> ResultType<Value> {
 }
 
 /// GET `{api}/api/branding` — optional white-label payload from the panel.
-async fn fetch_branding(base: &str) -> ResultType<Value> {
+/// With `conditional`, sends the stored revision as If-None-Match; a 304
+/// then comes back as an answer with only that revision.
+async fn fetch_branding(base: &str, conditional: bool) -> ResultType<Value> {
     if base.is_empty() {
         bail!("NeoDesk API server is not configured");
     }
@@ -190,7 +196,7 @@ async fn fetch_branding(base: &str) -> ResultType<Value> {
     let client = create_http_client_async_with_url(&url).await;
     let revision = LocalConfig::get_option(OPTION_BRANDING_REVISION);
     let mut request = client.get(&url);
-    if !revision.is_empty() && revision != "0" {
+    if conditional && !revision.is_empty() && revision != "0" {
         request = request.header(reqwest::header::IF_NONE_MATCH, format!("\"{revision}\""));
     }
     let resp = request.send().await?;
@@ -676,40 +682,13 @@ async fn check_enrollment_status(client: &reqwest::Client, base: &str, device_id
     }
 }
 
-#[derive(Debug, Default, Deserialize)]
-struct BrandingLogoPayload {
-    #[serde(default)]
-    mime: String,
-    #[serde(default)]
-    data_base64: String,
-    #[serde(default)]
-    url: String,
-}
-
-#[derive(Debug, Default, Deserialize)]
-struct BrandingPayload {
-    #[serde(default)]
-    revision: String,
-    #[serde(default)]
-    company_name: String,
-    #[serde(default)]
-    phone: String,
-    #[serde(default)]
-    email: String,
-    #[serde(default)]
-    website: String,
-    #[serde(default)]
-    accent_color: String,
-    #[serde(default)]
-    background_color: String,
-    #[serde(default)]
-    support_contact: String,
-    #[serde(default)]
-    logo: Option<BrandingLogoPayload>,
-}
-
 fn is_server_managed() -> bool {
     LocalConfig::get_option(OPTION_BRANDING_SOURCE) == BRANDING_SOURCE_SERVER
+}
+
+fn clear_badge_fields() {
+    LocalConfig::set_option(OPTION_BRANDING_MODE.to_owned(), "".to_owned());
+    LocalConfig::set_option(OPTION_BRANDING_POWERED_BY.to_owned(), "".to_owned());
 }
 
 fn notify_branding_updated() {
@@ -750,6 +729,7 @@ pub fn clear_server_branding() {
     if !is_server_managed() {
         LocalConfig::set_option(OPTION_BRANDING_SYNCED_API.to_owned(), "".to_owned());
         LocalConfig::set_option(OPTION_BRANDING_REVISION.to_owned(), "".to_owned());
+        clear_badge_fields();
         return;
     }
     clear_server_logo_files();
@@ -764,6 +744,7 @@ pub fn clear_server_branding() {
     LocalConfig::set_option(OPTION_BRANDING_SOURCE.to_owned(), "".to_owned());
     LocalConfig::set_option(OPTION_BRANDING_REVISION.to_owned(), "".to_owned());
     LocalConfig::set_option(OPTION_BRANDING_SYNCED_API.to_owned(), "".to_owned());
+    clear_badge_fields();
     notify_branding_updated();
     log::info!("cleared server-managed NeoDesk branding");
 }
@@ -878,34 +859,15 @@ fn apply_text_fields(payload: &BrandingPayload) {
 }
 
 async fn apply_branding_payload(base: &str, payload: BrandingPayload) -> ResultType<()> {
-    let revision = payload.revision.trim();
-    // revision "0"/empty means operator never saved Client Branding — do not lock UI.
-    if revision.is_empty() || revision == "0" {
+    // NeoDesk mode, or (from a server without modes) Client Branding never
+    // saved or saved empty: plain NeoDesk branding, the UI stays unlocked.
+    if payload.step() == BrandingStep::Clear {
         if is_server_managed() {
             clear_server_branding();
         }
         LocalConfig::set_option(OPTION_BRANDING_SYNCED_API.to_owned(), base.to_owned());
-        LocalConfig::set_option(OPTION_BRANDING_REVISION.to_owned(), "0".to_owned());
-        return Ok(());
-    }
-
-    let empty_profile = payload.company_name.trim().is_empty()
-        && payload.phone.trim().is_empty()
-        && payload.email.trim().is_empty()
-        && payload.website.trim().is_empty()
-        && payload.accent_color.trim().is_empty()
-        && payload.background_color.trim().is_empty()
-        && payload
-            .logo
-            .as_ref()
-            .map(|l| l.data_base64.is_empty() && l.url.is_empty())
-            .unwrap_or(true);
-    if empty_profile {
-        if is_server_managed() {
-            clear_server_branding();
-        }
-        LocalConfig::set_option(OPTION_BRANDING_SYNCED_API.to_owned(), base.to_owned());
-        LocalConfig::set_option(OPTION_BRANDING_REVISION.to_owned(), revision.to_owned());
+        LocalConfig::set_option(OPTION_BRANDING_REVISION.to_owned(), payload.stored_revision());
+        clear_badge_fields();
         return Ok(());
     }
 
@@ -953,6 +915,11 @@ async fn apply_branding_payload(base: &str, payload: BrandingPayload) -> ResultT
         OPTION_BRANDING_REVISION.to_owned(),
         payload.revision.clone(),
     );
+    LocalConfig::set_option(OPTION_BRANDING_MODE.to_owned(), payload.mode().to_owned());
+    LocalConfig::set_option(
+        OPTION_BRANDING_POWERED_BY.to_owned(),
+        payload.powered_by_option().to_owned(),
+    );
     LocalConfig::set_option(OPTION_BRANDING_SYNCED_API.to_owned(), base.to_owned());
     notify_branding_updated();
     log::info!(
@@ -999,7 +966,11 @@ pub async fn sync_client_branding_from(base: &str) {
         *last = Some(Instant::now());
     }
 
-    let value = match fetch_branding(&base).await {
+    let full = branding_answer::needs_full_answer(
+        is_server_managed(),
+        &LocalConfig::get_option(OPTION_BRANDING_POWERED_BY),
+    );
+    let value = match fetch_branding(&base, !full).await {
         Ok(v) => v,
         Err(err) => {
             log::debug!("branding fetch skipped: {err}");
@@ -1014,7 +985,8 @@ pub async fn sync_client_branding_from(base: &str) {
         }
     };
     let local_rev = LocalConfig::get_option(OPTION_BRANDING_REVISION);
-    if !payload.revision.is_empty()
+    if !full
+        && !payload.revision.is_empty()
         && payload.revision == local_rev
         && synced == base
         && is_server_managed()

@@ -13,6 +13,7 @@ import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:get/get.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'docs_server.dart';
 import 'first_start_view.dart';
 import 'joining_view.dart';
 import 'onboarding_service.dart';
@@ -264,9 +265,17 @@ class _JoinServerDialogState extends State<_JoinServerDialog> {
       setState(() => _error = tr('nd-invite-error-not-invite'));
       return;
     }
+    if (!input.needsServer && isDocsExampleServer(_invite.text)) {
+      setState(() => _error = tr(docsExampleServerKey));
+      return;
+    }
     final text = joinTextFor(_invite.text, _server.text);
     if (text == null) {
       setState(() => _serverError = tr('nd-invite-server-missing'));
+      return;
+    }
+    if (input.needsServer && isDocsExampleServer(_server.text)) {
+      setState(() => _serverError = tr(docsExampleServerKey));
       return;
     }
     final joined = InviteInput.parse(text);
@@ -403,6 +412,12 @@ final Set<String> _joinLinksAsked = {};
 Future<void> confirmOnboardingLink(
     String link, void Function(String link) handle) async {
   final input = InviteInput.parse(link);
+  if ((input.kind == InviteKind.joinLink ||
+          input.kind == InviteKind.supportLink) &&
+      isDocsExampleServer(link)) {
+    await _sayDocsExample();
+    return;
+  }
   if (input.kind != InviteKind.joinLink) {
     handle(link);
     return;
@@ -415,9 +430,9 @@ Future<void> confirmOnboardingLink(
   }
 }
 
-Future<void> _askBeforeJoining(
-    InviteInput input, String link, void Function(String link) handle) async {
-  // Started by the link: wait until the window has its first frame.
+/// Started by a link: waits until the window has its first frame and brings
+/// it to the front.
+Future<void> _showWindowForLink() async {
   for (var i = 0; i < 50 && globalKey.currentContext == null; i++) {
     await Future<void>.delayed(const Duration(milliseconds: 100));
   }
@@ -427,6 +442,29 @@ Future<void> _askBeforeJoining(
       await windowManager.focus();
     } catch (_) {}
   }
+}
+
+/// A link to the docs' example server: says so instead of joining.
+Future<void> _sayDocsExample() async {
+  await _showWindowForLink();
+  await showNdDialog<void>((close, _) => NdDialog(
+        title: tr('nd-join-a-server'),
+        width: 480,
+        onClose: close,
+        closeTooltip: translate('Close'),
+        children: [
+          Text(tr(docsExampleServerKey),
+              style: globalKey.currentContext!.ndText.body),
+        ],
+        actions: [
+          NdButton.primary(label: translate('OK'), onPressed: close),
+        ],
+      ));
+}
+
+Future<void> _askBeforeJoining(
+    InviteInput input, String link, void Function(String link) handle) async {
+  await _showWindowForLink();
   final host = input.host ?? '';
   final ok = await showNdDialog<bool>((close, _) {
     final t = globalKey.currentContext!.ndText;
