@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart' show translate;
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
+import 'package:flutter_hbb/common/widgets/scam_warning.dart';
 import 'package:flutter_hbb/consts.dart' show kNdAbuseReportUrl;
 import 'package:flutter_hbb/onboarding/joining_view.dart' show formatNdId;
 import 'package:url_launcher/url_launcher.dart';
@@ -299,7 +300,7 @@ class CmPermissionList extends StatelessWidget {
 }
 
 /// The body of a request: header, title, note, a warning about a caller
-/// nobody confirmed, and the switches.
+/// nobody confirmed (the scam warning while it is due), and the switches.
 ///
 /// When the request arrives, the screen reader says who wants to connect.
 /// With [focusOnArrival] the title also takes keyboard focus, so Tab goes on
@@ -317,6 +318,7 @@ class CmRequestBody extends StatefulWidget {
     required this.name,
     required this.permissions,
     this.warning,
+    this.scamWarning = false,
     this.focusOnArrival = false,
   });
 
@@ -324,6 +326,9 @@ class CmRequestBody extends StatefulWidget {
   final String name;
   final List<CmPermission> permissions;
   final String? warning;
+
+  /// Shows the scam warning in place of [warning].
+  final bool scamWarning;
   final bool focusOnArrival;
 
   @override
@@ -384,7 +389,10 @@ class _CmRequestBodyState extends State<CmRequestBody> {
         ),
         const SizedBox(height: 6),
         Text(tr('nd-cm-request-note'), style: t.small),
-        if ((widget.warning ?? '').isNotEmpty) ...[
+        if (widget.scamWarning) ...[
+          const SizedBox(height: 12),
+          const NdScamWarning(),
+        ] else if ((widget.warning ?? '').isNotEmpty) ...[
           const SizedBox(height: 12),
           NdNotice(text: widget.warning!, tone: NdTone.warning),
         ],
@@ -406,6 +414,7 @@ class CmRequestActions extends StatelessWidget {
     required this.onDecline,
     this.onAllow,
     this.onAllowElevated,
+    this.allowLabel,
   });
 
   final VoidCallback onDecline;
@@ -413,6 +422,10 @@ class CmRequestActions extends StatelessWidget {
   /// Null when only the password lets someone in.
   final VoidCallback? onAllow;
   final VoidCallback? onAllowElevated;
+
+  /// Allow's label when it says more than Allow (the scam warning's "I
+  /// understand, allow").
+  final String? allowLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -429,7 +442,7 @@ class CmRequestActions extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(
             child: NdButton.primary(
-                label: tr('nd-allow'),
+                label: allowLabel ?? tr('nd-allow'),
                 size: NdButtonSize.lg,
                 block: true,
                 onPressed: onAllow),

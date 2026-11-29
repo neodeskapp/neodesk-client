@@ -29,6 +29,7 @@ mod join;
 mod link;
 pub mod companion;
 pub(crate) mod companion_policy;
+pub mod scam_guard;
 mod support;
 pub(crate) mod unattended;
 
@@ -1471,6 +1472,41 @@ pub fn policy_login(password_given: bool) -> Option<companion_policy::PolicyLogi
 }
 
 pub use companion_policy::PolicyLogin;
+
+/// The config option the service sets while this full client follows the
+/// device policy of its server ([`companion::apply_full_client_policy`]): it
+/// holds a device token for the server (an admin approved the computer, or
+/// it joined with an invite link, an enrollment token or the install-time
+/// file) and the server answered GET /api/nd/device-policy over HTTPS. It
+/// outlives a restart, so the first minutes after a reboot count as before
+/// it. Only the service writes it ([`keep_service_options`]).
+pub const OPTION_ORG_MANAGED: &str = "nd-org-managed";
+
+/// Whether an organization's server manages this computer: the installed
+/// Companion, or a full client that follows its server's device policy
+/// ([`OPTION_ORG_MANAGED`]). A server address typed in by hand makes no
+/// managed device: the computer has to be enrolled first.
+pub fn device_managed() -> bool {
+    is_companion() || Config::get_option(OPTION_ORG_MANAGED) == "Y"
+}
+
+/// Keeps the options only the service writes as the service has them in
+/// options another process hands it (the window's settings).
+pub fn keep_service_options(
+    incoming: &mut std::collections::HashMap<String, String>,
+    current: &std::collections::HashMap<String, String>,
+) {
+    for key in [OPTION_ORG_MANAGED] {
+        match current.get(key) {
+            Some(value) => {
+                incoming.insert(key.to_owned(), value.clone());
+            }
+            None => {
+                incoming.remove(key);
+            }
+        }
+    }
+}
 
 /// What the caller hears when ask_always refuses its password.
 pub const POLICY_PASSWORD_REFUSED: &str = "The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.";

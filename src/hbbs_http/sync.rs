@@ -568,6 +568,12 @@ fn strategy_option_locked(key: &str) -> bool {
     if key == OPTION_SERVER_MANAGED {
         return true;
     }
+    // Whether the device follows its organization's device policy is the
+    // client's own record too (onboard/mod.rs OPTION_ORG_MANAGED)
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    if key == crate::onboard::OPTION_ORG_MANAGED {
+        return true;
+    }
     // Bake-in override-* / overwrite maps must win over heartbeat strategy.
     if crate::ui_interface::is_option_fixed(key) {
         return true;
@@ -837,6 +843,20 @@ mod tests {
             k == OPTION_SERVER_MANAGED || k == "update-channel"
         });
         assert!(options.is_empty(), "{options:?}");
+    }
+
+    /// Only the client says whether it follows its organization's device
+    /// policy: a strategy can't, and neither can the window's settings.
+    #[test]
+    fn neither_a_strategy_nor_the_window_sets_the_managed_flag() {
+        let key = crate::onboard::OPTION_ORG_MANAGED;
+        assert!(super::strategy_option_locked(key));
+        let mut sent = map(&[(key, "Y")]);
+        crate::onboard::keep_service_options(&mut sent, &HashMap::new());
+        assert!(sent.get(key).is_none(), "{sent:?}");
+        let mut sent = HashMap::new();
+        crate::onboard::keep_service_options(&mut sent, &map(&[(key, "Y")]));
+        assert_eq!(sent.get(key).map(String::as_str), Some("Y"));
     }
 
     #[test]

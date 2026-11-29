@@ -783,5 +783,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Accent color", "Cor de destaque"),
         ("Background color", "Cor de fundo"),
         ("Invalid color", "Cor inválida"),
+        ("nd-scam-title", "Cuidado com burlas telefónicas"),
+        ("nd-scam-text", "Ninguém de um banco, da Microsoft ou da polícia pede acesso remoto. Se alguém lhe telefonou e pediu para instalar esta aplicação ou para o deixar ligar-se, desligue. Quem se ligar vê o seu ecrã e controla o seu dispositivo."),
+        ("nd-scam-allow", "Compreendo, permitir"),
+        ("nd-scam-understood", "Compreendo"),
     ].iter().cloned().collect();
 }

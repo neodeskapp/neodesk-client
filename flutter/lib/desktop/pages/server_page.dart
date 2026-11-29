@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
 import 'package:flutter_hbb/desktop/pages/cm/cm_widgets.dart';
 import 'package:flutter_hbb/common/widgets/audio_input.dart';
+import 'package:flutter_hbb/common/widgets/scam_warning.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/widgets/tabbar_widget.dart';
 import 'package:flutter_hbb/models/chat_model.dart';
@@ -193,10 +194,29 @@ Future<void> _applyCmShape(CmShape shape, CmShape? before) async {
 /// A connection someone was let in on and that still runs.
 bool cmActive(Client c) => c.authorized && !c.disconnected;
 
-/// Whether the window may be the bar: someone was let in, and nobody waits
-/// for Allow or Decline (a request always shows the card).
-bool cmBarAllowed(Iterable<Client> clients) =>
-    clients.any(cmActive) && !clients.any((c) => !c.authorized && !c.disconnected);
+/// Whether the window may be the bar: someone was let in, nobody waits for
+/// Allow or Decline (a request always shows the card), and no session shows
+/// the scam warning ([warns]), which the card shows.
+bool cmBarAllowed(Iterable<Client> clients, {bool Function(Client)? warns}) =>
+    clients.any(cmActive) &&
+    !clients.any((c) => !c.authorized && !c.disconnected) &&
+    !clients.any((c) => cmActive(c) && (warns?.call(c) ?? false));
+
+/// Whether the card warns about scam calls for [client] now
+/// (cmScamWarningDue).
+bool cmScamWarningShown(Client client, String approveMode) => cmScamWarningDue(
+    eligible: client.scamWarning,
+    seen: bind.mainGetLocalOption(key: kScamSeenSession) == 'Y',
+    authorized: client.authorized,
+    offersAllow: cmOffersAllow(approveMode,
+        vouched: client.vouched, askAlways: client.askAlways),
+    disconnected: client.disconnected);
+
+/// The person understood the scam warning: no session shows it again.
+void cmScamWarningUnderstood() {
+  bind.mainSetLocalOption(key: kScamSeenSession, value: 'Y');
+  gFFI.serverModel.clientPermissionChanged();
+}
 
 /// The connection the bar's Chat and Files belong to: the selected one when
 /// it runs, else the first remote session, else the first that runs.
@@ -310,7 +330,9 @@ class ConnectionManagerState extends State<ConnectionManager>
     final clients = serverModel.clients;
     final primary =
         cmBarClient(clients, serverModel.tabController.state.value.selected);
-    final barAllowed = primary != null && cmBarAllowed(clients);
+    final barAllowed = primary != null &&
+        cmBarAllowed(clients,
+            warns: (c) => cmScamWarningShown(c, serverModel.approveMode));
     final tab = primary == null ? CmTab.access : chat.cmTabOf(primary.id);
     return CmBarOrCard(
       barAllowed: barAllowed,
@@ -761,6 +783,8 @@ class _CmCardState extends State<_CmCard> with AutomaticKeepAliveClientMixin {
               kind: _kind,
               avatar: _avatar(name, own: own)),
           warning: caller.warning,
+          scamWarning: cmScamWarningShown(
+              client, Provider.of<ServerModel>(context).approveMode),
           name: name,
           permissions: permissions,
         ),
@@ -794,6 +818,13 @@ class _CmCardState extends State<_CmCard> with AutomaticKeepAliveClientMixin {
                     note: cmConfirmedLine(caller, vouched: client.vouched),
                     kind: _kind,
                     avatar: _avatar(name, own: own))),
+                // The one-time password let the session in already: the
+                // warning comes with Stop session at hand
+                if (cmScamWarningShown(client,
+                    Provider.of<ServerModel>(context).approveMode)) ...[
+                  const SizedBox(height: 16),
+                  const NdScamWarning(),
+                ],
                 const SizedBox(height: 16),
                 if (hasTabs)
                   Obx(() => ExcludeFocus(
@@ -924,6 +955,16 @@ class _CmControlPanel extends StatelessWidget {
               }),
             ),
           ]),
+        if (cmScamWarningShown(client, model.approveMode))
+          _row([
+            NdButton(
+              label: tr('nd-scam-understood'),
+              size: NdButtonSize.lg,
+              block: true,
+              onPressed: () =>
+                  checkClickTime(client.id, cmScamWarningUnderstood),
+            ),
+          ]),
         NdButton(
           label: tr('nd-cm-stop'),
           kind: NdButtonKind.danger,
@@ -999,15 +1040,22 @@ class _CmControlPanel extends StatelessWidget {
     final showAccept =
         cmOffersAllow(model.approveMode,
             vouched: client.vouched, askAlways: client.askAlways);
+    // The scam warning: the same one click allows, and says the person
+    // understood it
+    final warns = cmScamWarningShown(client, model.approveMode);
+    void accept() {
+      if (warns) cmScamWarningUnderstood();
+      handleAccept(context);
+    }
+
     return CmRequestActions(
       onDecline: () => checkClickTime(client.id, handleDisconnect),
       // Once allowed, the window turns into the bar at the top of the screen
-      onAllow: showAccept
-          ? () => checkClickTime(client.id, () => handleAccept(context))
-          : null,
+      onAllow: showAccept ? () => checkClickTime(client.id, accept) : null,
+      allowLabel: warns ? tr('nd-scam-allow') : null,
       onAllowElevated: showElevation && showAccept
           ? () => checkClickTime(client.id, () {
-                handleAccept(context);
+                accept();
                 handleElevate(context);
               })
           : null,
