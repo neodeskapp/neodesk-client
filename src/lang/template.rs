@@ -1246,6 +1246,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-qs-files", ""),
         ("nd-qs-files-count", ""),
         ("nd-invite-server-missing", ""),
+        ("nd-docs-example-server", ""),
         ("nd-verify-password-tip", ""),
         ("nd-tray-status-off", ""),
         ("nd-tray-status-no-server", ""),

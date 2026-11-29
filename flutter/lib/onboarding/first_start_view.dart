@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart' show translate;
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
 
+import 'docs_server.dart';
 import 'onboarding_service.dart';
 
 /// The sentence for an onboarding error. [server] fills "Can't reach ...".
@@ -91,6 +92,10 @@ class _FirstStartViewState extends State<FirstStartView> {
   StreamSubscription<OnboardingState>? _sub;
   OnboardingError? _error;
   String? _errorServer;
+
+  /// The invite or the server field names the docs' example server.
+  bool _docsInvite = false;
+  bool _docsServer = false;
   bool _confirmInsecure = false;
   bool _busy = false;
 
@@ -143,7 +148,10 @@ class _FirstStartViewState extends State<FirstStartView> {
     if (text.isEmpty) return;
     _input.text = text;
     _input.selection = TextSelection.collapsed(offset: text.length);
-    setState(() => _error = null);
+    setState(() {
+      _error = null;
+      _docsInvite = false;
+    });
   }
 
   Future<void> _submit({bool insecureOk = false}) async {
@@ -151,6 +159,14 @@ class _FirstStartViewState extends State<FirstStartView> {
     final p = _parsed;
     if (p.kind == InviteKind.invalid) {
       setState(() => _error = OnboardingError.notAnInvite);
+      return;
+    }
+    if (!p.needsServer && isDocsExampleServer(_input.text)) {
+      setState(() => _docsInvite = true);
+      return;
+    }
+    if (p.needsServer && isDocsExampleServer(_server.text)) {
+      setState(() => _docsServer = true);
       return;
     }
     if (p.isPlainHttp && !insecureOk) {
@@ -181,8 +197,9 @@ class _FirstStartViewState extends State<FirstStartView> {
     final c = context.nd;
     final t = context.ndText;
     final p = _parsed;
-    final errorText =
-        _error == null ? null : onboardingErrorText(_error!, _errorServer);
+    final errorText = _docsInvite
+        ? tr(docsExampleServerKey)
+        : (_error == null ? null : onboardingErrorText(_error!, _errorServer));
     final column = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -203,6 +220,7 @@ class _FirstStartViewState extends State<FirstStartView> {
           error: errorText,
           onChanged: (_) => setState(() {
             _error = null;
+            _docsInvite = false;
             _confirmInsecure = false;
           }),
           onSubmitted: (_) {
@@ -226,7 +244,8 @@ class _FirstStartViewState extends State<FirstStartView> {
             focusNode: _serverFocus,
             large: true,
             hint: tr('nd-invite-server-hint'),
-            onChanged: (_) => setState(() {}),
+            error: _docsServer ? tr(docsExampleServerKey) : null,
+            onChanged: (_) => setState(() => _docsServer = false),
             onSubmitted: (_) => _submit(),
           ),
         ],

@@ -21,6 +21,7 @@ import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/server_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
 import 'package:flutter_hbb/onboarding/onboarding_flow.dart';
+import 'package:flutter_hbb/onboarding/docs_server.dart';
 import 'package:flutter_hbb/onboarding/onboarding_service.dart';
 import 'package:flutter_hbb/utils/multi_window_manager.dart';
 import 'package:flutter_hbb/utils/platform_channel.dart';
@@ -463,6 +464,10 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         !parsed.hasAuthority ||
         !{'http', 'https'}.contains(parsed.scheme.toLowerCase())) {
       setState(() => _genericSetupMessage = 'Use a valid http(s) server address.');
+      return;
+    }
+    if (isDocsExampleServer(input)) {
+      setState(() => _genericSetupMessage = translate(docsExampleServerKey));
       return;
     }
     final origin = Uri(
