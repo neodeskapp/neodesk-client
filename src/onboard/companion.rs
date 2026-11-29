@@ -161,7 +161,7 @@ pub fn enrollment_answered(status: &str, error: &str) {
     let kept = current.without_secrets();
     #[cfg(windows)]
     match if crate::headless::ENABLED {
-        crate::headless::write_install_file(&kept.render())
+        crate::headless::write_install_file(&kept.render()).map_err(hbb_common::anyhow::Error::from)
     } else {
         crate::platform::windows::write_companion_install_file(&kept.render())
     } {

@@ -17,6 +17,8 @@
 
 use std::{ffi::c_void, ptr};
 
+use hbb_common::log;
+
 type Handle = isize;
 type NtStatus = i32;
 
