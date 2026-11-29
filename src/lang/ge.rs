@@ -725,6 +725,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "საჩვენებელი სახელი"),
         ("password-hidden-tip", "მუდმივი პაროლი დაყენებულია (დამალული)."),
         ("preset-password-in-use-tip", "ამჟამად გამოიყენება წინასწარ დაყენებული პაროლი."),
+        ("nd-password-min-length", "მინიმუმ {} სიმბოლო"),
+        ("nd-password-too-short", "პაროლი უნდა შეიცავდეს მინიმუმ {} სიმბოლოს."),
         ("Enable privacy mode", "კონფიდენციალურობის რეჟიმის ჩართვა"),
         ("allow-remote-toolbar-docking-any-edge", "დისტანციური ხელსაწყოთა პანელის მიმაგრების დაშვება ფანჯრის ნებისმიერ კიდეზე"),
         ("API Token", "API ტოკენი"),

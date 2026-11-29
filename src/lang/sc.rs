@@ -725,6 +725,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Nùmene visualizadu"),
         ("password-hidden-tip", "Sa crae permanente est impostada (cuada)."),
         ("preset-password-in-use-tip", "Sa crae preimpostada est in impreu in custu momentu."),
+        ("nd-password-min-length", "A su mancu {} caràteres"),
+        ("nd-password-too-short", "Sa crae depet tènnere a su mancu {} caràteres."),
         ("Enable privacy mode", "Abìlita sa modalidade de riservadesa"),
         ("allow-remote-toolbar-docking-any-edge", "Permite de ancorare s'istanga de trastes remota a cale si siat oru de sa ventana"),
         ("API Token", "Getone API"),

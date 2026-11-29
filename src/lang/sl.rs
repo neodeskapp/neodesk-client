@@ -725,6 +725,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Prikazno ime"),
         ("password-hidden-tip", "Trajno geslo je nastavljeno (skrito)."),
         ("preset-password-in-use-tip", "Trenutno se uporablja prednastavljeno geslo."),
+        ("nd-password-min-length", "Vsaj {} znakov"),
+        ("nd-password-too-short", "Geslo mora imeti vsaj {} znakov."),
         ("Enable privacy mode", "Omogoči zasebni način"),
         ("allow-remote-toolbar-docking-any-edge", "Dovoli sidranje oddaljene orodne vrstice na kateri koli rob okna"),
         ("API Token", "Žeton API"),

@@ -725,6 +725,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Відображуване ім'я"),
         ("password-hidden-tip", "Постійний пароль встановлено (приховано)."),
         ("preset-password-in-use-tip", "Зараз використовується попередньо заданий пароль."),
+        ("nd-password-min-length", "Щонайменше {} символів"),
+        ("nd-password-too-short", "Пароль має містити щонайменше {} символів."),
         ("Enable privacy mode", "Увімкнути режим конфіденційності"),
         ("allow-remote-toolbar-docking-any-edge", "Дозволити прикріплення віддаленої панелі інструментів до будь-якого краю вікна"),
         ("API Token", "Токен API"),

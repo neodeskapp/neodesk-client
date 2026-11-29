@@ -725,6 +725,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Εμφανιζόμενο όνομα"),
         ("password-hidden-tip", "Έχει οριστεί μόνιμος κωδικός πρόσβασης (κρυφός)."),
         ("preset-password-in-use-tip", "Ο προκαθορισμένος κωδικός πρόσβασης χρησιμοποιείται αυτήν τη στιγμή."),
+        ("nd-password-min-length", "Τουλάχιστον {} χαρακτήρες"),
+        ("nd-password-too-short", "Ο κωδικός πρόσβασης χρειάζεται τουλάχιστον {} χαρακτήρες."),
         ("Enable privacy mode", "Ενεργοποίηση λειτουργίας απορρήτου"),
         ("allow-remote-toolbar-docking-any-edge", "Να επιτρέπεται η προσάρτηση της απομακρυσμένης γραμμής εργαλείων σε οποιαδήποτε άκρη του παραθύρου"),
         ("API Token", "Διακριτικό API"),

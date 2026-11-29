@@ -725,6 +725,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Nume afișat"),
         ("password-hidden-tip", "Parola este ascunsă din motive de securitate. Fă clic pe pictograma ochiului pentru a o afișa."),
         ("preset-password-in-use-tip", "Se folosește o parolă prestabilită. Se recomandă setarea unei parole personalizate pentru securitate sporită."),
+        ("nd-password-min-length", "Cel puțin {} caractere"),
+        ("nd-password-too-short", "Parola trebuie să aibă cel puțin {} caractere."),
         ("Enable privacy mode", "Activează modul privat"),
         ("allow-remote-toolbar-docking-any-edge", "Permite fixarea barei de instrumente la distanță pe orice margine a ferestrei"),
         ("API Token", "Token API"),

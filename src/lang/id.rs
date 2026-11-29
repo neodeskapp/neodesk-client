@@ -725,6 +725,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Nama Tampilan"),
         ("password-hidden-tip", "Kata sandi permanen telah disetel (tersembunyi)."),
         ("preset-password-in-use-tip", "Kata sandi pra-setel sedang digunakan."),
+        ("nd-password-min-length", "Minimal {} karakter"),
+        ("nd-password-too-short", "Kata sandi harus terdiri dari minimal {} karakter."),
         ("Enable privacy mode", "Aktifkan mode privasi"),
         ("allow-remote-toolbar-docking-any-edge", "Izinkan penambatan bilah alat jarak jauh ke tepi jendela mana pun"),
         ("API Token", "Token API"),

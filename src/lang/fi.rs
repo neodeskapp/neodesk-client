@@ -725,6 +725,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Näyttönimi"),
         ("password-hidden-tip", "Pysyvä salasana on asetettu (piilotettu)."),
         ("preset-password-in-use-tip", "Esiasetettu salasana on parhaillaan käytössä."),
+        ("nd-password-min-length", "Vähintään {} merkkiä"),
+        ("nd-password-too-short", "Salasanassa on oltava vähintään {} merkkiä."),
         ("Enable privacy mode", "Ota yksityisyystila käyttöön"),
         ("allow-remote-toolbar-docking-any-edge", "Salli etätyökalupalkin kiinnittäminen mihin tahansa ikkunan reunaan"),
         ("API Token", "API-tunnus"),

@@ -725,6 +725,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Rodomas vardas"),
         ("password-hidden-tip", "Nustatytas nuolatinis slaptažodis (paslėptas)."),
         ("preset-password-in-use-tip", "Šiuo metu naudojamas iš anksto nustatytas slaptažodis."),
+        ("nd-password-min-length", "Ne mažiau kaip {} simboliai"),
+        ("nd-password-too-short", "Slaptažodį turi sudaryti ne mažiau kaip {} simboliai."),
         ("Enable privacy mode", "Įgalinti privatumo režimą"),
         ("allow-remote-toolbar-docking-any-edge", "Leisti prisegti nuotolinę įrankių juostą prie bet kurio lango krašto"),
         ("API Token", "API prieigos raktas"),

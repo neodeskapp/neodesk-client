@@ -684,32 +684,49 @@ class _DesktopHomePageState extends State<DesktopHomePage>
 }
 
 void setPasswordDialog({VoidCallback? notEmptyCallback}) async {
-  final p0 = TextEditingController(text: "");
-  final p1 = TextEditingController(text: "");
-  var errMsg0 = "";
-  var errMsg1 = "";
   final localPasswordSet =
       (await bind.mainGetCommon(key: "local-permanent-password-set")) == "true";
   final permanentPasswordSet =
       (await bind.mainGetCommon(key: "permanent-password-set")) == "true";
-  final presetPassword = permanentPasswordSet && !localPasswordSet;
+  final minLength = permanentPasswordMinLength(
+      await bind.mainGetCommon(key: "permanent-password-min-len"));
+  gFFI.dialogManager.show(setPasswordDialogBuilder(
+    localPasswordSet: localPasswordSet,
+    presetPassword: permanentPasswordSet && !localPasswordSet,
+    minLength: minLength,
+    maxLength: bind.mainMaxEncryptLen(),
+    setPassword: (password) =>
+        bind.mainSetPermanentPasswordWithResult(password: password),
+    notEmptyCallback: notEmptyCallback,
+  ));
+}
+
+/// The Set Password dialog for the permanent password. A new password needs
+/// [minLength] characters (the Rust side's PERMANENT_PASSWORD_MIN_LEN) and
+/// the other [permanentPasswordRules]; [setPassword] stores it, "" removes
+/// it.
+DialogBuilder setPasswordDialogBuilder({
+  required bool localPasswordSet,
+  required bool presetPassword,
+  required int minLength,
+  required int maxLength,
+  required Future<bool> Function(String password) setPassword,
+  VoidCallback? notEmptyCallback,
+}) {
+  final p0 = TextEditingController(text: "");
+  final p1 = TextEditingController(text: "");
+  var errMsg0 = "";
+  var errMsg1 = "";
   var canSubmit = false;
   final RxString rxPass = "".obs;
-  final rules = [
-    DigitValidationRule(),
-    UppercaseValidationRule(),
-    LowercaseValidationRule(),
-    // SpecialCharacterValidationRule(),
-    MinCharactersValidationRule(8),
-  ];
-  final maxLength = bind.mainMaxEncryptLen();
+  final rules = permanentPasswordRules(minLength);
   final statusTip = localPasswordSet
       ? translate('password-hidden-tip')
       : (presetPassword ? translate('preset-password-in-use-tip') : '');
   final showStatusTipOnMobile =
       statusTip.isNotEmpty && !isDesktop && !isWebDesktop;
 
-  gFFI.dialogManager.show((setState, close, context) {
+  return (setState, close, context) {
     updateCanSubmit() {
       canSubmit = p0.text.trim().isNotEmpty || p1.text.trim().isNotEmpty;
     }
@@ -724,6 +741,12 @@ void setPasswordDialog({VoidCallback? notEmptyCallback}) async {
       });
       final pass = p0.text.trim();
       if (pass.isNotEmpty) {
+        if (!MinCharactersValidationRule(minLength).validate(pass)) {
+          setState(() {
+            errMsg0 = tr('nd-password-too-short', [minLength]);
+          });
+          return;
+        }
         final Iterable violations = rules.where((r) => !r.validate(pass));
         if (violations.isNotEmpty) {
           setState(() {
@@ -740,7 +763,7 @@ void setPasswordDialog({VoidCallback? notEmptyCallback}) async {
         });
         return;
       }
-      final ok = await bind.mainSetPermanentPasswordWithResult(password: pass);
+      final ok = await setPassword(pass);
       if (!ok) {
         setState(() {
           errMsg0 = '${translate('Prompt')}: ${translate("Failed")}';
@@ -870,8 +893,7 @@ void setPasswordDialog({VoidCallback? notEmptyCallback}) async {
               errMsg0 = "";
               errMsg1 = "";
             });
-            final ok =
-                await bind.mainSetPermanentPasswordWithResult(password: "");
+            final ok = await setPassword("");
             if (!ok) {
               setState(() {
                 errMsg0 = '${translate('Prompt')}: ${translate("Failed")}';
@@ -918,5 +940,5 @@ void setPasswordDialog({VoidCallback? notEmptyCallback}) async {
       onSubmit: canSubmit ? submit : null,
       onCancel: close,
     );
-  });
+  };
 }

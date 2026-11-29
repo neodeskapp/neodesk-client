@@ -742,6 +742,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "ڈسپلے نام"),
         ("password-hidden-tip", "مستقل پاس ورڈ سیٹ ہے (چھپا ہوا)۔"),
         ("preset-password-in-use-tip", "اس وقت پہلے سے طے شدہ پاس ورڈ استعمال ہو رہا ہے۔"),
+        ("nd-password-min-length", "کم از کم {} حروف"),
+        ("nd-password-too-short", "پاس ورڈ میں کم از کم {} حروف ہونے چاہئیں۔"),
         ("neodesk_fork_attribution_tip", "NeoDesk Desktop، RustDesk پر مبنی ہے۔ اس کا سورس کوڈ AGPL-3.0 کے تحت دستیاب ہے۔"),
         ("Source code", "سورس کوڈ"),
         ("Upstream", "اپ اسٹریم"),

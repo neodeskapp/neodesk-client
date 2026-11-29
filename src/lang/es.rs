@@ -725,6 +725,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Nombre de pantalla"),
         ("password-hidden-tip", "La contraseña permanente está ajustada a (oculta)."),
         ("preset-password-in-use-tip", "Se está usando la contraseña predeterminada."),
+        ("nd-password-min-length", "Al menos {} caracteres"),
+        ("nd-password-too-short", "La contraseña necesita al menos {} caracteres."),
         ("Enable privacy mode", "Habilitar modo privado"),
         ("allow-remote-toolbar-docking-any-edge", "Permitir acoplar la barra de herramientas remota a cualquier borde de la ventana"),
         ("API Token", "Token de API"),

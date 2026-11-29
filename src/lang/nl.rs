@@ -725,6 +725,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Weergavenaam"),
         ("password-hidden-tip", "Permanent wachtwoord is ingesteld (verborgen)."),
         ("preset-password-in-use-tip", "Het vooraf ingestelde wachtwoord is momenteel in gebruik."),
+        ("nd-password-min-length", "Minstens {} tekens"),
+        ("nd-password-too-short", "Het wachtwoord moet minstens {} tekens hebben."),
         ("Enable privacy mode", "Privémodus inschakelen"),
         ("allow-remote-toolbar-docking-any-edge", "Koppelen van de externe werkbalk toestaan aan elke vensterrand"),
         ("API Token", "API-token"),

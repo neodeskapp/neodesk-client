@@ -725,6 +725,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Kijelző név"),
         ("password-hidden-tip", "Állandó jelszó lett beállítva (rejtett)."),
         ("preset-password-in-use-tip", "Jelenleg az alapértelmezett jelszót használja."),
+        ("nd-password-min-length", "Legalább {} karakter"),
+        ("nd-password-too-short", "A jelszónak legalább {} karakterből kell állnia."),
         ("Enable privacy mode", "Adatvédelmi mód aktiválása"),
         ("allow-remote-toolbar-docking-any-edge", "A távoli eszköztár dokkolásának engedélyezése az ablak bármely széléhez"),
         ("API Token", "API-token"),

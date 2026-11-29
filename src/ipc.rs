@@ -1198,6 +1198,14 @@ async fn handle(data: Data, stream: &mut Connection) {
                         log::warn!("Changing permanent password is disabled");
                         updated = false;
                     } else {
+                        // The dialog asks for the minimum length; the command
+                        // line and older scripts may still set a shorter one
+                        if !hbb_common::config::is_permanent_password_long_enough(&value) {
+                            log::warn!(
+                                "The new permanent password is shorter than {} characters",
+                                hbb_common::config::PERMANENT_PASSWORD_MIN_LEN
+                            );
+                        }
                         updated = Config::set_permanent_password(&value);
                     }
                     // Explicitly ACK/NACK permanent-password writes. This allows UIs/FFI to

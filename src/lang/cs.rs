@@ -725,6 +725,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Zobrazované jméno"),
         ("password-hidden-tip", "Trvalé heslo je nastaveno (skryto)."),
         ("preset-password-in-use-tip", "Aktuálně se používá přednastavené heslo."),
+        ("nd-password-min-length", "Alespoň {} znaků"),
+        ("nd-password-too-short", "Heslo musí mít alespoň {} znaků."),
         ("Enable privacy mode", "Povolit režim ochrany soukromí"),
         ("allow-remote-toolbar-docking-any-edge", "Povolit ukotvení vzdáleného panelu nástrojů k libovolnému okraji okna"),
         ("API Token", "API token"),

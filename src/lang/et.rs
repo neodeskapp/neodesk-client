@@ -725,6 +725,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Kuvatav nimi"),
         ("password-hidden-tip", "Püsiparool on seatud (peidetud)."),
         ("preset-password-in-use-tip", "Praegu on kasutusel eelseadistatud parool."),
+        ("nd-password-min-length", "Vähemalt {} märki"),
+        ("nd-password-too-short", "Parool peab olema vähemalt {} märki pikk."),
         ("Enable privacy mode", "Luba privaatsusrežiim"),
         ("allow-remote-toolbar-docking-any-edge", "Luba kaugjuhtimise tööriistariba dokkimine mis tahes akna servale"),
         ("API Token", "API luba"),
