@@ -229,6 +229,9 @@ impl RendezvousMediator {
             let conn_start_time = Instant::now();
             *SOLVING_PK_MISMATCH.lock().await = "".to_owned();
             Config::reset_online();
+            // The Companion has no pause (onboard/companion.rs)
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            crate::onboard::companion::lift_pause();
             if !config::option2bool("stop-service", &Config::get_option("stop-service"))
                 && !crate::platform::installing_service()
             {

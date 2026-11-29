@@ -174,6 +174,27 @@ pub fn installed() -> bool {
     false
 }
 
+/// Whether the option stop-service (connections off) is cleared: always on
+/// the Companion. Its window and tray can neither turn connections off nor
+/// on again, so a pause in its config came from somewhere else and nothing
+/// would end it: a quick support session leaves the option set in its config
+/// folder when it ends, and the install after quick support copies that
+/// config into the service.
+pub(crate) fn lifts_pause(companion: bool, stop_service: &str) -> bool {
+    companion && config::option2bool("stop-service", stop_service)
+}
+
+/// Clears a pause in the Companion's config ([`lifts_pause`]), in the process
+/// that registers with the server. True when it cleared one.
+pub fn lift_pause() -> bool {
+    if !lifts_pause(super::is_companion(), &Config::get_option("stop-service")) {
+        return false;
+    }
+    log::info!("The Companion's config had connections turned off; they are on again");
+    Config::set_option("stop-service".to_owned(), "".to_owned());
+    true
+}
+
 /// True in the installed Companion's window and tray: the service's process
 /// runs the support sessions and keeps the device token.
 pub fn forwards_to_service() -> bool {
@@ -616,6 +637,17 @@ pub fn open_window() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_companion_clears_a_pause_and_nothing_else_does() {
+        // The config of a quick support session that ended, in the Companion
+        assert!(lifts_pause(true, "Y"));
+        // Nothing to clear
+        assert!(!lifts_pause(true, ""));
+        assert!(!lifts_pause(true, "N"));
+        // The full client and quick support keep their pause
+        assert!(!lifts_pause(false, "Y"));
+    }
 
     #[test]
     fn the_install_file_makes_the_companion_of_its_server() {
