@@ -449,6 +449,7 @@ require("res/msi/Package/Components/RustDesk.wxs", msi_components, '<Custom Acti
 # support-build.yml by name, so it stays, under the old artifact names.
 companion_release = read(".github/workflows/neodesk-companion-release.yml")
 for needle in ('- "companion-v*"', "NeoDesk-Companion-${version}-", "scripts/write_companion_manifest.py",
+               'cp "$dmg" "out/NeoDesk-Companion-${version}-macOS-$(label "$arch").dmg"',
                "title=NeoDesk Companion ${version}", "generic-support: true", "--product companion"):
     require(".github/workflows/neodesk-companion-release.yml", companion_release, needle)
 companion_tags = re.search(r"\n  push:\n    tags:\n((?:      - .*\n)+)", companion_release)
