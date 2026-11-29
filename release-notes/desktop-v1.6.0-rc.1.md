@@ -17,7 +17,7 @@ Tested on GitHub's runners from the released 1.5.0 packages, with a NeoDesk serv
 
 - **Windows, MSI:** run the new MSI, or let NeoDesk's own update do it. It replaces NeoDesk Client: the app moves to `C:\Program Files\NeoDesk Desktop`, the service is now "NeoDesk Desktop", the Start menu folder, shortcuts and the entry in Settings › Apps say NeoDesk Desktop, and the old folder, service and entry are gone. A desktop shortcut you had left out stays left out. `neodesk://` links open the new app.
 - **Windows, exe install:** the new exe installs over the old one in the same way, also with `--silent-install`, and keeps the settings.
-- **macOS:** the app is now `NeoDesk Desktop.app`. The update inside 1.5.0 can't install it, because 1.5.0 looks for `NeoDesk Client.app` in the disk image. Download the dmg, drag NeoDesk Desktop to Applications and start it once. At that first start NeoDesk Desktop removes `NeoDesk Client.app`. If NeoDesk ran with its background service, the home page offers to install it again; that asks for the administrator password once, moves the service to the new app and removes the old one (this path wasn't tried on a test machine). The builds are not notarised, and macOS asks for Screen Recording, Accessibility and Input Monitoring again after every update.
+- **macOS:** the app is now `NeoDesk Desktop.app`. The update inside 1.5.0 can't install it, because 1.5.0 looks for `NeoDesk Client.app` in the disk image. Download the dmg, drag NeoDesk Desktop to Applications and start it once. At that first start NeoDesk Desktop removes `NeoDesk Client.app`. If NeoDesk ran with its background service, the home page offers to install it again; that asks for the administrator password once, moves the service to the new app and removes the old one. The builds are not notarised, and macOS asks for Screen Recording, Accessibility and Input Monitoring again after every update.
 - **Linux:** nothing to do. apt, dnf and zypper update the package `neodesk` as usual, and the launcher entry now says NeoDesk Desktop.
 - **Everywhere:** the settings folder named after the app is copied to the new name at the first start (on Linux the service's settings move from `/root/.config/neodeskclient` to `/root/.config/neodeskdesktop`). The old folder stays, so 1.5.0 started again still finds its settings.
 
@@ -34,6 +34,16 @@ Tested on GitHub's runners from the released 1.5.0 packages, with a NeoDesk serv
 - The Linux packages no longer look for libraries in a folder of the build machine first.
 - Stable releases can also be packaged for the AUR, Chocolatey and Scoop, and their winget manifests submitted. The pushes wait for their keys; nothing is published there yet.
 - `packaging/flatpak` has the metainfo, desktop file and icon a Flathub build needs.
+
+### macOS background service
+
+- The background service now starts. macOS ran it through a shell that cut the path at the space in "NeoDesk Client.app", so it never started in 1.5.0 either, and a Mac had only the part that runs in the signed-in person's session. After you install the service from NeoDesk Desktop's home page, the Mac can be reached at the login window too.
+- Installing the service no longer stops halfway when it removes the old `NeoDesk Client.app`.
+
+### Texts
+
+- NeoDesk's own texts are translated into every language the app has, and English and German use one set of terms.
+- The installers and packages use the same terms. The MSI has German strings, built on request; the released MSI stays English.
 
 ## What still works from before
 

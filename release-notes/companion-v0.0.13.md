@@ -19,6 +19,9 @@ Tested on GitHub's runners from the released support-v0.0.12 packages, with a Ne
 
 - When the organization's policy allows unattended access, a helper the server confirms for this computer and this session connects to the installed Companion without the person clicking Allow, also at the lock screen. The Companion checks the rule with its own copy of the policy, keeps no direct listener and takes no password outside a Get help session. The person gets a notification with the helper's name and company, and the home window says when support can connect without asking. This needs a server newer than 3.6.0.
 - The Linux archive no longer looks for libraries in a folder of the build machine first.
+- macOS: the background service now starts. macOS ran it through a shell that cut the path at the space in the app's name, so it never started before.
+- The pairing QR code no longer carries a placeholder instead of the computer's ID while the ID loads, in languages other than English.
+- The Companion's texts are translated into every language the app has.
 
 ## Silent install
 
