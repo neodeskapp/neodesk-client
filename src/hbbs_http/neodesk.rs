@@ -386,6 +386,57 @@ pub(crate) fn note_register_pk_answer(
     store_standing(enrollment::Standing::after_register_pk(&stored, answer));
 }
 
+/// The log line of a rejected enrollment answer, with the server's error
+/// code and message (for example `id_taken`, A280); None for any other
+/// answer.
+pub(crate) fn rejection_log_line(answer: &Value) -> Option<String> {
+    if enrollment::answer_status(answer) != "rejected" {
+        return None;
+    }
+    let text = |key: &str| answer.get(key).and_then(Value::as_str).unwrap_or("").trim();
+    Some(format!(
+        "NeoDesk enrollment rejected: error={}, message={}",
+        if text("error").is_empty() { "none" } else { text("error") },
+        text("message")
+    ))
+}
+
+/// The log line of an enrollment answer that is not JSON (a proxy's page,
+/// a plain `403 public_key does not match ...`): the status and the body,
+/// trimmed to 200 characters. None for a JSON answer, which the rest reads.
+pub(crate) fn plain_answer_log_line(status: u16, body: &str) -> Option<String> {
+    if serde_json::from_str::<Value>(body).map_or(false, |v| v.is_object()) {
+        return None;
+    }
+    let body: String = body.trim().chars().take(200).collect();
+    Some(format!("NeoDesk enrollment answer HTTP {status}: {body}"))
+}
+
+/// Logs an enrollment answer that is not JSON, once for each status and
+/// body.
+fn log_plain_answer(status: u16, body: &str) {
+    static LAST: Mutex<String> = Mutex::new(String::new());
+    if let Some(line) = plain_answer_log_line(status, body) {
+        let mut last = LAST.lock().unwrap();
+        if *last != line {
+            log::warn!("{line}");
+            *last = line;
+        }
+    }
+}
+
+/// Logs a rejected enrollment once for each error and message.
+fn log_rejection(answer: &Value) {
+    static LAST: Mutex<String> = Mutex::new(String::new());
+    if let Some(line) = rejection_log_line(answer) {
+        let mut last = LAST.lock().unwrap();
+        if *last != line {
+            log::warn!("{line}");
+            *last = line;
+        }
+    }
+}
+
 /// The server's message of a rejected enrollment answer.
 fn note_rejection(answer: &Value) {
     if enrollment::answer_status(answer) == "rejected" {
@@ -487,6 +538,7 @@ pub async fn sync_device_enrollment() {
     };
     let status_code = resp.status();
     let text = resp.text().await.unwrap_or_default();
+    log_plain_answer(status_code.as_u16(), &text);
     if !(status_code.is_success() || matches!(status_code.as_u16(), 403 | 409)) {
         log::debug!("enrollment register HTTP {status_code}");
         return;
@@ -498,8 +550,12 @@ pub async fn sync_device_enrollment() {
     // computer or refused them, so they leave the install-time file
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     if !install_fields.is_empty() {
-        crate::onboard::receiver::enrollment_answered(&enroll_status);
+        crate::onboard::receiver::enrollment_answered(
+            &enroll_status,
+            value.get("error").and_then(Value::as_str).unwrap_or(""),
+        );
     }
+    log_rejection(&value);
     record_enrollment_answer(
         &enroll_status,
         enrollment::answer_token(&value),
@@ -585,13 +641,14 @@ async fn check_enrollment_status(client: &reqwest::Client, base: &str, device_id
     let stored_token = enrollment::StoredToken::load();
     let token = stored_token.usable_for(device_id, base);
     let request = enrollment::sign_request(client.get(&url), "GET", &url, device_id, token);
-    let text = match request.send().await {
-        Ok(resp) => resp.text().await.unwrap_or_default(),
+    let (status, text) = match request.send().await {
+        Ok(resp) => (resp.status().as_u16(), resp.text().await.unwrap_or_default()),
         Err(err) => {
             log::debug!("enrollment status check skipped: {err}");
             return;
         }
     };
+    log_plain_answer(status, &text);
     if let Ok(value) = serde_json::from_str::<Value>(&text) {
         record_enrollment_answer(
             enrollment::answer_status(&value),
@@ -957,4 +1014,40 @@ pub async fn sync_client_branding_from(base: &str) {
 #[allow(dead_code)]
 pub fn is_branding_managed_by_server() -> bool {
     is_server_managed()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A rejected enrollment names the server's error code and message in
+    /// the log, so "another computer waits with this ID" (A280) can be told
+    /// from a ban.
+    #[test]
+    fn a_rejected_enrollment_logs_the_error_and_the_message() {
+        let answer = serde_json::json!({
+            "status": "rejected",
+            "error": "id_taken",
+            "message": "Another computer is already waiting to join with this computer's ID. Ask your IT team to look at Join requests."
+        });
+        let line = rejection_log_line(&answer).unwrap();
+        assert!(line.contains("error=id_taken"), "{line}");
+        assert!(line.contains("Another computer is already waiting"), "{line}");
+        let plain = rejection_log_line(&serde_json::json!({"status": "rejected"})).unwrap();
+        assert!(plain.contains("error=none"), "{plain}");
+        assert_eq!(rejection_log_line(&serde_json::json!({"status": "pending"})), None);
+    }
+
+    /// An enrollment answer that is not JSON is logged with its status and
+    /// up to 200 characters of its body.
+    #[test]
+    fn a_plain_text_enrollment_answer_is_logged_with_status_and_body() {
+        let line = plain_answer_log_line(403, "public_key does not match enrolled device identity\n").unwrap();
+        assert_eq!(line, "NeoDesk enrollment answer HTTP 403: public_key does not match enrolled device identity");
+        let long = "x".repeat(500);
+        let line = plain_answer_log_line(502, &long).unwrap();
+        assert!(line.ends_with(&"x".repeat(200)) && !line.ends_with(&"x".repeat(201)), "{line}");
+        assert_eq!(plain_answer_log_line(403, r#"{"status":"rejected","error":"id_taken"}"#), None);
+        assert!(plain_answer_log_line(200, "").is_some(), "an empty body says nothing either");
+    }
 }
