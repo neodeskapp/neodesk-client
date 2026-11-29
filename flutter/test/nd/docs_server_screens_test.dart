@@ -20,7 +20,7 @@ import 'harness.dart';
 
 const _en = "That's the server from our docs. Yours has a different address.";
 const _de =
-    'Das ist der Server aus unserer Doku. Ihrer hat eine andere Adresse.';
+    'Das ist der Server aus unserer Doku. Deiner hat eine andere Adresse.';
 
 Future<void> _app(WidgetTester tester, Widget page,
     {String lang = 'en'}) async {
