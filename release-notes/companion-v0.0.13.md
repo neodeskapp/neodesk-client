@@ -11,7 +11,7 @@ NeoDesk Companion is the new name of the NeoDesk Support Agent, the receiver app
 Tested on GitHub's runners from the released support-v0.0.12 packages, with a NeoDesk server 3.6.0 in the same job.
 
 - **Windows, MSI:** the new MSI replaces the Support Agent. The app moves to `C:\Program Files\NeoDesk Companion`, the service is now "NeoDesk Companion", and the Start menu folder and the entry in Settings › Apps say NeoDesk Companion. The old folder, service and entry are gone. The settings of a silent install move to the new folder, so an update without properties keeps the computer's server.
-- **macOS:** the app is now `NeoDesk Companion.app`. Install it from the dmg and start it once. The builds are not notarised, and macOS asks for Screen Recording and Accessibility again after every update.
+- **macOS:** the app is now `NeoDesk Companion.app`. Install it from the dmg and start it once; it then removes `NeoDesk Support Agent.app`. The builds are not notarised, and macOS asks for Screen Recording and Accessibility again after every update.
 - **Linux:** the app inside the archive now calls itself NeoDesk Companion.
 - **Everywhere:** the computer keeps its ID, its server and its settings. The settings folder named after the app is copied to the new name at the first start, and the old one stays.
 
@@ -37,5 +37,4 @@ It writes `companion=Y` and the values into `neodesk-install.txt` next to the ap
 
 ## Known issues
 
-- On macOS the bundle of the Support Agent stays next to the new app after the update. Move it to the Trash after NeoDesk Companion has started once.
 - The installed Companion and NeoDesk Desktop share the names of their service pipes. Install only one of them on a computer.

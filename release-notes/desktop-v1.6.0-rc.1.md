@@ -16,8 +16,8 @@ The NeoDesk apps have new names. NeoDesk Client is now **NeoDesk Desktop**, and 
 Tested on GitHub's runners from the released 1.5.0 packages, with a NeoDesk server 3.6.0 in the same job.
 
 - **Windows, MSI:** run the new MSI, or let NeoDesk's own update do it. It replaces NeoDesk Client: the app moves to `C:\Program Files\NeoDesk Desktop`, the service is now "NeoDesk Desktop", the Start menu folder, shortcuts and the entry in Settings › Apps say NeoDesk Desktop, and the old folder, service and entry are gone. A desktop shortcut you had left out stays left out. `neodesk://` links open the new app.
-- **Windows, exe install:** the new exe installs over the old one in the same way, with `--silent-install` too.
-- **macOS:** the app is now `NeoDesk Desktop.app`. The update inside 1.5.0 can't install it, because 1.5.0 looks for `NeoDesk Client.app` in the disk image. Download the dmg, drag NeoDesk Desktop to Applications and start it once. The builds are not notarised, and macOS asks for Screen Recording, Accessibility and Input Monitoring again after every update.
+- **Windows, exe install:** the new exe installs over the old one in the same way, also with `--silent-install`, and keeps the settings.
+- **macOS:** the app is now `NeoDesk Desktop.app`. The update inside 1.5.0 can't install it, because 1.5.0 looks for `NeoDesk Client.app` in the disk image. Download the dmg, drag NeoDesk Desktop to Applications and start it once. At that first start NeoDesk Desktop removes `NeoDesk Client.app`. If NeoDesk ran with its background service, the home page offers to install it again; that asks for the administrator password once, moves the service to the new app and removes the old one. The builds are not notarised, and macOS asks for Screen Recording, Accessibility and Input Monitoring again after every update.
 - **Linux:** nothing to do. apt, dnf and zypper update the package `neodesk` as usual, and the launcher entry now says NeoDesk Desktop.
 - **Everywhere:** the settings folder named after the app is copied to the new name at the first start (on Linux the service's settings move from `/root/.config/neodeskclient` to `/root/.config/neodeskdesktop`). The old folder stays, so 1.5.0 started again still finds its settings.
 
@@ -44,7 +44,7 @@ Tested on GitHub's runners from the released 1.5.0 packages, with a NeoDesk serv
 
 ## Known issues
 
-- On macOS the old `NeoDesk Client.app` and its launch items stay after the update. Move the old app to the Trash after NeoDesk Desktop has started once.
+- The update inside 1.5.0 fails on macOS, so the first update there is by hand (above).
 - The builds for macOS are not notarised, so macOS warns at the first start and asks for the privacy permissions again after each update.
 - On Linux and macOS, the computer's key, the stored permanent password and the two-factor secret are still in the signed-in person's own config file. On Windows they stay in NeoDesk's service.
 - The MSI is in English only.
