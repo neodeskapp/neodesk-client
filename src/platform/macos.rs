@@ -1434,7 +1434,7 @@ bootout_agents() {{
 }}
 find_agent_pid() {{
     agent_uid="$1"
-    for candidate_pid in $(pgrep -u "$agent_uid" -x {app_name} 2>/dev/null || true); do
+    for candidate_pid in $(pgrep -u "$agent_uid" -x "{app_name}" 2>/dev/null || true); do
         process_args=$(ps -p "$candidate_pid" -o args= 2>/dev/null || true)
         if printf '%s\n' "$process_args" | grep -F "/Applications/{app_name}.app/Contents/MacOS/{app_name}" >/dev/null && \
            printf '%s\n' "$process_args" | grep -E '(^|[[:space:]])--server([[:space:]]|$)' >/dev/null; then
@@ -1478,7 +1478,7 @@ agent_process_matches() {{
 capture_stopping_agent_pids() {{
     stopping_agent_pids=""
     for agent_uid in {uid_list}; do
-        for candidate_pid in $(pgrep -u "$agent_uid" -x {app_name} 2>/dev/null || true); do
+        for candidate_pid in $(pgrep -u "$agent_uid" -x "{app_name}" 2>/dev/null || true); do
             if agent_process_matches "$agent_uid" "$candidate_pid"; then
                 stopping_agent_pids="$stopping_agent_pids $candidate_pid"
             fi
@@ -1487,7 +1487,7 @@ capture_stopping_agent_pids() {{
 }}
 terminate_agent_processes() {{
     for agent_uid in {uid_list}; do
-        for candidate_pid in $(pgrep -u "$agent_uid" -x {app_name} 2>/dev/null || true); do
+        for candidate_pid in $(pgrep -u "$agent_uid" -x "{app_name}" 2>/dev/null || true); do
             if agent_process_matches "$agent_uid" "$candidate_pid"; then
                 kill -KILL "$candidate_pid" 2>/dev/null || true
             fi
@@ -1496,7 +1496,7 @@ terminate_agent_processes() {{
 }}
 terminate_user_bundle_processes() {{
     for agent_uid in {uid_list}; do
-        for candidate_pid in $(pgrep -u "$agent_uid" -x {app_name} 2>/dev/null || true); do
+        for candidate_pid in $(pgrep -u "$agent_uid" -x "{app_name}" 2>/dev/null || true); do
             process_args=$(ps -p "$candidate_pid" -o args= 2>/dev/null || true)
             if printf '%s\n' "$process_args" | grep -F "/Applications/{app_name}.app/" >/dev/null; then
                 kill -KILL "$candidate_pid" 2>/dev/null || true
@@ -1506,7 +1506,7 @@ terminate_user_bundle_processes() {{
 }}
 user_bundle_processes_absent() {{
     for agent_uid in {uid_list}; do
-        for candidate_pid in $(pgrep -u "$agent_uid" -x {app_name} 2>/dev/null || true); do
+        for candidate_pid in $(pgrep -u "$agent_uid" -x "{app_name}" 2>/dev/null || true); do
             process_args=$(ps -p "$candidate_pid" -o args= 2>/dev/null || true)
             if printf '%s\n' "$process_args" | grep -F "/Applications/{app_name}.app/" >/dev/null; then
                 return 1
@@ -1575,7 +1575,7 @@ capture_agent_snapshot() {{
     for agent_uid in {uid_list}; do
         agent_pid=$(agent_pid_for_uid "$agent_uid" || true)
         [ -n "$agent_pid" ] || return 1
-        [ -S "/tmp/{app_name}-$agent_uid/ipc" ] || return 1
+        [ -S "/tmp/{ipc_name}-$agent_uid/ipc" ] || return 1
         kill -0 "$agent_pid" 2>/dev/null || return 1
         agent_process_matches "$agent_uid" "$agent_pid" || return 1
         agent_pids="$agent_pids $agent_uid:$agent_pid"
@@ -1588,7 +1588,7 @@ agent_snapshot_stable() {{
         expected_pid=$(printf '%s\n' "$agent_entry" | cut -d: -f2)
         current_pid=$(agent_pid_for_uid "$agent_uid" || true)
         [ -n "$current_pid" ] && [ "$current_pid" = "$expected_pid" ] || return 1
-        [ -S "/tmp/{app_name}-$agent_uid/ipc" ] || return 1
+        [ -S "/tmp/{ipc_name}-$agent_uid/ipc" ] || return 1
         kill -0 "$current_pid" 2>/dev/null || return 1
         agent_process_matches "$agent_uid" "$current_pid" || return 1
     done
@@ -1610,7 +1610,7 @@ daemon_snapshot_stable() {{
     [ -n "$daemon_pid" ] && \
         [ "$stable_daemon_pid" = "$daemon_pid" ] && \
         printf '%s\n' "$stable_daemon_info" | grep -E '^[[:space:]]*state = running[[:space:]]*$' >/dev/null && \
-        [ -S "/tmp/{app_name}-service/ipc_service" ] && \
+        [ -S "/tmp/{ipc_name}-service/ipc_service" ] && \
         kill -0 "$daemon_pid" 2>/dev/null
 }}
 daemon_ready() {{
@@ -1620,7 +1620,7 @@ daemon_ready() {{
         daemon_pid=$(printf '%s\n' "$daemon_info" | awk '/^[[:space:]]*pid = / {{print $3; exit}}')
         if [ -n "$daemon_pid" ] && \
            printf '%s\n' "$daemon_info" | grep -E '^[[:space:]]*state = running[[:space:]]*$' >/dev/null && \
-           [ -S "/tmp/{app_name}-service/ipc_service" ] && \
+           [ -S "/tmp/{ipc_name}-service/ipc_service" ] && \
            kill -0 "$daemon_pid" 2>/dev/null; then
             sleep 2
             daemon_snapshot_stable && return 0
@@ -1728,7 +1728,7 @@ rollback_transaction() {{
 trap rollback_transaction EXIT
 gui_uids=""
 for agent_uid in {uid_list}; do
-    for pid in $(pgrep -u "$agent_uid" -x {app_name} || true); do
+    for pid in $(pgrep -u "$agent_uid" -x "{app_name}" || true); do
         process_args=$(ps -p "$pid" -o args= 2>/dev/null || true)
         if printf '%s\n' "$process_args" | grep -F "/Applications/{app_name}.app/" >/dev/null && \
            ! printf '%s\n' "$process_args" | grep -E "(^|[[:space:]])(--server|--service|--update)([[:space:]]|$)" >/dev/null; then
@@ -1858,6 +1858,7 @@ rm -rf {tmp_dir}
         daemon_plist = daemon_plist,
         agent_plist = agent_plist,
         tmp_dir = tmp_dir,
+        ipc_name = hbb_common::config::EXE_NAME,
         daemon_label = daemon_label,
         agent_label = agent_label,
         daemon_plist_bak = daemon_plist_bak,
@@ -2155,6 +2156,32 @@ pub(crate) fn get_bundle_id() -> Option<String> {
 #[cfg(test)]
 mod update_tests {
     use super::*;
+
+    /// The update scripts check the launchd jobs and IPC sockets the app
+    /// has: labels and sockets are named after the executable (neodesk),
+    /// not the app name, which has a space (NeoDesk Desktop). With the app
+    /// name the readiness checks never passed and every update rolled back.
+    #[test]
+    fn the_update_script_checks_the_apps_own_jobs_and_sockets() {
+        let script = PRIVILEGES_SCRIPTS_DIR
+            .get_file("update.scpt")
+            .and_then(|f| f.contents_utf8())
+            .map(correct_app_name)
+            .unwrap();
+        let exe = hbb_common::config::EXE_NAME;
+        for wanted in [
+            format!("/Library/LaunchDaemons/sk.neode.{exe}_service.plist"),
+            format!("/Library/LaunchAgents/sk.neode.{exe}_server.plist"),
+            format!("sk.neode.{exe}_service"),
+            hbb_common::config::Config::ipc_path_for_uid(0, "_service"),
+            format!("/tmp/{exe}-$uid/ipc"),
+        ] {
+            assert!(script.contains(&wanted), "update.scpt lacks {wanted}");
+        }
+        assert!(!script.contains("com.carriez"), "a template label is left");
+        // A temp folder named after the app would be two words for mktemp
+        assert!(script.contains("/tmp/.neodeskupdate-verified.XXXXXX"));
+    }
 
     #[test]
     fn update_tree_rejects_framework_root_symlink() {
