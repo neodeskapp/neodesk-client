@@ -48,6 +48,18 @@ void main() {
     expect(supportServerOrigin(''), isNull);
   });
 
+  test('Connect takes the ID server from the host, without the console port',
+      () {
+    // The address a person types is the console's: its port (3375, or a
+    // proxy's) is not the ID server's.
+    expect(supportIdServer('https://support.example.com'),
+        'support.example.com');
+    expect(supportIdServer('http://192.168.1.10:3375'), '192.168.1.10');
+    expect(supportIdServer('https://support.example.com:8443'),
+        'support.example.com');
+    expect(supportIdServer('http://[fd00::5]:3375'), '[fd00::5]');
+  });
+
   testWidgets('the setup card asks for the support team\'s server (en)',
       (tester) async {
     useLanguage('en');
