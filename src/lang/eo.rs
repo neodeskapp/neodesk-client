@@ -74,6 +74,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Wrong Password", "Erara pasvorto"),
         ("Do you want to enter again?", "Ĉu vi aliri denove?"),
         ("Connection Error", "Eraro de konektado"),
+        ("nd-report-abuse", "Raporti misuzon"),
         ("Error", "Eraro"),
         ("Reset by the peer", "La alia komputilo restarigis la konekton"),
         ("Connecting...", "Konektante..."),

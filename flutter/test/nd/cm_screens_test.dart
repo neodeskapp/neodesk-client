@@ -71,6 +71,7 @@ Widget _request({bool vouched = true}) {
       controls: NdWindowControls(onMinimize: () {}),
     ),
     child: CmScreen(
+      onReportAbuse: () {},
       body: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
         child: CmRequestBody(
@@ -164,6 +165,7 @@ void main() {
     await pumpScreen(
         tester,
         CmScreen(
+          onReportAbuse: () {},
           body: const SizedBox(),
           foot: CmRequestActions(
               onDecline: () => declined++, onAllow: () => allowed++),

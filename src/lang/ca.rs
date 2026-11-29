@@ -74,6 +74,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Wrong Password", "Contrasenya no vàlida"),
         ("Do you want to enter again?", "Voleu tornar a provar?"),
         ("Connection Error", "Error de connexió"),
+        ("nd-report-abuse", "Denuncia un abús"),
         ("Error", "Error"),
         ("Reset by the peer", "L'altre ordinador ha restablert la connexió"),
         ("Connecting...", "S'està connectant..."),

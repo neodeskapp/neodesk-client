@@ -74,6 +74,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Wrong Password", "არასწორი პაროლი"),
         ("Do you want to enter again?", "გსურთ ხელახლა შესვლა?"),
         ("Connection Error", "დაკავშირების შეცდომა"),
+        ("nd-report-abuse", "ბოროტად გამოყენების შეტყობინება"),
         ("Error", "შეცდომა"),
         ("Reset by the peer", "მეორე კომპიუტერმა კავშირი გადატვირთა"),
         ("Connecting...", "დაკავშირება..."),

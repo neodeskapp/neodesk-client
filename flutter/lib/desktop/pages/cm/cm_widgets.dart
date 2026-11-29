@@ -4,7 +4,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart' show translate;
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
+import 'package:flutter_hbb/consts.dart' show kNdAbuseReportUrl;
 import 'package:flutter_hbb/onboarding/joining_view.dart' show formatNdId;
+import 'package:url_launcher/url_launcher.dart';
 
 /// The connection manager's title: in quick support the name the quick
 /// support window has, in the language of the app (L554).
@@ -96,13 +98,31 @@ CmCaller cmCaller(
 String? cmConfirmedLine(CmCaller caller, {required bool vouched}) =>
     vouched && !caller.unknown && !caller.lineIsId ? caller.line : null;
 
+/// Opens the website's abuse page ([kNdAbuseReportUrl]) in the browser.
+/// Nothing about the session or the computer goes along in the URL: the
+/// page says what to include.
+Future<bool> openNdAbuseReport(
+        {Future<bool> Function(Uri url) launch = _launchExternal}) =>
+    launch(Uri.parse(kNdAbuseReportUrl));
+
+Future<bool> _launchExternal(Uri url) =>
+    launchUrl(url, mode: LaunchMode.externalApplication);
+
 /// The window of a request or a session: the body takes the room left, the
-/// buttons stay at the foot whatever the body holds.
+/// buttons stay at the foot whatever the body holds, with Report abuse
+/// under them.
 class CmScreen extends StatelessWidget {
-  const CmScreen({super.key, required this.body, required this.foot});
+  const CmScreen(
+      {super.key,
+      required this.body,
+      required this.foot,
+      required this.onReportAbuse});
 
   final Widget body;
   final Widget foot;
+
+  /// Report abuse, which opens the website's abuse page.
+  final VoidCallback onReportAbuse;
 
   @override
   Widget build(BuildContext context) {
@@ -111,14 +131,35 @@ class CmScreen extends StatelessWidget {
       children: [
         Expanded(child: body),
         Container(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
           decoration: BoxDecoration(
               border: Border(top: BorderSide(color: context.nd.rule))),
-          child: foot,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              foot,
+              const SizedBox(height: 4),
+              Center(child: CmReportAbuseLink(onPressed: onReportAbuse)),
+            ],
+          ),
         ),
       ],
     );
   }
+}
+
+/// Report abuse: a small link to the website's abuse page.
+class CmReportAbuseLink extends StatelessWidget {
+  const CmReportAbuseLink({super.key, required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => NdButton.link(
+      label: tr('nd-report-abuse'),
+      size: NdButtonSize.sm,
+      onPressed: onPressed);
 }
 
 class CmPermission {

@@ -74,6 +74,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Wrong Password", "Nesprávné heslo"),
         ("Do you want to enter again?", "Chcete se znovu připojit?"),
         ("Connection Error", "Chyba spojení"),
+        ("nd-report-abuse", "Nahlásit zneužití"),
         ("Error", "Chyba"),
         ("Reset by the peer", "Druhý počítač přerušil spojení"),
         ("Connecting...", "Připojování..."),

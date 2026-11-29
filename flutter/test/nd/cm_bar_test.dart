@@ -109,6 +109,7 @@ Widget _card(List<Client> clients, VoidCallback? collapse,
           ]),
         ),
         child: CmScreen(
+          onReportAbuse: () {},
           body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             if (people.length > 1)
               Padding(

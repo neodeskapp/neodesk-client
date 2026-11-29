@@ -74,6 +74,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Wrong Password", "Napačno geslo"),
         ("Do you want to enter again?", "Želite znova vnesti?"),
         ("Connection Error", "Napaka pri povezavi"),
+        ("nd-report-abuse", "Prijavi zlorabo"),
         ("Error", "Napaka"),
         ("Reset by the peer", "Povezava prekinjena"),
         ("Connecting...", "Povezovanje..."),

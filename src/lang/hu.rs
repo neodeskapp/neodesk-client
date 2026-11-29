@@ -74,6 +74,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Wrong Password", "Hibás jelszó"),
         ("Do you want to enter again?", "Szeretne újra belépni?"),
         ("Connection Error", "Kapcsolódási hiba"),
+        ("nd-report-abuse", "Visszaélés bejelentése"),
         ("Error", "Hiba"),
         ("Reset by the peer", "A kapcsolatot a másik fél lezárta."),
         ("Connecting...", "Kapcsolódás..."),
