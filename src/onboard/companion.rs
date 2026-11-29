@@ -442,7 +442,7 @@ pub fn apply_policy(answer: &Value) {
     let applied_before = APPLIED.lock().unwrap().replace(resolved);
     if before.as_ref() != Some(&org) || applied_before != Some(resolved) {
         log::info!(
-            "Receiver policy: session approval {}, {} allowed operators, removing allowed {}",
+            "Companion policy: session approval {}, {} allowed operators, removing allowed {}",
             org.mode.as_deref().unwrap_or("not set"),
             org.operators.len(),
             resolved.allow_uninstall
