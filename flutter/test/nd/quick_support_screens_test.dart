@@ -172,6 +172,59 @@ void main() {
     expect(find.text(tr('nd-qs-ended-title')), findsNothing);
   });
 
+  // A start that fails for another reason than no connection (too many
+  // tries, a certificate that isn't valid, a server error) says so with the
+  // core's sentence and offers Try again, instead of the spinner for ever
+  for (final failure in {
+    OnboardingError.tooManyTries: 'Too many tries. Wait a minute and try again.',
+    OnboardingError.refused: "help.fernhill.example didn't accept this computer.",
+    OnboardingError.other:
+        "The certificate of help.fernhill.example isn't valid, so the connection isn't safe. Ask your admin.",
+  }.entries) {
+    testWidgets('a start that failed says why and offers Try again (${failure.key.name})',
+        (tester) async {
+      final calls = <String>[];
+      await pumpScreen(
+          tester,
+          _qs(
+              _base.copyWith(
+                  phase: OnboardingPhase.supportConnecting,
+                  errorKind: failure.key,
+                  error: failure.value),
+              calls: calls),
+          size: qsSize);
+      expect(find.text(failure.value), findsOneWidget);
+      expect(find.text(tr('nd-join-failed-title')), findsOneWidget);
+      expect(find.text(tr('nd-qs-connecting-title')), findsNothing);
+      expect(find.byType(NdSpinner), findsNothing);
+      await tester.tap(find.text(tr('nd-try-again')));
+      await tester.tap(find.text(translate('Cancel')));
+      expect(calls, ['retry', 'cancel']);
+    });
+  }
+
+  testWidgets('a failed start without a sentence of the core still offers Try again',
+      (tester) async {
+    await pumpScreen(
+        tester,
+        _qs(_base.copyWith(
+            phase: OnboardingPhase.supportConnecting,
+            errorKind: OnboardingError.tooManyTries)),
+        size: qsSize);
+    expect(find.text(tr('nd-invite-error-too-many')), findsOneWidget);
+    expect(find.text(tr('nd-try-again')), findsOneWidget);
+    expect(find.byType(NdSpinner), findsNothing);
+  });
+
+  testWidgets('a start without an error keeps the spinner', (tester) async {
+    await pumpScreen(tester,
+        _qs(_base.copyWith(phase: OnboardingPhase.supportConnecting)),
+        size: qsSize);
+    expect(find.text(tr('nd-qs-connecting-title')), findsOneWidget);
+    expect(find.byType(NdSpinner), findsOneWidget);
+    expect(find.text(tr('nd-try-again')), findsNothing);
+  });
+
   // One in-session UI (Companion step 1): during the session the shared
   // connection window is the bar. The quick support window no longer turns
   // into one: it hides while the supporter is connected and comes back for
