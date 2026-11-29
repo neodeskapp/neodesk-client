@@ -1077,7 +1077,7 @@ fn a_refused_join_proof_names_the_administrator_too() {
     assert!(en.contains("delete the old device"), "{en}");
     let de = http::refusal_words_in("join_proof", "x", "de");
     assert!(de.contains("Aktualisiere NeoDesk"), "{de}");
-    assert!(de.contains("das alte Gerät zu löschen"), "{de}");
+    assert!(de.contains("das alte Gerät löschen"), "{de}");
 }
 
 #[test]

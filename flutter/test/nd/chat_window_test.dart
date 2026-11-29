@@ -633,7 +633,7 @@ void main() {
     await withChat(tester, (chat) async {
       chat.server.last.drop(403);
       await tester.pump();
-      expect(find.text('Chat is not available on this computer.'), findsOneWidget);
+      expect(find.text("Chat isn't available on this computer."), findsOneWidget);
       expect(find.byType(TextField), findsNothing);
     });
   });
