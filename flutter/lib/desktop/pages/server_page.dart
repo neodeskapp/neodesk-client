@@ -377,6 +377,7 @@ class ConnectionManagerState extends State<ConnectionManager>
     final people = cmBarPeople(clients,
         quickSupport: bind.mainOnboardIsQuickSupport());
     final using = clients.any((c) => cmActive(c) && c.inputActive);
+    final recorded = clients.any((c) => cmActive(c) && c.recorded);
     final chatOpen = tab == CmTab.chat;
     // With the chat open only its message field takes keyboard focus while
     // keys a remote computer types can reach this window (A269)
@@ -396,7 +397,7 @@ class ConnectionManagerState extends State<ConnectionManager>
           excluding: guard,
           child: CmSessionBar(
             brand: currentCmBrand(),
-            text: cmBarText(people, using: using),
+            text: cmBarText(people, using: using, recorded: recorded),
             onDrag: () => windowManager.startDragging(),
             onFiles: showFiles
                 ? () => setTab(tab == CmTab.files ? CmTab.access : CmTab.files)

@@ -862,6 +862,9 @@ class Client {
   /// vouched for the caller and no server manages this computer
   /// (src/onboard/scam_guard.rs). It warns until the person understood it.
   bool scamWarning = false;
+  /// The session is recorded: the caller records it, or this computer does
+  /// for the server's recording rule. The bar says so.
+  bool recorded = false;
 
   RxInt unreadChatMessageCount = 0.obs;
 
@@ -900,6 +903,7 @@ class Client {
     vouchedVia = json['vouched_via'] is String ? json['vouched_via'] : '';
     askAlways = json['ask_always'] == true;
     scamWarning = json['scam_warning'] == true;
+    recorded = json['recorded'] == true;
   }
 
   Map<String, dynamic> toJson() {
@@ -929,6 +933,7 @@ class Client {
     data['vouched_via'] = vouchedVia;
     data['ask_always'] = askAlways;
     data['scam_warning'] = scamWarning;
+    data['recorded'] = recorded;
     return data;
   }
 

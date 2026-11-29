@@ -158,6 +158,9 @@ pub struct Client {
     /// The window may warn about scam calls for this session
     /// (onboard/scam_guard.rs).
     pub scam_warning: bool,
+    /// The session is recorded: the caller records it, or this computer does
+    /// for the server's rule. The window says so.
+    pub recorded: bool,
     #[serde(skip)]
     #[cfg(not(any(target_os = "ios")))]
     tx: UnboundedSender<Data>,
@@ -281,6 +284,7 @@ impl<T: InvokeUiCM> ConnectionManager<T> {
             vouched_via,
             ask_always,
             scam_warning,
+            recorded: false,
         };
         CLIENTS
             .write()
@@ -607,6 +611,18 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                                 }
                                 Data::ChatMessage { text } => {
                                     self.cm.new_message(self.conn_id, text);
+                                }
+                                Data::Recorded(recorded) => {
+                                    let client = {
+                                        let mut clients = CLIENTS.write().unwrap();
+                                        clients.get_mut(&self.conn_id).map(|c| {
+                                            c.recorded = recorded;
+                                            c.clone()
+                                        })
+                                    };
+                                    if let Some(client) = client {
+                                        self.cm.ui_handler.add_connection(&client);
+                                    }
                                 }
                                 Data::SwitchPermission { name, enabled } => {
                                     // Keep this branch scoped to privacy mode rollback.

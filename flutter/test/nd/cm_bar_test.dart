@@ -412,6 +412,20 @@ void main() {
     useLanguage('en');
   });
 
+  test('a recorded session says so after who is connected', () {
+    useLanguage('en');
+    expect(cmBarText(['Mara'], using: false, recorded: true).sentence,
+        'Mara is viewing and controlling your computer. This session is recorded.');
+    expect(cmBarText(['a', 'b'], using: false, recorded: true).sentence,
+        '2 people are connected. This session is recorded.');
+    expect(cmBarText(['Mara'], using: false).sentence,
+        'Mara is viewing and controlling your computer');
+    useLanguage('de');
+    expect(cmBarText(['Mara'], using: true, recorded: true).sentence,
+        'Mara benutzt deinen Computer. Diese Sitzung wird aufgezeichnet.');
+    useLanguage('en');
+  });
+
   testWidgets('the bar is said when it appears and its controls are reached '
       'by Tab with their names', (tester) async {
     useLanguage('en');

@@ -20,8 +20,11 @@ lazy_static::lazy_static! {
     static ref ENABLE: Arc<Mutex<bool>> = Default::default();
 }
 
+/// The recordings of incoming sessions go up to the server: a NeoDesk
+/// server's recording rule allows recording and this computer has its device
+/// token (recording_rule), or something switched the upload on.
 pub fn is_enable() -> bool {
-    ENABLE.lock().unwrap().clone()
+    ENABLE.lock().unwrap().clone() || super::recording_rule::upload_enabled()
 }
 
 pub fn run(rx: Receiver<RecordState>) {
@@ -75,6 +78,12 @@ pub fn run(rx: Receiver<RecordState>) {
             } {
                 uploader.running = false;
                 log::error!("upload stop: {}", e);
+                // A session that must be recorded ends when its recording can't go on
+                if super::recording_rule::records_incoming() {
+                    crate::server::recording_stopped(&format!(
+                        "This session must be recorded, and the server stopped taking the recording: {e}"
+                    ));
+                }
             }
         }
     });
@@ -95,13 +104,17 @@ impl RecordUploader {
         Q: Serialize + ?Sized,
         B: Into<Body>,
     {
-        match self
+        let mut request = self
             .client
             .post(format!("{}/api/record", self.api_server))
             .query(query)
-            .body(body)
-            .send()
-        {
+            .header("Content-Type", "application/octet-stream")
+            .body(body);
+        // A NeoDesk server takes the upload only with the device's token
+        if let Some(auth) = super::recording_rule::authorization() {
+            request = request.header("Authorization", auth);
+        }
+        match request.send() {
             Ok(resp) => {
                 if let Ok(m) = resp.json::<Map<String, serde_json::Value>>() {
                     if let Some(e) = m.get("error") {

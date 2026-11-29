@@ -667,6 +667,12 @@ pub enum Data {
         #[serde(default = "legacy_hot_measured")]
         hot_measured: bool,
     },
+    /// The session is recorded (the caller records it, or this computer does
+    /// for the server's rule): the connection window says so.
+    Recorded(bool),
+    /// The recording broke off while the rule says every session is
+    /// recorded: the session ends with this reason (recording_rule).
+    RecordingStopped(String),
 }
 
 /// The default for a `hot_measured` that is not on the wire at all; see the field's docs.

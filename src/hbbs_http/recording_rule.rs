@@ -1,0 +1,229 @@
+//! The server's recording rule for this computer (`GET {api}/api/nd/recording-rule`
+//! with the device token): off, on request or always.
+//!
+//! - With a rule that allows recording, the recordings this computer makes of
+//!   incoming sessions go up to the server (`record_upload`, the RustDesk record
+//!   upload, with the device token).
+//! - With "always", the computer records every incoming session itself, and a
+//!   session doesn't start when the server says a recording can't start now
+//!   (`can_record` false): the caller gets the server's reason. When the upload
+//!   breaks off during a session, the sessions end.
+//! - "Allow recording session" off on this computer wins: nothing is recorded,
+//!   and the session starts.
+//!
+//! A server from before recordings answers 404; then nothing changes.
+
+use std::{
+    sync::Mutex,
+    time::{Duration, Instant},
+};
+
+use hbb_common::{
+    config::{self, keys, Config},
+    lazy_static, log,
+};
+use serde::Deserialize;
+
+use super::{create_http_client_async_with_url, enrollment};
+
+/// What the server answers.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+pub struct Rule {
+    #[serde(default)]
+    pub mode: String,
+    #[serde(default)]
+    pub may_record: bool,
+    #[serde(default)]
+    pub must_record: bool,
+    #[serde(default)]
+    pub policy_forbids: bool,
+    /// Whether a recording could start now (storage, size cap, key)
+    #[serde(default = "yes")]
+    pub can_record: bool,
+    #[serde(default)]
+    pub reason_text: String,
+}
+
+fn yes() -> bool {
+    true
+}
+
+lazy_static::lazy_static! {
+    static ref RULE: Mutex<Option<(Instant, Rule)>> = Mutex::new(None);
+    static ref LAST_POLL: Mutex<Option<Instant>> = Mutex::new(None);
+}
+
+/// How often the sync loop reads the rule.
+const POLL_INTERVAL: Duration = Duration::from_secs(60);
+/// How long a rule read counts.
+const RULE_TTL: Duration = Duration::from_secs(15 * 60);
+/// How long a session waits for a fresh rule.
+const FRESH_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// The refusal a caller sees when a recording can't start and the server gave
+/// no reason.
+pub const CANT_RECORD: &str =
+    "This session must be recorded, and the recording can't start. Ask an administrator to check the recording storage.";
+
+/// The API address and the device token, when this computer has both.
+pub fn credentials() -> Option<(String, String)> {
+    let base = crate::get_api_server(
+        Config::get_option("api-server"),
+        Config::get_option("custom-rendezvous-server"),
+    )
+    .trim_end_matches('/')
+    .to_owned();
+    let device_id = Config::get_id();
+    if base.is_empty() || device_id.is_empty() {
+        return None;
+    }
+    let stored = enrollment::StoredToken::load();
+    let token = stored.usable_for(&device_id, &base)?.to_owned();
+    Some((base, token))
+}
+
+/// The `Authorization` header of the record upload, when there is a token.
+pub fn authorization() -> Option<String> {
+    credentials().map(|(_, token)| format!("Bearer {token}"))
+}
+
+/// Reads the rule now; None when there is no token, no answer, or a server
+/// without recordings.
+pub async fn fetch() -> Option<Rule> {
+    let (base, token) = credentials()?;
+    let url = format!("{base}/api/nd/recording-rule");
+    let client = create_http_client_async_with_url(&url).await;
+    let resp = client
+        .get(&url)
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {token}"))
+        .header("X-Device-Id", Config::get_id())
+        .timeout(FRESH_TIMEOUT)
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        log::debug!("recording rule HTTP {}", resp.status());
+        if resp.status().as_u16() == 404 {
+            *RULE.lock().unwrap() = None;
+        }
+        return None;
+    }
+    let rule = resp.json::<Rule>().await.ok()?;
+    *RULE.lock().unwrap() = Some((Instant::now(), rule.clone()));
+    Some(rule)
+}
+
+/// The sync loop's read, once a minute.
+pub async fn sync() {
+    {
+        let mut last = LAST_POLL.lock().unwrap();
+        if last.map_or(false, |t| t.elapsed() < POLL_INTERVAL) {
+            return;
+        }
+        *last = Some(Instant::now());
+    }
+    fetch().await;
+}
+
+/// The last rule read, while it counts.
+pub fn current() -> Option<Rule> {
+    RULE.lock()
+        .unwrap()
+        .as_ref()
+        .filter(|(at, _)| at.elapsed() < RULE_TTL)
+        .map(|(_, rule)| rule.clone())
+}
+
+/// "Allow recording session" on this computer (on unless switched off).
+pub fn computer_allows() -> bool {
+    config::option2bool(
+        keys::OPTION_ENABLE_RECORD_SESSION,
+        &Config::get_option(keys::OPTION_ENABLE_RECORD_SESSION),
+    )
+}
+
+/// The recordings of incoming sessions go up to the server.
+pub fn upload_enabled() -> bool {
+    current().map_or(false, |r| r.may_record) && credentials().is_some()
+}
+
+/// This computer records every incoming session itself ("always", and the
+/// computer allows recording).
+pub fn records_incoming() -> bool {
+    must_record(current().as_ref(), computer_allows())
+}
+
+pub(crate) fn must_record(rule: Option<&Rule>, computer_allows: bool) -> bool {
+    computer_allows && rule.map_or(false, |r| r.must_record)
+}
+
+/// Why a new session must be refused: it must be recorded, the computer
+/// allows recording, and the server says a recording can't start now.
+pub(crate) fn refusal(rule: Option<&Rule>, computer_allows: bool) -> Option<String> {
+    let rule = rule?;
+    if !must_record(Some(rule), computer_allows) || rule.can_record {
+        return None;
+    }
+    Some(if rule.reason_text.is_empty() {
+        CANT_RECORD.to_owned()
+    } else {
+        format!("This session must be recorded, and the recording can't start: {}", rule.reason_text)
+    })
+}
+
+/// Before a remote session starts: a fresh rule (or the last one when the
+/// server doesn't answer in time), and the refusal when the session can't be
+/// recorded.
+pub async fn check_session() -> Option<String> {
+    let rule = match fetch().await {
+        Some(rule) => Some(rule),
+        None => current(),
+    };
+    refusal(rule.as_ref(), computer_allows())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rule(mode: &str, can: bool) -> Rule {
+        Rule {
+            mode: mode.to_owned(),
+            may_record: mode != "off",
+            must_record: mode == "always",
+            can_record: can,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn always_records_unless_the_computer_says_no() {
+        assert!(must_record(Some(&rule("always", true)), true));
+        assert!(!must_record(Some(&rule("always", true)), false));
+        assert!(!must_record(Some(&rule("on_request", true)), true));
+        assert!(!must_record(None, true));
+    }
+
+    #[test]
+    fn a_session_that_cannot_be_recorded_is_refused() {
+        let mut full = rule("always", false);
+        full.reason_text = "The recording storage is full.".to_owned();
+        assert_eq!(
+            refusal(Some(&full), true).as_deref(),
+            Some("This session must be recorded, and the recording can't start: The recording storage is full.")
+        );
+        assert_eq!(refusal(Some(&rule("always", false)), true).as_deref(), Some(CANT_RECORD));
+        // The computer's switch wins, and "on request" never refuses
+        assert_eq!(refusal(Some(&full), false), None);
+        assert_eq!(refusal(Some(&rule("on_request", false)), true), None);
+        assert_eq!(refusal(Some(&rule("always", true)), true), None);
+        // A server without recordings refuses nothing
+        assert_eq!(refusal(None, true), None);
+    }
+
+    #[test]
+    fn the_answer_of_an_older_server_reads_as_can_record() {
+        let rule: Rule = serde_json::from_str(r#"{"mode":"always","may_record":true,"must_record":true}"#).unwrap();
+        assert!(rule.can_record);
+    }
+}
