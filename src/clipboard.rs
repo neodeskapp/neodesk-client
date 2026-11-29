@@ -523,7 +523,8 @@ impl ClipboardContext {
                 #[cfg(target_os = "macos")]
                 let is_kde_x11 = false;
                 let clear_holder_text = if is_kde_x11 {
-                    "RustDesk placeholder to clear the file clipboard"
+                    // Pasted as text: no app name, and nothing that reads as an error.
+                    "Copied files cleared"
                 } else {
                     ""
                 }

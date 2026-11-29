@@ -2195,12 +2195,12 @@ pub fn get_fingerprint() -> String {
 
 pub fn set_permanent_password(v: String) -> ResultType<()> {
     if Config::is_disable_change_permanent_password() {
-        bail!("Changing permanent password is disabled");
+        bail!("Changing the permanent password is turned off.");
     }
     if set_permanent_password_with_ack(v)? {
         Ok(())
     } else {
-        bail!("Changing permanent password was rejected by daemon");
+        bail!("The service didn't take the new password.");
     }
 }
 
@@ -2243,7 +2243,14 @@ pub fn set_unlock_pin(v: String, translate: bool) -> ResultType<()> {
             bail!(err);
         }
         if len > max_len {
-            bail!("No more than {max_len} characters");
+            let err = if translate {
+                crate::lang::translate(
+                    "No more than {".to_string() + &format!("{max_len}") + "} characters",
+                )
+            } else {
+                format!("No more than {} characters", max_len)
+            };
+            bail!(err);
         }
     }
     Config::set_unlock_pin(&v);

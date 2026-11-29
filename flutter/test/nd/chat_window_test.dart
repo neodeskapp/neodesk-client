@@ -10,7 +10,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_hbb/common/widgets/nd/nd.dart' show NdIcons, NdMenuItem;
+import 'package:flutter_hbb/common/widgets/nd/nd.dart'
+    show NdIcons, NdMenuItem, tr;
 import 'package:flutter_hbb/desktop/pages/nd_chat_page.dart';
 import 'package:flutter_hbb/models/nd_chat_model.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -750,11 +751,24 @@ void main() {
   });
 
   test('sizes and dates read as people write them', () {
+    useLanguage('en');
     expect(ndChatSize(512), '512 B');
     expect(ndChatSize(48213), '47 KB');
     expect(ndChatSize(3355443), '3.2 MB');
     expect(ndChatSize(50 << 20), '50 MB');
     expect(ndChatDate(DateTime(2026, 11, 3), 'd MMM yyyy'), '3 Nov 2026');
     expect(ndChatDate(DateTime(2026, 11, 3), 'd.M.yyyy'), '3.11.2026');
+  });
+
+  test('month names come in the language of the app', () {
+    useLanguage('en');
+    expect(ndChatDate(DateTime(2026, 3, 3), 'd MMM yyyy'), '3 Mar 2026');
+    expect(ndChatDate(DateTime(2026, 12, 24), 'd MMM yyyy'), '24 Dec 2026');
+    useLanguage('de');
+    expect(ndChatDate(DateTime(2026, 3, 3), 'd MMM yyyy'), '3 März 2026');
+    expect(ndChatDate(DateTime(2026, 5, 1), 'd. MMM yyyy'), '1. Mai 2026');
+    // German itself writes dates with numbers.
+    expect(ndChatDate(DateTime(2026, 3, 3), tr('nd-chat-date-format')),
+        '3.3.2026');
   });
 }

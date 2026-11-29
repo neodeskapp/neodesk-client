@@ -153,8 +153,11 @@ pub(super) fn run_cmds(cmds: String, show: bool, tip: &str) -> ResultType<()> {
     let parameters = verified_install_parameters(&script)?;
     let exit_code = run_elevated_and_wait(&cmd_path, &parameters, show)?;
     if exit_code != 0 {
+        // The words first, the detail for a report after them (the install
+        // page shows it as "Installation failed: …").
         bail!(
-            "{tip} failed with elevated exit code {exit_code}: {}",
+            "{} ({tip}, exit code {exit_code}: {})",
+            crate::lang::translate("nd-install-error-setup".to_owned()),
             elevated_install_failure_reason(exit_code)
         );
     }

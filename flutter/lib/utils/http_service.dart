@@ -4,9 +4,17 @@ import 'package:flutter_hbb/consts.dart';
 import 'package:http/http.dart' as http;
 import '../models/platform_model.dart';
 import 'package:flutter_hbb/common.dart';
+import 'package:flutter_hbb/common/widgets/nd/nd_window.dart' show tr;
 export 'package:http/http.dart' show Response;
 
 enum HttpMethod { get, post, put, delete }
+
+/// The sentence for an answer of the server with the HTTP status
+/// [statusCode] and no error text of its own. The Rust side reports a
+/// request that didn't reach the server as status 0.
+String httpErrorText(int statusCode) => statusCode == 0
+    ? tr('nd-server-error-unreachable')
+    : tr('nd-server-error-http', [statusCode]);
 
 class HttpService {
   Future<http.Response> sendRequest(
@@ -101,7 +109,7 @@ class HttpService {
     while (responseJson == " ") {
       responseJson = await bind.mainGetHttpStatus(url: url);
       if (responseJson == null) {
-        throw Exception('The HTTP request failed');
+        throw tr('nd-server-error-unreachable');
       }
       if (responseJson == " ") {
         await Future.delayed(const Duration(milliseconds: 100));
@@ -122,7 +130,7 @@ class HttpService {
       return http.Response(body, statusCode, headers: headers);
     } catch (e) {
       print('Failed to parse response\n$responseJson\nError:\n$e');
-      throw Exception('Failed to parse response.\n$responseJson');
+      throw tr('nd-server-error-bad-answer');
     }
   }
 }

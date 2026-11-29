@@ -1389,8 +1389,8 @@ pub fn main_handle_wayland_screencast_restore_token(_key: String, _value: String
                 set_local_option(_key, "".to_owned());
                 "".to_owned()
             }
-            Ok(false) => "Failed to clear, please try again.".to_owned(),
-            Err(e) => format!("Failed to clear, {}", e),
+            Ok(false) => "Failed to clear the screen selection".to_owned(),
+            Err(e) => format!("Failed to clear the screen selection: {}", e),
         }
     } else {
         "".to_owned()
@@ -3032,7 +3032,7 @@ pub fn main_set_common(_key: String, _value: String) {
                     }
                     Err(e) => HashMap::from([
                         ("name", event_key),
-                        ("error", format!("Failed to verify update metadata, {}", e)),
+                        ("error", format!("Failed to verify update metadata: {}", e)),
                     ]),
                 };
             let _res = flutter::push_global_event(
@@ -3044,7 +3044,7 @@ pub fn main_set_common(_key: String, _value: String) {
             {
                 Ok(artifact) => artifact,
                 Err(e) => {
-                    let error = format!("Failed to verify update metadata, {}", e);
+                    let error = format!("Failed to verify update metadata: {}", e);
                     log::error!("{}", error);
                     push_update_me_error(error);
                     return;
@@ -3084,7 +3084,7 @@ pub fn main_set_common(_key: String, _value: String) {
             match update_res {
                 Ok(_) => log::info!("Update process is launched successfully!"),
                 Err(e) => {
-                    let error = format!("Failed to update to new version, {}", e);
+                    let error = format!("Failed to update to new version: {}", e);
                     log::error!("{}", error);
                     push_update_me_error(error);
                 }

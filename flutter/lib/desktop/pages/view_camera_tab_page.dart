@@ -159,7 +159,7 @@ class _ViewCameraTabPageState extends State<ViewCameraTabPage> {
             var msgFingerprint = '${translate('Fingerprint')}:\n';
             var fingerprint = FingerprintState.find(key).value;
             if (fingerprint.isEmpty) {
-              fingerprint = 'N/A';
+              fingerprint = translate('nd-tab-fingerprint-none');
             }
             if (fingerprint.length > 5 * 8) {
               var first = fingerprint.substring(0, 39);

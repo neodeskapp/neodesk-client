@@ -19,6 +19,17 @@ import 'package:flutter_hbb/onboarding/onboarding_service.dart';
 
 const _days = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 
+// Written out so the language key check finds every key.
+const _dayNames = [
+  'nd-day-mon',
+  'nd-day-tue',
+  'nd-day-wed',
+  'nd-day-thu',
+  'nd-day-fri',
+  'nd-day-sat',
+  'nd-day-sun',
+];
+
 /// The days of a schedule as the home window says them: a run of three or
 /// more days as "Mon to Fri", anything else listed ("Mon, Wed").
 String unattendedDaysText(List<String> days) {
@@ -26,7 +37,7 @@ String unattendedDaysText(List<String> days) {
     for (var i = 0; i < _days.length; i++)
       if (days.contains(_days[i])) i
   ];
-  String name(int i) => tr('nd-day-${_days[i]}');
+  String name(int i) => tr(_dayNames[i]);
   if (picked.length >= 3 && picked.last - picked.first == picked.length - 1) {
     return tr('nd-rcv-range', [name(picked.first), name(picked.last)]);
   }

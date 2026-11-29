@@ -957,7 +957,7 @@ Future<bool?> _openLoginDialog() async {
               } else if (resp.tfa_type == HttpType.kAuthResTypeTfaCheck) {
                 isEmailVerification = false;
               } else {
-                passwordMsg = "Failed, bad tfa type from server";
+                passwordMsg = translate('nd-sign-in-error-check-type');
               }
               if (isEmailVerification != null) {
                 if (isMobile) {
@@ -980,7 +980,7 @@ Future<bool?> _openLoginDialog() async {
               }
               break;
             default:
-              passwordMsg = "Failed, bad response from server";
+              passwordMsg = translate('nd-server-error-bad-answer');
               break;
           }
         }
@@ -1012,7 +1012,8 @@ Future<bool?> _openLoginDialog() async {
           } on RequestException catch (err) {
             passwordMsg = translate(err.cause);
           } catch (err) {
-            passwordMsg = "Unknown Error: $err";
+            debugPrint('sign in: $err');
+            passwordMsg = translate('nd-sign-in-error-failed');
           }
           curOP.value = '';
           setState(() => isInProgress = false);
@@ -1058,9 +1059,13 @@ Future<bool?> _openLoginDialog() async {
                     const SizedBox(height: 8.0),
                     // NOT use Offstage to wrap LinearProgressIndicator
                     if (inProgress) const LinearProgressIndicator(),
-                    if (!inProgress && error is! RequestException)
+                    // What went wrong and what to do; the error itself
+                    // went to the log in fetchLoginOptions.
+                    if (!inProgress)
                       Text(
-                        translate('network_error_tip'),
+                        error is RequestException
+                            ? translate('nd-sign-in-options-failed')
+                            : translate('network_error_tip'),
                         style: const TextStyle(fontSize: 12),
                         textAlign: TextAlign.center,
                       ),
@@ -1071,13 +1076,6 @@ Future<bool?> _openLoginDialog() async {
                       onPressed: inProgress ? null : fetchLoginOptions,
                       child: Text(translate('Retry')),
                     ),
-                    if (!inProgress)
-                      SelectableText(
-                        error.toString(),
-                        style:
-                            TextStyle(fontSize: 11, color: context.nd.danger),
-                        textAlign: TextAlign.center,
-                      ),
                   ],
                 );
               }
@@ -1169,13 +1167,14 @@ Future<bool?> verificationCodeDialog(
             }
             break;
           default:
-            errorText = "Failed, bad response from server";
+            errorText = translate('nd-server-error-bad-answer');
             break;
         }
       } on RequestException catch (err) {
         errorText = translate(err.cause);
       } catch (err) {
-        errorText = "Unknown Error: $err";
+        debugPrint('sign in with code: $err');
+        errorText = translate('nd-sign-in-error-failed');
       }
 
       setState(() => isInProgress = false);
@@ -1206,7 +1205,8 @@ Future<bool?> verificationCodeDialog(
                 offstage: !isEmailVerification || user?.email == null,
                 child: TextField(
                   decoration: InputDecoration(
-                      labelText: "Email", prefixIcon: Icon(NdIcons.mail)),
+                      labelText: translate("Email"),
+                      prefixIcon: Icon(NdIcons.mail)),
                   readOnly: true,
                   controller: TextEditingController(text: user?.email),
                 ).workaroundFreezeLinuxMint()),

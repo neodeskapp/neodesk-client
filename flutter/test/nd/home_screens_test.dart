@@ -85,10 +85,6 @@ Widget _home({
           search: NdSearchField(
               placeholder: tr('nd-search'), width: 170, height: 30),
         ),
-        if (offline) ...[
-          const SizedBox(height: 12),
-          Text(tr('nd-home-offline-note'), style: context.ndText.small),
-        ],
         list,
       ],
     );

@@ -1,0 +1,41 @@
+name: Language keys
+
+# NeoDesk's own language keys (nd-*) in src/lang match the code: every key
+# the code uses has an English text, every language file that is complete
+# has every key with the same placeholders, and en.rs has no key the code
+# doesn't use. The check and its rules are in scripts/check_lang_keys.py.
+
+on:
+  push:
+    paths:
+      - "src/lang/**"
+      - "src/**.rs"
+      - "libs/**"
+      - "flutter/lib/**"
+      - "scripts/check_lang_keys.py"
+      - "scripts/test_check_lang_keys.py"
+      - ".github/workflows/lang-keys.yml"
+  pull_request:
+    paths:
+      - "src/lang/**"
+      - "src/**.rs"
+      - "libs/**"
+      - "flutter/lib/**"
+      - "scripts/check_lang_keys.py"
+      - "scripts/test_check_lang_keys.py"
+      - ".github/workflows/lang-keys.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: language keys match the code
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Test the check
+        run: python3 scripts/test_check_lang_keys.py
+      - name: Check the nd- keys against the code
+        run: python3 scripts/check_lang_keys.py

@@ -578,7 +578,7 @@ class NdDialog extends StatelessWidget {
     required this.actions,
     this.width = 520,
     this.onClose,
-    this.closeTooltip = 'Close',
+    this.closeTooltip,
     this.startAction,
   });
 
@@ -587,7 +587,9 @@ class NdDialog extends StatelessWidget {
   final List<Widget> actions;
   final double width;
   final VoidCallback? onClose;
-  final String closeTooltip;
+
+  /// The close button's tooltip, translate('Close') when null.
+  final String? closeTooltip;
   final Widget? startAction;
 
   @override
@@ -626,7 +628,7 @@ class NdDialog extends StatelessWidget {
                   if (onClose != null)
                     NdIconButton(
                         icon: NdIcons.close,
-                        tooltip: closeTooltip,
+                        tooltip: closeTooltip ?? translate('Close'),
                         onPressed: onClose,
                         iconSize: 20,
                         color: c.text),

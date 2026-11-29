@@ -746,3 +746,137 @@ String pairingDeviceId(String shown, String placeholder) {
   final id = shown.trim();
   return id == placeholder.trim() ? '' : id;
 }
+
+/// Scheme, host and port of the server address [input] the person typed
+/// into the Companion's setup card ("https://support.example.com"), null
+/// when it isn't an http or https address.
+String? supportServerOrigin(String input) {
+  Uri? parsed;
+  try {
+    parsed = Uri.parse(input.trim());
+  } catch (_) {}
+  if (parsed == null ||
+      !parsed.hasAuthority ||
+      parsed.host.isEmpty ||
+      !{'http', 'https'}.contains(parsed.scheme.toLowerCase())) {
+    return null;
+  }
+  return Uri(
+    scheme: parsed.scheme.toLowerCase(),
+    host: parsed.host,
+    port: parsed.hasPort ? parsed.port : null,
+  ).toString().replaceFirst(RegExp(r'/$'), '');
+}
+
+/// The Companion's Home before it knows its server: the person enters the
+/// server address their support team gave them. [message] is an error
+/// under the field, empty for none.
+class SupportSetupCard extends StatelessWidget {
+  const SupportSetupCard({
+    super.key,
+    required this.controller,
+    required this.busy,
+    required this.message,
+    required this.onConnect,
+  });
+
+  final TextEditingController controller;
+  final bool busy;
+  final String message;
+  final VoidCallback onConnect;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: context.nd.rule),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(tr('nd-home-support-setup-title'),
+              style: theme.textTheme.titleSmall),
+          const SizedBox(height: 6),
+          Text(
+            tr('nd-home-support-setup-lead'),
+            style: const TextStyle(fontSize: 11),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: controller,
+            keyboardType: TextInputType.url,
+            decoration: InputDecoration(
+              labelText: tr('nd-home-support-setup-field'),
+              // An example address, the same in every language.
+              hintText: 'https://support.example.com',
+              isDense: true,
+            ),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              onPressed: busy ? null : onConnect,
+              child: busy
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Text(translate('Connect')),
+            ),
+          ),
+          if (message.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(message,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: theme.colorScheme.error,
+                )),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// The Companion's pairing QR code [code] with its heading and the
+/// computer's ID under it: the support team adds this computer in the
+/// console with the code.
+class PairingQrCard extends StatelessWidget {
+  const PairingQrCard({super.key, required this.code, required this.deviceId});
+
+  final Widget code;
+  final String deviceId;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        children: [
+          Text(tr('nd-home-pairing-title'),
+              textAlign: TextAlign.center,
+              style:
+                  const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 8),
+          code,
+          const SizedBox(height: 4),
+          Text(deviceId,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 10)),
+        ],
+      ),
+    );
+  }
+}

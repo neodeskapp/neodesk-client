@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart';
+import 'package:flutter_hbb/common/widgets/nd/nd_window.dart' show tr;
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/main.dart';
 import 'package:xterm/xterm.dart';
@@ -224,7 +225,7 @@ class TerminalModel with ChangeNotifier {
       debugPrint('[TerminalModel] Error calling sessionOpenTerminal: $e');
       // Optionally show error to user
       if (e is TimeoutException) {
-        _writeToTerminal('Failed to open terminal: Connection timeout\r\n');
+        _writeToTerminal('${tr('nd-term-open-timeout')}\r\n');
       }
     }
   }
@@ -423,7 +424,7 @@ class TerminalModel with ChangeNotifier {
             }));
       }
     } else {
-      _writeToTerminal('Failed to open terminal: $message\r\n');
+      _writeToTerminal('${tr('nd-term-open-failed', [message])}\r\n');
     }
   }
 
@@ -569,7 +570,7 @@ class TerminalModel with ChangeNotifier {
 
   void _handleTerminalClosed(Map<String, dynamic> evt) {
     final int exitCode = getExitCodeFromEvt(evt);
-    _writeToTerminal('\r\nTerminal closed with exit code: $exitCode\r\n');
+    _writeToTerminal('\r\n${tr('nd-term-closed', [exitCode])}\r\n');
     _terminalOpened = false;
     notifyListeners();
     // Auto-close the tab/page
@@ -577,8 +578,10 @@ class TerminalModel with ChangeNotifier {
   }
 
   void _handleTerminalError(Map<String, dynamic> evt) {
-    final String message = evt['message'] ?? 'Unknown error';
-    _writeToTerminal('\r\nTerminal error: $message\r\n');
+    final String message = evt['message'] ?? '';
+    _writeToTerminal(message.isEmpty
+        ? '\r\n${tr('nd-term-error-unknown')}\r\n'
+        : '\r\n${tr('nd-term-error', [message])}\r\n');
   }
 
   @override

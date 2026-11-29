@@ -206,7 +206,7 @@ class UserModel {
         BotToast.showText(
             contentColor: ndColors.danger,
             textStyle: toastTextStyle(ndColors.onDanger),
-            text: 'HTTP ${resp.statusCode}');
+            text: http.httpErrorText(resp.statusCode));
       }
       rethrow;
     }

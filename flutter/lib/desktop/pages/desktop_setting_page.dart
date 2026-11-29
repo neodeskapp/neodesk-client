@@ -2877,7 +2877,7 @@ class _WaylandCardState extends State<WaylandCard> {
           setState(() {});
         } else {
           _clearShortcutsInhibitorFailedMsg.value =
-              evt['msg'] as String? ?? 'Unknown error';
+              evt['msg'] as String? ?? translate('nd-set-shortcuts-reset-failed');
         }
       });
     }

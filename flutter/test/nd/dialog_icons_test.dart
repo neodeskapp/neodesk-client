@@ -53,4 +53,22 @@ void main() {
     // The dialog asks for focus on a zero timer at each build.
     await tester.pump(Duration.zero);
   });
+
+  testWidgets('an NdDialog without a close tooltip names its close button in '
+      'the app\'s language', (tester) async {
+    await pumpScreen(
+        tester,
+        Center(
+          child: NdDialog(
+            title: 'Titel',
+            onClose: () {},
+            children: const [SizedBox(height: 40)],
+            actions: const [],
+          ),
+        ),
+        size: mainSize,
+        lang: 'de');
+    expect(find.byTooltip('Schließen'), findsOneWidget);
+    expect(find.byTooltip('Close'), findsNothing);
+  });
 }

@@ -17,7 +17,8 @@ macro_rules! my_println{
         println!("{}", format_args!($($arg)*));
         #[cfg(windows)]
         crate::platform::message_box(
-            &format!("{}", format_args!($($arg)*))
+            &format!("{}", format_args!($($arg)*)),
+            true,
         );
     };
 }
@@ -497,11 +498,11 @@ pub fn core_main() -> Option<CoreMainAction> {
             return None;
         } else if args[0] == "--password" {
             if is_cli_setting_change_disabled() {
-                println!("Settings are disabled!");
+                println!("Changing settings is turned off for this app.");
                 return None;
             }
             if config::Config::is_disable_change_permanent_password() {
-                println!("Changing permanent password is disabled!");
+                println!("Changing the permanent password is turned off.");
                 return None;
             }
             if args.len() == 2 {
@@ -509,7 +510,7 @@ pub fn core_main() -> Option<CoreMainAction> {
                     if let Err(err) = crate::ipc::set_permanent_password(args[1].to_owned()) {
                         println!("{err}");
                     } else {
-                        println!("Done!");
+                        println!("Done.");
                     }
                 } else {
                     println!("Installation and administrative privileges required!");
@@ -518,7 +519,7 @@ pub fn core_main() -> Option<CoreMainAction> {
             return None;
         } else if args[0] == "--set-unlock-pin" {
             if config::Config::is_disable_unlock_pin() {
-                println!("Unlock PIN is disabled!");
+                println!("The unlock PIN is turned off.");
                 return None;
             }
             #[cfg(feature = "flutter")]
@@ -527,7 +528,7 @@ pub fn core_main() -> Option<CoreMainAction> {
                     if let Err(err) = crate::ipc::set_unlock_pin(args[1].to_owned(), false) {
                         println!("{err}");
                     } else {
-                        println!("Done!");
+                        println!("Done.");
                     }
                 } else {
                     println!("Installation and administrative privileges required!");
@@ -539,21 +540,18 @@ pub fn core_main() -> Option<CoreMainAction> {
             return None;
         } else if args[0] == "--set-id" {
             if is_cli_setting_change_disabled() {
-                println!("Settings are disabled!");
+                println!("Changing settings is turned off for this app.");
                 return None;
             }
             if config::Config::is_disable_change_id() {
-                println!("Changing ID is disabled!");
+                println!("Changing the ID is turned off.");
                 return None;
             }
             if args.len() == 2 {
                 if crate::platform::is_installed() && is_root() {
                     let old_id = crate::ipc::get_id();
-                    let mut res = crate::ui_interface::change_id_shared(args[1].to_owned(), old_id);
-                    if res.is_empty() {
-                        res = "Done!".to_owned();
-                    }
-                    println!("{}", res);
+                    let res = crate::ui_interface::change_id_shared(args[1].to_owned(), old_id);
+                    println!("{}", set_id_result_text(&res, crate::lang::translate));
                 } else {
                     println!("Installation and administrative privileges required!");
                 }
@@ -586,7 +584,7 @@ pub fn core_main() -> Option<CoreMainAction> {
             return None;
         } else if args[0] == "--option" {
             if is_cli_setting_change_disabled() {
-                println!("Settings are disabled!");
+                println!("Changing settings is turned off for this app.");
                 return None;
             }
             if crate::platform::is_installed() && is_root() {
@@ -606,7 +604,7 @@ pub fn core_main() -> Option<CoreMainAction> {
             return None;
         } else if args[0] == "--assign" {
             if config::Config::no_register_device() {
-                println!("Cannot assign an unregistrable device!");
+                println!("This computer can't be assigned: it doesn't join a server.");
             } else if crate::platform::is_installed() && is_root() {
                 let max = args.len() - 1;
                 let pos = args.iter().position(|x| x == "--token").unwrap_or(max);
@@ -695,7 +693,7 @@ pub fn core_main() -> Option<CoreMainAction> {
                             Err(err) => println!("{}", err),
                             Ok(text) => {
                                 if text.is_empty() {
-                                    println!("Done!");
+                                    println!("Done.");
                                 } else {
                                     println!("{}", text);
                                 }
@@ -703,7 +701,7 @@ pub fn core_main() -> Option<CoreMainAction> {
                         }
                     }
                 } else {
-                    println!("--token is required!");
+                    println!("Add --token <token>.");
                 }
             } else {
                 println!("Installation and administrative privileges required!");
@@ -711,14 +709,14 @@ pub fn core_main() -> Option<CoreMainAction> {
             return None;
         } else if args[0] == "--deploy" {
             if config::Config::no_register_device() {
-                println!("Cannot deploy an unregistrable device!");
+                println!("This computer can't be deployed: it doesn't join a server.");
             } else if config::is_outgoing_only() {
-                println!("Cannot deploy Outgoing-only clients.");
+                println!("An outgoing-only app can't be deployed.");
             } else if crate::platform::is_installed() && is_root() {
                 let max = args.len() - 1;
                 let pos = args.iter().position(|x| x == "--token").unwrap_or(max);
                 if pos >= max {
-                    println!("--token is required!");
+                    println!("Add --token <token>.");
                     return None;
                 }
                 let token = args[pos + 1].to_owned();
@@ -981,12 +979,37 @@ fn parse_silent_install_args(args: &[String]) -> (Option<bool>, bool) {
     (printer_override, debug)
 }
 
+/// What `--set-id` prints for a result of change_id_shared: "Done." for
+/// none, else the result's words, since some results are language keys
+/// ("server_not_support") that would show as they are.
+fn set_id_result_text(res: &str, translate: impl Fn(String) -> String) -> String {
+    if res.is_empty() {
+        "Done.".to_owned()
+    } else {
+        translate(res.to_owned())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn args(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| value.to_string()).collect()
+    }
+
+    #[test]
+    fn set_id_prints_words_not_language_keys() {
+        let en = |key: String| crate::lang::translate_locale(key, "en");
+        assert_eq!(set_id_result_text("", en), "Done.");
+        assert_eq!(
+            set_id_result_text("server_not_support", en),
+            "Not yet supported by the server"
+        );
+        assert_eq!(
+            set_id_result_text("Failed to connect to rendezvous server", en),
+            "Can't reach the ID server"
+        );
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]

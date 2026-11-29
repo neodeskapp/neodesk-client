@@ -136,7 +136,7 @@ class GroupModel {
           throw json['error'];
         }
         if (resp.statusCode != 200) {
-          throw 'HTTP ${resp.statusCode}';
+          throw http.httpErrorText(resp.statusCode);
         }
         if (json.containsKey('total')) {
           if (total == 0) total = json['total'];
@@ -202,7 +202,7 @@ class GroupModel {
           }
         }
         if (resp.statusCode != 200) {
-          throw 'HTTP ${resp.statusCode}';
+          throw http.httpErrorText(resp.statusCode);
         }
         if (json.containsKey('total')) {
           if (total == 0) total = json['total'];
@@ -261,7 +261,7 @@ class GroupModel {
           throw json['error'];
         }
         if (resp.statusCode != 200) {
-          throw 'HTTP ${resp.statusCode}';
+          throw http.httpErrorText(resp.statusCode);
         }
         if (json.containsKey('total')) {
           if (total == 0) total = json['total'];
@@ -304,7 +304,8 @@ class GroupModel {
     } catch (e) {
       final err = body.isNotEmpty && body.length < 128 ? body : e.toString();
       if (statusCode != 200) {
-        throw 'HTTP $statusCode, $err';
+        debugPrint('HTTP $statusCode, $err');
+        throw http.httpErrorText(statusCode);
       }
       throw err;
     }

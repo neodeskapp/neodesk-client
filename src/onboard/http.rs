@@ -68,44 +68,42 @@ impl OnboardError {
         }
     }
 
-    /// The error in plain words, for the command line.
+    /// The error in plain words in the app's language, for the join notice
+    /// and the command line.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub fn message(&self, server: &str) -> String {
+        self.message_with(server, crate::lang::translate_with)
+    }
+
+    /// [`OnboardError::message`] in a given language.
+    #[cfg(test)]
+    pub fn message_in(&self, server: &str, locale: &str) -> String {
+        self.message_with(server, |key, values| {
+            crate::lang::translate_with_locale(key, values, locale)
+        })
+    }
+
+    fn message_with(&self, server: &str, words: impl Fn(&str, &[&str]) -> String) -> String {
         match self {
-            OnboardError::NotALink => {
-                "This doesn't look like an invite link or code. A code looks like 7KQ4-M2XD."
-                    .to_owned()
-            }
-            OnboardError::NeedsServer => {
-                "A code alone needs the server. Use the whole invite link.".to_owned()
-            }
-            OnboardError::InvalidOrExpired => {
-                "This link has expired or was already used. Ask the person who sent it for a new one."
-                    .to_owned()
-            }
-            OnboardError::Unreachable => format!(
-                "Can't reach {server}. Check your internet connection and try again."
-            ),
-            OnboardError::Certificate => format!(
-                "The certificate of {server} is not valid, so the connection is not safe. Ask your IT support."
-            ),
-            OnboardError::Insecure => format!(
-                "{server} sent the answer over an insecure connection. Ask your IT support."
-            ),
-            OnboardError::RateLimited => {
-                "Too many tries. Wait a minute and try again.".to_owned()
-            }
+            OnboardError::NotALink => words("nd-invite-error-not-invite", &[]),
+            OnboardError::NeedsServer => words("nd-join-error-needs-server", &[]),
+            OnboardError::InvalidOrExpired => words("nd-join-error-expired", &[]),
+            OnboardError::Unreachable => words("nd-invite-error-unreachable", &[server]),
+            OnboardError::Certificate => words("nd-join-error-certificate", &[server]),
+            OnboardError::Insecure => words("nd-join-error-insecure", &[server]),
+            OnboardError::RateLimited => words("nd-invite-error-too-many", &[]),
             OnboardError::Refused(reason) | OnboardError::InvalidDevice(reason) => {
                 if reason.is_empty() {
-                    format!("{server} did not accept this computer.")
+                    words("nd-join-error-refused", &[server])
                 } else {
-                    format!("{server} did not accept this computer: {reason}")
+                    words("nd-join-error-refused-reason", &[server, reason.as_str()])
                 }
             }
-            OnboardError::WrongState => "The session is no longer waiting for this step.".to_owned(),
-            OnboardError::SessionEnded => "The session has ended.".to_owned(),
-            OnboardError::NoDeviceId => "This computer has no ID yet. Try again in a moment.".to_owned(),
+            OnboardError::WrongState => words("nd-join-error-wrong-state", &[]),
+            OnboardError::SessionEnded => words("nd-join-error-ended", &[]),
+            OnboardError::NoDeviceId => words("nd-join-error-no-id", &[]),
             OnboardError::Server(status) => {
-                format!("{server} could not finish the request (HTTP {status}). Try again later.")
+                words("nd-join-error-server", &[server, status.to_string().as_str()])
             }
         }
     }

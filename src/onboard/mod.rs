@@ -1659,7 +1659,7 @@ fn say(text: &str) {
 fn say_to(text: &str, error: bool) {
     #[cfg(windows)]
     if cli_output::say(&mut cli_output::Process, text, error) == cli_output::Channel::MessageBox {
-        crate::platform::message_box(text);
+        crate::platform::message_box(text, true);
     }
     #[cfg(not(windows))]
     if error {
@@ -1774,7 +1774,7 @@ fn print_terminal_state(state: &State, before: &State) {
         return;
     }
     match (state.phase, state.error.as_deref()) {
-        (Phase::SupportConnecting, None) => println!("Getting your support session ready ({server})"),
+        (Phase::SupportConnecting, None) => println!("Getting your support session ready ({server})…"),
         (Phase::SupportConnecting, Some(_)) => {
             println!("{}", state.error_text.clone().unwrap_or_default())
         }

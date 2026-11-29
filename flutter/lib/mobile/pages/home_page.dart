@@ -10,6 +10,7 @@ import '../../models/platform_model.dart';
 import '../../models/state_model.dart';
 import 'connection_page.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd_icons.dart';
+import 'package:flutter_hbb/common/widgets/nd/nd_window.dart' show tr;
 
 abstract class PageShape extends Widget {
   final String title = "";
@@ -168,7 +169,7 @@ class WebHomePage extends StatelessWidget {
       // backgroundColor: MyTheme.grayBg,
       appBar: AppBar(
         centerTitle: true,
-        title: Text("${bind.mainGetAppNameSync()} (Preview)"),
+        title: Text(tr('nd-web-title-preview', [bind.mainGetAppNameSync()])),
         actions: connectionPage.appBarActions,
       ),
       body: connectionPage,

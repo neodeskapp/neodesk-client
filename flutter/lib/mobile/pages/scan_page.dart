@@ -36,7 +36,7 @@ class _ScanPageState extends State<ScanPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Scan QR'),
+        title: Text(translate('nd-scan-title')),
         actions: [
           _buildImagePickerButton(),
           _buildFlashToggleButton(),
@@ -79,7 +79,7 @@ class _ScanPageState extends State<ScanPage> {
 
   void _onPermissionSet(BuildContext context, QRViewController ctrl, bool p) {
     if (!p) {
-      showToast('No permission');
+      showToast(translate('nd-scan-no-permission'));
     }
   }
 
@@ -104,7 +104,7 @@ class _ScanPageState extends State<ScanPage> {
           showServerSettingFromQr(result.text);
         }
       } catch (e) {
-        showToast('No QR code found');
+        showToast(translate('nd-scan-not-found'));
       }
     }
   }
@@ -151,7 +151,7 @@ class _ScanPageState extends State<ScanPage> {
     closeConnection();
     await controller?.pauseCamera();
     if (!data.startsWith('config=')) {
-      showToast('Invalid QR code');
+      showToast(translate('nd-scan-invalid'));
       return;
     }
     try {
@@ -160,7 +160,7 @@ class _ScanPageState extends State<ScanPage> {
         showServerSettingsWithValue(sc, gFFI.dialogManager, null);
       });
     } catch (e) {
-      showToast('Invalid QR code');
+      showToast(translate('nd-scan-invalid'));
     }
   }
 }

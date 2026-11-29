@@ -28,6 +28,16 @@ const MESSAGE_UNREACHABLE: &str = "Could not reach the server.";
 const MESSAGE_REFUSED: &str = "The server did not accept the request.";
 const MESSAGE_NOT_ADMITTED: &str = "The server did not admit this device.";
 
+/// The words for an answer with an unexpected HTTP status. The other
+/// messages above stay English: Settings translates them by their text, and
+/// onboarding_service.dart reads "expired", "used" and the status from them.
+fn http_status_message(http_status: u16) -> String {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    return crate::lang::translate_with("nd-pair-error-http", &[http_status.to_string().as_str()]);
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    return format!("The server answered with HTTP {http_status}.");
+}
+
 /// Upper-cases the code and drops spaces and dashes, as the server does.
 pub fn normalize_code(code: &str) -> String {
     code.chars()
@@ -156,7 +166,7 @@ pub fn redeem_result(http_status: u16, answer: &Value) -> PairResult {
         return PairResult::error(MESSAGE_REFUSED);
     }
     if !(200..300).contains(&http_status) {
-        return PairResult::error(format!("The server answered with HTTP {http_status}."));
+        return PairResult::error(http_status_message(http_status));
     }
     let enrollment = enrollment::redeem_enrollment(answer);
     let status = enrollment::answer_status(enrollment);

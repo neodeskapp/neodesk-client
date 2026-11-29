@@ -3,6 +3,7 @@
 // sentence instead of the raw error.
 
 import 'package:flutter_hbb/models/group_pull.dart';
+import 'package:flutter_hbb/utils/http_service.dart' show httpErrorText;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'harness.dart';
@@ -55,5 +56,20 @@ void main() {
   test('other errors keep the old banner', () {
     expect(groupPullErrorText('Admin required!'), isNull);
     expect(groupPullErrorText(''), isNull);
+  });
+
+  // The address book and Devices tabs put this after "Failed to ...: "
+  // when the server sends no error text of its own.
+  test('a failed request reads as a sentence, not as "HTTP 500"', () {
+    expect(httpErrorText(500),
+        'The server answered with error 500. Try again later.');
+    expect(
+        httpErrorText(0),
+        "NeoDesk couldn't reach the server. Check your internet connection "
+        'and try again.');
+    useLanguage('de');
+    expect(httpErrorText(503),
+        'Der Server hat mit Fehler 503 geantwortet. Versuch es später noch einmal.');
+    expect(httpErrorText(0), isNot(contains('HTTP')));
   });
 }

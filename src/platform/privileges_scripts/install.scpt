@@ -18,5 +18,5 @@ on run {daemon_file, agent_file, user, cleanup}
   -- The bundles of the app's names before the rename, removed as root
   set sh to sh1 & sh2 & sh3 & sh4 & cleanup & sh5
 
-  do shell script sh with prompt "RustDesk wants to install daemon and agent" with administrator privileges
+  do shell script sh with prompt "ND_ADMIN_PROMPT" with administrator privileges
 end run

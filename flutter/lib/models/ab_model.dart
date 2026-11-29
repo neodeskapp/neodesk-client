@@ -13,6 +13,7 @@ import 'package:bot_toast/bot_toast.dart';
 
 import '../utils/http_service.dart' as http;
 import '../common.dart';
+import '../common/widgets/nd/nd_window.dart' show tr;
 import '../common/theme/nd_theme.dart';
 
 final syncAbOption = 'sync-ab-with-recent-sessions';
@@ -247,7 +248,7 @@ class AbModel {
         throw json['error'];
       }
       if (statusCode != 200) {
-        throw 'HTTP $statusCode';
+        throw http.httpErrorText(statusCode);
       }
       _maxPeerOneAb = json['max_peer_one_ab'] ?? 0;
       return true;
@@ -280,7 +281,7 @@ class AbModel {
         throw json['error'];
       }
       if (statusCode != 200) {
-        throw 'HTTP $statusCode';
+        throw http.httpErrorText(statusCode);
       }
       _personalAbGuid = json['guid'];
       // New server: guid is available, continue in non-legacy mode.
@@ -329,7 +330,7 @@ class AbModel {
           throw json['error'];
         }
         if (statusCode != 200) {
-          throw 'HTTP $statusCode';
+          throw http.httpErrorText(statusCode);
         }
         if (json.containsKey('total')) {
           if (total == 0) total = json['total'];
@@ -376,7 +377,7 @@ class AbModel {
   Future<String?> addIdToCurrent(String id, String alias, String password,
       List<dynamic> tags, String note) async {
     if (currentAbPeers.where((element) => element.id == id).isNotEmpty) {
-      return "$id already exists in address book $_currentName";
+      return tr('nd-ab-id-exists', [id, translatedName(_currentName.value)]);
     }
     Map<String, dynamic> peer = {
       'id': id,
@@ -402,7 +403,7 @@ class AbModel {
   ) async {
     final ab = addressbooks[name];
     if (ab == null) {
-      return 'no such addressbook: $name';
+      return tr('nd-ab-not-found', [translatedName(name)]);
     }
     for (var p in ps) {
       ab.removeNonExistentTags(p);
@@ -1082,7 +1083,7 @@ class LegacyAb extends BaseAb {
         } else if (resp.statusCode == 200) {
           ret = true;
         } else {
-          throw 'HTTP ${resp.statusCode}';
+          throw http.httpErrorText(resp.statusCode);
         }
       }
     } catch (e) {
@@ -1122,7 +1123,7 @@ class LegacyAb extends BaseAb {
       }
     }
     if (!await pushAb()) {
-      return "Failed to push to server";
+      return translate('nd-ab-push-failed');
     } else if (full) {
       return translate("exceed_max_devices");
     } else {
@@ -1262,7 +1263,7 @@ class LegacyAb extends BaseAb {
       BotToast.showText(
           contentColor: ndColors.danger,
           textStyle: toastTextStyle(ndColors.onDanger),
-          text: 'Tag $newTag already exists');
+          text: tr('nd-ab-tag-exists', [newTag]));
       return false;
     }
     tags.value = tags.map((e) {
@@ -1469,7 +1470,7 @@ class Ab extends BaseAb {
           throw json['error'];
         }
         if (resp.statusCode != 200) {
-          throw 'HTTP ${resp.statusCode}';
+          throw http.httpErrorText(resp.statusCode);
         }
         if (json.containsKey('total')) {
           if (total == 0) total = json['total'];
@@ -1524,7 +1525,7 @@ class Ab extends BaseAb {
       List<dynamic> json =
           _jsonDecodeRespList(decode_http_response(resp), resp.statusCode);
       if (resp.statusCode != 200) {
-        throw 'HTTP ${resp.statusCode}';
+        throw http.httpErrorText(resp.statusCode);
       }
 
       for (final d in json) {
@@ -1834,7 +1835,7 @@ class Ab extends BaseAb {
       BotToast.showText(
           contentColor: ndColors.danger,
           textStyle: toastTextStyle(ndColors.onDanger),
-          text: 'Tag $newTag already exists');
+          text: tr('nd-ab-tag-exists', [newTag]));
       return false;
     }
     try {
@@ -2018,7 +2019,8 @@ Map<String, dynamic> _jsonDecodeRespMap(String body, int statusCode) {
   } catch (e) {
     final err = body.isNotEmpty && body.length < 128 ? body : e.toString();
     if (statusCode != 200) {
-      throw 'HTTP $statusCode, $err';
+      debugPrint('HTTP $statusCode, $err');
+      throw http.httpErrorText(statusCode);
     }
     throw err;
   }
@@ -2031,7 +2033,8 @@ List<dynamic> _jsonDecodeRespList(String body, int statusCode) {
   } catch (e) {
     final err = body.isNotEmpty && body.length < 128 ? body : e.toString();
     if (statusCode != 200) {
-      throw 'HTTP $statusCode, $err';
+      debugPrint('HTTP $statusCode, $err');
+      throw http.httpErrorText(statusCode);
     }
     throw err;
   }
@@ -2047,16 +2050,13 @@ String _jsonDecodeActionResp(http.Response resp) {
     } catch (_) {}
     if (errMsg.isEmpty) {
       if (resp.statusCode != 200) {
-        errMsg = 'HTTP ${resp.statusCode}';
-      }
-      if (resp.body.isNotEmpty) {
-        if (errMsg.isNotEmpty) {
-          errMsg += ', ';
-        }
-        errMsg += resp.body;
+        debugPrint('HTTP ${resp.statusCode}, ${resp.body}');
+        errMsg = http.httpErrorText(resp.statusCode);
+      } else if (resp.body.isNotEmpty) {
+        errMsg = resp.body;
       }
       if (errMsg.isEmpty) {
-        errMsg = "unknown error";
+        errMsg = translate('nd-server-error-unknown');
       }
     }
   }

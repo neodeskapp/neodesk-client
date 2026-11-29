@@ -615,19 +615,22 @@ class QualityMonitor extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _row("Speed", qualityMonitorModel.data.speed ?? '-'),
-                      _row("FPS", qualityMonitorModel.data.fps ?? '-'),
+                      _row(translate('Speed'),
+                          qualityMonitorModel.data.speed ?? '-'),
+                      _row(translate('FPS'),
+                          qualityMonitorModel.data.fps ?? '-'),
                       // let delay be 0 if fps is 0
                       _row(
-                          "Delay",
+                          translate('nd-tb-qm-delay'),
                           "${qualityMonitorModel.data.delay == null ? '-' : (qualityMonitorModel.data.fps ?? "").replaceAll(' ', '').replaceAll('0', '').isEmpty ? 0 : qualityMonitorModel.data.delay}ms",
                           // The canvas is dark in both themes.
                           rightColor: NdTheme.darkColors.success),
-                      _row("Target Bitrate",
+                      _row(translate('nd-tb-qm-target-bitrate'),
                           "${qualityMonitorModel.data.targetBitrate ?? '-'}kb"),
-                      _row(
-                          "Codec", qualityMonitorModel.data.codecFormat ?? '-'),
-                      _row("Chroma", qualityMonitorModel.data.chroma ?? '-'),
+                      _row(translate('Codec'),
+                          qualityMonitorModel.data.codecFormat ?? '-'),
+                      _row(translate('nd-tb-qm-chroma'),
+                          qualityMonitorModel.data.chroma ?? '-'),
                     ],
                   ),
                 )

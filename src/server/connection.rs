@@ -1926,11 +1926,15 @@ impl Connection {
                 };
                 let code = totp.generate_current();
                 if let Ok(code) = code {
+                    let (id, ip) = (Config::get_id(), self.ip.clone());
+                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                    let text = crate::lang::translate_with(
+                        "nd-2fa-telegram-code",
+                        &[code.as_str(), id.as_str(), ip.as_str()],
+                    );
+                    #[cfg(any(target_os = "android", target_os = "ios"))]
                     let text = format!(
-                        "2FA code: {}\n\nA new connection has been established to your device with ID {}. The source IP address is {}.",
-                        code,
-                        Config::get_id(),
-                        self.ip,
+                        "Two-factor code: {code}\n\nSomeone is connecting to your computer (ID {id}) from the IP address {ip}."
                     );
                     tokio::spawn(async move {
                         if let Err(err) =

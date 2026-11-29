@@ -15,6 +15,7 @@ import '../consts.dart';
 import 'model.dart';
 import 'platform_model.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd_icons.dart';
+import 'package:flutter_hbb/common/widgets/nd/nd_window.dart' show tr;
 
 enum SortBy {
   name,
@@ -1801,7 +1802,7 @@ class JobProgress {
       handledFileCount = fileCount;
       finishedSize = totalSize;
     }
-    final filesStr = "$handledFileCount/$fileCount files";
+    final filesStr = tr('nd-file-job-count', [handledFileCount, fileCount]);
     final sizeStr = totalSize > 0 ? readableFileSize(totalSize.toDouble()) : "";
     final sizePercentStr = totalSize > 0 && finishedSize > 0
         ? "${readableFileSize(finishedSize.toDouble())} / ${readableFileSize(totalSize.toDouble())}"

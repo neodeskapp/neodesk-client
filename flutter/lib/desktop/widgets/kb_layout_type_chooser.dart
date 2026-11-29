@@ -108,7 +108,9 @@ class _KBChooser extends StatelessWidget {
                     groupValue: chosenType.value,
                     onChanged: onChanged,
                   )),
-              Text(kbLayoutType),
+              Text(kbLayoutType == _kKBLayoutTypeISO
+                  ? translate('nd-kb-layout-iso')
+                  : translate('nd-kb-layout-not-iso')),
             ],
           ),
           onPressed: () {

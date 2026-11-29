@@ -58,6 +58,7 @@ import 'package:flutter_hbb/common/widgets/nd/nd_misc.dart'
 import 'package:flutter_hbb/common/linux_field_semantics.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd_announce.dart';
 import 'package:flutter_hbb/onboarding/docs_server.dart';
+import 'package:flutter_hbb/common/widgets/nd/nd_window.dart' show tr;
 
 final globalKey = GlobalKey<NavigatorState>();
 final navigationBarKey = GlobalKey();
@@ -2844,14 +2845,16 @@ String getWindowName({WindowType? overrideType}) {
   switch (overrideType ?? kWindowType) {
     case WindowType.Main:
       return name;
+    // Only the main window's title is looked up by the system (the app
+    // name, src/core_main.rs), so the others can be translated.
     case WindowType.FileTransfer:
-      return "File Transfer - $name";
+      return tr('nd-window-file-transfer', [name]);
     case WindowType.ViewCamera:
-      return "View Camera - $name";
+      return tr('nd-window-view-camera', [name]);
     case WindowType.PortForward:
-      return "Port Forward - $name";
+      return tr('nd-window-port-forward', [name]);
     case WindowType.RemoteDesktop:
-      return "Remote Desktop - $name";
+      return tr('nd-window-remote-desktop', [name]);
     default:
       break;
   }
@@ -3589,32 +3592,6 @@ Color? disabledTextColor(BuildContext context, bool enabled) {
       : Theme.of(context).textTheme.titleLarge?.color?.withOpacity(0.6);
 }
 
-Widget loadPowered(BuildContext context) {
-  // NeoDesk official client: never show "Powered by RustDesk".
-  if (bind.isCustomClient() ||
-      bind.mainGetBuildinOption(key: "hide-powered-by-me") == 'Y') {
-    return const SizedBox.shrink();
-  }
-  return MouseRegion(
-    cursor: SystemMouseCursors.click,
-    child: GestureDetector(
-      onTap: () {
-        launchUrl(Uri.parse('https://rustdesk.com'));
-      },
-      child: Opacity(
-          opacity: 0.5,
-          child: Text(
-            translate("powered_by_me"),
-            overflow: TextOverflow.clip,
-            style: Theme.of(context)
-                .textTheme
-                .bodySmall
-                ?.copyWith(fontSize: 9, decoration: TextDecoration.underline),
-          )),
-    ),
-  ).marginOnly(top: 6);
-}
-
 const _kDefaultLogoAsset = 'assets/logo.png';
 const _kLightLogoAsset = 'assets/logo_light.png';
 const _kDarkLogoAsset = 'assets/logo_dark.png';
@@ -3756,8 +3733,8 @@ Widget buildPresetPasswordWarning() {
       if (snapshot.connectionState == ConnectionState.waiting) {
         return CircularProgressIndicator(); // Show a loading spinner while waiting for the Future to complete
       } else if (snapshot.hasError) {
-        return Text(
-            'Error: ${snapshot.error}'); // Show an error message if the Future completed with an error
+        debugPrint('preset password check: ${snapshot.error}');
+        return Text(translate('nd-home-preset-password-check-failed'));
       } else if (snapshot.hasData && snapshot.data == true) {
         return _buildPresetPasswordWarning();
       } else {
@@ -3903,8 +3880,11 @@ Widget netWorkErrorWidget() {
               onPressed: gFFI.userModel.refreshCurrentUser,
               child: Text(translate("Retry")))
           .marginSymmetric(vertical: 16),
-      SelectableText(gFFI.userModel.networkError.value,
-          style: TextStyle(fontSize: 11, color: ndColors.danger)),
+      // The server's own message; any other error went to the log, and
+      // the tip above says what to do.
+      if (gFFI.userModel.networkErrorFromServer.value)
+        SelectableText(gFFI.userModel.networkError.value,
+            style: TextStyle(fontSize: 11, color: ndColors.danger)),
     ],
   ));
 }

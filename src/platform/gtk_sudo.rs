@@ -380,10 +380,14 @@ fn ui_parent(
                                 continue;
                             }
                             // In fact, su mode can only input password once
-                            let err_msg = if first { "" } else { "Sorry, try again." };
+                            let err_msg = if first {
+                                String::new()
+                            } else {
+                                translate("nd-sudo-wrong-password".to_owned())
+                            };
                             first = false;
                             if let Err(e) =
-                                tx_to_ui.send(Message::PasswordPrompt((err_msg.to_string(), false)))
+                                tx_to_ui.send(Message::PasswordPrompt((err_msg, false)))
                             {
                                 log::error!("Channel error: {e:?}");
                                 kill_child(child);
@@ -745,7 +749,7 @@ fn error_dialog_and_exit(err_msg: &str, exit_code: i32) {
     let dialog = gtk::MessageDialog::builder()
         .message_type(gtk::MessageType::Error)
         .title(crate::get_app_name())
-        .text("Error")
+        .text(translate("Error".to_owned()))
         .secondary_text(err_msg)
         .modal(true)
         .buttons(gtk::ButtonsType::Ok)

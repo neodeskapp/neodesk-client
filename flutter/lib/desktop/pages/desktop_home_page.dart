@@ -364,59 +364,11 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   }
 
   Widget buildGenericSupportSetup(BuildContext context) {
-    final theme = Theme.of(context);
-    return Container(
-      margin: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: context.nd.rule),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(translate('nd-companion-connect-title'),
-              style: theme.textTheme.titleSmall),
-          const SizedBox(height: 6),
-          Text(
-            translate('nd-companion-connect-body'),
-            style: const TextStyle(fontSize: 11),
-          ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _genericServerController,
-            keyboardType: TextInputType.url,
-            decoration: InputDecoration(
-              labelText: translate('nd-companion-server-label'),
-              hintText: 'https://support.example.com',
-              isDense: true,
-            ),
-          ),
-          const SizedBox(height: 8),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: _genericSetupBusy ? null : _configureGenericSupport,
-              child: _genericSetupBusy
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : Text(translate('Connect')),
-            ),
-          ),
-          if (_genericSetupMessage.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(_genericSetupMessage,
-                style: TextStyle(
-                  fontSize: 11,
-                  color: theme.colorScheme.error,
-                )),
-          ],
-        ],
-      ),
+    return SupportSetupCard(
+      controller: _genericServerController,
+      busy: _genericSetupBusy,
+      message: _genericSetupMessage,
+      onConnect: _configureGenericSupport,
     );
   }
 
@@ -433,74 +385,62 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       'server': server,
       'device_id': deviceId,
     });
-    return Container(
-      margin: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Column(
-        children: [
-          Text(translate('nd-companion-activate-qr'),
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-          const SizedBox(height: 8),
-          QrImageView(data: payload, size: 170, backgroundColor: context.nd.white),
-          const SizedBox(height: 4),
-          Text(deviceId, textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 10)),
-        ],
-      ),
+    return PairingQrCard(
+      code: QrImageView(
+          data: payload, size: 170, backgroundColor: context.nd.white),
+      deviceId: deviceId,
     );
   }
 
   Future<void> _configureGenericSupport() async {
     final input = _genericServerController.text.trim();
-    Uri? parsed;
-    try {
-      parsed = Uri.parse(input);
-    } catch (_) {}
-    if (parsed == null ||
-        !parsed.hasAuthority ||
-        !{'http', 'https'}.contains(parsed.scheme.toLowerCase())) {
-      setState(() => _genericSetupMessage = 'Use a valid http(s) server address.');
+    final origin = supportServerOrigin(input);
+    if (origin == null) {
+      setState(() =>
+          _genericSetupMessage = tr('nd-home-support-setup-error-address'));
       return;
     }
     if (isDocsExampleServer(input)) {
       setState(() => _genericSetupMessage = translate(docsExampleServerKey));
       return;
     }
-    final origin = Uri(
-      scheme: parsed.scheme.toLowerCase(),
-      host: parsed.host,
-      port: parsed.hasPort ? parsed.port : null,
-    ).toString().replaceFirst(RegExp(r'/$'), '');
+    final parsed = Uri.parse(origin);
     setState(() {
       _genericSetupBusy = true;
       _genericSetupMessage = '';
     });
+    void fail(String message) {
+      if (mounted) setState(() => _genericSetupMessage = message);
+    }
+
     try {
-      final response = await http.get(Uri.parse('$origin/api/server-key'));
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw Exception('Server key request failed (${response.statusCode}).');
+      final http.Response response;
+      try {
+        response = await http.get(Uri.parse('$origin/api/server-key'));
+      } catch (error) {
+        debugPrint('support setup: $origin unreachable: $error');
+        fail(tr('nd-home-support-setup-error-unreachable'));
+        return;
       }
-      final decoded = jsonDecode(response.body);
-      final serverKey = decoded is Map ? (decoded['key'] ?? '') : '';
+      Object? serverKey;
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        try {
+          final decoded = jsonDecode(response.body);
+          serverKey = decoded is Map ? decoded['key'] : null;
+        } catch (_) {}
+      }
       if (serverKey is! String || serverKey.trim().isEmpty) {
-        throw Exception('The server did not return its public key.');
+        debugPrint('support setup: $origin answered ${response.statusCode} '
+            'without a server key');
+        fail(tr('nd-home-support-setup-error-not-neodesk'));
+        return;
       }
-      final authority = parsed.host +
-          (parsed.hasPort ? ':${parsed.port}' : '');
+      final authority = parsed.host + (parsed.hasPort ? ':${parsed.port}' : '');
       await bind.mainSetOption(key: 'custom-rendezvous-server', value: authority);
       await bind.mainSetOption(key: 'relay-server', value: authority);
       await bind.mainSetOption(key: 'api-server', value: origin);
       await bind.mainSetOption(key: 'key', value: serverKey.trim());
       if (mounted) setState(() => _genericSetupMessage = '');
-    } catch (error) {
-      if (mounted) {
-        setState(() => _genericSetupMessage = error.toString().replaceFirst('Exception: ', ''));
-      }
     } finally {
       if (mounted) setState(() => _genericSetupBusy = false);
     }

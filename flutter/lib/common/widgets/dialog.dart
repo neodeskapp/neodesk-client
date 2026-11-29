@@ -2514,7 +2514,7 @@ void addPeersToAbDialog(
     submit() async {
       if (controller.text != gFFI.abModel.translatedName(currentName.value)) {
         BotToast.showText(
-            text: 'illegal address book name: ${controller.text}',
+            text: translate('nd-ab-name-invalid'),
             contentColor: ndColors.danger,
             textStyle: toastTextStyle(ndColors.onDanger));
         return;
@@ -2739,7 +2739,7 @@ void changeUnlockPinDialog(String oldPin, Function() callback) {
       content: Column(
         children: [
           DialogTextField(
-            title: 'PIN',
+            title: translate('nd-set-pin-field'),
             controller: pinController,
             obscureText: true,
             errorText: pinErrorText,
