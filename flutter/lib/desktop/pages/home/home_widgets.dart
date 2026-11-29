@@ -768,6 +768,15 @@ String? supportServerOrigin(String input) {
   ).toString().replaceFirst(RegExp(r'/$'), '');
 }
 
+/// The ID server and relay address for the server at [origin]
+/// ([supportServerOrigin]): its host. The port of the address is the
+/// console's, so it stays out: the ID server and the relay listen on their
+/// own ports of the same host.
+String supportIdServer(String origin) {
+  final parsed = Uri.parse(origin);
+  return parsed.host + (parsed.hasPort ? ':${parsed.port}' : '');
+}
+
 /// The Companion's Home before it knows its server: the person enters the
 /// server address their support team gave them. [message] is an error
 /// under the field, empty for none.

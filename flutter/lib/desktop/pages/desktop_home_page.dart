@@ -404,7 +404,6 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       setState(() => _genericSetupMessage = translate(docsExampleServerKey));
       return;
     }
-    final parsed = Uri.parse(origin);
     setState(() {
       _genericSetupBusy = true;
       _genericSetupMessage = '';
@@ -435,7 +434,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         fail(tr('nd-home-support-setup-error-not-neodesk'));
         return;
       }
-      final authority = parsed.host + (parsed.hasPort ? ':${parsed.port}' : '');
+      final authority = supportIdServer(origin);
       await bind.mainSetOption(key: 'custom-rendezvous-server', value: authority);
       await bind.mainSetOption(key: 'relay-server', value: authority);
       await bind.mainSetOption(key: 'api-server', value: origin);
