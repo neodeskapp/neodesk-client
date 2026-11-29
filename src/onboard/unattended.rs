@@ -1,9 +1,9 @@
-//! Unattended access on the installed receiver (A279,
+//! Unattended access on the installed Companion (A279,
 //! lead/receiver-app/UNATTENDED-CONTRACT.md): staff get in without the
 //! person's Allow when the server vouches for them and the device's rule
 //! allows it now. No password is involved anywhere.
 //!
-//! - When: the installed, enrolled receiver, outside a Get help session
+//! - When: the installed, enrolled Companion, outside a Get help session
 //!   (which keeps quick support's own check, [`super::caller`]), gets a
 //!   login without a password through the relay, and its API address is
 //!   HTTPS. Once per connection, within [`super::caller::WAIT`].
@@ -17,8 +17,8 @@
 //!   this device and this relay session, with a helper's name. Anything
 //!   else (a 409 with its reason, another status, another device or
 //!   session, no answer in time) vouches for nobody.
-//! - The receiver then applies the same rule as the server
-//!   ([`receiver_policy::unattended_rule`]) to `helper_username` with its
+//! - The Companion then applies the same rule as the server
+//!   ([`companion_policy::unattended_rule`]) to `helper_username` with its
 //!   own copy of the organization's policy and the sealed access policy.
 //!   Only when both agree does the caller get in without Allow
 //!   ([`unattended_may_let_in`]); otherwise the connection asks the person
@@ -33,7 +33,7 @@ use super::{
     caller::{self, CallerCheck, Helper},
     http::{Answer, Http},
     link::Console,
-    receiver_policy::{self, AccessPolicy, FullClientApproval},
+    companion_policy::{self, AccessPolicy, FullClientApproval},
 };
 
 /// The console's route, reached on the API address.
@@ -44,10 +44,10 @@ const USERNAME_MAX_CHARS: usize = 128;
 /// What the connection knows about a login.
 #[derive(Debug, Clone, Copy)]
 pub struct Login<'a> {
-    /// The installed receiver, or the full client whose organization's
+    /// The installed Companion, or the full client whose organization's
     /// policy offers unattended access ([`may_vouch_here`]), with a device
     /// token for its server.
-    pub receiver: bool,
+    pub companion: bool,
     /// A Get help session runs: quick support's rules apply.
     pub support_session: bool,
     /// The relay session's UUID; None for a direct connection.
@@ -59,7 +59,7 @@ pub struct Login<'a> {
     pub device_id: &'a str,
 }
 
-/// The policy the receiver holds for the rule.
+/// The policy the Companion holds for the rule.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Policy {
     /// GET /api/nd/device-policy answered in this process: the
@@ -118,14 +118,14 @@ pub fn full_client_approval_of(policy: &Policy) -> FullClientApproval {
         .as_ref()
         .and_then(Option::as_ref)
         .filter(|access| !access.malformed);
-    receiver_policy::full_client_approval(org.mode.as_deref(), access)
+    companion_policy::full_client_approval(org.mode.as_deref(), access)
 }
 
 /// Whether this process may let a vouched caller in without Allow: the
-/// installed receiver, or the full desktop client (not the receiver, not
+/// installed Companion, or the full desktop client (not the Companion, not
 /// quick support) whose organization's policy offers it.
 pub fn may_vouch_here(
-    receiver: bool,
+    companion: bool,
     receiver_installed: bool,
     quick_support: bool,
     approval: FullClientApproval,
@@ -133,18 +133,18 @@ pub fn may_vouch_here(
     if quick_support {
         return false;
     }
-    if receiver {
+    if companion {
         return receiver_installed;
     }
     approval == FullClientApproval::Vouched
 }
 
 /// Whether the connection asks the server about its caller at all: only
-/// the receiver outside a Get help session, for a relayed login with the
+/// the Companion outside a Get help session, for a relayed login with the
 /// caller secret (no password, [`caller::caller_check_of`]), with an HTTPS
 /// API address.
 pub fn may_ask(login: &Login) -> bool {
-    login.receiver
+    login.companion
         && !login.support_session
         && !login.secret.is_empty()
         && login.https
@@ -180,7 +180,7 @@ pub fn unattended_may_let_in(
     if org.malformed || access.as_ref().map_or(false, |a| a.malformed) {
         return Err("malformed_policy");
     }
-    receiver_policy::unattended_rule(
+    companion_policy::unattended_rule(
         org.mode.as_deref(),
         &org.operators,
         access.as_ref(),
@@ -188,7 +188,7 @@ pub fn unattended_may_let_in(
         now,
         &offset_of,
     )
-    .map_err(receiver_policy::Refusal::reason)?;
+    .map_err(companion_policy::Refusal::reason)?;
     Ok(Unattended {
         helper,
         username,
@@ -325,18 +325,18 @@ pub async fn ask(
 /// connection: asks the server when [`may_ask`] says so and decides with
 /// [`unattended_may_let_in`]. None keeps today's way.
 pub async fn unattended_caller(check: &CallerCheck) -> Option<Unattended> {
-    let policy = super::receiver::unattended_policy();
-    let receiver = may_vouch_here(
-        super::is_receiver(),
-        super::receiver::installed(),
+    let policy = super::companion::unattended_policy();
+    let companion = may_vouch_here(
+        super::is_companion(),
+        super::companion::installed(),
         super::is_quick_support(),
         full_client_approval_of(&policy),
     );
-    let access = if receiver { crate::nd_chat::access() } else { None };
+    let access = if companion { crate::nd_chat::access() } else { None };
     let api = access.as_ref().and_then(|a| Console::from_base(&a.api));
     let device_id = Config::get_id();
     let login = Login {
-        receiver: receiver && access.is_some(),
+        companion: companion && access.is_some(),
         support_session: super::in_support_session(),
         relay_session: Some(&check.session),
         secret: &check.secret,
@@ -344,7 +344,7 @@ pub async fn unattended_caller(check: &CallerCheck) -> Option<Unattended> {
         device_id: &device_id,
     };
     if !may_ask(&login) {
-        if login.receiver && !login.support_session && !login.https {
+        if login.companion && !login.support_session && !login.https {
             log::info!("Unattended access: the API address is not HTTPS; the caller needs Allow");
         }
         return None;
@@ -384,7 +384,7 @@ pub fn home_line_json(policy: &Policy, now: i64, local_offset: i32) -> Value {
     if org.malformed || access.as_ref().map_or(false, |a| a.malformed) {
         return Value::Null;
     }
-    match receiver_policy::home_line(org.mode.as_deref(), access.as_ref(), now, local_offset, &offset_of) {
+    match companion_policy::home_line(org.mode.as_deref(), access.as_ref(), now, local_offset, &offset_of) {
         None => Value::Null,
         Some(None) => json!({ "schedule": null }),
         Some(Some(view)) => json!({
@@ -584,7 +584,7 @@ mod full_client_tests {
         assert!(!may_vouch_here(false, false, false, AsToday));
         assert!(!may_vouch_here(false, false, false, AskAlways));
         assert!(!may_vouch_here(false, false, true, Vouched), "quick support has its own check");
-        assert!(may_vouch_here(true, true, false, AsToday), "the receiver as before");
-        assert!(!may_vouch_here(true, false, false, Vouched), "a receiver that isn't installed");
+        assert!(may_vouch_here(true, true, false, AsToday), "the Companion as before");
+        assert!(!may_vouch_here(true, false, false, Vouched), "a Companion that isn't installed");
     }
 }

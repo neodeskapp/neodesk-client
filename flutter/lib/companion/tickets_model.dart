@@ -1,8 +1,8 @@
-// My tickets of the receiver: the tickets the person opened from this
+// My tickets of the Companion: the tickets the person opened from this
 // computer, with the public answers of the support team (the console's
 // device routes under /api/tickets/nd, server PR #82). The requests go
 // through the process that keeps the device token (src/nd_tickets.rs), so
-// the model gets them as a ReceiverBackend and the tests give it a fake.
+// the model gets them as a CompanionBackend and the tests give it a fake.
 
 import 'dart:async';
 import 'dart:convert';
@@ -50,9 +50,9 @@ class NdTicketLocalFile {
   String get name => path.split(RegExp(r'[\\/]')).last;
 }
 
-/// What the receiver's window needs from the process with the device token
+/// What the Companion's window needs from the process with the device token
 /// and from the system.
-abstract class ReceiverBackend {
+abstract class CompanionBackend {
   /// Sends [method] to [path] (under [kNdTicketsPath]) with a JSON [body].
   Future<NdTicketAnswer> request(String method, String path,
       [Map<String, Object?>? body]);
@@ -262,7 +262,7 @@ class NdTicketsModel extends ChangeNotifier {
     Future<List<int>> Function(String path)? readFile,
   }) : _readFile = readFile ?? ((p) => File(p).readAsBytes());
 
-  final ReceiverBackend backend;
+  final CompanionBackend backend;
 
   /// The notification's words for news about a ticket.
   final String noteTitle;

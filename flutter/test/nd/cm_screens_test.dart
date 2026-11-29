@@ -151,10 +151,10 @@ void main() {
     expect(cmOffersAllow('password', vouched: true), isTrue);
     useLanguage('de');
     expect(_qsCaller(vouched: true).line, 'Über die NeoDesk-Webkonsole');
-    // One name for quick support in each language, the quick support
-    // window's (L554)
+    // Quick support's windows carry the Companion's name in every language
+    // (L554); product names are not translated
     expect(cmWindowTitle('NeoDesk Quick Support', quickSupport: true),
-        'NeoDesk Schnellhilfe');
+        'NeoDesk Companion');
     expect(cmWindowTitle('NeoDesk', quickSupport: false), 'NeoDesk');
     useLanguage('en');
   });
@@ -226,7 +226,7 @@ void main() {
     useLanguage('en');
   });
 
-  test('an unattended caller on the receiver is named with how the server vouched (A279)',
+  test('an unattended caller on the Companion is named with how the server vouched (A279)',
       () {
     useLanguage('en');
     CmCaller of(String via) => cmCaller(
@@ -237,7 +237,7 @@ void main() {
         quickSupport: false,
         offersAllow: false);
     expect(of('desktop').name, 'Olga Operator');
-    expect(of('desktop').line, 'From the NeoDesk app');
+    expect(of('desktop').line, 'From NeoDesk Desktop');
     expect(of('desktop').warning, isNull);
     expect(of('console').line, 'From the NeoDesk web console');
     expect(of('').line, 'From the NeoDesk web console');

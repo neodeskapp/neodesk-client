@@ -1,6 +1,6 @@
-//! What the receiver does with its server's policy (A277, A279).
+//! What the Companion does with its server's policy (A277, A279).
 //!
-//! The installed receiver reads `GET /api/nd/device-policy` with its device
+//! The installed Companion reads `GET /api/nd/device-policy` with its device
 //! token and the access policy of the sealed heartbeat answer, and follows
 //! them as the device's resolved policy; it has no default of its own.
 //!
@@ -14,10 +14,10 @@
 //!   Settings › Apps and blocks its removal there ([`uninstall_entry_values`]).
 //!
 //! This file uses nothing but std, so its tests also run on their own:
-//! `rustc --edition 2021 --test src/onboard/receiver_policy.rs`. The time
+//! `rustc --edition 2021 --test src/onboard/companion_policy.rs`. The time
 //! zone database comes in as a function ([`OffsetOf`]).
 
-/// The policy as the receiver applies it.
+/// The policy as the Companion applies it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Resolved {
     /// The person may remove the app.
@@ -34,7 +34,7 @@ pub fn resolve(allow_uninstall: Option<bool>) -> Resolved {
 
 /// The client options for the session approval outside a Get help session:
 /// only the person's click lets a caller in, and no password does (a
-/// receiver has no permanent password, A279). A caller the server vouches
+/// Companion has no permanent password, A279). A caller the server vouches
 /// for skips the click in the connection itself, not through these.
 pub fn connection_options() -> [(&'static str, &'static str); 2] {
     [
@@ -45,25 +45,25 @@ pub fn connection_options() -> [(&'static str, &'static str); 2] {
 
 /// Whether the logon screen password fallback
 /// (`allow-logon-screen-password`) may take a permanent password: never on
-/// the receiver.
-pub fn logon_screen_password_allowed(option_on: bool, on_logon_screen: bool, receiver: bool) -> bool {
-    option_on && on_logon_screen && !receiver
+/// the Companion.
+pub fn logon_screen_password_allowed(option_on: bool, on_logon_screen: bool, companion: bool) -> bool {
+    option_on && on_logon_screen && !companion
 }
 
 /// Whether a login is let in by the person's click only, whatever the
-/// approve mode option says: on the receiver outside a Get help session.
+/// approve mode option says: on the Companion outside a Get help session.
 /// The option may lag (it is set when the policy is read, and a Get help
 /// session puts back what it found), and with it a caller would see the
 /// password prompt instead of waiting for Allow.
-pub fn click_only(receiver: bool, support_session: bool) -> bool {
-    receiver && !support_session
+pub fn click_only(companion: bool, support_session: bool) -> bool {
+    companion && !support_session
 }
 
-/// The options after a Get help session on the receiver: what the session
-/// found, with the receiver's own way in ([`connection_options`]) over it,
+/// The options after a Get help session on the Companion: what the session
+/// found, with the Companion's own way in ([`connection_options`]) over it,
 /// as the session may have started before the policy was read.
-pub fn options_after_session(saved: Vec<(String, String)>, receiver: bool) -> Vec<(String, String)> {
-    if !receiver {
+pub fn options_after_session(saved: Vec<(String, String)>, companion: bool) -> Vec<(String, String)> {
+    if !companion {
         return saved;
     }
     let mut options: Vec<(String, String)> = saved
@@ -84,15 +84,15 @@ pub fn lacks_only_the_secret(secured: bool, password_given: bool, secret: &str, 
 }
 
 /// Whether a peer connection that ended its handshake without encryption
-/// is refused: on the receiver and in a Get help session always. Someone on
+/// is refused: on the Companion and in a Get help session always. Someone on
 /// the way could otherwise strip the encryption and read what the caller
 /// sends, the caller secret among it.
-pub fn unencrypted_refused(secured: bool, receiver: bool, support_session: bool) -> bool {
-    !secured && (receiver || support_session)
+pub fn unencrypted_refused(secured: bool, companion: bool, support_session: bool) -> bool {
+    !secured && (companion || support_session)
 }
 
 /// What the organization's policy does to session approval on the full
-/// desktop client (not the receiver), whose own settings (password, approve
+/// desktop client (not the Companion), whose own settings (password, approve
 /// mode) stay as the person set them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FullClientApproval {
@@ -377,16 +377,16 @@ pub fn uninstall_blocked(no_remove: Option<u32>) -> bool {
 pub const SUPPORT_AGENT_COMMAND: &str = "collect.metrics";
 
 /// Whether a telemetry command is refused with support_agent_restricted:
-/// an incoming-only build runs only collect.metrics, the receiver the full
+/// an incoming-only build runs only collect.metrics, the Companion the full
 /// client's commands.
-pub fn telemetry_command_refused(incoming_only: bool, receiver: bool, command: &str) -> bool {
-    incoming_only && !receiver && command != SUPPORT_AGENT_COMMAND
+pub fn telemetry_command_refused(incoming_only: bool, companion: bool, command: &str) -> bool {
+    incoming_only && !companion && command != SUPPORT_AGENT_COMMAND
 }
 
 /// Whether fleet work (fleet-contract.md) is refused: an incoming-only
-/// Support Agent takes none, the receiver takes it like the full client.
-pub fn fleet_refused(incoming_only: bool, receiver: bool) -> bool {
-    incoming_only && !receiver
+/// Support Agent takes none, the Companion takes it like the full client.
+pub fn fleet_refused(incoming_only: bool, companion: bool) -> bool {
+    incoming_only && !companion
 }
 
 #[cfg(test)]
@@ -545,7 +545,7 @@ mod tests {
     }
 
     #[test]
-    fn the_receiver_takes_clicks_only_outside_a_get_help_session() {
+    fn the_companion_takes_clicks_only_outside_a_get_help_session() {
         assert!(click_only(true, false));
         assert!(!click_only(true, true));
         assert!(!click_only(false, false));
@@ -574,7 +574,7 @@ mod tests {
     }
 
     #[test]
-    fn the_receiver_and_a_get_help_session_refuse_an_unencrypted_connection() {
+    fn the_companion_and_a_get_help_session_refuse_an_unencrypted_connection() {
         assert!(unencrypted_refused(false, true, false));
         assert!(unencrypted_refused(false, false, true));
         assert!(unencrypted_refused(false, true, true));
@@ -639,11 +639,11 @@ mod tests {
     }
 
     #[test]
-    fn the_receiver_runs_the_full_clients_telemetry_commands() {
+    fn the_companion_runs_the_full_clients_telemetry_commands() {
         for command in ["collect.metrics", "collect.processes", "collect.services", "service.control", "files.browse"] {
             assert!(
                 !telemetry_command_refused(true, true, command),
-                "the receiver refused {command}"
+                "the Companion refused {command}"
             );
             assert!(!telemetry_command_refused(false, false, command));
         }

@@ -31,7 +31,7 @@ class NdChatPageActions {
     this.screenshot,
   });
 
-  /// The receiver: a picture of the screen, taken with the window hidden,
+  /// The Companion: a picture of the screen, taken with the window hidden,
   /// to send; null when none could be taken. Without it the composer has no
   /// button for it.
   final Future<NdChatLocalFile?> Function()? screenshot;
@@ -65,7 +65,7 @@ class NdChatPage extends StatefulWidget {
   final NdChatPageActions actions;
   final VoidCallback onClose;
 
-  /// The header's back button; the receiver's Messages has none, its home
+  /// The header's back button; the Companion's Messages has none, its home
   /// window lists the areas beside it.
   final bool showClose;
 

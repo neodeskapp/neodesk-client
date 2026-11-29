@@ -3,7 +3,7 @@
   <id>sk.neode.neodesk</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>AGPL-3.0-only</project_license>
-  <name>NeoDesk Client</name>
+  <name>NeoDesk Desktop</name>
   <summary>Remote desktop for your own server</summary>
   <developer id="sk.neode">
     <name translate="no">NeoDesk</name>

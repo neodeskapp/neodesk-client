@@ -202,13 +202,14 @@ python3 ./build.py --flutter --hwcodec
 - Android / iOS / macOS / ARM builds
 - Automatic installation of Visual Studio or Flutter (install those manually, then use the check scripts)
 
-Example configs: [`examples/neodesk-custom.example.json`](../examples/neodesk-custom.example.json), [`examples/neodesk-support-agent.example.json`](../examples/neodesk-support-agent.example.json).
+Example configs: [`examples/neodesk-custom.example.json`](../examples/neodesk-custom.example.json), [`examples/neodesk-companion.example.json`](../examples/neodesk-companion.example.json).
 
-Release workflow (clean desktop agents + installers + generator templates): [`.github/workflows/neodesk-desktop-release.yml`](../.github/workflows/neodesk-desktop-release.yml). Desktop-only reusable build: [`.github/workflows/flutter-build.yml`](../.github/workflows/flutter-build.yml).
+Release workflow (NeoDesk Desktop packages + installers + generator templates): [`.github/workflows/neodesk-desktop-release.yml`](../.github/workflows/neodesk-desktop-release.yml). Desktop-only reusable build: [`.github/workflows/flutter-build.yml`](../.github/workflows/flutter-build.yml).
 
 ## Generator template validation
 
-The release workflow publishes clean templates only. The Support Agent is created later
+The release workflow publishes clean templates only. A NeoDesk Companion with an
+organisation's server is created later
 by the NeoDesk console with a signed `custom.txt`; release builds reject unsigned
 custom configuration. To build and validate a local template package:
 

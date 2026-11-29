@@ -1,6 +1,6 @@
 [package]
 name = "rustdesk"
-version = "1.5.0"
+version = "1.6.0"
 authors = ["NeoDesk <https://github.com/neodeskapp/neodesk-client>"]
 edition = "2021"
 build= "build.rs"
@@ -224,8 +224,8 @@ libxdo-sys = { path = "libs/libxdo-sys-stub" }
 
 [package.metadata.winres]
 LegalCopyright = "Copyright © NeoDesk contributors, UNITRONIX. All rights reserved."
-ProductName = "NeoDesk Client"
-FileDescription = "NeoDesk Client"
+ProductName = "NeoDesk Desktop"
+FileDescription = "NeoDesk Desktop"
 OriginalFilename = "neodesk.exe"
 
 [target.'cfg(target_os="windows")'.build-dependencies]
@@ -242,7 +242,7 @@ hound = "3.5"
 docopt = "1.1"
 
 [package.metadata.bundle]
-name = "NeoDesk Client"
+name = "NeoDesk Desktop"
 identifier = "sk.neode.neodesk"
 icon = ["res/32x32.png", "res/128x128.png", "res/128x128@2x.png"]
 osx_minimum_system_version = "10.14"

@@ -69,7 +69,7 @@ impl TrayMenu {
                 stop_service: crate::ui_interface::get_builtin_option(
                     config::keys::OPTION_HIDE_STOP_SERVICE,
                 ) != "Y",
-                receiver: crate::onboard::is_receiver(),
+                companion: crate::onboard::is_companion(),
             },
             copied_at: None,
             clipboard: None,
@@ -187,10 +187,10 @@ impl TrayMenu {
             .map(|(action, _)| *action)
     }
 
-    /// The first line of the menu, for the tooltip. The receiver's menu has
+    /// The first line of the menu, for the tooltip. The Companion's menu has
     /// no state line; its tooltip says the state all the same.
     pub fn status(&self) -> String {
-        if self.offers.receiver {
+        if self.offers.companion {
             let (key, arg) = tray_model::status_line(&self.report.facts);
             return translate(key.to_owned()).replace("{}", &arg);
         }
@@ -204,7 +204,7 @@ impl TrayMenu {
     /// tickets with something unread, a line saying so: the tooltip.
     pub fn tooltip_status(&self) -> String {
         let mut status = self.status();
-        let tickets = if self.offers.receiver {
+        let tickets = if self.offers.companion {
             tray_model::tickets_tooltip(self.report.facts.tickets)
         } else {
             None
@@ -218,9 +218,9 @@ impl TrayMenu {
         status
     }
 
-    /// The number on the receiver's tray icon (0 outside the receiver).
+    /// The number on the Companion's tray icon (0 outside the Companion).
     pub fn badge(&self) -> u32 {
-        if !self.offers.receiver {
+        if !self.offers.companion {
             return 0;
         }
         let mut facts = self.report.facts.clone();
@@ -385,14 +385,14 @@ fn standing_of(raw: &str) -> Standing {
 }
 
 /// Asks the service every second for its online state, its options, this
-/// computer's ID and, for the receiver, its tickets with something unread,
+/// computer's ID and, for the Companion, its tickets with something unread,
 /// and sends a report whenever they change.
 #[tokio::main(flavor = "current_thread")]
 async fn watch(sender: mpsc::Sender<Report>) {
     let mut options = local_options();
     let mut id = String::new();
     let mut tickets = 0;
-    let receiver = crate::onboard::is_receiver();
+    let companion = crate::onboard::is_companion();
     let mut last: Option<Report> = None;
     loop {
         if let Ok(mut c) = crate::ipc::connect(1000, "").await {
@@ -426,7 +426,7 @@ async fn watch(sender: mpsc::Sender<Report>) {
                         c.send(&Data::OnlineStatus(None)).await.ok();
                         c.send(&Data::Options(None)).await.ok();
                         c.send(&Data::Config(("id".to_owned(), None))).await.ok();
-                        if receiver {
+                        if companion {
                             c.send(&Data::Config((crate::ipc::IPC_TICKETS_UNREAD.to_owned(), None)))
                                 .await
                                 .ok();

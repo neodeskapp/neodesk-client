@@ -36,8 +36,8 @@ import 'onboarding/onboarding_demo.dart';
 import 'onboarding/onboarding_service.dart';
 import 'onboarding/onboarding_service_bind.dart';
 import 'onboarding/quick_support_app.dart';
-import 'receiver/receiver_app.dart';
-import 'receiver/receiver_links.dart';
+import 'companion/companion_app.dart';
+import 'companion/companion_links.dart';
 
 /// Basic window and launch properties.
 int? kWindowId;
@@ -126,8 +126,8 @@ Future<void> main(List<String> args) async {
       runQuickSupportApp();
       return;
     }
-    if (bind.mainOnboardIsReceiver()) {
-      runReceiverApp();
+    if (bind.mainOnboardIsCompanion()) {
+      runCompanionApp();
       return;
     }
     windowManager.setPreventClose(true);
@@ -251,29 +251,29 @@ void runQuickSupportApp() async {
   });
 }
 
-/// The receiver: the home window with Get help, Messages and My tickets
-/// (receiver/receiver_app.dart), nothing else.
-void runReceiverApp() async {
+/// The Companion: the home window with Get help, Messages and My tickets
+/// (companion/companion_app.dart), nothing else.
+void runCompanionApp() async {
   await initEnv(kAppTypeMain);
-  ndReceiverMode = true;
+  ndCompanionMode = true;
   await bind.mainCheckConnectStatus();
   gFFI.serverModel.startService();
   final company = BrandingModel.current.companyName.value.trim();
-  final title = company.isNotEmpty ? company : 'NeoDesk';
+  final title = company.isNotEmpty ? company : 'NeoDesk Companion';
   _runApp(
     title,
-    ReceiverWindow(onboarding: OnboardingService.instance),
+    CompanionWindow(onboarding: OnboardingService.instance),
     MyTheme.currentThemeMode(),
   );
   final options = getHiddenTitleBarWindowOptions(
-      size: kReceiverWindowSize, center: true);
+      size: kCompanionWindowSize, center: true);
   windowManager.waitUntilReadyToShow(options, () async {
     await windowManager.show();
     await windowManager.focus();
     await windowManager.setOpacity(1);
     await windowManager.setTitle(title);
     setResizable(true);
-    await windowManager.setMinimumSize(kReceiverWindowMinSize);
+    await windowManager.setMinimumSize(kCompanionWindowMinSize);
     // A link from the tray or a notification that started this window
     if (!await initUniLinks()) handleUriLink(cmdArgs: kBootArgs);
   });

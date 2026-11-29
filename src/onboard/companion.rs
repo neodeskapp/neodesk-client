@@ -1,7 +1,7 @@
-//! The installed receiver (receiver plan, step 5): the app on a supported
+//! The installed Companion (Companion plan, step 5): the app on a supported
 //! computer with its service and tray.
 //!
-//! - Its install-time file ([`install_file`]) makes it the receiver, gives
+//! - Its install-time file ([`install_file`]) makes it the Companion, gives
 //!   it the server, and the token, group or admission it enrolls with at the
 //!   first start of the service. The token goes from the file once the
 //!   server answered ([`enrollment_answered`]).
@@ -12,7 +12,7 @@
 //!   ([`listen_for_handoffs`]). A link of another server still starts a
 //!   quick support app of its own.
 //! - Session approval and removing the app follow the server's policy
-//!   ([`apply_policy`], [`receiver_policy`]); a caller the server vouches
+//!   ([`apply_policy`], [`companion_policy`]); a caller the server vouches
 //!   for gets in without Allow when the rule allows it ([`unattended`]).
 
 use std::sync::{
@@ -27,13 +27,13 @@ use hbb_common::{
 use serde_json::{json, Value};
 
 use super::{
-    caller, install_file::InstallFile, join::DeviceIdentity, link, receiver_policy, support,
+    caller, install_file::InstallFile, join::DeviceIdentity, link, companion_policy, support,
     unattended, Grants, Kind, ServerSettings, GRANTS, OPTION_CONSOLE, REQUESTS, STATE, SUPPORT,
 };
 
 /// The install-time file this process took, with what is left of it.
 static FILE: Mutex<Option<InstallFile>> = Mutex::new(None);
-/// Set while a support session runs in the receiver's service process.
+/// Set while a support session runs in the Companion's service process.
 pub(super) static SESSION: AtomicBool = AtomicBool::new(false);
 /// The organization's policy and the device's access policy, as the
 /// unattended access rule takes them ([`unattended::Policy`]).
@@ -42,7 +42,7 @@ static POLICY: Mutex<unattended::Policy> = Mutex::new(unattended::Policy {
     access: None,
 });
 /// The policy applied last.
-static APPLIED: Mutex<Option<receiver_policy::Resolved>> = Mutex::new(None);
+static APPLIED: Mutex<Option<companion_policy::Resolved>> = Mutex::new(None);
 /// Whether the uninstall entry follows the policy already (None: not
 /// touched in this process).
 static UNINSTALL_APPLIED: Mutex<Option<bool>> = Mutex::new(None);
@@ -57,7 +57,7 @@ static INSERTED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn load_install_file() {
     #[cfg(windows)]
-    let text = crate::platform::windows::receiver_install_file_text();
+    let text = crate::platform::windows::companion_install_file_text();
     #[cfg(not(windows))]
     let text: Option<String> = None;
     let Some(text) = text else {
@@ -68,7 +68,7 @@ pub fn load_install_file() {
     *FILE.lock().unwrap() = Some(file);
 }
 
-/// Makes this process the receiver of the file's server. A value the
+/// Makes this process the Companion of the file's server. A value the
 /// signed config fixes stays as the signed config has it.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(super) fn apply_install_file(file: &InstallFile) {
@@ -83,8 +83,8 @@ pub(super) fn apply_install_file(file: &InstallFile) {
     }
 }
 
-/// A quick support app started from the receiver's folder (a link of
-/// another server) is not the receiver: what the install-time file set
+/// A quick support app started from the Companion's folder (a link of
+/// another server) is not the Companion: what the install-time file set
 /// goes again.
 pub(super) fn forget_install_file() {
     if FILE.lock().unwrap().take().is_none() {
@@ -103,8 +103,8 @@ fn apply_to(
     hard: &mut std::collections::HashMap<String, String>,
     fixed: &mut std::collections::HashMap<String, String>,
 ) {
-    if file.receiver {
-        hard.insert(super::RECEIVER_KEY.to_owned(), "Y".to_owned());
+    if file.companion {
+        hard.insert(super::COMPANION_KEY.to_owned(), "Y".to_owned());
     }
     for (key, value) in [
         (keys::OPTION_CUSTOM_RENDEZVOUS_SERVER, file.server.trim().to_owned()),
@@ -153,40 +153,40 @@ pub fn enrollment_answered(status: &str, error: &str) {
     };
     let kept = current.without_secrets();
     #[cfg(windows)]
-    match crate::platform::windows::write_receiver_install_file(&kept.render()) {
+    match crate::platform::windows::write_companion_install_file(&kept.render()) {
         Ok(()) => log::info!("The enrollment token left the install-time file"),
         Err(err) => log::warn!("The install-time file kept its token: {err}"),
     }
     *file = Some(kept);
 }
 
-/// True in a process of the installed receiver: the receiver runs from the
+/// True in a process of the installed Companion: the Companion runs from the
 /// folder it was installed to.
 pub fn installed() -> bool {
     #[cfg(windows)]
     {
         static INSTALLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         *INSTALLED.get_or_init(|| {
-            super::is_receiver() && crate::platform::windows::is_cur_exe_the_installed()
+            super::is_companion() && crate::platform::windows::is_cur_exe_the_installed()
         })
     }
     #[cfg(not(windows))]
     false
 }
 
-/// True in the installed receiver's window and tray: the service's process
+/// True in the installed Companion's window and tray: the service's process
 /// runs the support sessions and keeps the device token.
 pub fn forwards_to_service() -> bool {
     !super::is_quick_support() && installed() && !Config::holds_secrets()
 }
 
 /// Whether a support link of the console at `host` belongs to the server
-/// this receiver was installed for.
+/// this Companion was installed for.
 pub fn takes_link_of(host: &str) -> bool {
     install_file().map_or(false, |file| file.takes_link_of(host))
 }
 
-/// The support link of `text` when the installed receiver runs its session
+/// The support link of `text` when the installed Companion runs its session
 /// itself: a support link or a bare code of its own server.
 pub fn own_support_link(text: &str) -> Option<String> {
     let invite = link::parse(text).ok()?;
@@ -217,13 +217,13 @@ pub fn ask_service(request: Value) -> Option<Value> {
     super::block_on(ask_service_async(request)).flatten()
 }
 
-/// Answers a request of the receiver's window or tray in the service's
+/// Answers a request of the Companion's window or tray in the service's
 /// process (ipc.rs, `Data::NdSupport`).
 pub fn service_request(request: &str) -> String {
     let request: Value = serde_json::from_str(request).unwrap_or(Value::Null);
     let flag = |name: &str| request.get(name).and_then(Value::as_bool) == Some(true);
     let ok = |ok: bool| json!({ "ok": ok }).to_string();
-    if !super::is_receiver() || super::is_quick_support() || !Config::holds_secrets() {
+    if !super::is_companion() || super::is_quick_support() || !Config::holds_secrets() {
         return ok(false);
     }
     match request.get("do").and_then(Value::as_str) {
@@ -263,7 +263,7 @@ pub fn service_request(request: &str) -> String {
     }
 }
 
-/// Starts the session of a support link of this receiver's server in the
+/// Starts the session of a support link of this Companion's server in the
 /// service's process. A link while a session runs changes nothing.
 fn start_in_service(link: &str) -> bool {
     let Ok(invite) = link::parse(link) else {
@@ -276,7 +276,7 @@ fn start_in_service(link: &str) -> bool {
         return false;
     };
     if !takes_link_of(&console.host_port()) {
-        log::info!("A support link of another server is not the receiver's");
+        log::info!("A support link of another server is not the Companion's");
         return false;
     }
     if SUPPORT.lock().unwrap().is_some() {
@@ -287,12 +287,12 @@ fn start_in_service(link: &str) -> bool {
         s.server = Some(console.host.clone());
         s.link = Some(link.to_owned());
     });
-    log::info!("The receiver runs a support session with its own ID");
+    log::info!("The Companion runs a support session with its own ID");
     super::start_support(console, invite.code);
     true
 }
 
-/// The receiver in its service's process, as quick support sees it: the
+/// The Companion in its service's process, as quick support sees it: the
 /// server and the enrolled ID stay, the session's password and grants
 /// apply while it runs.
 pub(super) struct ServiceHost;
@@ -307,7 +307,7 @@ impl support::SupportHost for ServiceHost {
     }
 
     fn apply_server(&self, _server: &ServerSettings) {
-        // The server stays the receiver's; only the way in changes for the
+        // The server stays the Companion's; only the way in changes for the
         // session: the one-time password that goes to the supporter
         let options = super::quick_support_options();
         let mut saved = SAVED_OPTIONS.lock().unwrap();
@@ -351,9 +351,9 @@ impl support::SupportHost for ServiceHost {
     fn shut_down(&self) {
         caller::close();
         if let Some(saved) = SAVED_OPTIONS.lock().unwrap().take() {
-            // The receiver's own way in, also when the session began before
+            // The Companion's own way in, also when the session began before
             // the policy was read
-            for (key, value) in receiver_policy::options_after_session(saved, super::is_receiver()) {
+            for (key, value) in companion_policy::options_after_session(saved, super::is_companion()) {
                 Config::set_option(key, value);
             }
         }
@@ -366,7 +366,7 @@ impl support::SupportHost for ServiceHost {
 /// None when the answer had none), with every field of the contract.
 pub fn note_access_policy(policy: Option<&Value>) {
     POLICY.lock().unwrap().access = Some(policy.map(unattended::access_policy_of));
-    if !super::is_receiver() && !super::is_quick_support() {
+    if !super::is_companion() && !super::is_quick_support() {
         note_full_client_approval();
     }
 }
@@ -375,7 +375,7 @@ pub fn note_access_policy(policy: Option<&Value>) {
 /// policy is in force, for the line on its settings page (empty for none).
 pub const ORG_APPROVAL_OPTION: &str = "nd-org-approval";
 
-/// The full desktop client (not the receiver) applies the answer of
+/// The full desktop client (not the Companion) applies the answer of
 /// GET /api/nd/device-policy: only the organization's session approval mode
 /// and allowed operators, for the vouched path and ask_always. Its own
 /// settings stay as the person set them; no other group applies.
@@ -405,7 +405,7 @@ pub fn forget_full_client_policy() {
 /// Keeps the full client's approval in its option for the settings page.
 fn note_full_client_approval() {
     let approval = unattended::full_client_approval_of(&unattended_policy());
-    let value = receiver_policy::approval_option(approval);
+    let value = companion_policy::approval_option(approval);
     if Config::get_option(ORG_APPROVAL_OPTION) != value {
         Config::set_option(ORG_APPROVAL_OPTION.to_owned(), value.to_owned());
     }
@@ -421,7 +421,7 @@ pub fn unattended_policy() -> unattended::Policy {
 /// rule), and whether the app may be removed.
 pub fn apply_policy(answer: &Value) {
     let org = unattended::OrgPolicy::of(answer);
-    let resolved = receiver_policy::resolve(
+    let resolved = companion_policy::resolve(
         answer
             .pointer("/policies/security/allow_uninstall")
             .and_then(Value::as_bool),
@@ -438,7 +438,7 @@ pub fn apply_policy(answer: &Value) {
     }
     // A session sets its own way in and puts these back when it ends
     if !SESSION.load(Ordering::Relaxed) {
-        for (key, value) in receiver_policy::connection_options() {
+        for (key, value) in companion_policy::connection_options() {
             if Config::get_option(key) != value {
                 Config::set_option(key.to_owned(), value.to_owned());
             }
@@ -447,7 +447,7 @@ pub fn apply_policy(answer: &Value) {
     let mut uninstall = UNINSTALL_APPLIED.lock().unwrap();
     if *uninstall != Some(resolved.allow_uninstall) {
         #[cfg(windows)]
-        match crate::platform::windows::set_receiver_uninstall_allowed(resolved.allow_uninstall) {
+        match crate::platform::windows::set_companion_uninstall_allowed(resolved.allow_uninstall) {
             Ok(()) => *uninstall = Some(resolved.allow_uninstall),
             Err(err) => log::warn!("The app's uninstall entry was not changed: {err}"),
         }
@@ -460,12 +460,12 @@ pub fn apply_policy(answer: &Value) {
 
 /// The policy applied last, for tests.
 #[cfg(test)]
-pub fn applied() -> Option<receiver_policy::Resolved> {
+pub fn applied() -> Option<companion_policy::Resolved> {
     *APPLIED.lock().unwrap()
 }
 
 /// The pipe a quick support file started in this Windows session hands its
-/// link to: the installed receiver's tray listens on it.
+/// link to: the installed Companion's tray listens on it.
 pub fn handoff_postfix(session: u32) -> String {
     format!("_qs_handoff_{session}")
 }
@@ -485,7 +485,7 @@ pub async fn serve_handoffs(
     let mut incoming = match crate::ipc::new_listener(&postfix).await {
         Ok(incoming) => incoming,
         Err(err) => {
-            log::error!("The receiver takes no support links from other apps: {err}");
+            log::error!("The Companion takes no support links from other apps: {err}");
             return;
         }
     };
@@ -528,10 +528,10 @@ pub async fn send_handoff(postfix: &str, link: &str) -> bool {
     )
 }
 
-/// In a quick support app: hands `link` to the installed receiver of this
+/// In a quick support app: hands `link` to the installed Companion of this
 /// Windows session, which runs the session with the computer's own ID.
 /// True when it took it.
-pub fn hand_to_receiver(link: &str) -> bool {
+pub fn hand_to_companion(link: &str) -> bool {
     #[cfg(windows)]
     {
         let Some(session) = crate::platform::windows::get_current_process_session_id() else {
@@ -542,7 +542,7 @@ pub fn hand_to_receiver(link: &str) -> bool {
         let taken = super::block_on(async move { send_handoff(&postfix, &link).await })
             .unwrap_or(false);
         if taken {
-            log::info!("The installed receiver took the support link");
+            log::info!("The installed Companion took the support link");
         }
         taken
     }
@@ -553,7 +553,7 @@ pub fn hand_to_receiver(link: &str) -> bool {
     }
 }
 
-/// In the installed receiver's tray: takes the support links quick support
+/// In the installed Companion's tray: takes the support links quick support
 /// files started in this session hand over, for links of its own server.
 pub fn listen_for_handoffs() {
     #[cfg(windows)]
@@ -573,7 +573,7 @@ pub fn listen_for_handoffs() {
 }
 
 /// Runs the session of a handed-over link in the service's process and
-/// brings up the receiver's window, which shows it.
+/// brings up the Companion's window, which shows it.
 fn take_link(link: &str) -> bool {
     let Some(link) = own_support_link(link) else {
         return false;
@@ -587,12 +587,12 @@ fn take_link(link: &str) -> bool {
     started
 }
 
-/// Starts the receiver's window unless one runs; a running one comes up by
+/// Starts the Companion's window unless one runs; a running one comes up by
 /// itself when the session asks the person.
 pub fn open_window() {
     if !crate::check_process("", true) {
         if let Err(err) = crate::run_me::<&str>(vec![]) {
-            log::warn!("The receiver's window did not start: {err}");
+            log::warn!("The Companion's window did not start: {err}");
         }
     }
 }
@@ -602,7 +602,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_install_file_makes_the_receiver_of_its_server() {
+    fn the_install_file_makes_the_companion_of_its_server() {
         let file = InstallFile::parse(
             "receiver=Y
 server=rcv-test.example.com:21116
@@ -619,7 +619,7 @@ group=4
         assert_eq!(signed.get(keys::OPTION_KEY).map(String::as_str), Some("c2lnbmVk"));
         apply_to(&file, &mut hard, &mut fixed);
         let get = |key: &str| fixed.get(key).map(String::as_str);
-        assert_eq!(hard.get("receiver").map(String::as_str), Some("Y"));
+        assert_eq!(hard.get("companion").map(String::as_str), Some("Y"));
         assert_eq!(
             get(keys::OPTION_CUSTOM_RENDEZVOUS_SERVER),
             Some("rcv-test.example.com:21116")
@@ -627,7 +627,7 @@ group=4
         assert_eq!(get(keys::OPTION_KEY), Some("a2V5"));
         assert_eq!(get(keys::OPTION_API_SERVER), Some("https://rcv-test.example.com"));
         assert_eq!(get(OPTION_CONSOLE), Some("https://rcv-test.example.com"));
-        // Without receiver=Y the app stays what it was
+        // Without companion=Y the app stays what it was
         let (mut hard, mut fixed) = (Default::default(), Default::default());
         apply_to(&InstallFile::parse("server=x"), &mut hard, &mut fixed);
         assert!(hard.is_empty());
@@ -664,7 +664,7 @@ group=4
         crate::hbbs_http::neodesk::add_enrollment_fields(&mut body, &enrollment_fields());
         assert!(body.get("token").is_none(), "the token went again: {body}");
         let kept = install_file().unwrap();
-        assert!(kept.receiver);
+        assert!(kept.companion);
         assert_eq!(kept.server, "rcv-test.example.com:21116");
         assert_eq!(kept.token, "");
         // Any other refusal uses the token up, as before
@@ -715,7 +715,7 @@ admission=3f9c"));
         let _one = POLICY_TESTS.lock().unwrap_or_else(|e| e.into_inner());
         note_access_policy(None);
         apply_policy(&json!({"policies": {"connection": {"mode": "ask_always"}, "security": {"allow_uninstall": false}}}));
-        assert_eq!(applied(), Some(receiver_policy::Resolved { allow_uninstall: false }));
+        assert_eq!(applied(), Some(companion_policy::Resolved { allow_uninstall: false }));
         assert_eq!(Config::get_option("approve-mode"), "click");
         // Unattended for the organization: still the click, and no password;
         // a vouched caller skips the click in the connection itself
@@ -724,7 +724,7 @@ admission=3f9c"));
             "schedule_timezone": "Europe/Berlin", "allowed_operators": ["anna"]})));
         apply_policy(&json!({"policies": {"connection": {"mode": "unattended"},
             "security": {"allow_uninstall": true, "allowed_operators": ["anna", "bert"]}}}));
-        assert_eq!(applied(), Some(receiver_policy::Resolved { allow_uninstall: true }));
+        assert_eq!(applied(), Some(companion_policy::Resolved { allow_uninstall: true }));
         assert_eq!(Config::get_option("approve-mode"), "click");
         assert_eq!(Config::get_option("verification-method"), "use-temporary-password");
         // The rule gets the whole policy
@@ -740,7 +740,7 @@ admission=3f9c"));
     }
 
     #[test]
-    fn a_handed_link_reaches_the_running_receiver() {
+    fn a_handed_link_reaches_the_running_companion() {
         let postfix = format!("_qs_handoff_test_{}", std::process::id());
         let seen: std::sync::Arc<Mutex<Vec<String>>> = Default::default();
         let take: std::sync::Arc<dyn Fn(String) -> bool + Send + Sync> = {
@@ -767,7 +767,7 @@ admission=3f9c"));
             }
             false
         });
-        assert!(taken, "the receiver did not take its own server's link");
+        assert!(taken, "the Companion did not take its own server's link");
         assert_eq!(seen.lock().unwrap().as_slice(), [link.to_owned()]);
         // Another server's link is declined: the quick support app goes on
         let other = "neodesk://support/other.example.com/K7Q2M9XD";

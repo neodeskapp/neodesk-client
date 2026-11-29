@@ -1,10 +1,10 @@
-// The receiver's line about unattended access under Get help (A279):
+// The Companion's line about unattended access under Get help (A279):
 // whether the company's support can connect without asking, and when, in
 // the words the owner chose; no line when they can't.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/onboarding/onboarding_service.dart';
-import 'package:flutter_hbb/receiver/get_help_view.dart';
+import 'package:flutter_hbb/companion/get_help_view.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'harness.dart';

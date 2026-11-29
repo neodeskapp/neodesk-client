@@ -539,7 +539,7 @@ pub fn check_update_as_root() -> ResultType<bool> {
         return Ok(false);
     }
     if !crate::common::is_neodesk_client_build() {
-        log::info!("[root-update] Not the NeoDesk Client build, skipping its updates.");
+        log::info!("[root-update] Not the NeoDesk Desktop build, skipping its updates.");
         return Ok(false);
     }
     // Clean up only old temp dirs from previous failed updates. The detached

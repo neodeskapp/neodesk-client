@@ -156,6 +156,85 @@ pub fn delete_app_classes(ext: &str) -> String {
     )
 }
 
+/// The install-time file of the Companion (onboard/install_file.rs), which a
+/// renamed app's install carries over to its new folder.
+pub const INSTALL_FILE_NAME: &str = "neodesk-install.txt";
+
+/// Copies the Companion's install-time file from the old folder `old_path`
+/// to `new_path`, unless the new folder has one or both are the same.
+pub fn carry_install_file(old_path: &str, new_path: &str) -> String {
+    let old_path = old_path.trim_end_matches('\\');
+    let new_path = new_path.trim_end_matches('\\');
+    if old_path.eq_ignore_ascii_case(new_path) {
+        return String::new();
+    }
+    let from = quoted(&format!("{old_path}\\{INSTALL_FILE_NAME}"));
+    let to = quoted(&format!("{new_path}\\{INSTALL_FILE_NAME}"));
+    format!("if exist {from} if not exist {to} copy /Y {from} {to}")
+}
+
+/// Removes the exe install of the app under its name before the rename,
+/// `old_name` in `old_path`, when the app installs as `new_name` in
+/// `new_path`: its service, its processes, the uninstall entry, the file
+/// and link classes, the install state, the shortcuts and the folder. The
+/// Companion's install-time file goes to the new folder first, unless the
+/// new folder has one. Runs after the new folder exists and before the new
+/// program is copied, so an old folder that is the new one stays.
+pub fn remove_renamed_install(
+    old_name: &str,
+    old_path: &str,
+    new_path: &str,
+    exe_name: &str,
+    filter: &str,
+) -> String {
+    let old_path = old_path.trim_end_matches('\\');
+    let new_path = new_path.trim_end_matches('\\');
+    let same_folder = old_path.eq_ignore_ascii_case(new_path);
+    let carry_file = carry_install_file(old_path, new_path);
+    let remove_folder = if same_folder {
+        String::new()
+    } else {
+        format!("if exist {path} rd /s /q {path}", path = quoted(old_path))
+    };
+    let uninstall_key = format!(
+        "HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{old_name}"
+    );
+    let start_menu =
+        format!("%ProgramData%\\Microsoft\\Windows\\Start Menu\\Programs\\{old_name}");
+    let desktop = format!("%PUBLIC%\\Desktop\\{old_name}.lnk");
+    let startup = format!(
+        "%PROGRAMDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\{old_name} Tray.lnk"
+    );
+    format!(
+        "
+{stop_service}
+{delete_service}
+{kill_processes}
+{carry_file}
+netsh advfirewall firewall delete rule name={firewall}
+{delete_app_classes}
+reg delete {uninstall_key} /f
+reg delete {uninstall_key_wow} /f
+reg delete {software_key} /f
+{remove_folder}
+if exist {start_menu} rd /s /q {start_menu}
+if exist {desktop} del /f /q {desktop}
+if exist {startup} del /f /q {startup}
+",
+        stop_service = stop_service(old_name),
+        delete_service = delete_service(old_name),
+        kill_processes = kill_processes(exe_name, filter),
+        firewall = quoted(&format!("{old_name} Service")),
+        delete_app_classes = delete_app_classes(&old_name.to_lowercase()),
+        uninstall_key_wow = quoted(&uninstall_key.replace("Microsoft", "Wow6432Node\\Microsoft")),
+        uninstall_key = quoted(&uninstall_key),
+        software_key = quoted(&format!("HKEY_LOCAL_MACHINE\\Software\\{old_name}")),
+        start_menu = quoted(&start_menu),
+        desktop = quoted(&desktop),
+        startup = quoted(&startup),
+    )
+}
+
 /// The marker font's file name in the Fonts folder. The console's support
 /// page measures the font by its family name to tell that NeoDesk is
 /// installed (res/marker-font).
@@ -204,6 +283,8 @@ mod tests {
     use super::*;
 
     const NAMES: &[&str] = &[
+        "NeoDesk Desktop",
+        "NeoDesk Companion",
         "NeoDesk Client",
         "NeoDesk Support Agent",
         "Müller & Söhne IT",
@@ -619,5 +700,56 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn an_install_under_the_new_name_removes_the_one_under_the_old_name() {
+        let script = remove_renamed_install(
+            "NeoDesk Client",
+            r"C:\Program Files\NeoDesk Client\",
+            r"C:\Program Files\NeoDesk Desktop",
+            "neodesk",
+            "",
+        );
+        let lines: Vec<&str> = script.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+        let at = |line: &str| {
+            lines
+                .iter()
+                .position(|l| *l == line)
+                .unwrap_or_else(|| panic!("no line {line:?} in {lines:#?}"))
+        };
+        let stop = at(r#"sc stop "NeoDesk Client""#);
+        let delete = at(r#"sc delete "NeoDesk Client""#);
+        let carry = at(r#"if exist "C:\Program Files\NeoDesk Client\neodesk-install.txt" if not exist "C:\Program Files\NeoDesk Desktop\neodesk-install.txt" copy /Y "C:\Program Files\NeoDesk Client\neodesk-install.txt" "C:\Program Files\NeoDesk Desktop\neodesk-install.txt""#);
+        let folder = at(r#"if exist "C:\Program Files\NeoDesk Client" rd /s /q "C:\Program Files\NeoDesk Client""#);
+        at(r#"taskkill /F /IM "neodesk.exe""#);
+        at(r#"reg delete "HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Uninstall\NeoDesk Client" /f"#);
+        at(r#"reg delete "HKEY_LOCAL_MACHINE\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\NeoDesk Client" /f"#);
+        at(r#"reg delete "HKEY_LOCAL_MACHINE\Software\NeoDesk Client" /f"#);
+        at(r#"reg delete "HKEY_CLASSES_ROOT\.neodesk client" /f"#);
+        at(r#"netsh advfirewall firewall delete rule name="NeoDesk Client Service""#);
+        at(r#"if exist "%PUBLIC%\Desktop\NeoDesk Client.lnk" del /f /q "%PUBLIC%\Desktop\NeoDesk Client.lnk""#);
+        at(r#"if exist "%PROGRAMDATA%\Microsoft\Windows\Start Menu\Programs\Startup\NeoDesk Client Tray.lnk" del /f /q "%PROGRAMDATA%\Microsoft\Windows\Start Menu\Programs\Startup\NeoDesk Client Tray.lnk""#);
+        at(r#"if exist "%ProgramData%\Microsoft\Windows\Start Menu\Programs\NeoDesk Client" rd /s /q "%ProgramData%\Microsoft\Windows\Start Menu\Programs\NeoDesk Client""#);
+        // The service stops before its folder goes, and the Companion's
+        // install-time file comes over before that
+        assert!(stop < delete && delete < folder);
+        assert!(carry < folder);
+        assert!(
+            !script.contains(r#"rd /s /q "C:\Program Files\NeoDesk Desktop""#),
+            "{script}"
+        );
+
+        // An old install in the folder the new one takes keeps the folder
+        let script = remove_renamed_install(
+            "NeoDesk Support Agent",
+            r"D:\Apps\NeoDesk",
+            r"d:\apps\neodesk\",
+            "neodesk",
+            "",
+        );
+        assert!(!script.contains(r#"rd /s /q "D:\Apps\NeoDesk""#), "{script}");
+        assert!(!script.contains(INSTALL_FILE_NAME), "{script}");
+        assert!(script.contains("sc delete \"NeoDesk Support Agent\""), "{script}");
     }
 }

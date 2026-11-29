@@ -145,7 +145,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Failed to make direct connection to remote desktop", "રિમોટ ડેસ્કટોપ સાથે સીધું જોડાણ કરવામાં નિષ્ફળ"),
         ("Set Password", "પાસવર્ડ સેટ કરો"),
         ("OS Password", "OS પાસવર્ડ"),
-        ("install_tip", "UACને કારણે વિશ્વસનીય રિમોટ ઍક્સેસ માટે સિસ્ટમમાં NeoDesk Client ઇન્સ્ટોલ કરો."),
+        ("install_tip", "UACને કારણે વિશ્વસનીય રિમોટ ઍક્સેસ માટે સિસ્ટમમાં NeoDesk Desktop ઇન્સ્ટોલ કરો."),
         ("Click to upgrade", "અપગ્રેડ કરવા માટે ક્લિક કરો"),
         ("Configure", "કોન્ફિગર કરો"),
         ("config_acc", "એક્સેસિબિલિટી કોન્ફિગર કરો"),

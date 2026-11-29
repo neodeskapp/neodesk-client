@@ -198,7 +198,7 @@ class OnboardingFileLine {
 }
 
 @immutable
-/// When staff of the receiver's company may connect without asking the
+/// When staff of the Companion's company may connect without asking the
 /// person (A279), in the computer's own time.
 class UnattendedAccess {
   const UnattendedAccess({this.schedule});
@@ -270,8 +270,8 @@ class OnboardingState {
     this.sessionEnded,
     this.feedback = const [],
     this.feedbackState = FeedbackState.none,
-    this.offerReceiver = false,
-    this.receiverInstalling = false,
+    this.offerCompanion = false,
+    this.companionInstalling = false,
     this.unattended,
   });
 
@@ -345,12 +345,12 @@ class OnboardingState {
 
   /// The end of quick support may offer to keep the app on this computer
   /// (the console allowed it, A277).
-  final bool offerReceiver;
+  final bool offerCompanion;
 
   /// Install on that offer runs.
-  final bool receiverInstalling;
+  final bool companionInstalling;
 
-  /// The installed receiver: staff may connect without asking (A279), at
+  /// The installed Companion: staff may connect without asking (A279), at
   /// any time or on [UnattendedAccess.schedule]; null when they can't.
   final UnattendedAccess? unattended;
 
@@ -387,8 +387,8 @@ class OnboardingState {
     DateTime? sessionEnded,
     List<FeedbackQuestion>? feedback,
     FeedbackState? feedbackState,
-    bool? offerReceiver,
-    bool? receiverInstalling,
+    bool? offerCompanion,
+    bool? companionInstalling,
     UnattendedAccess? unattended,
   }) =>
       OnboardingState(
@@ -417,8 +417,8 @@ class OnboardingState {
         sessionEnded: sessionEnded ?? this.sessionEnded,
         feedback: feedback ?? this.feedback,
         feedbackState: feedbackState ?? this.feedbackState,
-        offerReceiver: offerReceiver ?? this.offerReceiver,
-        receiverInstalling: receiverInstalling ?? this.receiverInstalling,
+        offerCompanion: offerCompanion ?? this.offerCompanion,
+        companionInstalling: companionInstalling ?? this.companionInstalling,
         unattended: unattended ?? this.unattended,
       );
 
@@ -469,13 +469,13 @@ abstract class OnboardingService {
   /// Set up by hand after a failed join: the failure is left behind.
   void dismissFailedJoin() {}
 
-  /// Close on the installed receiver's end screen: the support session is
+  /// Close on the installed Companion's end screen: the support session is
   /// left behind and the window shows its home again.
   void dismissSupport() {}
 
   /// Install on the offer after quick support: installs the app with this
   /// computer's support (A277).
-  void installReceiver() {}
+  void installCompanion() {}
 }
 
 /// What people paste into the invite field.
@@ -700,9 +700,9 @@ class FakeOnboardingService extends OnboardingService {
   }
 
   @override
-  void installReceiver() {
-    calls.add('installReceiver');
-    emit(_state.copyWith(receiverInstalling: true));
+  void installCompanion() {
+    calls.add('installCompanion');
+    emit(_state.copyWith(companionInstalling: true));
   }
 }
 

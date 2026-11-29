@@ -132,7 +132,7 @@ pub(super) fn release_tag_from_page_url(update_url: &str) -> ResultType<String> 
         .strip_prefix(&prefix)
         .map(|tag| tag.trim_end_matches('/'))
     else {
-        bail!("Update URL is not a NeoDesk Client release page: {}", update_url);
+        bail!("Update URL is not a NeoDesk Desktop release page: {}", update_url);
     };
     if version_of_tag(tag).is_none() {
         bail!("Update URL is not a desktop release: {}", update_url);

@@ -396,9 +396,12 @@ class AboutFacts {
   final String fingerprint;
 }
 
-/// The app names of NeoDesk's own builds. A custom client config that sets
-/// another name makes a branded build.
+/// The app names of NeoDesk's own builds, also the names before the rename
+/// that custom configs of older servers still set, and quick support's. A
+/// custom client config that sets another name makes a branded build.
 const kNeoDeskOwnAppNames = {
+  'NeoDesk Desktop',
+  'NeoDesk Companion',
   'NeoDesk Client',
   'NeoDesk Support Agent',
   'NeoDesk Quick Support',

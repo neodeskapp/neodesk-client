@@ -12,14 +12,19 @@
 //! - `NeoDesk-Setup-<filehost>-<CODE>.exe` and
 //!   `NeoDesk-QuickSupport-<filehost>-<CODE>.exe`, where `<filehost>` is
 //!   `host[_port][_http]`, left out for an IPv6 console. A browser's ` (1)`
-//!   after the code is ignored.
+//!   after the code is ignored. `NeoDesk-Companion-<filehost>-<CODE>.exe`
+//!   is a quick support file too: the Companion's package under a name a
+//!   server may hand out instead. The Companion's release assets
+//!   (`NeoDesk-Companion-<version>-<arch>.exe`) carry no code and are no
+//!   invites.
 
 use hbb_common::config;
 
 const CODE_LENGTH: usize = 8;
 const CODE_ALPHABET: &str = "23456789ABCDEFGHJKMNPQRSTVWXYZ";
 const FILE_PREFIX_SETUP: &str = "neodesk-setup-";
-const FILE_PREFIX_SUPPORT: &str = "neodesk-quicksupport-";
+/// The prefixes of quick support files.
+const FILE_PREFIXES_SUPPORT: &[&str] = &["neodesk-quicksupport-", "neodesk-companion-"];
 
 /// What a code is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -293,8 +298,11 @@ pub fn parse_file_name(name: &str) -> Option<Invite> {
     let lower = name.to_ascii_lowercase();
     let (kind, rest) = if lower.starts_with(FILE_PREFIX_SETUP) {
         (Kind::Join, &name[FILE_PREFIX_SETUP.len()..])
-    } else if lower.starts_with(FILE_PREFIX_SUPPORT) {
-        (Kind::Support, &name[FILE_PREFIX_SUPPORT.len()..])
+    } else if let Some(prefix) = FILE_PREFIXES_SUPPORT
+        .iter()
+        .find(|prefix| lower.starts_with(*prefix))
+    {
+        (Kind::Support, &name[prefix.len()..])
     } else {
         return None;
     };
@@ -500,6 +508,13 @@ mod tests {
         let invite = parse_file_name("NeoDesk-Setup-192.168.1.5_5000_http-ABCDEF23.exe").unwrap();
         assert_eq!(invite.console, console(false, "192.168.1.5", Some(5000)));
 
+        // The Companion's package as a quick support file
+        let invite =
+            parse_file_name("NeoDesk-Companion-desk.example.com_8443-ABCDEF23.exe").unwrap();
+        assert_eq!(invite.kind, Some(Kind::Support));
+        assert_eq!(invite.console, console(true, "desk.example.com", Some(8443)));
+        assert_eq!(invite.code, "ABCDEF23");
+
         let invite = parse_file_name("neodesk-setup-desk.lan_http-abcdef23.EXE").unwrap();
         assert_eq!(invite.console, console(false, "desk.lan", None));
         assert_eq!(invite.code, "ABCDEF23");
@@ -543,6 +558,13 @@ mod tests {
             "NeoDesk-Setup-desk.example.com_5000_6000-ABCDEF23.exe",
             "NeoDesk-Setup-desk!.example.com-ABCDEF23.exe",
             "rustdesk-host=desk.example.com.exe",
+            // Release assets of the Companion, new and old
+            "NeoDesk-Companion-0.0.13-x64.exe",
+            "NeoDesk-Companion-0.0.13-arm64.msi",
+            "neodesk-companion-generic-windows-x86_64.exe",
+            "NeoDesk-Support-0.0.12-x64.exe",
+            "neodesk-support-generic-windows-x86_64.exe",
+            "NeoDesk-Companion.exe",
         ] {
             assert_eq!(parse_file_name(name), None, "{name}");
         }

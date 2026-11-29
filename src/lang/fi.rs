@@ -145,7 +145,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Failed to make direct connection to remote desktop", "Suora yhteys etätyöpöytään epäonnistui"),
         ("Set Password", "Aseta salasana"),
         ("OS Password", "Käyttöjärjestelmän salasana"),
-        ("install_tip", "UAC:n vuoksi asenna NeoDesk Client järjestelmään luotettavaa etäkäyttöä varten."),
+        ("install_tip", "UAC:n vuoksi asenna NeoDesk Desktop järjestelmään luotettavaa etäkäyttöä varten."),
         ("Click to upgrade", "Päivitä napsauttamalla"),
         ("Configure", "Määritä"),
         ("config_acc", "Etätyöpöydän hallintaa varten sinun on annettava RustDeskille ”Esteettömyys”-oikeudet."),

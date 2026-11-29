@@ -1,8 +1,8 @@
-// The offer after quick support (receiver plan, A277 point 4): once the
+// The offer after quick support (Companion plan, A277 point 4): once the
 // feedback is done, and only when the console allowed it, the end screen
 // asks whether to keep the company's support on this computer. Install
-// goes to the core, which installs the receiver with the session's
-// admission (src/onboard/mod.rs install_receiver); No thanks closes as
+// goes to the core, which installs the Companion with the session's
+// admission (src/onboard/mod.rs install_companion); No thanks closes as
 // before. With ND_SHOTS_DIR set it writes the screenshots of the pull
 // request.
 
@@ -52,7 +52,7 @@ Widget _screen(OnboardingState s, List<String> calls, {bool canInstall = true}) 
         onRetry: () {},
         onClose: () => calls.add('close'),
         onFeedback: (_) => calls.add('feedback'),
-        onInstallReceiver: canInstall ? () => calls.add('install') : null,
+        onInstallCompanion: canInstall ? () => calls.add('install') : null,
       ),
     );
 
@@ -71,15 +71,15 @@ void main() {
 
     // Allowed, but the feedback comes first
     await pumpScreen(
-        tester, _screen(_ended.copyWith(offerReceiver: true, feedback: _form), calls),
+        tester, _screen(_ended.copyWith(offerCompanion: true, feedback: _form), calls),
         size: _size);
     expect(find.text(_title), findsNothing);
     expect(find.text(tr('nd-qs-feedback-title')), findsOneWidget);
 
-    // An app that can't install (the installed receiver's own session)
+    // An app that can't install (the installed Companion's own session)
     // never offers it
     await pumpScreen(
-        tester, _screen(_ended.copyWith(offerReceiver: true), calls, canInstall: false),
+        tester, _screen(_ended.copyWith(offerCompanion: true), calls, canInstall: false),
         size: _size);
     expect(find.text(_title), findsNothing);
   });
@@ -88,7 +88,7 @@ void main() {
       (tester) async {
     final calls = <String>[];
     final offered = _ended.copyWith(
-        offerReceiver: true, feedback: _form, feedbackState: FeedbackState.sent);
+        offerCompanion: true, feedback: _form, feedbackState: FeedbackState.sent);
     await pumpScreen(tester, _screen(offered, calls), size: _size);
     expect(find.text(_title), findsOneWidget);
     expect(find.text(tr('nd-qs-keep-lead')), findsOneWidget);
@@ -102,7 +102,7 @@ void main() {
     // While it installs, nothing more can be pressed
     calls.clear();
     await pumpScreen(
-        tester, _screen(offered.copyWith(receiverInstalling: true), calls),
+        tester, _screen(offered.copyWith(companionInstalling: true), calls),
         size: _size);
     await tester.tap(find.byKey(const ValueKey('qs-keep-install')));
     await tester.tap(find.byKey(const ValueKey('qs-keep-no')));
@@ -112,22 +112,22 @@ void main() {
     await pumpScreen(
         tester,
         _screen(
-            OnboardingState(phase: OnboardingPhase.supportEnded, offerReceiver: true),
+            OnboardingState(phase: OnboardingPhase.supportEnded, offerCompanion: true),
             calls),
         size: _size);
     expect(find.text(tr('nd-qs-keep-title-nocompany')), findsOneWidget);
   });
 
   testWidgets('the service passes Install to the core', (tester) async {
-    final service = FakeOnboardingService(_ended.copyWith(offerReceiver: true), true);
-    service.installReceiver();
-    expect(service.calls, ['installReceiver']);
-    expect(service.current.receiverInstalling, isTrue);
+    final service = FakeOnboardingService(_ended.copyWith(offerCompanion: true), true);
+    service.installCompanion();
+    expect(service.calls, ['installCompanion']);
+    expect(service.current.companionInstalling, isTrue);
   });
 
   forBothThemes('offer to keep the app', (tester, b) async {
     await pumpScreen(
-        tester, _screen(_ended.copyWith(offerReceiver: true), <String>[]),
+        tester, _screen(_ended.copyWith(offerCompanion: true), <String>[]),
         size: _size, brightness: b, accent: fernAccent);
     await shot(tester, 'client-quick-support-keep', b);
   });

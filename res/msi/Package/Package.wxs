@@ -29,11 +29,11 @@
 		<UIRef Id="WixUI_ErrorProgressText" />
 
 		<InstallUISequence>
-			<Show Dialog="UI_AnotherAppDialog" Before="WelcomeDlg" Condition="NOT Installed AND (APP_WINDOWS_INSTALLER=&quot;#0&quot; OR APP_WINDOWS_INSTALLER32=&quot;#0&quot;)"/>
+			<Show Dialog="UI_AnotherAppDialog" Before="WelcomeDlg" Condition="NOT Installed AND (APP_WINDOWS_INSTALLER=&quot;#0&quot; OR APP_WINDOWS_INSTALLER32=&quot;#0&quot; OR LEGACY_APP_WINDOWS_INSTALLER=&quot;#0&quot; OR LEGACY_APP_WINDOWS_INSTALLER32=&quot;#0&quot;)"/>
 		</InstallUISequence>
 
 		<InstallExecuteSequence>
-			<Custom Action="BlockSelfInstalledApp" After="AppSearch" Condition="NOT Installed AND (APP_WINDOWS_INSTALLER=&quot;#0&quot; OR APP_WINDOWS_INSTALLER32=&quot;#0&quot;)" />
+			<Custom Action="BlockSelfInstalledApp" After="AppSearch" Condition="NOT Installed AND (APP_WINDOWS_INSTALLER=&quot;#0&quot; OR APP_WINDOWS_INSTALLER32=&quot;#0&quot; OR LEGACY_APP_WINDOWS_INSTALLER=&quot;#0&quot; OR LEGACY_APP_WINDOWS_INSTALLER32=&quot;#0&quot;)" />
 			<InstallExecute After="RemoveExistingProducts" />
 
 			<!--Only do InstallValidate if is not Uninstall-->
@@ -56,6 +56,8 @@
 			<ComponentRef Id="Product.Registry.InstallState" />
 			<ComponentRef Id="Product.Registry.RemoveLegacyUninstall64" />
 			<ComponentRef Id="Product.Registry.RemoveLegacyUninstall32" />
+			<ComponentRef Id="Product.Registry.RemoveOldNameUninstall64" />
+			<ComponentRef Id="Product.Registry.RemoveOldNameUninstall32" />
 			<ComponentRef Id="App.StartMenu" />
 			<ComponentRef Id="Product.Registry.PersistedStartMenuShortcutProperties1" />
 			<ComponentRef Id="Product.Registry.PersistedStartMenuShortcutProperties0" />

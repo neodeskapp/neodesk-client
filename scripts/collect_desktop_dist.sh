@@ -63,7 +63,7 @@ collect() {
       if [ -f "${stage}/rustdesk.exe" ] && [ ! -f "${stage}/neodesk.exe" ]; then
         mv "${stage}/rustdesk.exe" "${stage}/neodesk.exe"
       fi
-      # Never ship a Support Agent bake-in from CI.
+      # Never ship a Companion bake-in from CI.
       rm -f "${stage}/custom.txt"
       tar -C "${stage}" -czf "${dist}/clean/neodesk-${version}-windows-${arch}.tar.gz" .
     fi
@@ -138,12 +138,12 @@ collect() {
     fi
   done
 
-  # Never publish Support Agent bake-ins from CI.
+  # Never publish Companion bake-ins from CI, under the old or the new name.
   local bad
   bad="$(find "${dist}/clean" "${dist}/msi-template" \
-    \( -iname '*neodesk-support*' -o -iname '*incoming-only*' -o -name 'custom.txt' \) 2>/dev/null || true)"
+    \( -iname '*neodesk-support*' -o -iname '*neodesk-companion*' -o -iname '*incoming-only*' -o -name 'custom.txt' \) 2>/dev/null || true)"
   if [ -n "${bad}" ]; then
-    echo "Refusing to publish Support Agent / bake-in artifacts from CI:" >&2
+    echo "Refusing to publish Companion / bake-in artifacts from CI:" >&2
     echo "${bad}" >&2
     exit 1
   fi

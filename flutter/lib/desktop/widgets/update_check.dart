@@ -72,7 +72,7 @@ class UpdateCheckResult {
 bool canInstallUpdates() =>
     (isWindows || isMacOS) && bind.mainIsInstalled();
 
-/// The plain NeoDesk Client build, the one the desktop releases update.
+/// The plain NeoDesk Desktop build, the one the desktop releases update.
 bool isUpdatableBuild() =>
     !isWeb && bind.mainGetCommonSync(key: 'nd-update-build') == 'true';
 

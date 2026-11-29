@@ -1,4 +1,4 @@
-// The receiver's main window (main.dart runReceiverApp): the home window
+// The Companion's main window (main.dart runCompanionApp): the home window
 // with Get help, Messages and My tickets, the company's name and logo from
 // the server's branding, and the bridge to the process that keeps the
 // device token (src/nd_tickets.rs, src/nd_screenshot.rs).
@@ -21,17 +21,17 @@ import 'package:flutter_hbb/onboarding/onboarding_service.dart';
 import 'package:get/get.dart';
 import 'package:window_manager/window_manager.dart';
 
-import 'receiver_home.dart';
-import 'receiver_links.dart';
-import 'receiver_session.dart';
+import 'companion_home.dart';
+import 'companion_links.dart';
+import 'companion_session.dart';
 import 'tickets_model.dart';
 import 'tickets_view.dart';
 
-const kReceiverWindowSize = Size(960, 660);
-const kReceiverWindowMinSize = Size(760, 520);
+const kCompanionWindowSize = Size(960, 660);
+const kCompanionWindowMinSize = Size(760, 520);
 
 /// The ticket requests and the notifications through the client core.
-class BridgeReceiverBackend implements ReceiverBackend {
+class BridgeCompanionBackend implements CompanionBackend {
   @override
   Future<NdTicketAnswer> request(String method, String path,
       [Map<String, Object?>? body]) async {
@@ -106,18 +106,18 @@ Future<({String path, int size})?> takeScreenshotHidden() async {
   }
 }
 
-class ReceiverWindow extends StatefulWidget {
-  const ReceiverWindow({super.key, required this.onboarding});
+class CompanionWindow extends StatefulWidget {
+  const CompanionWindow({super.key, required this.onboarding});
   final OnboardingService onboarding;
 
   @override
-  State<ReceiverWindow> createState() => _ReceiverWindowState();
+  State<CompanionWindow> createState() => _CompanionWindowState();
 }
 
-class _ReceiverWindowState extends State<ReceiverWindow> with WindowListener {
-  final router = ReceiverRouter();
+class _CompanionWindowState extends State<CompanionWindow> with WindowListener {
+  final router = CompanionRouter();
   late final tickets = NdTicketsModel(
-    backend: BridgeReceiverBackend(),
+    backend: BridgeCompanionBackend(),
     noteTitle: tr('nd-rcv-note-ticket'),
     noteBody: tr('nd-rcv-note-ticket-body'),
   );
@@ -128,7 +128,7 @@ class _ReceiverWindowState extends State<ReceiverWindow> with WindowListener {
     super.initState();
     windowManager.addListener(this);
     windowManager.setPreventClose(true);
-    ndReceiverOpen = _open;
+    ndCompanionOpen = _open;
     _chat.openLink = _open;
     _chat.model.onOtherFrame = (frame) {
       tickets.othersNotify = _chat.model.othersNotify;
@@ -197,7 +197,7 @@ class _ReceiverWindowState extends State<ReceiverWindow> with WindowListener {
             height: 36,
             brand: company.isNotEmpty
                 ? NdTitleBrand(serverName: company, serverLogo: _logo())
-                : const NdTitleBrand(title: 'NeoDesk'),
+                : const NdTitleBrand(title: 'NeoDesk Companion'),
             controls: NdWindowControls(
               height: 36,
               onMinimize: () => windowManager.minimize(),
@@ -212,11 +212,11 @@ class _ReceiverWindowState extends State<ReceiverWindow> with WindowListener {
             ),
           ),
         ),
-        child: ReceiverSession(
+        child: CompanionSession(
           service: widget.onboarding,
           logo: _logo(),
           poweredBy: poweredByBadge(form: NdPoweredByForm.compact),
-          window: ReceiverWindowActions(
+          window: CompanionWindowActions(
             toFront: () => windowOnTop(null),
             hide: () => windowManager.hide(),
             show: () async {
@@ -224,7 +224,7 @@ class _ReceiverWindowState extends State<ReceiverWindow> with WindowListener {
               await windowManager.focus();
             },
           ),
-          home: ReceiverHome(
+          home: CompanionHome(
           router: router,
           onboarding: widget.onboarding,
           chat: _chat.model,

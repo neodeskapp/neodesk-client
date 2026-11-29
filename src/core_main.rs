@@ -108,6 +108,11 @@ pub fn core_main() -> Option<CoreMainAction> {
         }
         i += 1;
     }
+    // The renamed app's first start retires the bundle of its old name
+    #[cfg(target_os = "macos")]
+    if args.is_empty() && !crate::onboard::is_quick_support() {
+        std::thread::spawn(crate::platform::macos::retire_renamed_bundles);
+    }
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     if args.is_empty() {
         #[cfg(target_os = "linux")]
@@ -279,10 +284,10 @@ pub fn core_main() -> Option<CoreMainAction> {
         {
             use crate::platform;
             if args[0] == "--uninstall" {
-                // The receiver's policy keeps the app on this computer
-                // (onboard/receiver_policy.rs); an administrator can still
+                // The Companion's policy keeps the app on this computer
+                // (onboard/companion_policy.rs); an administrator can still
                 // run the MSI's msiexec /x
-                if crate::onboard::is_receiver() && platform::windows::receiver_uninstall_blocked() {
+                if crate::onboard::is_companion() && platform::windows::companion_uninstall_blocked() {
                     log::warn!("Removing the app is blocked by the server's policy");
                     return None;
                 }
@@ -387,6 +392,9 @@ pub fn core_main() -> Option<CoreMainAction> {
             } else if args[0] == "--install-remote-printer" {
                 #[cfg(windows)]
                 if crate::platform::is_win_10_or_greater() {
+                    // The printer of the app's name before the rename goes
+                    // first: the two share the driver
+                    remove_renamed_app_printer();
                     match remote_printer::install_update_printer(&crate::get_app_name()) {
                         Ok(_) => {
                             log::info!("Remote printer installed/updated successfully");
@@ -403,6 +411,7 @@ pub fn core_main() -> Option<CoreMainAction> {
                 #[cfg(windows)]
                 if crate::platform::is_win_10_or_greater() {
                     remote_printer::uninstall_printer(&crate::get_app_name());
+                    remove_renamed_app_printer();
                     log::info!("Remote printer uninstalled");
                 }
                 return None;
@@ -1025,7 +1034,20 @@ mod tests {
     }
 }
 
-/// Check if the executable is a Quick Support version.
+/// Removes the remote printer of the app's name before the rename
+/// ("NeoDesk Client Printer"), which an update under the new name leaves.
+#[cfg(windows)]
+fn remove_renamed_app_printer() {
+    let Some(old) = hbb_common::config::app_rename::old_app_name(&crate::get_app_name()) else {
+        return;
+    };
+    if remote_printer::is_rd_printer_installed(old).unwrap_or(false) {
+        remote_printer::uninstall_printer(old);
+        log::info!("Removed the remote printer of {old}");
+    }
+}
+
+/// Check if the executable is a quick support version.
 /// Note: This function must be kept in sync with `libs/portable/src/main.rs`.
 #[cfg(windows)]
 #[inline]

@@ -1435,6 +1435,10 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-unattended-notice", ""),
         ("nd-unattended-notice-nocompany", ""),
         ("nd-cm-from-app", ""),
+        ("nd-companion-connect-title", ""),
+        ("nd-companion-connect-body", ""),
+        ("nd-companion-server-label", ""),
+        ("nd-companion-activate-qr", ""),
         // End of the NeoDesk client design keys.
     ].iter().cloned().collect();
 }

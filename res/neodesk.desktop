@@ -1,5 +1,5 @@
 [Desktop Entry]
-Name=NeoDesk Client
+Name=NeoDesk Desktop
 GenericName=Remote Desktop
 Comment=NeoDesk Remote Desktop
 Exec=neodesk %u

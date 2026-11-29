@@ -1,5 +1,5 @@
-// A support session in the installed receiver: the service runs it with
-// the computer's own ID (src/onboard/receiver.rs), and the home window
+// A support session in the installed Companion: the service runs it with
+// the computer's own ID (src/onboard/companion.rs), and the home window
 // shows its screens, the same as the quick support app's: consent, waiting,
 // the end with the feedback. While the supporter is connected the
 // connection window is the bar at the top of the screen and this window
@@ -12,7 +12,7 @@ import 'package:flutter_hbb/onboarding/onboarding_service.dart';
 import 'package:flutter_hbb/onboarding/quick_support_view.dart';
 
 /// The phases in which the window shows the session instead of its home.
-const kReceiverSessionPhases = {
+const kCompanionSessionPhases = {
   OnboardingPhase.supportConnecting,
   OnboardingPhase.supportConsent,
   OnboardingPhase.supportWaiting,
@@ -22,8 +22,8 @@ const kReceiverSessionPhases = {
 };
 
 /// What the window does for a session.
-class ReceiverWindowActions {
-  const ReceiverWindowActions({
+class CompanionWindowActions {
+  const CompanionWindowActions({
     required this.toFront,
     required this.hide,
     required this.show,
@@ -37,8 +37,8 @@ class ReceiverWindowActions {
   final Future<void> Function() show;
 }
 
-class ReceiverSession extends StatefulWidget {
-  const ReceiverSession({
+class CompanionSession extends StatefulWidget {
+  const CompanionSession({
     super.key,
     required this.service,
     required this.home,
@@ -51,17 +51,17 @@ class ReceiverSession extends StatefulWidget {
 
   /// The home window's areas, shown when no session runs.
   final Widget home;
-  final ReceiverWindowActions window;
+  final CompanionWindowActions window;
   final Widget? logo;
 
   /// The "Powered by NeoDesk" line of the session screens.
   final Widget? poweredBy;
 
   @override
-  State<ReceiverSession> createState() => _ReceiverSessionState();
+  State<CompanionSession> createState() => _CompanionSessionState();
 }
 
-class _ReceiverSessionState extends State<ReceiverSession> {
+class _CompanionSessionState extends State<CompanionSession> {
   StreamSubscription<OnboardingState>? _sub;
   OnboardingState? _session;
   bool _hidden = false;
@@ -82,7 +82,7 @@ class _ReceiverSessionState extends State<ReceiverSession> {
 
   void _onState(OnboardingState s) {
     if (!mounted) return;
-    final shows = kReceiverSessionPhases.contains(s.phase);
+    final shows = kCompanionSessionPhases.contains(s.phase);
     final before = _session;
     setState(() => _session = shows ? s : null);
     if (shows &&

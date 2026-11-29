@@ -39,6 +39,26 @@ g_arpsystemcomponent = {
     },
 }
 
+# The apps' names before the rename of 2026-11-29. The upgrade code comes
+# from the old name, so Windows takes the new MSI for the same product and
+# replaces the old install in place instead of putting a second one next to
+# it.
+LEGACY_APP_NAMES = {
+    "NeoDesk Desktop": "NeoDesk Client",
+    "NeoDesk Companion": "NeoDesk Support Agent",
+}
+
+
+def legacy_app_name(app_name, given=None):
+    if given:
+        return given
+    return LEGACY_APP_NAMES.get(app_name, app_name)
+
+
+def upgrade_code_of(app_name, given_legacy=None):
+    return uuid.uuid5(uuid.NAMESPACE_OID, legacy_app_name(app_name, given_legacy) + ".exe")
+
+
 def default_revision_version():
     return int(datetime.datetime.now().timestamp() / 60)
 
@@ -81,7 +101,16 @@ def make_parser():
         help='Connection type, e.g. "incoming", "outgoing". Default is empty, means incoming-outgoing',
     )
     parser.add_argument(
-        "--app-name", type=str, default="NeoDesk Client", help="The app name."
+        "--app-name", type=str, default="NeoDesk Desktop", help="The app name."
+    )
+    parser.add_argument(
+        "--legacy-app-name",
+        type=str,
+        default=None,
+        help="The name of the app whose MSI this one replaces. It gives the "
+        "upgrade code and the registry keys an update reads the old settings "
+        "from. Default: the old name of NeoDesk Desktop or NeoDesk Companion "
+        "(LEGACY_APP_NAMES), else the app name.",
     )
     parser.add_argument(
         "--exe-name", type=str, default="", help="The executable file name."
@@ -246,7 +275,8 @@ def put_app_exe_on_media2():
 
 def gen_pre_vars(args, dist_dir):
     def func(lines, index_start):
-        upgrade_code = uuid.uuid5(uuid.NAMESPACE_OID, app_name + ".exe")
+        upgrade_code = upgrade_code_of(args.app_name, args.legacy_app_name)
+        legacy = legacy_app_name(args.app_name, args.legacy_app_name)
 
         indent = g_indent_unit * 1
         to_insert_lines = [
@@ -260,6 +290,14 @@ def gen_pre_vars(args, dist_dir):
             f'{indent}<?define ProductLower="{args.app_name.lower()}" ?>\n',
             f'{indent}<?define RegKeyRoot=".$(var.ProductLower)" ?>\n',
             f'{indent}<?define RegKeyInstall="$(var.RegKeyRoot)\\Install" ?>\n',
+            # The old product's names. An update reads the settings of the
+            # old install (folder, shortcuts, printer, share_rdp) from them
+            # and carries the install-time file over from the old folder.
+            f'{indent}<?define LegacyProduct="{legacy}" ?>\n',
+            f'{indent}<?define LegacyRegKeyRoot=".{legacy.lower()}" ?>\n',
+            # A value without spaces, so the wxs files' <?if?> compares no
+            # app name.
+            f'{indent}<?define HasLegacyProduct="{"yes" if legacy != args.app_name else "no"}" ?>\n',
             f'{indent}<?define BuildDir="{dist_dir}" ?>\n',
             f'{indent}<?define BuildDate="{g_build_date}" ?>\n',
             "\n",

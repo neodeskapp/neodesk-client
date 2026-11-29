@@ -164,7 +164,7 @@ pkgbuild = read("res/PKGBUILD")
 require("res/PKGBUILD", pkgbuild, 'install -Dm 755 "${HBB}/target/release/rustdesk" "${pkgdir}/usr/share/neodesk/neodesk"')
 
 preprocess = read("res/msi/preprocess.py")
-require("res/msi/preprocess.py", preprocess, 'default="NeoDesk Client"')
+require("res/msi/preprocess.py", preprocess, 'default="NeoDesk Desktop"')
 require("res/msi/preprocess.py", preprocess, '"neodesk.exe"')
 require("res/msi/preprocess.py", preprocess, 'UriScheme="neodesk"')
 regs = read("res/msi/Package/Components/Regs.wxs")
@@ -294,7 +294,17 @@ if mac_upload < 0 or mac_sign < 0 or mac_sign > mac_upload or "codesign" in flut
     failures.append(".github/workflows/flutter-build.yml: the macOS app is signed after its artifact is uploaded")
 
 mac_xcconfig = read("flutter/macos/Runner/Configs/AppInfo.xcconfig")
-require("flutter/macos/Runner/Configs/AppInfo.xcconfig", mac_xcconfig, "PRODUCT_NAME = NeoDesk Client")
+require("flutter/macos/Runner/Configs/AppInfo.xcconfig", mac_xcconfig, "PRODUCT_NAME = NeoDesk Desktop")
+# The bundle is "<app name>.app" in the project too (the target's settings win
+# over the xcconfig), and the Companion's build renames all of it.
+mac_project = read("flutter/macos/Runner.xcodeproj/project.pbxproj")
+if mac_project.count('PRODUCT_NAME = "NeoDesk Desktop";') != 3 or "NeoDesk Client" in mac_project:
+    failures.append("flutter/macos/Runner.xcodeproj/project.pbxproj: the bundle is not named NeoDesk Desktop")
+require(".github/workflows/flutter-build.yml", flutter_build, "perl -pi -e 's/NeoDesk Desktop/$ENV{APP_DISPLAY_NAME}/g'")
+require(".github/workflows/flutter-build.yml", flutter_build, "'NeoDesk Companion' || 'NeoDesk Desktop'")
+require(".github/workflows/flutter-build.yml", flutter_build, 'python preprocess.py --arp -d ../../rustdesk --app-name "${{ env.APP_DISPLAY_NAME }}"')
+if "NeoDesk Client.app" in flutter_build:
+    failures.append(".github/workflows/flutter-build.yml: packs NeoDesk Client.app")
 require(
     "flutter/macos/Runner/Configs/AppInfo.xcconfig",
     mac_xcconfig,
@@ -389,6 +399,106 @@ require("res/msi/Package/Components/RustDesk.wxs", msi_components, '<ComponentRe
 for needle in ("marker_font = add_marker_font_commands(),", "remove_marker_font = install_commands::remove_marker_font(),"):
     require("src/platform/windows.rs", windows_rs, needle)
 require("src/core_main.rs", read("src/core_main.rs"), "crate::platform::macos::ensure_marker_font();")
+
+# The rename of 2026-11-29 ("NeoDesk Client" to NeoDesk Desktop, "NeoDesk
+# Support Agent" to NeoDesk Companion). Windows takes an MSI for an update of
+# the installed product only when it has the same upgrade code, which
+# preprocess.py derives from the old names; with another code it installs
+# the new app next to the old one, and both services run.
+import uuid
+
+preprocess_spec = importlib.util.spec_from_file_location("neodesk_msi_preprocess", ROOT / "res/msi/preprocess.py")
+preprocess_module = importlib.util.module_from_spec(preprocess_spec)
+try:
+    preprocess_spec.loader.exec_module(preprocess_module)
+    for new, old in (("NeoDesk Desktop", "NeoDesk Client"), ("NeoDesk Companion", "NeoDesk Support Agent")):
+        got = preprocess_module.upgrade_code_of(new)
+        want = uuid.uuid5(uuid.NAMESPACE_OID, old + ".exe")
+        if got != want:
+            failures.append(f"res/msi/preprocess.py: the upgrade code of {new} is {got}, not {old}'s {want}")
+    # Every other app name (custom clients, the RDAPPNAM template) keeps its own.
+    if preprocess_module.upgrade_code_of("RDAPPNAM") != uuid.uuid5(uuid.NAMESPACE_OID, "RDAPPNAM.exe"):
+        failures.append("res/msi/preprocess.py: the template's upgrade code changed")
+except Exception as err:
+    failures.append(f"res/msi/preprocess.py: {type(err).__name__}: {err}")
+includes_lines = ("LegacyProduct", "LegacyRegKeyRoot", "HasLegacyProduct")
+for name in includes_lines:
+    require("res/msi/preprocess.py", preprocess, f"<?define {name}=")
+# An update carries the old install's settings and the Companion's
+# install-time file over, and an exe install under the old name blocks the
+# MSI like one under the new name.
+# WiX's <?if?> takes values without spaces; the app names have them.
+for wxs in sorted((ROOT / "res/msi/Package").rglob("*.wxs")):
+    for line in wxs.read_text(encoding="utf-8").splitlines():
+        if "<?if" in line and "HasLegacyProduct" not in line and ("Product)" in line):
+            failures.append(f"{wxs.relative_to(ROOT).as_posix()}: compares app names in {line.strip()}")
+require("res/msi/Package/Components/Folders.wxs", read("res/msi/Package/Components/Folders.wxs"),
+        'Key="$(var.LegacyRegKeyRoot)" Name="INSTALLFOLDER"')
+for needle in ('Name="STARTMENUSHORTCUTS"', 'Name="DESKTOPSHORTCUTS"', 'Name="PRINTER"'):
+    shortcut_props = read("res/msi/Package/Fragments/ShortcutProperties.wxs")
+    if shortcut_props.count(needle) < 4:
+        failures.append(f"res/msi/Package/Fragments/ShortcutProperties.wxs: {needle} is not read from the old name's key")
+require("res/msi/Package/Package.wxs", read("res/msi/Package/Package.wxs"), "LEGACY_APP_WINDOWS_INSTALLER=&quot;#0&quot;")
+require("res/msi/Package/Components/RustDesk.wxs", msi_components, '<Custom Action="CarryInstallConfig" After="RemoveExistingProducts"')
+# Windows refuses an MSI whose script has anything between InstallInitialize
+# and RemoveExistingProducts (error 2613, update fails with 1603).
+for match in re.finditer(r'<Custom Action="([^"]+)" Before="RemoveExistingProducts"', msi_components):
+    failures.append(f"res/msi/Package/Components/RustDesk.wxs: {match.group(1)} runs before RemoveExistingProducts (error 2613)")
+install_config = read("res/msi/CustomActions/InstallConfig.cpp")
+require("res/msi/CustomActions/InstallConfig.cpp", install_config, 'L"companion=Y\\n"')
+require("res/msi/CustomActions/CustomActions.def", read("res/msi/CustomActions/CustomActions.def"), "CarryInstallConfig")
+# The old name's service goes once the old product is removed: the old app
+# registers it again during that removal (seen on the Windows runner).
+require("res/msi/Package/Components/RustDesk.wxs", msi_components, 'Property="TryStopDeleteLegacyService" Value="$(var.LegacyProduct)"')
+require("res/msi/Package/Components/RustDesk.wxs", msi_components, '<Custom Action="TryStopDeleteLegacyService" After="CarryInstallConfig"')
+
+# Release workflows under the new names. Consoles of 3.6.0 dispatch
+# support-build.yml by name, so it stays, under the old artifact names.
+companion_release = read(".github/workflows/neodesk-companion-release.yml")
+for needle in ('- "companion-v*"', "NeoDesk-Companion-${version}-", "scripts/write_companion_manifest.py",
+               'cp "$dmg" "out/NeoDesk-Companion-${version}-macOS-$(label "$arch").dmg"',
+               "title=NeoDesk Companion ${version}", "generic-support: true", "--product companion"):
+    require(".github/workflows/neodesk-companion-release.yml", companion_release, needle)
+companion_tags = re.search(r"\n  push:\n    tags:\n((?:      - .*\n)+)", companion_release)
+if not companion_tags or companion_tags.group(1).strip() != '- "companion-v*"':
+    failures.append(".github/workflows/neodesk-companion-release.yml: runs on other tags than companion-v*")
+if exists(".github/workflows/neodesk-support-generic-release.yml"):
+    failures.append(".github/workflows/neodesk-support-generic-release.yml: the old release workflow is back")
+companion_build = read(".github/workflows/companion-build.yml")
+for needle in ("workflow_dispatch:", "workflow_call:", "NAME_PREFIX: ${{ inputs.names == 'support' && 'neodesk-support' || 'neodesk-companion' }}",
+               "name: ${{ env.NAME_PREFIX }}-${{ inputs.generation_id }}", '"sku": os.environ["NAME_PREFIX"]'):
+    require(".github/workflows/companion-build.yml", companion_build, needle)
+support_build = read(".github/workflows/support-build.yml")
+for needle in ("workflow_dispatch:", "uses: ./.github/workflows/companion-build.yml", "names: support",
+               "generation_id:", "config_b64:", "client_commit:", "targets_json:"):
+    require(".github/workflows/support-build.yml", support_build, needle)
+# The Windows job runs the std-only tests of these files by path; a renamed
+# file would fail the build there.
+std_only = re.search(r"foreach \(\$file in ([^)]*)\)", flutter_build)
+if not std_only:
+    failures.append(".github/workflows/flutter-build.yml: the std-only test loop is gone")
+else:
+    for relative in re.findall(r"'([^']+)'", std_only.group(1)):
+        if not exists(relative):
+            failures.append(f".github/workflows/flutter-build.yml: tests {relative}, which does not exist")
+for relative in ("res/neodesk.desktop", "res/neodesk-link.desktop", "res/neodesk.service",
+                 "flutter/windows/runner/Runner.rc", "flutter/macos/Runner/Configs/AppInfo.xcconfig"):
+    if "NeoDesk Client" in read(relative):
+        failures.append(f"{relative}: still says NeoDesk Client")
+
+# Chocolatey's uninstall finds the app by its name in Apps & features.
+choco_spec = importlib.util.spec_from_file_location("neodesk_choco", ROOT / "packaging/chocolatey/make_package.py")
+choco = importlib.util.module_from_spec(choco_spec)
+sys.path.insert(0, str(ROOT / "packaging"))
+try:
+    choco_spec.loader.exec_module(choco)
+    for version, name in (("1.5.0", "NeoDesk Client"), ("1.6.0", "NeoDesk Desktop"), ("2.0.1", "NeoDesk Desktop")):
+        if choco.software_name(version) != name:
+            failures.append(f"packaging/chocolatey/make_package.py: {version} uninstalls '{choco.software_name(version)}', not '{name}'")
+except Exception as err:
+    failures.append(f"packaging/chocolatey/make_package.py: {type(err).__name__}: {err}")
+finally:
+    sys.path.pop(0)
 
 if failures:
     print("\n".join(failures), file=sys.stderr)

@@ -473,7 +473,7 @@ pub struct Connection {
     nd_caller: Option<crate::onboard::Helper>,
     #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
     nd_caller_asked: bool,
-    // Unattended access on the receiver (A279): the caller let in without
+    // Unattended access on the Companion (A279): the caller let in without
     // Allow, and whether the server was asked
     #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
     nd_unattended: Option<crate::onboard::Unattended>,
@@ -2438,7 +2438,7 @@ impl Connection {
         self.nd_caller.is_some()
     }
 
-    /// Unattended access on the receiver (A279): asks the server once per
+    /// Unattended access on the Companion (A279): asks the server once per
     /// connection, for a login without a password, whether it vouches for
     /// the caller of this connection's relay session, and lets the device's
     /// rule decide (onboard/unattended.rs, unattended_may_let_in). True
@@ -2494,7 +2494,7 @@ impl Connection {
         // ask_always on the full client: Allow whatever its approve mode
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         let ask_always = crate::onboard::full_client_approval()
-            == crate::onboard::receiver_policy::FullClientApproval::AskAlways;
+            == crate::onboard::companion_policy::FullClientApproval::AskAlways;
         #[cfg(any(target_os = "android", target_os = "ios"))]
         let ask_always = false;
         // The quick support window says a request waits for the person
@@ -3195,7 +3195,7 @@ impl Connection {
             let allow_logon_screen_password =
                 crate::get_builtin_option(keys::OPTION_ALLOW_LOGON_SCREEN_PASSWORD) == "Y"
                     && is_logon();
-            // The receiver takes no permanent password, on the logon screen
+            // The Companion takes no permanent password, on the logon screen
             // neither (A279)
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             let allow_logon_screen_password = {
@@ -3204,7 +3204,7 @@ impl Connection {
                 crate::onboard::logon_screen_password_allowed(option_on, option_on && is_logon())
             };
 
-            // Unattended access on the receiver (A279): a relayed caller the
+            // Unattended access on the Companion (A279): a relayed caller the
             // server vouches for gets in without Allow when the device's rule
             // allows it now, also on the logon screen and a locked computer;
             // every other caller is asked as before
@@ -3269,7 +3269,7 @@ impl Connection {
                 None => {}
             }
 
-            // The receiver outside a Get help session lets in by click only,
+            // The Companion outside a Get help session lets in by click only,
             // whatever the option says, so the caller waits for Allow
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             let click_only = crate::onboard::click_only();

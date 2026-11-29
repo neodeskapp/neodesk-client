@@ -1,18 +1,18 @@
-//! The receiver's install-time file: what the installer was told about the
+//! The Companion's install-time file: what the installer was told about the
 //! server, written next to the app as key=value lines.
 //!
-//! The receiver MSI writes it from its properties SERVER, KEY, API, TOKEN
+//! The Companion MSI writes it from its properties SERVER, KEY, API, TOKEN
 //! and GROUP (res/msi, lead/receiver-app/MSI-CONTRACT.md), and the offer
 //! after quick support writes it with the server of the session and the
 //! session's admission. The app reads it only from its own folder under
 //! Program Files and only while nobody but the system and administrators
 //! can change the file or the folder ([`only_admins_can_write`]); then it
-//! is the receiver, takes the server from it and enrolls with the token,
+//! is the Companion, takes the server from it and enrolls with the token,
 //! the group or the admission. After the server answered the enrollment the
 //! app writes the file again without them ([`InstallFile::without_secrets`]).
 //!
 //! ```text
-//! receiver=Y
+//! companion=Y
 //! server=support.example.com:21116
 //! key=<the server's public key>
 //! api=https://support.example.com
@@ -30,8 +30,9 @@ pub const FILE_NAME: &str = "neodesk-install.txt";
 /// What the file says. Empty strings are values the installer was not given.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InstallFile {
-    /// `receiver=Y`: the app is the receiver.
-    pub receiver: bool,
+    /// `companion=Y` (`receiver=Y` before the rename): the app is the
+    /// Companion.
+    pub companion: bool,
     /// The ID server, host[:port] (SERVER).
     pub server: String,
     /// The server's public key (KEY).
@@ -73,7 +74,8 @@ impl InstallFile {
             }
             let value = value.to_owned();
             match key.trim().to_ascii_lowercase().as_str() {
-                "receiver" => file.receiver = yes(&value),
+                // receiver=Y in files written before the rename
+                "companion" | "receiver" => file.companion = yes(&value),
                 "server" => file.server = value,
                 "key" => file.key = value,
                 "api" => file.api = value,
@@ -90,8 +92,8 @@ impl InstallFile {
     /// The file's text: one line per value that is set, in a fixed order.
     pub fn render(&self) -> String {
         let mut out = String::new();
-        if self.receiver {
-            out.push_str("receiver=Y\n");
+        if self.companion {
+            out.push_str("companion=Y\n");
         }
         for (name, value) in [
             ("server", &self.server),
@@ -200,12 +202,12 @@ impl InstallFile {
 }
 
 /// The install-time file the offer after quick support asks the installer
-/// for (`--install-receiver`): the receiver of a server with its key, and
+/// for (`--install-Companion`): the Companion of a server with its key, and
 /// at most the session's admission; a token or a group never comes this
 /// way. None for anything else.
 pub fn offer_request(text: &str) -> Option<InstallFile> {
     let file = InstallFile::parse(text);
-    if !file.receiver || file.server.is_empty() || file.key.is_empty() {
+    if !file.companion || file.server.is_empty() || file.key.is_empty() {
         return None;
     }
     Some(InstallFile {
@@ -332,7 +334,7 @@ mod tests {
     #[test]
     fn the_file_of_the_msi_reads_with_every_value() {
         let file = InstallFile::parse(MSI_FILE);
-        assert!(file.receiver);
+        assert!(file.companion);
         assert_eq!(file.server, "support.example.com:21116");
         assert_eq!(file.key, "a2V5PQ==");
         assert_eq!(file.api, "https://support.example.com");
@@ -344,16 +346,30 @@ mod tests {
     }
 
     #[test]
+    fn the_file_says_companion_and_one_from_before_the_rename_receiver() {
+        // What the MSI writes since the rename, and what the app writes
+        let file = InstallFile::parse("companion=Y\nserver=desk.lan\nkey=a2V5");
+        assert!(file.companion);
+        assert!(file.render().starts_with("companion=Y\n"), "{}", file.render());
+        assert!(!file.render().contains("receiver"), "{}", file.render());
+        // A file an older MSI or app left in the folder
+        assert!(InstallFile::parse("receiver=Y\nserver=desk.lan").companion);
+        assert!(InstallFile::parse("Receiver=yes").companion);
+        assert!(!InstallFile::parse("companion=N\nserver=desk.lan").companion);
+        assert!(offer_request("receiver=Y\nserver=desk.lan\nkey=a2V5").is_some());
+    }
+
+    #[test]
     fn odd_lines_are_left_out() {
         let file = InstallFile::parse(
             "# written by the MSI\n\nRECEIVER = yes\nServer= desk.lan \nnonsense\nunknown=1\nkey=\ntoken=a\u{7}b\n",
         );
-        assert!(file.receiver);
+        assert!(file.companion);
         assert_eq!(file.server, "desk.lan");
         assert_eq!(file.key, "");
         assert_eq!(file.token, "", "a value with a control character is left out");
-        assert!(!InstallFile::parse("receiver=N\nserver=x").receiver);
-        assert!(!InstallFile::parse("").receiver);
+        assert!(!InstallFile::parse("receiver=N\nserver=x").companion);
+        assert!(!InstallFile::parse("").companion);
         let long = format!("token={}", "x".repeat(VALUE_MAX + 1));
         assert_eq!(InstallFile::parse(&long).token, "");
     }
@@ -399,9 +415,9 @@ mod tests {
         assert!(!text.contains("token"), "{text}");
         assert!(!text.contains("tok-123"), "{text}");
         assert!(!text.contains("group"), "{text}");
-        // Everything else stays: the app is still the receiver of that server
+        // Everything else stays: the app is still the Companion of that server
         let again = InstallFile::parse(&text);
-        assert!(again.receiver);
+        assert!(again.companion);
         assert_eq!(again.server, file.server);
         assert_eq!(again.key, file.key);
         assert_eq!(again.api, file.api);
@@ -424,7 +440,7 @@ mod tests {
     }
 
     #[test]
-    fn the_offer_installs_a_receiver_with_its_admission_only() {
+    fn the_offer_installs_a_companion_with_its_admission_only() {
         let request = offer_request(
             "receiver=Y
 server=desk.example.com
@@ -468,6 +484,7 @@ server=desk.example.com").is_none());
             r"C:\Program Files".to_owned(),
             r"C:\Program Files (x86)".to_owned(),
         ];
+        assert!(in_program_files(r"C:\Program Files\NeoDesk Companion", &roots));
         assert!(in_program_files(r"C:\Program Files\NeoDesk Support Agent", &roots));
         assert!(in_program_files(r"c:\program files\neodesk support agent\", &roots));
         assert!(in_program_files(r"\\?\C:\Program Files (x86)\NeoDesk", &roots));

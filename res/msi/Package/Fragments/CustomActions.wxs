@@ -12,14 +12,16 @@
 		<CustomAction Id="RemoveFirewallRules" DllEntry="AddFirewallRules" Impersonate="no" Execute="deferred" Return="ignore" BinaryRef="Custom_Actions_Dll"/>
 		<CustomAction Id="CreateStartService" DllEntry="CreateStartService" Impersonate="no" Execute="deferred" Return="ignore" BinaryRef="Custom_Actions_Dll"/>
 		<CustomAction Id="TryStopDeleteService" DllEntry="TryStopDeleteService" Impersonate="no" Execute="deferred" Return="ignore" BinaryRef="Custom_Actions_Dll"/>
+		<CustomAction Id="TryStopDeleteLegacyService" DllEntry="TryStopDeleteService" Impersonate="no" Execute="deferred" Return="ignore" BinaryRef="Custom_Actions_Dll"/>
 		<CustomAction Id="AddRegSoftwareSASGeneration" DllEntry="AddRegSoftwareSASGeneration" Impersonate="no" Execute="deferred" Return="ignore" BinaryRef="Custom_Actions_Dll"/>
 		<CustomAction Id="RemoveAmyuniIdd" DllEntry="RemoveAmyuniIdd" Impersonate="no" Execute="deferred" Return="ignore" BinaryRef="Custom_Actions_Dll"/>
 		<CustomAction Id="InstallPrinter" DllEntry="InstallPrinter" Impersonate="no" Execute="deferred" Return="ignore" BinaryRef="Custom_Actions_Dll"/>
 		<CustomAction Id="UninstallPrinter" DllEntry="UninstallPrinter" Impersonate="no" Execute="deferred" Return="ignore" BinaryRef="Custom_Actions_Dll"/>
-		<!-- The receiver's install-time file from SERVER, KEY, API, TOKEN and GROUP
+		<!-- The Companion's install-time file from SERVER, KEY, API, TOKEN and GROUP
 		     (InstallConfig.cpp). HideTarget keeps the token out of the log. -->
 		<CustomAction Id="SetInstallConfigData" DllEntry="SetInstallConfigData" Impersonate="yes" Execute="immediate" Return="check" BinaryRef="Custom_Actions_Dll"/>
 		<CustomAction Id="WriteInstallConfig" DllEntry="WriteInstallConfig" Impersonate="no" Execute="deferred" Return="check" HideTarget="yes" BinaryRef="Custom_Actions_Dll"/>
 		<CustomAction Id="RemoveInstallConfig" DllEntry="RemoveInstallConfig" Impersonate="no" Execute="deferred" Return="ignore" BinaryRef="Custom_Actions_Dll"/>
+		<CustomAction Id="CarryInstallConfig" DllEntry="CarryInstallConfig" Impersonate="no" Execute="deferred" Return="ignore" HideTarget="yes" BinaryRef="Custom_Actions_Dll"/>
 	</Fragment>
 </Wix>

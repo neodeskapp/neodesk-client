@@ -1,4 +1,4 @@
-// The connection window as the one in-session UI (receiver step 1): the bar
+// The connection window as the one in-session UI (Companion step 1): the bar
 // at the top of the screen during a session, the card with the switches
 // when the person expands it, and the people it names (A271).
 //
@@ -329,7 +329,7 @@ void main() {
         offersAllow: false);
     expect(cmConfirmedLine(of('console'), vouched: true),
         'From the NeoDesk web console');
-    expect(cmConfirmedLine(of('desktop'), vouched: true), 'From the NeoDesk app');
+    expect(cmConfirmedLine(of('desktop'), vouched: true), 'From NeoDesk Desktop');
     expect(cmConfirmedLine(of('', vouched: false), vouched: false), isNull);
   });
 
@@ -339,10 +339,10 @@ void main() {
         const CmHeader(
             name: 'Olga Operator',
             subtitle: 'Connected for 1 min',
-            note: 'From the NeoDesk app'),
+            note: 'From NeoDesk Desktop'),
         size: const Size(380, 120));
     expect(find.text('Connected for 1 min'), findsOneWidget);
-    expect(find.text('From the NeoDesk app'), findsOneWidget);
+    expect(find.text('From NeoDesk Desktop'), findsOneWidget);
   });
 
   test('the bar shapes the window only after the window\'s start sized it',

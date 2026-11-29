@@ -108,14 +108,18 @@ pub struct Redeemed {
     pub server: ServerSettings,
     /// The console of the session, where a bare code goes.
     pub console: String,
-    /// The one-time admission of `receiver_offer` when the console lets the
+    /// The one-time admission of `companion_offer` when the console lets the
     /// app offer to stay after the session (A277); empty otherwise.
     pub offer_admission: String,
 }
 
-/// The admission of a redeem answer's `receiver_offer`, when it is allowed.
+/// The admission of a redeem answer's `companion_offer`, when it is
+/// allowed. Servers send it as `receiver_offer`, the name before the rename.
 pub fn offer_admission(answer: &Value) -> String {
-    let offer = answer.get("receiver_offer").unwrap_or(&Value::Null);
+    let offer = answer
+        .get("companion_offer")
+        .or_else(|| answer.get("receiver_offer"))
+        .unwrap_or(&Value::Null);
     if offer.get("allowed").and_then(Value::as_bool) != Some(true) {
         return String::new();
     }
@@ -572,6 +576,9 @@ mod tests {
         assert_eq!(offer(json!({"allowed": true, "admission": "a b
 c"})), "");
         assert_eq!(offer_admission(&json!({})), "");
+        // Under the name after the rename
+        let allowed = json!({"allowed": true, "admission": admission});
+        assert_eq!(offer_admission(&json!({ "companion_offer": allowed })), admission);
     }
 
     #[test]

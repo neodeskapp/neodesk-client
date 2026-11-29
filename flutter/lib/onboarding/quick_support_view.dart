@@ -19,7 +19,7 @@ class QuickSupportView extends StatefulWidget {
     required this.onClose,
     required this.onRetry,
     this.onFeedback,
-    this.onInstallReceiver,
+    this.onInstallCompanion,
     this.logo,
     this.poweredBy,
     this.waitedLong = false,
@@ -42,7 +42,7 @@ class QuickSupportView extends StatefulWidget {
   final ValueChanged<Map<String, Object>>? onFeedback;
 
   /// Install on the offer to keep the app after the session (A277).
-  final VoidCallback? onInstallReceiver;
+  final VoidCallback? onInstallCompanion;
   final Widget? logo;
 
   /// The "Powered by NeoDesk" line under the buttons (NdPoweredBy, compact:
@@ -265,11 +265,11 @@ class _QuickSupportViewState extends State<QuickSupportView> {
               const SizedBox(height: 16),
               Text(tr('nd-qs-declined', [full]), style: lead),
             ]);
-          } else if (s.offerReceiver &&
-              widget.onInstallReceiver != null &&
+          } else if (s.offerCompanion &&
+              widget.onInstallCompanion != null &&
               (s.feedback.isEmpty || s.feedbackState == FeedbackState.sent)) {
             // After the feedback: keep the app on this computer (A277)
-            final installing = s.receiverInstalling;
+            final installing = s.companionInstalling;
             body.addAll([
               Text(
                   company.isNotEmpty
@@ -285,7 +285,7 @@ class _QuickSupportViewState extends State<QuickSupportView> {
                 size: NdButtonSize.lg,
                 block: true,
                 leading: installing ? const NdSpinner() : null,
-                onPressed: installing ? null : widget.onInstallReceiver);
+                onPressed: installing ? null : widget.onInstallCompanion);
             secondary = NdButton(
                 key: const ValueKey('qs-keep-no'),
                 label: tr('nd-qs-keep-no'),

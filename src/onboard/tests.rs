@@ -1669,33 +1669,199 @@ fn a_join_from_a_window_without_the_device_key_sends_no_key_of_its_own() {
     );
 }
 
-/// Receiver mode comes from the signed config's `receiver=Y`, in a debug
-/// build also from NEODESK_RECEIVER=1, and never in quick support.
+/// Companion mode comes from the signed config's `companion=Y` (or the
+/// `receiver=Y` of a config from before the rename), in a debug build also
+/// from NEODESK_COMPANION=1, and never in quick support.
 #[test]
-fn the_receiver_flag_comes_from_the_signed_config_and_debug_builds_only_take_the_variable() {
-    use super::receiver_mode;
-    assert!(receiver_mode(Some("Y"), None, false, false));
-    assert!(receiver_mode(Some("y"), None, false, false));
-    assert!(!receiver_mode(Some("N"), None, false, false));
-    assert!(!receiver_mode(Some(""), None, false, false));
-    assert!(!receiver_mode(None, None, true, false));
-    assert!(receiver_mode(None, Some("1"), true, false), "debug build with the variable");
+fn the_companion_flag_comes_from_the_signed_config_and_debug_builds_only_take_the_variable() {
+    use super::companion_mode;
+    assert!(companion_mode(Some("Y"), None, false, false));
+    assert!(companion_mode(Some("y"), None, false, false));
+    assert!(!companion_mode(Some("N"), None, false, false));
+    assert!(!companion_mode(Some(""), None, false, false));
+    assert!(!companion_mode(None, None, true, false));
+    assert!(companion_mode(None, Some("1"), true, false), "debug build with the variable");
     assert!(
-        !receiver_mode(None, Some("1"), false, false),
+        !companion_mode(None, Some("1"), false, false),
         "a release build ignores the variable"
     );
-    assert!(!receiver_mode(None, Some("0"), true, false));
+    assert!(!companion_mode(None, Some("0"), true, false));
     assert!(
-        !receiver_mode(Some("Y"), Some("1"), true, true),
-        "Get help starts quick support, which is not the receiver"
+        !companion_mode(Some("Y"), Some("1"), true, true),
+        "Get help starts quick support, which is not the Companion"
     );
+}
+
+/// The mode a process starts in, for each file it may be started as and
+/// each config: Desktop, its outgoing-only mode, an incoming-only app, the
+/// Companion or quick support. Quick support files and links from before
+/// the rename work as before.
+#[test]
+fn the_start_mode_follows_the_file_name_and_the_config() {
+    use super::{start_mode, StartFacts, StartMode::*};
+    let configs: [(&str, &[(&str, &str)]); 6] = [
+        ("receiver=Y", &[("receiver", "Y"), ("conn-type", "incoming")]),
+        ("companion=Y", &[("companion", "Y"), ("conn-type", "incoming")]),
+        ("both", &[("companion", "Y"), ("receiver", "Y")]),
+        ("neither", &[]),
+        ("conn-type incoming", &[("conn-type", "incoming")]),
+        ("conn-type outgoing", &[("conn-type", "outgoing")]),
+    ];
+    let by_config = |name: &str| match name {
+        "receiver=Y" | "companion=Y" | "both" => Companion,
+        "conn-type incoming" => IncomingOnly,
+        "conn-type outgoing" => OutgoingOnly,
+        _ => Desktop,
+    };
+    const QS_OLD: &str = "NeoDesk-QuickSupport-desk.example.com-ABCDEF23.exe";
+    const QS_NEW: &str = "NeoDesk-Companion-desk.example.com-ABCDEF23.exe";
+    // (what was started, the packed file's name, quick support)
+    let files: [(&str, Option<&str>, bool); 13] = [
+        (r"C:\Program Files\NeoDesk Desktop\neodesk.exe", None, false),
+        (r"C:\Program Files\NeoDesk Companion\neodesk.exe", None, false),
+        (r"C:\Program Files\NeoDesk Client\neodesk.exe", None, false),
+        (r"C:\Program Files\NeoDesk Support Agent\neodesk.exe", None, false),
+        (r"C:\Users\ana\Downloads\NeoDesk-Companion-0.0.13-x64.exe", None, false),
+        (r"C:\Users\ana\Downloads\NeoDesk-Support-0.0.12-x64.exe", None, false),
+        (r"C:\Users\ana\Downloads\neodesk-support-generic-windows-x86_64.exe", None, false),
+        (r"C:\Users\ana\Downloads\NeoDesk-Setup-desk.example.com-ABCDEF23.exe", None, false),
+        // Quick support files, old and new names, also as a browser's copy
+        (QS_OLD, None, true),
+        (QS_NEW, None, true),
+        (r"C:\Users\ana\Downloads\NeoDesk-Companion-desk.lan_http-ABCDEF23 (1).exe", None, true),
+        // The portable packer's exe, which passes on the name it was started as
+        (r"C:\Users\ana\AppData\Local\Temp\neodesk\neodesk.exe", Some(QS_OLD), true),
+        (r"C:\Users\ana\AppData\Local\Temp\neodesk\neodesk.exe", Some(QS_NEW), true),
+    ];
+    let nobody_takes = |_: &super::Invite| false;
+    for (config, pairs) in configs {
+        let hard: HashMap<String, String> = pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        for (exe, packed, quick) in files {
+            let facts = StartFacts {
+                exe: Some(exe),
+                packed,
+                args: &[],
+                quick_env: false,
+                hard: &hard,
+                companion_env: None,
+                debug: false,
+                windows: true,
+                companion_takes: &nobody_takes,
+            };
+            let (mode, invite, file_name) = start_mode(&facts);
+            let want = if quick { QuickSupport } else { by_config(config) };
+            assert_eq!(mode, want, "{exe} (packed {packed:?}) with {config}");
+            if quick {
+                let invite = invite.expect("the quick support invite");
+                assert_eq!(invite.code, "ABCDEF23", "{exe}");
+                assert!(file_name.is_some(), "{exe}");
+            }
+            // Outside Windows a file name is no invite
+            let (mode, _, _) = start_mode(&StartFacts {
+                windows: false,
+                ..facts
+            });
+            assert_eq!(mode, by_config(config), "{exe} on another system with {config}");
+        }
+        // A support link: the app's link as the only argument, the
+        // console's after --join
+        for args in [
+            vec!["neodesk://support/desk.example.com/ABCDEF23".to_owned()],
+            vec!["--join".to_owned(), "https://desk.example.com/s/ABCDEF23".to_owned()],
+        ] {
+            let link = args.join(" ");
+            let (mode, _, _) = start_mode(&StartFacts {
+                exe: Some("neodesk"),
+                packed: None,
+                args: &args,
+                quick_env: false,
+                hard: &hard,
+                companion_env: None,
+                debug: false,
+                windows: false,
+                companion_takes: &nobody_takes,
+            });
+            assert_eq!(mode, QuickSupport, "{link} with {config}");
+        }
+        // A process quick support started (connection manager and the like)
+        let (mode, _, _) = start_mode(&StartFacts {
+            exe: Some("neodesk.exe"),
+            packed: None,
+            args: &["--cm".to_owned()],
+            quick_env: true,
+            hard: &hard,
+            companion_env: None,
+            debug: false,
+            windows: true,
+            companion_takes: &nobody_takes,
+        });
+        assert_eq!(mode, QuickSupport, "--cm of quick support with {config}");
+        // The offer's install runs as the app, also under the old argument
+        for arg in ["--install-companion", "--install-receiver"] {
+            let args = [arg.to_owned(), "request.txt".to_owned()];
+            let (mode, invite, _) = start_mode(&StartFacts {
+                exe: Some(QS_NEW),
+                packed: None,
+                args: &args,
+                quick_env: false,
+                hard: &hard,
+                companion_env: None,
+                debug: false,
+                windows: true,
+                companion_takes: &nobody_takes,
+            });
+            assert_eq!(mode, by_config(config), "{arg} with {config}");
+            assert!(invite.is_none());
+        }
+    }
+    // The installed Companion runs a quick support file of its own server
+    // itself; one of another server is quick support
+    let hard: HashMap<String, String> = [("companion".to_owned(), "Y".to_owned())].into();
+    let own_server = |invite: &super::Invite| {
+        invite.console.as_ref().map(|c| c.host.as_str()) == Some("desk.example.com")
+    };
+    for (exe, want) in [
+        (QS_OLD, Companion),
+        (QS_NEW, Companion),
+        ("NeoDesk-Companion-other.example.com-ABCDEF23.exe", QuickSupport),
+    ] {
+        let (mode, _, _) = start_mode(&StartFacts {
+            exe: Some(exe),
+            packed: None,
+            args: &[],
+            quick_env: false,
+            hard: &hard,
+            companion_env: None,
+            debug: false,
+            windows: true,
+            companion_takes: &own_server,
+        });
+        assert_eq!(mode, want, "{exe} with the installed Companion");
+    }
+    // A debug build takes NEODESK_COMPANION
+    let none = HashMap::new();
+    let (mode, _, _) = start_mode(&StartFacts {
+        exe: Some("neodesk"),
+        packed: None,
+        args: &[],
+        quick_env: false,
+        hard: &none,
+        companion_env: Some("1"),
+        debug: true,
+        windows: false,
+        companion_takes: &nobody_takes,
+    });
+    assert_eq!(mode, Companion);
 }
 
 /// The offer to keep the app after quick support (A277): only when the
 /// redeem answer allowed it, and its install carries the session's server
 /// and the one-time admission.
 #[test]
-fn the_offer_installs_the_receiver_with_the_sessions_admission() {
+fn the_offer_installs_the_companion_with_the_sessions_admission() {
     let admission = "3f9c0d".repeat(8);
     let answer = |offer: Value| http::Answer {
         status: 200,
@@ -1718,7 +1884,7 @@ fn the_offer_installs_the_receiver_with_the_sessions_admission() {
     .unwrap();
     super::AppHost.redeemed(&console, &redeemed);
     let file = super::OFFER.lock().unwrap().clone().expect("an offer");
-    assert!(file.receiver);
+    assert!(file.companion);
     assert_eq!(file.server, "desk.example.com");
     assert_eq!(file.key, "a2V5");
     assert_eq!(file.api, "https://desk.example.com:21121");
@@ -1745,7 +1911,7 @@ fn the_offer_installs_the_receiver_with_the_sessions_admission() {
 // ------------------------------------------------ unattended access (A279)
 
 use super::{
-    receiver_policy::AccessPolicy,
+    companion_policy::AccessPolicy,
     unattended::{self, Login, OrgPolicy, Policy},
 };
 
@@ -1757,7 +1923,7 @@ const UA_MONDAY_MORNING: i64 = 1_794_819_600;
 
 fn ua_login() -> Login<'static> {
     Login {
-        receiver: true,
+        companion: true,
         support_session: false,
         relay_session: Some(UA_RELAY),
         secret: UA_SECRET,
@@ -1884,17 +2050,17 @@ fn unattended_access_needs_the_devices_own_rule_too() {
     assert_eq!(decide(&no_heartbeat, UA_MONDAY_MORNING), Err("no_access_policy"));
 }
 
-/// Only the receiver outside a Get help session asks, for a relayed login
+/// Only the Companion outside a Get help session asks, for a relayed login
 /// without a password, over HTTPS; anywhere else even a good proof lets
 /// nobody in without Allow.
 #[test]
-fn unattended_access_is_only_for_the_receiver_on_https() {
+fn unattended_access_is_only_for_the_companion_on_https() {
     let policy = ua_policy("unattended", AccessPolicy::default());
     let answer = ua_vouched(UA_ME, UA_RELAY);
     assert!(unattended::may_ask(&ua_login()));
     for (why, login) in [
         ("plain HTTP", Login { https: false, ..ua_login() }),
-        ("not a receiver", Login { receiver: false, ..ua_login() }),
+        ("not a Companion", Login { companion: false, ..ua_login() }),
         ("a Get help session", Login { support_session: true, ..ua_login() }),
         ("a direct connection", Login { relay_session: None, ..ua_login() }),
         ("an empty relay session", Login { relay_session: Some(""), ..ua_login() }),
@@ -1944,7 +2110,7 @@ fn unattended_access_asks_with_the_device_token() {
 
 /// The shared test vectors of the rule
 /// (neodesk-server/policy/unattended/testdata/rule-vectors.json, copied
-/// unchanged): the receiver decides each case as the server does.
+/// unchanged): the Companion decides each case as the server does.
 #[test]
 fn unattended_rule_matches_the_shared_vectors() {
     let text = include_str!("testdata/unattended-rule-vectors.json");
@@ -1968,7 +2134,7 @@ fn unattended_rule_matches_the_shared_vectors() {
             failed.push(format!("{name}: org_operators is not a list"));
             continue;
         };
-        let got = super::receiver_policy::unattended_rule(
+        let got = super::companion_policy::unattended_rule(
             v["mode"].as_str(),
             &org,
             access.as_ref(),
@@ -2024,4 +2190,35 @@ fn only_a_relayed_login_with_the_caller_secret_and_no_password_is_asked_about() 
     ] {
         assert_eq!(check(&lr, relay, terminal), None, "{why}");
     }
+}
+
+/// The UI loads the signed client config again once a quick support process
+/// runs. The Companion's package names itself NeoDesk Companion there; a
+/// quick support process started from it keeps the name of quick support's
+/// config folder, so it never stores its options into the config of a
+/// Companion installed on the same computer (B's macOS runs, 03:50).
+#[test]
+fn quick_support_keeps_its_own_config_folder_when_the_config_loads_again() {
+    use std::sync::{OnceLock, RwLock};
+    let app_name = RwLock::new("NeoDesk Quick Support".to_owned());
+    let full = OnceLock::new();
+    super::take_config_app_name_in("NeoDesk Companion", true, &app_name, &full);
+    assert_eq!(*app_name.read().unwrap(), "NeoDesk Quick Support");
+    assert_eq!(full.get().map(String::as_str), Some("NeoDesk Companion"));
+    // The name from before quick support stays the app's own
+    super::take_config_app_name_in("Other", true, &app_name, &full);
+    assert_eq!(full.get().map(String::as_str), Some("NeoDesk Companion"));
+    // Outside quick support the config names the app
+    let app_name = RwLock::new("NeoDesk Desktop".to_owned());
+    super::take_config_app_name_in("NeoDesk Companion", false, &app_name, &OnceLock::new());
+    assert_eq!(*app_name.read().unwrap(), "NeoDesk Companion");
+    // A config's hard settings don't make quick support installable
+    let mut hard: HashMap<String, String> = [
+        ("conn-type".to_owned(), "both".to_owned()),
+        ("disable-installation".to_owned(), "N".to_owned()),
+    ]
+    .into();
+    super::keep_quick_support_settings(&mut hard);
+    assert_eq!(hard["conn-type"], "incoming");
+    assert_eq!(hard["disable-installation"], "Y");
 }

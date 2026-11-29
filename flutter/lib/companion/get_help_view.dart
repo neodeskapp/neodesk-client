@@ -1,4 +1,4 @@
-// Get help in the receiver's home window: the person enters the code or
+// Get help in the Companion's home window: the person enters the code or
 // the link their support person gave them, and quick support starts with it
 // in a window of its own (src/onboard/mod.rs redeem_support), the same as
 // the link from the console's quick support. During the session the

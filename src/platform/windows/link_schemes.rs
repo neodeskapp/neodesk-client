@@ -44,7 +44,8 @@ mod tests {
     use super::*;
 
     const RUSTDESK: &str = r#""C:\Program Files\RustDesk\RustDesk.exe" "%1""#;
-    const NEODESK: &str = r#""C:\Program Files\NeoDesk Client\neodesk.exe" "%1""#;
+    const NEODESK: &str = r#""C:\Program Files\NeoDesk Desktop\neodesk.exe" "%1""#;
+    const NEODESK_OLD: &str = r#""C:\Program Files\NeoDesk Client\neodesk.exe" "%1""#;
     const NEODESK_SETUP: &str =
         r#""C:\Users\Zoë\Downloads\NeoDesk-Setup-10.10.10.74_5000_http-P373YZ3F.exe" "%1""#;
 
@@ -103,6 +104,7 @@ mod tests {
     fn neodesk_programs_are_told_apart_from_others() {
         for ours in [
             NEODESK,
+            NEODESK_OLD,
             NEODESK_SETUP,
             r"C:\nd\NEODESK.EXE %1",
             r#""D:\neodesk-1.5.0-x86_64.exe" "%1""#,
@@ -113,13 +115,13 @@ mod tests {
             RUSTDESK,
             "",
             r#""C:\NeoDesk\rustdesk.exe" "%1""#,
-            r"C:\NeoDesk Client\x.exe %1",
+            r"C:\NeoDesk Desktop\x.exe %1",
         ] {
             assert!(!starts_neodesk(other), "{other}");
         }
         assert_eq!(
             command_program(NEODESK),
-            r"C:\Program Files\NeoDesk Client\neodesk.exe"
+            r"C:\Program Files\NeoDesk Desktop\neodesk.exe"
         );
         assert_eq!(command_program(r"C:\x\neodesk.exe %1"), r"C:\x\neodesk.exe");
     }

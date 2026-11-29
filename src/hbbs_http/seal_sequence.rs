@@ -172,7 +172,7 @@ mod tests {
                 .unwrap_or(0)
         ));
         fs::create_dir_all(&dir).unwrap();
-        dir.join("NeoDesk Client_sequence")
+        dir.join("NeoDesk Desktop_sequence")
     }
 
     #[test]

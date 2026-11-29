@@ -1035,7 +1035,7 @@ fn device_relay_response(
 }
 
 /// Whether this computer takes every connection through the relay: the
-/// receiver does (A279), so that each caller has a relay session the server
+/// Companion does (A279), so that each caller has a relay session the server
 /// can vouch for. It answers a punch hole and a LAN request with a relay of
 /// its own and keeps no direct listener.
 fn relay_only() -> bool {

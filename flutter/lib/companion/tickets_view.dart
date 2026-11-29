@@ -1,4 +1,4 @@
-// My tickets in the receiver's home window: the person's tickets with their
+// My tickets in the Companion's home window: the person's tickets with their
 // status in plain words, the form for "Something isn't working" and one
 // ticket's conversation with a field to answer.
 

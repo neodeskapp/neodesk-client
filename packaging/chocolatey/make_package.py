@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes the Chocolatey package neodesk of a NeoDesk client release.
+"""Writes the Chocolatey package neodesk of a NeoDesk Desktop release.
 
     python3 packaging/chocolatey/make_package.py --tag desktop-v1.5.0 --out choco
 
@@ -30,7 +30,11 @@ from release import DEFAULT_REPO, download, stable_release, verify_sums, write  
 
 PACKAGE_ID = "neodesk"
 # Display name of the MSI in Apps & features (its ProductName)
-SOFTWARE_NAME = "NeoDesk Client"
+# The name the MSI gives the app in Apps & features, which the uninstall
+# looks for: NeoDesk Desktop since 1.6.0, NeoDesk Client before.
+def software_name(version):
+    major, minor = (int(x) for x in version.split(".")[:2])
+    return "NeoDesk Client" if (major, minor) < (1, 6) else "NeoDesk Desktop"
 ARCHES = ("x86_64", "aarch64")
 
 DESCRIPTION = """\
@@ -139,7 +143,7 @@ def main():
     sums = verify_sums(d, msis.values())
 
     base = f"https://github.com/{args.repo}/releases/download/{args.tag}"
-    values = {"software": SOFTWARE_NAME}
+    values = {"software": software_name(version)}
     for arch, name in msis.items():
         values[f"url_{arch}"] = f"{base}/{name}"
         values[f"sum_{arch}"] = sums[name]

@@ -11,7 +11,7 @@ import 'package:flutter_hbb/onboarding/first_start_view.dart';
 import 'package:flutter_hbb/onboarding/onboarding_flow.dart';
 import 'package:flutter_hbb/onboarding/onboarding_service.dart';
 import 'package:flutter_hbb/onboarding/setup_by_hand.dart';
-import 'package:flutter_hbb/receiver/get_help_view.dart';
+import 'package:flutter_hbb/companion/get_help_view.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 

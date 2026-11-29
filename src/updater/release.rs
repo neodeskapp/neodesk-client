@@ -1,4 +1,4 @@
-//! NeoDesk Client releases on GitHub: which one is newer than the running
+//! NeoDesk Desktop releases on GitHub: which one is newer than the running
 //! build on the chosen channel, and which package of it to install.
 //!
 //! A desktop release is tagged `desktop-v<version>` on neodeskapp/neodesk-client

@@ -408,16 +408,16 @@ async fn start_hbbs_sync_async() {
                                 );
                             }
                         }
-                        // The device's own access policy, which the receiver
-                        // follows (onboard/receiver.rs); only a sealed answer
+                        // The device's own access policy, which the Companion
+                        // follows (onboard/companion.rs); only a sealed answer
                         // says whether it has one
                         #[cfg(not(any(target_os = "android", target_os = "ios")))]
                         if secure_response {
-                            crate::onboard::receiver::note_access_policy(
+                            crate::onboard::companion::note_access_policy(
                                 sealed_only.get("access_policy"),
                             );
                         }
-                        // The receiver's badge while the chat socket is down
+                        // The Companion's badge while the chat socket is down
                         #[cfg(not(any(target_os = "android", target_os = "ios")))]
                         if let Some(count) = sealed_only.remove("tickets_unread").and_then(|v| v.as_u64()) {
                             crate::nd_tickets::set_unread(count);
@@ -994,7 +994,7 @@ mod tests {
         assert_eq!(answer.sealed_only.get("strategy"), Some(&strategy));
     }
 
-    /// The receiver's badge counts tickets_unread only from the sealed
+    /// The Companion's badge counts tickets_unread only from the sealed
     /// answer, where the server puts it.
     #[test]
     fn the_unread_tickets_count_only_from_inside_the_envelope() {

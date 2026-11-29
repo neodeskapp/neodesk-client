@@ -1,4 +1,4 @@
-// The window of an incoming-only client (the Support Agent) takes the size
+// The window of an incoming-only client (the Companion) takes the size
 // of Home's ID column whenever the column's size changes. The column sits
 // in HomeLayout's padding, so the window has to include it, or each round
 // makes the column, and with it the next window, narrower until only the
@@ -23,7 +23,7 @@ Widget _home() => HomeLayout(
         status: HomeStatus(NdStatusKind.wait, ''),
         onNewPassword: () async {},
         // A notice that can't tell its height before layout, like the
-        // pairing QR code of a Support Agent without a server.
+        // pairing QR code of a Companion without a server.
         notices: [
           LayoutBuilder(builder: (context, box) => const SizedBox(height: 240)),
         ],

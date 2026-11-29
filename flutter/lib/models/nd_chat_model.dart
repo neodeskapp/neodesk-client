@@ -587,7 +587,7 @@ class NdChatModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Hears the socket's frames the chat doesn't read (the receiver's
+  /// Hears the socket's frames the chat doesn't read (the Companion's
   /// tickets take ticket.updated).
   void Function(Map<dynamic, dynamic> frame)? onOtherFrame;
 

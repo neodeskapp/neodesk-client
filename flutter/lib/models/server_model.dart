@@ -847,7 +847,7 @@ class Client {
   bool vouched = false;
 
   /// How the server vouched for a caller let in without Allow on the
-  /// receiver (A279): 'console', 'desktop' or empty.
+  /// Companion (A279): 'console', 'desktop' or empty.
   String vouchedVia = '';
 
   /// The organization's policy asks the person for every session

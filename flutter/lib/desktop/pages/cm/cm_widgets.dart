@@ -52,7 +52,7 @@ class CmCaller {
 /// What the window says about a caller. A caller the server vouched for
 /// (A271) has the helper's name the server gave and "From the NeoDesk web
 /// console", or "From the NeoDesk app" for a signed-in app the server
-/// vouched for on the receiver (A279, [vouchedVia] 'desktop'). Any other caller's ID and name are its own claim: in quick
+/// vouched for on the Companion (A279, [vouchedVia] 'desktop'). Any other caller's ID and name are its own claim: in quick
 /// support, and for a caller without a NeoDesk ID, the window calls it
 /// unknown; elsewhere a desktop caller keeps its name and ID as before.
 /// Unconfirmed, the window warns before Allow, and in quick support says

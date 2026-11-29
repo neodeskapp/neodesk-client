@@ -1,4 +1,4 @@
-# NeoDesk Client (full desktop client): build, and release on tags.
+# NeoDesk Desktop: build, and release on tags.
 #
 # Pushes to main build nothing, so merges leave the runners to CI.
 #
@@ -20,8 +20,8 @@
 # (neodesk-1.5.0-dev.42-windows-x86_64.exe):
 #   gh workflow run neodesk-desktop-release.yml --ref my-branch -f platforms=linux-x86_64
 #
-# Incoming-only Support Agent packages are a separate workflow:
-#   neodesk-support-generic-release.yml (tags support-v*).
+# NeoDesk Companion, the incoming-only app, is a separate workflow:
+#   neodesk-companion-release.yml (tags companion-v*).
 #
 name: NeoDesk desktop release
 
@@ -57,7 +57,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Clean full client only — never bake Support Agent custom.txt in CI.
+  # Clean NeoDesk Desktop only — never bake a Companion custom.txt in CI.
   PRODUCT: neodesk-desktop
   PRODUCT_SKU: neodesk-desktop
 
@@ -133,9 +133,9 @@ jobs:
           fi
 
           if [ "${IS_DEV}" = "true" ]; then
-            RELEASE_NAME="NeoDesk Client ${VERSION} (dev ${RUN_N})"
+            RELEASE_NAME="NeoDesk Desktop ${VERSION} (dev ${RUN_N})"
           else
-            RELEASE_NAME="NeoDesk Client ${VERSION}"
+            RELEASE_NAME="NeoDesk Desktop ${VERSION}"
           fi
 
           # Previous NeoDesk desktop tag for changelog (fallback: last 20 commits)
@@ -167,7 +167,7 @@ jobs:
     secrets: inherit
 
   package:
-    name: Package clean NeoDesk Client
+    name: Package clean NeoDesk Desktop
     needs: [prepare, build]
     # A release needs every build. Artifact-only runs package whatever built,
     # so one broken platform does not hide the others.
@@ -264,8 +264,8 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/test_generator_contract.py
-          # Templates are clean trees for the console Generator — not a Support build.
-          # Support Agent custom.txt is applied by the panel, never in this workflow.
+          # Templates are clean trees for the console Generator — not a Companion build.
+          # The Companion's custom.txt is applied by the panel, never in this workflow.
           # Artifact-only runs check the templates but do not keep the archive.
           if [ "${PUBLISH}" = "true" ]; then
             pack_args=(--archive)
@@ -307,8 +307,8 @@ jobs:
               "variant": "clean",
               "version": version,
               "note": (
-                  "Official NeoDesk Client (full). No custom.txt / no Support Agent bake-in. "
-                  "Configure Settings → Network. Incoming-only Support Agents are separate support-v* releases."
+                  "Official NeoDesk Desktop. No custom.txt / no Companion bake-in. "
+                  "Configure Settings → Network. NeoDesk Companion (incoming only) has separate companion-v* releases."
               ),
               "assets": assets,
           }

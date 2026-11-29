@@ -56,7 +56,7 @@ class FakeNative implements OnboardingNative {
   void dismissSupport() => _call('dismiss support');
 
   @override
-  void installReceiver() => _call('install receiver');
+  void installCompanion() => _call('install companion');
 }
 
 FfiOnboardingService serviceOf(FakeNative native,
@@ -449,20 +449,25 @@ void main() {
   test('the offer to keep the app and its install come from the core (A277)',
       () {
     final offered = parseOnboardingState(jsonEncode(
+        {'phase': 'supportEnded', 'offerCompanion': true, 'companionInstalling': true}));
+    expect(offered.offerCompanion, isTrue);
+    expect(offered.companionInstalling, isTrue);
+    // A core from before the rename sends the old names
+    final old = parseOnboardingState(jsonEncode(
         {'phase': 'supportEnded', 'offerReceiver': true, 'receiverInstalling': true}));
-    expect(offered.offerReceiver, isTrue);
-    expect(offered.receiverInstalling, isTrue);
+    expect(old.offerCompanion, isTrue);
+    expect(old.companionInstalling, isTrue);
     final plain = parseOnboardingState(jsonEncode({'phase': 'supportEnded'}));
-    expect(plain.offerReceiver, isFalse);
-    expect(plain.receiverInstalling, isFalse);
+    expect(plain.offerCompanion, isFalse);
+    expect(plain.companionInstalling, isFalse);
     final native = FakeNative();
     final service = serviceOf(native);
-    service.installReceiver();
+    service.installCompanion();
     service.dismissSupport();
-    expect(native.calls, ['install receiver', 'dismiss support']);
+    expect(native.calls, ['install companion', 'dismiss support']);
   });
 
-  test("the receiver's unattended access line comes from the core (A279)",
+  test("the Companion's unattended access line comes from the core (A279)",
       () async {
     final none = parseOnboardingState(jsonEncode({'phase': 'notSetUp'}));
     expect(none.unattended, isNull);

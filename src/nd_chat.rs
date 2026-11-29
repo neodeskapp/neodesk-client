@@ -57,7 +57,7 @@ pub enum NdChat {
     /// The server is starting or stopping (503 with `X-NeoDesk-Chat:
     /// starting`): ask again after these seconds.
     Starting(u32),
-    /// The receiver's window: a request to the computer's tickets
+    /// The Companion's window: a request to the computer's tickets
     /// (nd_tickets.rs), `path` under /api/tickets/nd. A body of `size`
     /// bytes follows as the next raw frame when `size` isn't 0.
     Api {
@@ -102,7 +102,7 @@ pub(crate) struct Access {
 }
 
 /// The device token when it was issued for this device and server, as the
-/// enrollment requests use it. The tickets of the receiver use it too.
+/// enrollment requests use it. The tickets of the Companion use it too.
 pub(crate) fn access() -> Option<Access> {
     let api = crate::get_api_server(
         Config::get_option("api-server"),
@@ -1156,7 +1156,7 @@ pub mod window {
 
     /// Shows an OS notification for {"title", "body", "link"?}. Clicking it
     /// on Windows sends {"name": "nd-chat", "activated": true, "link": link},
-    /// the link being the page the receiver opens ("chat",
+    /// the link being the page the Companion opens ("chat",
     /// "tickets/<id>"), empty without one.
     fn notify(request: &str) {
         let Ok(request) = serde_json::from_str::<serde_json::Value>(request) else {

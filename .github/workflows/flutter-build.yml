@@ -1,6 +1,7 @@
-# NeoDesk desktop agent builds only (Windows / Linux / macOS).
-# Called from neodesk-desktop-release.yml. No Android, iOS, Sciter, AppImage,
-# Flatpak, DRM, or web. Artifacts are the standard full client (not incoming-only).
+# NeoDesk desktop builds only (Windows / Linux / macOS): NeoDesk Desktop, and
+# NeoDesk Companion with generic-support or support-config-b64. Called from
+# neodesk-desktop-release.yml, neodesk-companion-release.yml and
+# companion-build.yml. No Android, iOS, Sciter, AppImage, Flatpak, DRM, or web.
 name: Build NeoDesk desktop
 
 on:
@@ -13,15 +14,15 @@ on:
         type: string
         default: "nightly"
       support-config-b64:
-        description: "Signed embedded Support config; empty for the full Client"
+        description: "Signed embedded Companion config; empty for NeoDesk Desktop"
         type: string
         default: ""
       generic-support:
-        description: "Build a generic incoming-only Support Agent without server configuration"
+        description: "Build the generic NeoDesk Companion (incoming only) without server configuration"
         type: boolean
         default: false
       source-ref:
-        description: "Exact source commit for an embedded Support build"
+        description: "Exact source commit for an embedded Companion build"
         type: string
         default: ""
       platforms:
@@ -54,12 +55,15 @@ env:
   # vcpkg version: 2026.07.29 — if changed, run `$VCPKG_ROOT/vcpkg x-update-baseline`.
   VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
   VCPKG_CMAKE_VERSION: "4.3.0"
-  VERSION: "1.5.0"
+  VERSION: "1.6.0"
   MACOS_P12_BASE64: "${{ secrets.MACOS_P12_BASE64 }}"
   UPLOAD_ARTIFACT: "${{ inputs.upload-artifact }}"
   NEODESK_SUPPORT_CONFIG_B64: "${{ inputs.support-config-b64 }}"
   NEODESK_GENERIC_SUPPORT: "${{ inputs.generic-support && '1' || '' }}"
   NEODESK_RELEASE_VERSION: ${{ inputs.version }}
+  # The app's name: the MSI's product, folder and service, the macOS bundle
+  # (<name>.app) and the name the signatures carry.
+  APP_DISPLAY_NAME: ${{ (inputs.support-config-b64 != '' || inputs.generic-support) && 'NeoDesk Companion' || 'NeoDesk Desktop' }}
 
 jobs:
   # Turns the platforms input into the matrices of the jobs below. A family
@@ -233,9 +237,10 @@ jobs:
       # when the repository has the AZURE_* secrets (forks and PRs have none, and
       # build unsigned).
       WINDOWS_SIGNING: ${{ secrets.AZURE_CLIENT_SECRET != '' && 'true' || 'false' }}
-      # The product name the signatures carry, which UAC shows for the MSI. A
-      # Support Agent build has another name and leaves it out.
-      WINDOWS_SIGNING_DESCRIPTION: ${{ (inputs.support-config-b64 == '' && !inputs.generic-support) && 'NeoDesk Client' || '' }}
+      # The product name the signatures carry, which UAC shows for the MSI. An
+      # embedded Companion build carries the organisation's own name and
+      # leaves it out.
+      WINDOWS_SIGNING_DESCRIPTION: ${{ inputs.support-config-b64 == '' && (inputs.generic-support && 'NeoDesk Companion' || 'NeoDesk Desktop') || '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -350,13 +355,13 @@ jobs:
       # The install script's lines that name the app, the rule for
       # rustdesk:// and what a quick support session may have, which key a
       # join or a pairing sends, the tray menu's entries, and how the
-      # receiver reads its install-time file and follows its policy, and the
+      # Companion reads its install-time file and follows its policy, and the
       # marker font the Mac app puts into the user's fonts; the
       # files need only std, so their tests run without building the client.
       - name: Test the install command builders
         shell: pwsh
         run: |
-          foreach ($file in 'src/platform/windows/install_commands.rs', 'src/platform/windows/link_schemes.rs', 'src/onboard/grants.rs', 'src/onboard/device_key.rs', 'src/hbbs_http/pairing_proof.rs', 'src/tray_model.rs', 'src/onboard/install_file.rs', 'src/onboard/receiver_policy.rs', 'src/platform/marker_font.rs') {
+          foreach ($file in 'src/platform/windows/install_commands.rs', 'src/platform/windows/link_schemes.rs', 'src/onboard/grants.rs', 'src/onboard/device_key.rs', 'src/hbbs_http/pairing_proof.rs', 'src/tray_model.rs', 'src/onboard/install_file.rs', 'src/onboard/companion_policy.rs', 'src/platform/marker_font.rs', 'src/platform/macos/renamed_bundle.rs') {
             $name = [IO.Path]::GetFileNameWithoutExtension($file)
             rustc --edition 2021 --test $file -o "$env:RUNNER_TEMP\${name}_test.exe"
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -440,6 +445,17 @@ jobs:
         if: ${{ matrix.job.arch == 'aarch64' }}
         shell: bash
         run: echo "SODIUM_LIB_DIR=$VCPKG_ROOT/installed/${{ matrix.job.vcpkg-triplet }}/lib" >> "$GITHUB_ENV"
+
+      # The file properties of neodesk.exe and of the portable exe say
+      # "NeoDesk Desktop"; a Companion build puts its own name there.
+      - name: Name the app in the file properties
+        if: env.APP_DISPLAY_NAME != 'NeoDesk Desktop'
+        shell: bash
+        run: |
+          set -euo pipefail
+          perl -pi -e 's/NeoDesk (?:Desktop|Client)/$ENV{APP_DISPLAY_NAME}/g' \
+            flutter/windows/runner/Runner.rc libs/portable/Cargo.toml
+          grep -n "${APP_DISPLAY_NAME}" flutter/windows/runner/Runner.rc libs/portable/Cargo.toml
 
       - name: Build rustdesk
         run: |
@@ -561,11 +577,12 @@ jobs:
         if: env.UPLOAD_ARTIFACT == 'true'
         run: |
           pushd ./res/msi
-          # The generic Support Agent (the receiver's MSI) names itself
-          # "NeoDesk Support Agent": the MSI's folder, service and registry
-          # keys have to carry the name the program uses for them.
-          $appName = if ('${{ env.NEODESK_GENERIC_SUPPORT }}' -eq '1') { 'NeoDesk Support Agent' } else { 'NeoDesk Client' }
-          python preprocess.py --arp -d ../../rustdesk --app-name "$appName"
+          # The generic Companion names itself "NeoDesk Companion", Desktop
+          # "NeoDesk Desktop": the MSI's folder, service and registry keys
+          # carry the name the program uses for them. preprocess.py takes the
+          # upgrade code from the old name (NeoDesk Support Agent, NeoDesk
+          # Client), so the MSI updates an install under the old name in place.
+          python preprocess.py --arp -d ../../rustdesk --app-name "${{ env.APP_DISPLAY_NAME }}"
           nuget restore msi.sln
           $msiPlatform = if ('${{ matrix.job.arch }}' -eq 'aarch64') { 'ARM64' } else { 'x64' }
           msbuild msi.sln -p:Configuration=Release -p:Platform=$msiPlatform /p:TargetVersion=Windows10
@@ -850,6 +867,24 @@ jobs:
           cargo -V
           rustc -V
 
+      # The Xcode project builds "NeoDesk Desktop.app". A Companion build
+      # names its bundle "NeoDesk Companion.app" (and the executable in it),
+      # so it lands next to Desktop's name in /Applications under its own.
+      # The bundle identifier stays sk.neode.neodesk for both, which keeps
+      # the privacy grants of an earlier install.
+      - name: Name the app bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${APP_DISPLAY_NAME}" != "NeoDesk Desktop" ]; then
+            perl -pi -e 's/NeoDesk Desktop/$ENV{APP_DISPLAY_NAME}/g' \
+              flutter/macos/Runner/Configs/AppInfo.xcconfig \
+              flutter/macos/Runner.xcodeproj/project.pbxproj \
+              flutter/macos/Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme
+          fi
+          grep -n "PRODUCT_NAME" flutter/macos/Runner/Configs/AppInfo.xcconfig flutter/macos/Runner.xcodeproj/project.pbxproj
+          grep -q "PRODUCT_NAME = ${APP_DISPLAY_NAME}$" flutter/macos/Runner/Configs/AppInfo.xcconfig
+
       - name: Build rustdesk
         run: |
           if [ "${{ matrix.job.target }}" = "aarch64-apple-darwin" ]; then
@@ -870,7 +905,7 @@ jobs:
         run: |
           security default-keychain -s rustdesk.keychain
           security unlock-keychain -p ${{ secrets.MACOS_P12_PASSWORD }} rustdesk.keychain
-          codesign --force --options runtime -s ${{ secrets.MACOS_CODESIGN_IDENTITY }} --deep --strict "./flutter/build/macos/Build/Products/Release/NeoDesk Client.app" -vvv
+          codesign --force --options runtime -s ${{ secrets.MACOS_CODESIGN_IDENTITY }} --deep --strict "./flutter/build/macos/Build/Products/Release/${APP_DISPLAY_NAME}.app" -vvv
 
       - name: Create the dmg
         if: env.UPLOAD_ARTIFACT == 'true'
@@ -880,7 +915,8 @@ jobs:
           CREATE_DMG="$(readlink -f "$CREATE_DMG")"
           sed -i -e 's/MAXIMUM_UNMOUNTING_ATTEMPTS=3/MAXIMUM_UNMOUNTING_ATTEMPTS=7/' "$CREATE_DMG"
           dmg="neodesk-${{ env.VERSION }}-${{ matrix.job.arch }}.dmg"
-          create-dmg --icon "NeoDesk Client.app" 200 190 --hide-extension "NeoDesk Client.app" --window-size 800 400 --app-drop-link 600 185 "$dmg" "./flutter/build/macos/Build/Products/Release/NeoDesk Client.app"
+          test -d "./flutter/build/macos/Build/Products/Release/${APP_DISPLAY_NAME}.app"
+          create-dmg --volname "${APP_DISPLAY_NAME}" --icon "${APP_DISPLAY_NAME}.app" 200 190 --hide-extension "${APP_DISPLAY_NAME}.app" --window-size 800 400 --app-drop-link 600 185 "$dmg" "./flutter/build/macos/Build/Products/Release/${APP_DISPLAY_NAME}.app"
           if [ -n "${MACOS_P12_BASE64}" ]; then
             codesign --force --options runtime -s ${{ secrets.MACOS_CODESIGN_IDENTITY }} --deep --strict "$dmg" -vvv
             rcodesign notary-submit --api-key-path ${{ github.workspace }}/rustdesk.json --staple "$dmg"
@@ -891,10 +927,10 @@ jobs:
         run: |
           tar -C "./flutter/build/macos/Build/Products/Release" \
             -czf "neodesk-${{ env.VERSION }}-${{ matrix.job.arch }}-app.tar.gz" \
-            "NeoDesk Client.app"
+            "${APP_DISPLAY_NAME}.app"
           # The app alone in a zip, to run it from the Downloads folder without
           # installing. ditto keeps the symlinks and attributes of the bundle.
-          ditto -c -k --keepParent "./flutter/build/macos/Build/Products/Release/NeoDesk Client.app" \
+          ditto -c -k --keepParent "./flutter/build/macos/Build/Products/Release/${APP_DISPLAY_NAME}.app" \
             "neodesk-${{ env.VERSION }}-${{ matrix.job.arch }}-app.zip"
 
       - name: Upload the macOS app artifacts
@@ -1083,6 +1119,18 @@ jobs:
           print(f"::notice::built {so}, SHA-256 {digest}")
           open("third_party/libdrmtap/build-pkg/libdrmtap.sha256", "w").write(digest + "\n")
           PY
+
+      # The launcher entries and the service say "NeoDesk Desktop"; a
+      # Companion build puts its own name there. Package, folder and unit
+      # names stay neodesk.
+      - name: Name the app in the launcher entries
+        if: env.APP_DISPLAY_NAME != 'NeoDesk Desktop'
+        shell: bash
+        run: |
+          set -euo pipefail
+          perl -pi -e 's/NeoDesk Desktop/$ENV{APP_DISPLAY_NAME}/g' \
+            res/neodesk.desktop res/neodesk-link.desktop res/neodesk.service
+          grep -n "${APP_DISPLAY_NAME}" res/neodesk.desktop res/neodesk-link.desktop res/neodesk.service
 
       - uses: rustdesk-org/run-on-arch-action@d3fcfbb632b84cf7f6bc772bfaaa2c2f4f8789a8 # no release tag; commit 2026-05-26
         name: Build rustdesk

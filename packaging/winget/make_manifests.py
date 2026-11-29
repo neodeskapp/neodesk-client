@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes the winget manifests of a NeoDesk client release.
+"""Writes the winget manifests of a NeoDesk Desktop release.
 
     python3 packaging/winget/make_manifests.py --tag desktop-v1.5.0 --out winget
 
@@ -114,13 +114,13 @@ def main():
         + "PublisherSupportUrl: https://github.com/neodeskapp/neodesk-client/issues\n"
         + "PrivacyUrl: https://docs.neode.sk/project/privacy/\n"
         + "Author: NeoDesk contributors\n"
-        + "PackageName: NeoDesk\n"
+        + "PackageName: NeoDesk Desktop\n"
         + "PackageUrl: https://neode.sk\n"
         + "License: AGPL-3.0-only\n"
         + "LicenseUrl: https://github.com/neodeskapp/neodesk-client/blob/main/LICENCE\n"
         + "ShortDescription: Open-source remote desktop client for your own NeoDesk or RustDesk server.\n"
         + "Description: |-\n"
-        + "  NeoDesk is a remote desktop client based on RustDesk. It connects through your own\n"
+        + "  NeoDesk Desktop is a remote desktop client based on RustDesk. It connects through your own\n"
         + "  self-hosted NeoDesk or RustDesk server and does not use a public cloud.\n"
         + "Moniker: neodesk\n"
         + "Tags:\n- remote-desktop\n- remote-support\n- remote-access\n- rustdesk\n- self-hosted\n"
