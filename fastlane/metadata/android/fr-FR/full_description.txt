@@ -1,11 +1,9 @@
-Une application de bureau à distance open source, l'alternative open source à TeamViewer.
-Code source : https://github.com/rustdesk/rustdesk
-Doc : https://rustdesk.com/docs/en/manual/mobile/
+NeoDesk Desktop vous permet de vous connecter à d'autres ordinateurs et permet aux personnes que vous autorisez de se connecter à ce téléphone, via votre propre serveur NeoDesk.
 
-Pour qu'un appareil distant puisse contrôler votre appareil Android via la souris ou le toucher, vous devez autoriser RustDesk à utiliser le service "Accessibilité", RustDesk utilise l'API AccessibilityService pour implémenter la télécommande Addroid.
+Pour qu'une personne puisse contrôler ce téléphone avec une souris ou au toucher, activez le service de NeoDesk Desktop dans les paramètres d'accessibilité d'Android. L'application a besoin du service d'accessibilité d'Android pour cela.
 
-En plus du contrôle à distance, vous pouvez également transférer facilement des fichiers entre des appareils Android et des PC avec RustDesk.
+Vous pouvez aussi échanger des fichiers entre ce téléphone et un ordinateur.
 
-Vous avez le contrôle total de vos données, sans aucun souci de sécurité. Vous pouvez utiliser notre serveur de rendez-vous/relais, ou l'auto-hébergement, ou écrire votre propre serveur de rendez-vous/relais. Le serveur auto-hébergé est gratuit et open source : https://github.com/rustdesk/rustdesk-server
+NeoDesk n'a pas de serveurs publics : vous vous connectez via un serveur NeoDesk que vous gérez vous-même. La documentation explique comment l'installer : https://docs.neode.sk
 
-Veuillez télécharger et installer la version de bureau à partir de : https://rustdesk.com, vous pourrez alors accéder et contrôler votre bureau à partir de votre mobile, ou contrôler votre mobile à partir du bureau.
+NeoDesk Desktop est basé sur RustDesk. Code source : https://github.com/neodeskapp/neodesk-client

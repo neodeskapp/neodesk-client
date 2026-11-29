@@ -1,1 +1,1 @@
-Een open-source toepassing voor bureaublad op afstand, het open-source alternatief voor TeamViewer.
+App voor extern bureaublad via je eigen NeoDesk-server

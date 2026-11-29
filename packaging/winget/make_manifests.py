@@ -118,14 +118,26 @@ def main():
         + "PackageUrl: https://neode.sk\n"
         + "License: AGPL-3.0-only\n"
         + "LicenseUrl: https://github.com/neodeskapp/neodesk-client/blob/main/LICENCE\n"
-        + "ShortDescription: Open-source remote desktop client for your own NeoDesk or RustDesk server.\n"
+        + "ShortDescription: Remote desktop app for your own NeoDesk server.\n"
         + "Description: |-\n"
-        + "  NeoDesk Desktop is a remote desktop client based on RustDesk. It connects through your own\n"
-        + "  self-hosted NeoDesk or RustDesk server and does not use a public cloud.\n"
+        + "  NeoDesk Desktop lets you connect to other computers and lets people you allow\n"
+        + "  connect to this one, through your own NeoDesk server. It's based on RustDesk.\n"
         + "Moniker: neodesk\n"
         + "Tags:\n- remote-desktop\n- remote-support\n- remote-access\n- rustdesk\n- self-hosted\n"
         + f"ReleaseNotesUrl: https://github.com/{args.repo}/releases/tag/{args.tag}\n"
         + f"ManifestType: defaultLocale\nManifestVersion: {MANIFEST_VERSION}\n",
+        f"{IDENTIFIER}.locale.de-DE.yaml": head + schema.format("locale") + common
+        + "PackageLocale: de-DE\n"
+        + "Publisher: NeoDesk\n"
+        + "PackageName: NeoDesk Desktop\n"
+        + "License: AGPL-3.0-only\n"
+        + "ShortDescription: Remote-Desktop-App für deinen eigenen NeoDesk-Server.\n"
+        + "Description: |-\n"
+        + "  Mit NeoDesk Desktop verbindest du dich über deinen eigenen NeoDesk-Server mit\n"
+        + "  anderen Computern, und Personen, denen du es erlaubst, können sich mit diesem\n"
+        + "  Computer verbinden. NeoDesk Desktop basiert auf RustDesk.\n"
+        + "Tags:\n- fernzugriff\n- fernwartung\n- remote-desktop\n- self-hosted\n"
+        + f"ManifestType: locale\nManifestVersion: {MANIFEST_VERSION}\n",
     }
     for name, text in files.items():
         write(os.path.join(folder, name), text)
