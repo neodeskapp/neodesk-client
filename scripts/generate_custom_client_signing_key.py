@@ -43,7 +43,7 @@ def main() -> int:
 
     print(f"Wrote {pub_path}")
     print(f"Wrote {seed_path} (private — for panel Generator only)")
-    print("Rebuild the desktop client after updating the public key.")
+    print("Rebuild NeoDesk Desktop after updating the public key.")
     return 0
 
 
