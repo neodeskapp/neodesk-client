@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 import os
 import re
 import subprocess
@@ -43,14 +44,14 @@ def fake_raw(raw: Path, platforms: set[str]) -> None:
         if f"macos-{arch}" in platforms:
             art = raw / f"neodesk-unsigned-macos-{arch}"
             write(art / f"neodesk-{VERSION}-{arch}.dmg", b"dmg " + arch.encode())
-            app = art.parent / f"app-{arch}" / "NeoDesk Client.app"
-            write(app / "Contents" / "MacOS" / "NeoDesk Client", BINARY)
+            app = art.parent / f"app-{arch}" / "NeoDesk Desktop.app"
+            write(app / "Contents" / "MacOS" / "NeoDesk Desktop", BINARY)
             with tarfile.open(art / f"neodesk-{VERSION}-{arch}-app.tar.gz", "w:gz") as tar:
                 tar.add(app, arcname=app.name)
             if arch == "aarch64":
                 # The x86_64 leg leaves the zip out to cover the fallback.
                 with zipfile.ZipFile(art / f"neodesk-{VERSION}-{arch}-app.zip", "w") as zf:
-                    zf.writestr("NeoDesk Client.app/Contents/MacOS/NeoDesk Client", BINARY)
+                    zf.writestr("NeoDesk Desktop.app/Contents/MacOS/NeoDesk Desktop", BINARY)
         if f"linux-{arch}" in platforms:
             root = raw.parent / f"deb-{arch}"
             write(root / "usr/share/rustdesk/neodesk", BINARY)
@@ -111,7 +112,7 @@ def check_full(tmp: Path) -> None:
     for arch in ("x86_64", "aarch64"):
         with zipfile.ZipFile(clean / f"neodesk-{VERSION}-macos-{arch}-portable.zip") as zf:
             listed = zf.namelist()
-        expect(any(n.endswith("NeoDesk Client.app/Contents/MacOS/NeoDesk Client") for n in listed),
+        expect(any(n.endswith("NeoDesk Desktop.app/Contents/MacOS/NeoDesk Desktop") for n in listed),
                f"macos {arch} zip lacks the app: {listed}")
     expect(sorted(p.name for p in (dist / "msi-template").iterdir())
            == ["neodesk-template-aarch64.msi", "neodesk-template-x86_64.msi"],
@@ -141,6 +142,10 @@ def check_full(tmp: Path) -> None:
         capture_output=True, text=True,
     )
     expect(pack.returncode == 0, f"generator templates reject the layout: {pack.stdout}{pack.stderr}")
+    template_manifest = json.loads((tmp / "templates" / "manifest.json").read_text(encoding="utf-8"))
+    mac_binaries = [t.get("binary_path", "") for t in template_manifest["templates"] if t.get("platform") == "macos"]
+    expect(mac_binaries and all(b.endswith("NeoDesk Desktop.app/Contents/MacOS/NeoDesk Desktop") for b in mac_binaries),
+           f"the macOS templates don't point at the app's binary: {mac_binaries}")
 
     # A release carries the MSI templates next to the packages; the download
     # table must still link the real installers.
@@ -151,7 +156,7 @@ def check_full(tmp: Path) -> None:
     table = subprocess.run(
         [sys.executable, str(HERE / "generate_release_download_table.py"), "--product", "desktop",
          "--asset-dir", str(clean), "--repo", "neodeskapp/neodesk-client", "--tag", "desktop/1.5.0",
-         "--release-name", "NeoDesk Client 1.5.0", "-o", str(notes_path)],
+         "--release-name", "NeoDesk Desktop 1.5.0", "-o", str(notes_path)],
         capture_output=True, text=True,
     )
     expect(table.returncode == 0, f"download table failed: {table.stderr}")
@@ -162,6 +167,8 @@ def check_full(tmp: Path) -> None:
         expect(f'href="{base}{name}"' in table, f"download table does not link {name}")
     expect(f"({base}SHA256SUMS)" in notes, "the notes do not link SHA256SUMS")
     expect("neodesk-template-" not in table, "download table links an MSI template as an installer")
+    expect("`companion-v*` releases" in notes and "Support Agent" not in notes,
+           "Desktop's notes don't point at the Companion's releases by its name")
 
 
 def check_partial(tmp: Path) -> None:
@@ -252,7 +259,7 @@ def release_notes(assets: Path, out: Path, *extra: str) -> str:
     result = subprocess.run(
         [sys.executable, str(HERE / "generate_release_download_table.py"), "--product", "desktop",
          "--asset-dir", str(assets), "--repo", "neodeskapp/neodesk-client", "--tag", f"desktop-v{PRERELEASE}",
-         "--release-name", f"NeoDesk Client {PRERELEASE}", "-o", str(out), *extra],
+         "--release-name", f"NeoDesk Desktop {PRERELEASE}", "-o", str(out), *extra],
         capture_output=True, text=True,
     )
     expect(result.returncode == 0, f"download table failed: {result.stderr}")
@@ -308,8 +315,8 @@ def check_prerelease_table(tmp: Path) -> None:
     x64_table = release_notes(x64, tmp / "x64.md").split("</table>")[0]
     expect("ARM64" not in x64_table and "x64<br>" in x64_table, "a release without ARM64 builds has an ARM64 column")
     # GitHub shows the release's name above the notes, so they don't repeat it
-    expect(f"# NeoDesk Client {PRERELEASE}" not in notes, "the notes repeat the release's name as a heading")
-    generated = "Official **NeoDesk Client** build.\n\n> [!WARNING]\n> **Beware of support scams.**"
+    expect(f"# NeoDesk Desktop {PRERELEASE}" not in notes, "the notes repeat the release's name as a heading")
+    generated = "Official **NeoDesk Desktop** build.\n\n> [!WARNING]\n> **Beware of support scams.**"
     expect(notes.startswith(generated),
            f"notes without a notes file don't start with the line and the warning: {notes[:200]}")
     expect(notes.index("> [!WARNING]") < notes.index("## Downloads"), "the scam warning is not above the downloads")
@@ -321,7 +328,7 @@ def check_prerelease_table(tmp: Path) -> None:
     extra.write_text("### Development changes\n\n- feat: something (abc1234)\n", encoding="utf-8")
     notes = release_notes(assets, tmp / "with-intro.md", "--intro-md-file", str(intro), "--extra-md-file", str(extra))
     expect(notes.startswith("Notes of this release.\n"), f"the notes file does not come first: {notes[:200]}")
-    expect("Official **NeoDesk Client** build" not in notes, "the generated line stays above the notes file")
+    expect("Official **NeoDesk Desktop** build" not in notes, "the generated line stays above the notes file")
     # The warning and the table sit between the notes' first paragraph and their first heading
     expect(notes.startswith("Notes of this release.\n\n> [!WARNING]\n"),
            f"the scam warning does not follow the notes' first paragraph: {notes[:200]}")
@@ -338,45 +345,119 @@ def check_prerelease_table(tmp: Path) -> None:
     expect(notes.startswith(generated), "a missing notes file changed the notes")
 
 
+COMPANION_PACKAGES = {
+    "NeoDesk-Companion-0.0.13-x64.msi": ("windows", "x86_64", "msi"),
+    "NeoDesk-Companion-0.0.13-x64.exe": ("windows", "x86_64", "exe"),
+    "NeoDesk-Companion-0.0.13-arm64.zip": ("windows", "aarch64", "portable"),
+    "NeoDesk-Companion-0.0.13-macOS-arm64.tar.gz": ("macos", "aarch64", "portable"),
+    "NeoDesk-Companion-0.0.13-Linux-x64.tar.gz": ("linux", "x86_64", "portable"),
+}
+# Names of the Support Agent's releases, which the table still reads.
 SUPPORT_PACKAGES = {
     "NeoDesk-Support-0.0.12-x64.msi": ("windows", "x86_64", "msi"),
-    "NeoDesk-Support-0.0.12-x64.exe": ("windows", "x86_64", "exe"),
-    "NeoDesk-Support-0.0.12-arm64.zip": ("windows", "aarch64", "portable"),
     "NeoDesk-Support-0.0.12-macOS-arm64.tar.gz": ("macos", "aarch64", "portable"),
     "NeoDesk-Support-0.0.12-Linux-x64.tar.gz": ("linux", "x86_64", "portable"),
-    # names of older releases
     "neodesk-support-generic-windows-aarch64.msi": ("windows", "aarch64", "msi"),
 }
 
 
-def check_support_table(tmp: Path) -> None:
-    sys.path.insert(0, str(HERE))
-    from generate_release_download_table import classify_support
-
-    for name, want in SUPPORT_PACKAGES.items():
-        expect(classify_support(name) == want, f"{name} is read as {classify_support(name)}, not {want}")
-    for name in ("NeoDesk-Support-x64.msi", "NeoDesk-Support-0.0.12-x86_64.msi", "manifest.json"):
-        expect(classify_support(name) is None, f"{name} is taken for a Support Agent package")
-    for name in SUPPORT_PACKAGES:
-        write(tmp / "assets" / name)
-    notes_path = tmp / "notes.md"
+def companion_notes(tmp: Path, product: str, tag: str, title: str, names) -> str:
+    assets = tmp / f"assets-{product}"
+    for name in names:
+        write(assets / name)
+    notes_path = tmp / f"notes-{product}.md"
     table = subprocess.run(
-        [sys.executable, str(HERE / "generate_release_download_table.py"), "--product", "support",
-         "--asset-dir", str(tmp / "assets"), "--repo", "neodeskapp/neodesk-client", "--tag", "support-v0.0.12",
-         "--release-name", "NeoDesk Support Agent support-v0.0.12", "-o", str(notes_path)],
+        [sys.executable, str(HERE / "generate_release_download_table.py"), "--product", product,
+         "--asset-dir", str(assets), "--repo", "neodeskapp/neodesk-client", "--tag", tag,
+         "--release-name", title, "-o", str(notes_path)],
         capture_output=True, text=True,
     )
-    expect(table.returncode == 0, f"support download table failed: {table.stderr}")
-    downloads = notes_path.read_text(encoding="utf-8").split("</table>")[0]
+    expect(table.returncode == 0, f"{product} download table failed: {table.stderr}")
+    return notes_path.read_text(encoding="utf-8")
+
+
+def check_companion_table(tmp: Path) -> None:
+    sys.path.insert(0, str(HERE))
+    from generate_release_download_table import classify_companion, companion_asset_name
+
+    for name, want in {**COMPANION_PACKAGES, **SUPPORT_PACKAGES}.items():
+        expect(classify_companion(name) == want, f"{name} is read as {classify_companion(name)}, not {want}")
+    for name in ("NeoDesk-Companion-x64.msi", "NeoDesk-Companion-0.0.13-x86_64.msi", "NeoDesk-Desktop-0.0.13-x64.msi",
+                 "neodesk-companion-generic-windows-x86_64.msi", "manifest.json"):
+        expect(classify_companion(name) is None, f"{name} is taken for a Companion package")
+    for name, (platform, arch, kind) in COMPANION_PACKAGES.items():
+        expect(companion_asset_name("0.0.13", platform, arch, kind) == name,
+               f"the published name of {platform} {arch} {kind} is not {name}")
+
+    notes = companion_notes(tmp, "companion", "companion-v0.0.13", "NeoDesk Companion 0.0.13", COMPANION_PACKAGES)
+    downloads = notes.split("</table>")[0]
+    base = "https://github.com/neodeskapp/neodesk-client/releases/download/companion-v0.0.13/"
+    for name in COMPANION_PACKAGES:
+        expect(f'href="{base}{name}"' in downloads, f"the Companion's download table does not link {name}")
+    expect(notes.startswith("Official **NeoDesk Companion** build."), f"the Companion's notes start with {notes[:80]}")
+    expect("Support Agent" not in notes and "support-v" not in notes, "the Companion's notes use the old name")
+    expect("desktop-v*" in notes, "the Companion's notes don't point at Desktop's releases")
+
+    # The old product name still makes the Companion's table, for the old releases.
+    notes = companion_notes(tmp, "support", "support-v0.0.12", "NeoDesk Support Agent support-v0.0.12",
+                            SUPPORT_PACKAGES)
     base = "https://github.com/neodeskapp/neodesk-client/releases/download/support-v0.0.12/"
-    for name in ("NeoDesk-Support-0.0.12-x64.msi", "NeoDesk-Support-0.0.12-macOS-arm64.tar.gz",
-                 "NeoDesk-Support-0.0.12-Linux-x64.tar.gz"):
-        expect(f'href="{base}{name}"' in downloads, f"support download table does not link {name}")
+    for name in SUPPORT_PACKAGES:
+        expect(f'href="{base}{name}"' in notes.split("</table>")[0], f"the old release's table does not link {name}")
+
+
+# What the console's import checks (neodesk-server/console/agentreleases,
+# import.go) in a release's manifest.json and SHA256SUMS.
+CHECKSUM_LINE = re.compile(r"^([a-f0-9]{64})\s+\*?([A-Za-z0-9._-]+)$")
+
+
+def check_companion_manifest(tmp: Path) -> None:
+    out = tmp / "out"
+    for name in COMPANION_PACKAGES:
+        write(out / name, name.encode())
+    result = subprocess.run(
+        [sys.executable, str(HERE / "write_companion_manifest.py"), str(out), "--version", "0.0.13",
+         "--commit", "abc123"],
+        capture_output=True, text=True,
+    )
+    expect(result.returncode == 0, f"write_companion_manifest failed: {result.stderr}")
+    manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+    expect(manifest.get("schema_version") == 1 and manifest.get("sku") == "neodesk-companion"
+           and manifest.get("generic") is True and manifest.get("external_config") is False,
+           f"the manifest's header is not what the import takes: {manifest}")
+    expect(manifest.get("source_commit") == "abc123", "the manifest lacks the commit")
+    sums = {}
+    for line in (out / "SHA256SUMS").read_text(encoding="utf-8").splitlines():
+        m = CHECKSUM_LINE.match(line.strip())
+        expect(m is not None, f"SHA256SUMS line the import can't read: {line!r}")
+        sums[m.group(2)] = m.group(1)
+    by_name = {a["name"]: a for a in manifest["assets"]}
+    expect(set(by_name) == set(COMPANION_PACKAGES), f"the manifest lists {sorted(by_name)}")
+    for name, (platform, arch, kind) in COMPANION_PACKAGES.items():
+        asset = by_name[name]
+        data = (out / name).read_bytes()
+        expect((asset["platform"], asset["arch"], asset["format"]) == (platform, arch, kind),
+               f"{name} is in the manifest as {asset['platform']} {asset['arch']} {asset['format']}")
+        expect(asset["sha256"] == hashlib.sha256(data).hexdigest() == sums.get(name)
+               and asset["size"] == len(data), f"{name}: hash or size don't match the file and SHA256SUMS")
+
+    # Any other name stops the release, an old name included.
+    for stray in ("NeoDesk-Support-0.0.13-x64.msi", "NeoDesk-Companion-0.0.12-x64.msi", "notes.txt"):
+        bad = tmp / f"bad-{stray}"
+        write(bad / "NeoDesk-Companion-0.0.13-x64.msi")
+        write(bad / stray)
+        result = subprocess.run(
+            [sys.executable, str(HERE / "write_companion_manifest.py"), str(bad), "--version", "0.0.13",
+             "--commit", "abc123"],
+            capture_output=True, text=True,
+        )
+        expect(result.returncode != 0 and not (bad / "manifest.json").exists(),
+               f"the manifest took {stray} for a package")
 
 
 def main() -> int:
     for check in (check_full, check_partial, check_empty, check_signature, check_prerelease_table,
-                  check_support_table):
+                  check_companion_table, check_companion_manifest):
         with tempfile.TemporaryDirectory(prefix="neodesk-collect-") as value:
             check(Path(value))
         print(f"{check.__name__}: OK")

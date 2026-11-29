@@ -2,7 +2,7 @@
 """Pack NeoDesk desktop build trees into Generator templates.
 
 Produces a directory (or tar.gz) the NeoDesk console can download and
-patch with a signed custom.txt for Support Agent (incoming-only) builds.
+patch with a signed custom.txt for NeoDesk Companion (incoming-only) builds.
 
 Expected layout under --dist-root (per platform/arch):
   windows-x86_64/          # Release folder with neodesk.exe (no custom.txt)
@@ -75,7 +75,7 @@ def _validate_source(src: Path, platform: str) -> str:
             macos = app / "Contents" / "MacOS"
             if not macos.is_dir():
                 continue
-            binary = _relative_file(macos, ("NeoDesk Client", "neodesk", "rustdesk"))
+            binary = _relative_file(macos, ("NeoDesk Desktop", "NeoDesk Client", "neodesk", "rustdesk"))
             if binary:
                 return (macos / binary).relative_to(src).as_posix()
         raise ValueError(f"{src}: missing valid macOS .app bundle and desktop binary")

@@ -39,7 +39,7 @@ DESKTOP_ROWS = {
         ("portable", "pkg-windows-portable", "Portable", "Runs without installing."),
     ),
     "macos": (
-        ("dmg", "pkg-macos-dmg", "Disk image", "Open it and drag NeoDesk Client to Applications."),
+        ("dmg", "pkg-macos-dmg", "Disk image", "Open it and drag NeoDesk Desktop to Applications."),
         ("portable", "pkg-macos-portable", "Portable", "The app in a zip, without the disk image."),
     ),
     "linux": (
@@ -50,10 +50,10 @@ DESKTOP_ROWS = {
     ),
 }
 
-SUPPORT_ROWS = {
+COMPANION_ROWS = {
     "windows": (
-        ("msi", "pkg-windows-msi", "Installer", "Installs the Support Agent with its service."),
-        ("exe", "pkg-windows-exe", "Program", "Unpacks itself and starts the Support Agent."),
+        ("msi", "pkg-windows-msi", "Installer", "Installs the Companion with its service."),
+        ("exe", "pkg-windows-exe", "Program", "Starts the Companion without installing it."),
         ("portable", "pkg-windows-portable", "Portable", "Runs without installing."),
     ),
     "macos": (("portable", "pkg-macos-portable", "Portable", "Runs without installing."),),
@@ -65,13 +65,13 @@ DESKTOP_FOOTER = (
     "On Linux, the package repository at [pkg.neode.sk]"
     "(https://docs.neode.sk/getting-started/connect-a-client/#install-from-the-package-repository) "
     "keeps NeoDesk up to date with the system's own updates. "
-    "Looking for the incoming-only Support Agent? It has its own "
-    "[`support-v*` releases](https://github.com/{repo}/releases)."
+    "Looking for NeoDesk Companion, the app for the computers you support? It has its own "
+    "[`companion-v*` releases](https://github.com/{repo}/releases)."
 )
-SUPPORT_FOOTER = (
-    "The Support Agent only accepts remote support and starts no sessions of its own. "
+COMPANION_FOOTER = (
+    "The Companion only accepts remote support and starts no sessions of its own. "
     "On first start it asks for your NeoDesk server and pairs with a QR code. "
-    "The full client is in the [`desktop-v*` releases](https://github.com/{repo}/releases)."
+    "NeoDesk Desktop is in the [`desktop-v*` releases](https://github.com/{repo}/releases)."
 )
 
 
@@ -131,26 +131,35 @@ def _classify_desktop(name: str) -> tuple[str, str, str] | None:
     return None
 
 
-_SUPPORT_PLATFORMS = {None: "windows", "macOS-": "macos", "Linux-": "linux"}
-_SUPPORT_ARCHES = {"x64": "x86_64", "arm64": "aarch64"}
-_SUPPORT_KINDS = {"zip": "portable", "tar.gz": "portable", "msi": "msi", "exe": "exe"}
+_COMPANION_PLATFORMS = {None: "windows", "macOS-": "macos", "Linux-": "linux"}
+_COMPANION_ARCHES = {"x64": "x86_64", "arm64": "aarch64"}
+_COMPANION_KINDS = {"zip": "portable", "tar.gz": "portable", "msi": "msi", "exe": "exe"}
+
+# The Companion's packages: NeoDesk-Companion-<version>-x64.msi on Windows
+# and NeoDesk-Companion-<version>-macOS-arm64.tar.gz or -Linux-x64.tar.gz
+# elsewhere; a pre-release version may carry a suffix (0.1.0-rc.1).
+# support-v0.0.12 named them NeoDesk-Support-<version>-..., the releases
+# before it neodesk-support-generic-<platform>-<arch>.<ext>.
+COMPANION_ASSET = re.compile(
+    r"^NeoDesk-(Companion|Support)-(\d+\.\d+\.\d+(?:-(?!macOS-|Linux-)[0-9A-Za-z.]+)?)"
+    r"-(macOS-|Linux-)?(x64|arm64)\.(zip|tar\.gz|msi|exe)$"
+)
 
 
-def classify_support(name: str) -> tuple[str, str, str] | None:
-    """Return (platform, arch, kind) for Support Agent assets.
+def companion_asset_name(version: str, platform: str, arch: str, kind: str) -> str:
+    """The published name of a Companion package (the inverse of classify_companion)."""
+    label = {"x86_64": "x64", "aarch64": "arm64"}[arch]
+    system = {"windows": "", "macos": "macOS-", "linux": "Linux-"}[platform]
+    ext = {"msi": "msi", "exe": "exe"}.get(kind) or ("zip" if platform == "windows" else "tar.gz")
+    return f"NeoDesk-Companion-{version}-{system}{label}.{ext}"
 
-    Names are NeoDesk-Support-<version>-x64.msi on Windows and
-    NeoDesk-Support-<version>-macOS-arm64.tar.gz or -Linux-x64.tar.gz
-    elsewhere; a pre-release version may carry a suffix (0.1.0-rc.1).
-    Older releases are named
-    neodesk-support-generic-<platform>-<arch>.<ext>.
-    """
-    m = re.match(
-        rf"^NeoDesk-Support-\d+\.\d+\.\d+(?:-(?!macOS-|Linux-)[0-9A-Za-z.]+)?-(macOS-|Linux-)?(x64|arm64)\.(zip|tar\.gz|msi|exe)$",
-        name,
-    )
+
+def classify_companion(name: str) -> tuple[str, str, str] | None:
+    """Return (platform, arch, kind) for the Companion's assets, under its
+    name and the Support Agent's two earlier ones."""
+    m = COMPANION_ASSET.match(name)
     if m:
-        return _SUPPORT_PLATFORMS[m.group(1)], _SUPPORT_ARCHES[m.group(2)], _SUPPORT_KINDS[m.group(3)]
+        return _COMPANION_PLATFORMS[m.group(3)], _COMPANION_ARCHES[m.group(4)], _COMPANION_KINDS[m.group(5)]
     m = re.match(
         r"^neodesk-support-generic-(windows|linux|macos)-(x86_64|aarch64)\.(zip|tar\.gz|msi|exe)$",
         name,
@@ -158,11 +167,15 @@ def classify_support(name: str) -> tuple[str, str, str] | None:
     if not m:
         return None
     platform, arch, ext = m.groups()
-    return platform, arch, _SUPPORT_KINDS[ext]
+    return platform, arch, _COMPANION_KINDS[ext]
+
+
+# The name scripts and tests of the Support Agent days use.
+classify_support = classify_companion
 
 
 def index_assets(asset_dir: Path, product: str) -> dict[tuple[str, str, str], Path]:
-    classify = _classify_desktop if product == "desktop" else classify_support
+    classify = _classify_desktop if product == "desktop" else classify_companion
     out: dict[tuple[str, str, str], Path] = {}
     for path in sorted(asset_dir.iterdir()):
         if not path.is_file():
@@ -212,7 +225,7 @@ def render_table(
     tag: str,
     image_base: str,
 ) -> str:
-    rows_of = DESKTOP_ROWS if product == "desktop" else SUPPORT_ROWS
+    rows_of = DESKTOP_ROWS if product == "desktop" else COMPANION_ROWS
     arches = [a for a in ARCHES if any(arch == a[0] for (_, arch, _) in assets)]
     if not arches:
         return "No packages were built for this release.\n"
@@ -255,7 +268,7 @@ def render_table(
                 lines.append(f'<td align="center" nowrap><a href="{_url(repo, tag, path.name)}">{button}</a></td>')
             lines.append("</tr>")
     lines.append("</table>")
-    footer = DESKTOP_FOOTER if product == "desktop" else SUPPORT_FOOTER
+    footer = DESKTOP_FOOTER if product == "desktop" else COMPANION_FOOTER
     return "\n".join(lines) + "\n\n" + footer.format(repo=repo) + "\n"
 
 
@@ -307,7 +320,7 @@ def render_notes(
     if lead:
         parts = [lead, ""]
     else:
-        what = "NeoDesk Client" if product == "desktop" else "NeoDesk Support Agent"
+        what = "NeoDesk Desktop" if product == "desktop" else "NeoDesk Companion"
         parts = [f"Official **{what}** build.", ""]
     parts += [SCAM_WARNING, "", "## Downloads", "", table]
     if rest:
@@ -328,7 +341,8 @@ def render_notes(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--product", choices=("desktop", "support"), required=True)
+    # "support" is the Companion's name from before the rename.
+    parser.add_argument("--product", choices=("desktop", "companion", "support"), required=True)
     parser.add_argument("--asset-dir", type=Path, required=True)
     parser.add_argument("--repo", default="neodeskapp/neodesk-client")
     parser.add_argument("--tag", required=True)
@@ -349,6 +363,8 @@ def main() -> int:
     )
     parser.add_argument("-o", "--output", type=Path, required=True)
     args = parser.parse_args()
+    if args.product == "support":
+        args.product = "companion"
 
     extra = args.extra_md
     if args.extra_md_file and args.extra_md_file.is_file():
