@@ -1145,6 +1145,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-set-security-lead", ""),
         ("nd-set-server", ""),
         ("nd-set-server-lead", ""),
+        ("nd-set-server-lead-invite", ""),
         ("nd-set-advanced", ""),
         ("nd-set-advanced-lead", ""),
         ("nd-set-about", ""),
