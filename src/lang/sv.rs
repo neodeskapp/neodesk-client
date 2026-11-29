@@ -725,6 +725,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Visningsnamn"),
         ("password-hidden-tip", "Permanent lösenord är inställt (dolt)."),
         ("preset-password-in-use-tip", "Förinställt lösenord används för närvarande."),
+        ("nd-password-min-length", "Minst {} tecken"),
+        ("nd-password-too-short", "Lösenordet måste ha minst {} tecken."),
         ("Enable privacy mode", "Aktivera säkerhetsläge"),
         ("allow-remote-toolbar-docking-any-edge", "Tillåt dockning av fjärrverktygsfältet vid valfri fönsterkant"),
         ("API Token", "API-token"),

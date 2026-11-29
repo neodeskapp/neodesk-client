@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/theme/nd_theme.dart';
+import 'package:flutter_hbb/common/widgets/nd/nd_window.dart' show tr;
 import 'package:get/get.dart';
 import 'package:password_strength/password_strength.dart';
 
@@ -62,13 +63,35 @@ class MinCharactersValidationRule extends ValidationRule {
   MinCharactersValidationRule(this._numberOfCharacters);
 
   @override
-  String get name => translate('length>=$_numberOfCharacters');
+  String get name => tr('nd-password-min-length', [_numberOfCharacters]);
 
+  /// Counts characters as the Rust side does, not UTF-16 units.
   @override
   bool validate(String value) {
-    return value.length >= _numberOfCharacters;
+    return value.runes.length >= _numberOfCharacters;
   }
 }
+
+/// The minimum length of the permanent password if the Rust side gives
+/// none (the web build).
+const kPermanentPasswordMinLengthFallback = 8;
+
+/// The minimum length of the permanent password from the Rust side's answer
+/// to "permanent-password-min-len" (PERMANENT_PASSWORD_MIN_LEN in
+/// hbb_common's config).
+int permanentPasswordMinLength(String fromRust) {
+  final n = int.tryParse(fromRust.trim());
+  return n == null || n < 1 ? kPermanentPasswordMinLengthFallback : n;
+}
+
+/// What a new permanent password has to have in the Set Password dialog.
+List<ValidationRule> permanentPasswordRules(int minLength) => [
+      DigitValidationRule(),
+      UppercaseValidationRule(),
+      LowercaseValidationRule(),
+      // SpecialCharacterValidationRule(),
+      MinCharactersValidationRule(minLength),
+    ];
 
 class PasswordStrengthIndicator extends StatelessWidget {
   final RxString password;

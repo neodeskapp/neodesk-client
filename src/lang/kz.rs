@@ -725,6 +725,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Көрсетілетін ат"),
         ("password-hidden-tip", "Тұрақты құпия сөз орнатылған (жасырын)."),
         ("preset-password-in-use-tip", "Алдын ала орнатылған құпия сөз қазір қолданыста."),
+        ("nd-password-min-length", "Кемінде {} таңба"),
+        ("nd-password-too-short", "Құпия сөзде кемінде {} таңба болуы керек."),
         ("Enable privacy mode", "Құпиялылық модасын іске қосу"),
         ("allow-remote-toolbar-docking-any-edge", "Қашықтағы құралдар тақтасын кез келген терезе жиегіне бекітуге рұқсат ету"),
         ("API Token", "API Token"),

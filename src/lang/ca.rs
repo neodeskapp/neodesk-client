@@ -725,6 +725,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Nom visible"),
         ("password-hidden-tip", "La contrasenya permanent està definida (oculta)."),
         ("preset-password-in-use-tip", "Actualment s'està utilitzant una contrasenya preestablerta."),
+        ("nd-password-min-length", "Almenys {} caràcters"),
+        ("nd-password-too-short", "La contrasenya ha de tenir almenys {} caràcters."),
         ("Enable privacy mode", "Habilita el Mode privat"),
         ("allow-remote-toolbar-docking-any-edge", "Permet ancorar la barra d'eines remota a qualsevol vora de la finestra"),
         ("API Token", "Testimoni de l'API"),

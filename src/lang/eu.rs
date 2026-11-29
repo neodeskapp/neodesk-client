@@ -725,6 +725,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Bistaratze-izena"),
         ("password-hidden-tip", "Betiko pasahitza ezarrita dago (ezkutua)."),
         ("preset-password-in-use-tip", "Aurrez ezarritako pasahitza erabiltzen ari da une honetan."),
+        ("nd-password-min-length", "Gutxienez {} karaktere"),
+        ("nd-password-too-short", "Pasahitzak gutxienez {} karaktere behar ditu."),
         ("Enable privacy mode", "Gaitu pribatutasun modua"),
         ("allow-remote-toolbar-docking-any-edge", "Onartu urruneko tresna-barra leihoaren edozein ertzetan atrakatzea"),
         ("API Token", "API tokena"),

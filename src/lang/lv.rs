@@ -725,6 +725,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Parādāmais vārds"),
         ("password-hidden-tip", "Pastāvīgā parole ir iestatīta (slēpta)."),
         ("preset-password-in-use-tip", "Iepriekš iestatītā parole pašlaik tiek izmantota."),
+        ("nd-password-min-length", "Vismaz {} rakstzīmes"),
+        ("nd-password-too-short", "Parolē jābūt vismaz {} rakstzīmēm."),
         ("Enable privacy mode", "Iespējot privātuma režīmu"),
         ("allow-remote-toolbar-docking-any-edge", "Atļaut attālās rīkjoslas piestiprināšanu pie jebkuras loga malas"),
         ("API Token", "API marķieris"),

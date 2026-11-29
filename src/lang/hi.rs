@@ -725,6 +725,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "प्रदर्शित नाम"),
         ("password-hidden-tip", "पासवर्ड सुरक्षा के लिए छिपा हुआ है।"),
         ("preset-password-in-use-tip", "पूर्व-निर्धारित पासवर्ड उपयोग में है।"),
+        ("nd-password-min-length", "कम से कम {} वर्ण"),
+        ("nd-password-too-short", "पासवर्ड में कम से कम {} वर्ण होने चाहिए।"),
         ("Enable privacy mode", "गोपनीयता मोड सक्षम करें"),
         ("allow-remote-toolbar-docking-any-edge", "रिमोट टूलबार को विंडो के किसी भी किनारे पर डॉक करने की अनुमति दें"),
         ("API Token", "API टोकन"),

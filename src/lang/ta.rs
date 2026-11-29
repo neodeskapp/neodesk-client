@@ -725,6 +725,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "காட்சிப் பெயர்"),
         ("password-hidden-tip", "நிரந்தர கடவுச்சொல் அமைக்கப்பட்டுள்ளது (மறைக்கப்பட்டது)."),
         ("preset-password-in-use-tip", "முன்னமைக்கப்பட்ட கடவுச்சொல் தற்போது பயன்பாட்டில் உள்ளது."),
+        ("nd-password-min-length", "குறைந்தது {} எழுத்துகள்"),
+        ("nd-password-too-short", "கடவுச்சொல்லில் குறைந்தது {} எழுத்துகள் இருக்க வேண்டும்."),
         ("Enable privacy mode", "தனியுரிமை முறையை இயக்கு"),
         ("allow-remote-toolbar-docking-any-edge", "தொலை கருவிப்பட்டியை எந்த சாளர விளிம்பிலும் இணைக்க அனுமதி"),
         ("API Token", "API டோக்கன்"),

@@ -258,6 +258,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("keep-awake-during-incoming-sessions-label", "Keep this screen on during sessions"),
         ("password-hidden-tip", "Permanent password is set (hidden)."),
         ("preset-password-in-use-tip", "Preset password is currently in use."),
+        ("nd-password-min-length", "At least {} characters"),
+        ("nd-password-too-short", "The password needs at least {} characters."),
         ("allow-remote-toolbar-docking-any-edge", "Dock the toolbar to any edge"),
         ("server_requires_deployment_tip", "The server wants this computer to be deployed explicitly. Deploy now?"),
         ("wayland-keyboard-input-disabled-tip", "Allow keyboard input?"),

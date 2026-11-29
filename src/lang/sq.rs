@@ -725,6 +725,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Display Name", "Emri i shfaqur"),
         ("password-hidden-tip", "Fjalëkalimi i përhershëm është vendosur (i fshehur)."),
         ("preset-password-in-use-tip", "Fjalëkalimi i paracaktuar është aktualisht në përdorim."),
+        ("nd-password-min-length", "Të paktën {} karaktere"),
+        ("nd-password-too-short", "Fjalëkalimi duhet të ketë të paktën {} karaktere."),
         ("Enable privacy mode", "Aktivizo modalitetin e privatësisë"),
         ("allow-remote-toolbar-docking-any-edge", "Lejo ankorimin e shiritit të veglave në distancë në çdo buzë të dritares"),
         ("API Token", "Tokeni API"),
