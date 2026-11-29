@@ -169,7 +169,9 @@ pub fn merge_device_identity(target: &mut Value) {
 
 lazy_static::lazy_static! {
     static ref LAST_BRANDING_POLL: Mutex<Option<Instant>> = Mutex::new(None);
-    static ref TELEMETRY_SERVER_KEY: Mutex<Option<(String, String, String, Instant)>> = Mutex::new(None);
+    /// The server's telemetry key: key id, public key, signature, the API
+    /// address it came from and when
+    static ref TELEMETRY_SERVER_KEY: Mutex<Option<(String, String, String, String, Instant)>> = Mutex::new(None);
     /// The API server that answered it has no telemetry key, and when.
     static ref TELEMETRY_KEY_ABSENT: Mutex<Option<(String, Instant)>> = Mutex::new(None);
 }
@@ -255,6 +257,22 @@ pub async fn fetch_server_key() -> ResultType<String> {
     Ok(text.trim().to_owned())
 }
 
+/// Whether the telemetry key fetched from `from` that long ago still holds
+/// for the API at `base`: only the same server's, and only for a while. The
+/// server answers a heartbeat sealed to another key as if it were fine, so
+/// a device that moved to another server (or a server that was set up
+/// again) must not keep sealing to the old one.
+fn cached_key_usable(from: &str, base: &str, age: Duration) -> bool {
+    from == base && age < TELEMETRY_KEY_POLL_INTERVAL
+}
+
+/// Forgets the server's telemetry key: the next heartbeat fetches it again.
+/// A join hands the device a new token, often from another server.
+pub fn forget_telemetry_server_key() {
+    *TELEMETRY_SERVER_KEY.lock().unwrap() = None;
+    *TELEMETRY_KEY_ABSENT.lock().unwrap() = None;
+}
+
 /// GET `{api}/api/telemetry/key` — public X25519 key used for HTTP payload
 /// protection. The key is cached briefly so heartbeat does not add a request
 /// for every sample.
@@ -277,16 +295,16 @@ pub(crate) fn answers_no_telemetry_key(status: u16) -> bool {
 /// The request falls back to the ID server's TCP proxy like the other API
 /// calls; the key's signature is checked against the configured server key.
 pub async fn telemetry_server_key() -> ResultType<Option<(String, String)>> {
+    let base = api_base();
     {
         let cache = TELEMETRY_SERVER_KEY.lock().unwrap();
-        if let Some((key_id, public_key, _signature, fetched_at)) = cache.as_ref() {
-            if fetched_at.elapsed() < TELEMETRY_KEY_POLL_INTERVAL {
+        if let Some((key_id, public_key, _signature, from, fetched_at)) = cache.as_ref() {
+            if cached_key_usable(from, &base, fetched_at.elapsed()) {
                 return Ok(Some((key_id.clone(), public_key.clone())));
             }
         }
     }
 
-    let base = api_base();
     if base.is_empty() {
         bail!("NeoDesk API server is not configured");
     }
@@ -351,7 +369,7 @@ pub async fn telemetry_server_key() -> ResultType<Option<(String, String)>> {
         bail!("telemetry key identity mismatch");
     }
     let mut cache = TELEMETRY_SERVER_KEY.lock().unwrap();
-    *cache = Some((key_id.clone(), public_key.clone(), signature, Instant::now()));
+    *cache = Some((key_id.clone(), public_key.clone(), signature, base.clone(), Instant::now()));
     LocalConfig::set_option(
         "neodesk-telemetry-server-key-id".to_owned(),
         key_id.clone(),
@@ -398,6 +416,7 @@ pub(crate) fn record_enrollment_answer(
         enrollment::TokenChange::Keep => {}
         enrollment::TokenChange::Replace(token) => {
             enrollment::store_token(&token, device_id, api);
+            forget_telemetry_server_key();
             log::info!("NeoDesk device token stored");
         }
         enrollment::TokenChange::Clear => enrollment::clear_token(),
@@ -1160,6 +1179,28 @@ pub fn is_branding_managed_by_server() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_telemetry_key_holds_only_for_its_server_and_an_hour() {
+        let api = "https://desk.example.com/api";
+        assert!(cached_key_usable(api, api, Duration::from_secs(60)));
+        // Joined to another server: fetch its key
+        assert!(!cached_key_usable(api, "https://other.example.com/api", Duration::from_secs(60)));
+        assert!(!cached_key_usable(api, api, TELEMETRY_KEY_POLL_INTERVAL));
+    }
+
+    #[test]
+    fn a_forgotten_telemetry_key_is_gone() {
+        *TELEMETRY_SERVER_KEY.lock().unwrap() = Some((
+            "old".into(),
+            "key".into(),
+            "sig".into(),
+            "http://127.0.0.1:21121".into(),
+            Instant::now(),
+        ));
+        forget_telemetry_server_key();
+        assert!(TELEMETRY_SERVER_KEY.lock().unwrap().is_none());
+    }
 
     /// A rejected enrollment names the server's error code and message in
     /// the log, so "another computer waits with this ID" (A280) can be told
