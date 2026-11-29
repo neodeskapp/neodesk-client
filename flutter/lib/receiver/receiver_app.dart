@@ -13,6 +13,7 @@ import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/widgets/branding_logo.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
 import 'package:flutter_hbb/models/branding_model.dart';
+import 'package:flutter_hbb/common/widgets/powered_by_badge.dart';
 import 'package:flutter_hbb/models/nd_chat_bridge.dart';
 import 'package:flutter_hbb/models/nd_chat_model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
@@ -214,6 +215,7 @@ class _ReceiverWindowState extends State<ReceiverWindow> with WindowListener {
         child: ReceiverSession(
           service: widget.onboarding,
           logo: _logo(),
+          poweredBy: poweredByBadge(form: NdPoweredByForm.compact),
           window: ReceiverWindowActions(
             toFront: () => windowOnTop(null),
             hide: () => windowManager.hide(),
@@ -227,6 +229,7 @@ class _ReceiverWindowState extends State<ReceiverWindow> with WindowListener {
           onboarding: widget.onboarding,
           chat: _chat.model,
           company: company,
+          poweredBy: poweredByBadge(),
           messages: (_) => _chat.page(
             showClose: false,
             screenshot: () async {

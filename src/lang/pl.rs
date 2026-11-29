@@ -558,6 +558,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Multiple Windows sessions found", "Znaleziono wiele sesji Windows"),
         ("Please select the session you want to connect to", "Wybierz sesję, do której chcesz się podłączyć"),
         ("powered_by_me", "Obsługiwane przez RustDesk"),
+        ("Powered by NeoDesk", "Obsługiwane przez NeoDesk"),
         ("outgoing_only_desk_tip", "To jest spersonalizowana edycja. Możesz łączyć się z innymi urządzeniami, ale inne urządzenia nie mogą połączyć się z urządzeniem."),
         ("preset_password_warning", "Ta spersonalizowana edycja jest wyposażona w wstępnie ustawione hasło. Każdy, kto zna to hasło, może uzyskać pełną kontrolę nad Twoim urządzeniem. Jeśli się tego nie spodziewałeś, natychmiast odinstaluj oprogramowanie."),
         ("Security Alert", "Alert bezpieczeństwa"),

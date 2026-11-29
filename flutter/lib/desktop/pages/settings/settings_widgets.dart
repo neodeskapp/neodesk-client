@@ -445,6 +445,7 @@ class AboutView extends StatelessWidget {
     this.onUpdateAction,
     this.checking = false,
     this.sourceLabel = 'github.com/neodeskapp/neodesk-client',
+    this.poweredBy,
   });
 
   final AboutFacts facts;
@@ -462,6 +463,9 @@ class AboutView extends StatelessWidget {
   /// A check is running: the button waits.
   final bool checking;
   final String sourceLabel;
+
+  /// The "Powered by NeoDesk" badge (NdPoweredBy), under the copyright.
+  final Widget? poweredBy;
 
   @override
   Widget build(BuildContext context) {
@@ -531,6 +535,10 @@ class AboutView extends StatelessWidget {
               const SizedBox(height: 24),
               Text(tr('nd-about-copyright'),
                   style: t.body.copyWith(color: c.textMuted)),
+              if (poweredBy != null) ...[
+                const SizedBox(height: 14),
+                poweredBy!,
+              ],
             ],
           ),
         ),

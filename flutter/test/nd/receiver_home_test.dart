@@ -11,7 +11,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd.dart'
-    show NdTitleBar, NdTitleBrand, NdWindowControls, NdWindowFrame;
+    show NdPoweredBy, NdTitleBar, NdTitleBrand, NdWindowControls, NdWindowFrame;
 import 'package:flutter_hbb/desktop/pages/nd_chat_page.dart';
 import 'package:flutter_hbb/models/nd_chat_model.dart';
 import 'package:flutter_hbb/onboarding/onboarding_service.dart';
@@ -236,6 +236,7 @@ class Home {
         onboarding: onboarding,
         chat: chatModel,
         company: 'Fernhill Dental',
+        poweredBy: NdPoweredBy(onOpen: () {}),
         messages: (_) => NdChatPage(
           model: chatModel,
           showClose: false,

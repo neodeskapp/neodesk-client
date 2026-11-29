@@ -7,6 +7,8 @@ import 'package:flutter_hbb/common/widgets/nd/nd.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd_dialog_host.dart';
 import 'package:flutter_hbb/common/widgets/branding_logo.dart';
 import 'package:flutter_hbb/models/branding_model.dart';
+import 'package:flutter_hbb/common/widgets/powered_by_badge.dart';
+import 'package:get/get.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'onboarding_service.dart';
@@ -135,20 +137,22 @@ class _QuickSupportWindowState extends State<QuickSupportWindow>
           ),
         ),
       ),
-      child: QuickSupportView(
-        state: _state,
-        logo: _logo(),
-        onAllow: (grants) => widget.service.consent(true, grants),
-        onDecline: () => widget.service.consent(false),
-        onCancel: () => widget.service.endSupport(),
-        onClose: _close,
-        onFeedback: widget.service.sendFeedback,
-        onInstallReceiver: widget.service.installReceiver,
-        onRetry: () {
-          final link = _state.link;
-          if (link != null) widget.service.redeemSupport(link);
-        },
-      ),
+      // Follows the branding when the server's arrives during the session
+      child: Obx(() => QuickSupportView(
+            state: _state,
+            logo: _logo(),
+            poweredBy: poweredByBadge(form: NdPoweredByForm.compact),
+            onAllow: (grants) => widget.service.consent(true, grants),
+            onDecline: () => widget.service.consent(false),
+            onCancel: () => widget.service.endSupport(),
+            onClose: _close,
+            onFeedback: widget.service.sendFeedback,
+            onInstallReceiver: widget.service.installReceiver,
+            onRetry: () {
+              final link = _state.link;
+              if (link != null) widget.service.redeemSupport(link);
+            },
+          )),
     );
   }
 }

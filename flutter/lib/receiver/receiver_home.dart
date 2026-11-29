@@ -66,6 +66,7 @@ class ReceiverHome extends StatefulWidget {
     required this.tickets,
     required this.ticketActions,
     this.company = '',
+    this.poweredBy,
   });
 
   final ReceiverRouter router;
@@ -83,6 +84,11 @@ class ReceiverHome extends StatefulWidget {
 
   /// The company's name from the server's branding, empty without one.
   final String company;
+
+  /// The "Powered by NeoDesk" badge (NdPoweredBy) at the foot of the side
+  /// bar. It is 188 px wide, so it fits the bar's 200 with its clear space
+  /// to the bar's edge.
+  final Widget? poweredBy;
 
   @override
   State<ReceiverHome> createState() => _ReceiverHomeState();
@@ -164,6 +170,7 @@ class _ReceiverHomeState extends State<ReceiverHome> {
                 messagesNew: widget.chat.unread,
                 ticketsNew: widget.tickets.unread,
                 onGo: widget.router.go,
+                poweredBy: widget.poweredBy,
               ),
             ),
           ),
@@ -180,12 +187,14 @@ class _Nav extends StatelessWidget {
     required this.messagesNew,
     required this.ticketsNew,
     required this.onGo,
+    this.poweredBy,
   });
 
   final ReceiverArea area;
   final int messagesNew;
   final int ticketsNew;
   final ValueChanged<ReceiverArea> onGo;
+  final Widget? poweredBy;
 
   @override
   Widget build(BuildContext context) {
@@ -223,6 +232,10 @@ class _Nav extends StatelessWidget {
                 selected: area == ReceiverArea.tickets,
                 onPressed: () => onGo(ReceiverArea.tickets),
               ),
+              if (poweredBy != null) ...[
+                const Spacer(),
+                Align(alignment: Alignment.centerLeft, child: poweredBy!),
+              ],
             ],
           ),
         ),

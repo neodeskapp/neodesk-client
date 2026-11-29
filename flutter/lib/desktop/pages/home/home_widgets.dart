@@ -103,6 +103,7 @@ class ThisComputerColumn extends StatefulWidget {
     this.footer,
     this.unavailable = false,
     this.chat,
+    this.poweredBy,
   });
 
   final String id;
@@ -136,6 +137,10 @@ class ThisComputerColumn extends StatefulWidget {
 
   /// The way to the chat with support, below the hint (NdChatEntry).
   final Widget? chat;
+
+  /// The "Powered by NeoDesk" badge (NdPoweredBy), below the server's
+  /// contact details.
+  final Widget? poweredBy;
 
   @override
   State<ThisComputerColumn> createState() => _ThisComputerColumnState();
@@ -277,6 +282,10 @@ class _ThisComputerColumnState extends State<ThisComputerColumn> {
               text: support.website,
               link: true,
               onTap: support.onWebsite),
+      ],
+      if (widget.poweredBy != null) ...[
+        const SizedBox(height: 14),
+        widget.poweredBy!,
       ],
       if (widget.footer != null) ...[
         const SizedBox(height: 16),

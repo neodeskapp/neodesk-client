@@ -43,6 +43,7 @@ Widget _home({
               onEmail: _noop,
               onWebsite: _noop)
           : null,
+      poweredBy: branded ? const NdPoweredBy(onOpen: _noop) : null,
     );
     final list = empty
         ? PeerListEmpty(

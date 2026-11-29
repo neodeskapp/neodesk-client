@@ -118,6 +118,11 @@ const String kOptionBrandingAccentColor = "branding-accent-color";
 const String kOptionBrandingBackgroundColor = "branding-background-color";
 const String kOptionBrandingLogoPath = "branding-logo-path";
 const String kBrandingSourceServer = "server";
+/// The server's branding mode ("neodesk", "custom", or empty from a server
+/// without modes) and its badge decision ("Y", "N", "-" when it sent none),
+/// stored by src/hbbs_http/neodesk.rs.
+const String kOptionBrandingMode = "branding-mode";
+const String kOptionBrandingPoweredBy = "branding-powered-by";
 const String kOptionAccessMode = "access-mode";
 const String kOptionEnableKeyboard = "enable-keyboard";
 // "Settings -> Security -> Permissions"
