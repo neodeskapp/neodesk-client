@@ -16,6 +16,7 @@ import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/widgets/audio_input.dart';
 import 'package:flutter_hbb/common/widgets/branding_logo.dart';
 import 'package:flutter_hbb/common/widgets/setting_widgets.dart';
+import 'package:flutter_hbb/common/widgets/scam_warning.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_home_page.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_tab_page.dart';
@@ -1076,14 +1077,23 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
             _OptionCheckBox(
                 context, 'Enable recording session', kOptionEnableRecordSession,
                 enabled: enabled, fakeValue: fakeValue),
+            // Off by default for callers nobody vouches for on a computer
+            // no server manages; ticking the box keeps it on for them too
+            // (src/onboard/scam_guard.rs)
             if (isWindows)
               _OptionCheckBox(context, 'Enable blocking user input',
                   kOptionEnableBlockInput,
-                  enabled: enabled, fakeValue: fakeValue),
+                  enabled: enabled,
+                  fakeValue: fakeValue,
+                  optGetter: () => _hidingShownOn(kOptionEnableBlockInput),
+                  optSetter: _setHiding),
             if (bind.mainSupportedPrivacyModeImpls() != '[]')
               _OptionCheckBox(
                   context, 'Enable privacy mode', kOptionEnablePrivacyMode,
-                  enabled: enabled, fakeValue: fakeValue),
+                  enabled: enabled,
+                  fakeValue: fakeValue,
+                  optGetter: () => _hidingShownOn(kOptionEnablePrivacyMode),
+                  optSetter: _setHiding),
             _OptionCheckBox(context, 'Enable remote configuration modification',
                 kOptionAllowRemoteConfigModification,
                 enabled: enabled, fakeValue: fakeValue),
@@ -3406,3 +3416,10 @@ String? orgApprovalLine(String option) =>
     option == 'ask_always' || option == 'vouched'
         ? tr('nd-set-org-approval')
         : null;
+
+bool _hidingShownOn(String key) => hidingOptionShownOn(
+    bind.mainGetOptionSync(key: key),
+    managed: ndDeviceManaged());
+
+Future<void> _setHiding(String key, bool on) =>
+    bind.mainSetOption(key: key, value: hidingOptionValue(on));

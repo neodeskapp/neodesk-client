@@ -26,6 +26,13 @@
 //! the two warnings shows until the person said they understood, once per
 //! user of the install.
 //!
+//! Privacy mode and blocking the person's input are what scammers use to
+//! hide what they do. A session may use them by default only where the
+//! warning stays away: a session the server vouches for, or a managed
+//! device. Everywhere else they stay off until someone chose them: the
+//! organization's access rule, which sets the device's option, or the
+//! device's owner in Settings ([`hiding_allowed`]).
+//!
 //! This file uses nothing but std, so its tests also run on their own:
 //! `rustc --edition 2021 --test src/onboard/scam_guard.rs`.
 
@@ -101,6 +108,49 @@ pub fn seen_option(trigger: Trigger) -> &'static str {
     match trigger {
         Trigger::Session(_) => SESSION_SEEN,
         Trigger::PermanentPassword { .. } => PASSWORD_SEEN,
+    }
+}
+
+/// What the device's own settings say about privacy mode or blocking input
+/// (the option `enable-privacy-mode` or `enable-block-input`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Choice {
+    /// Nobody chose: the option is empty.
+    Unset,
+    /// Turned on by the owner in Settings ("Y", or Full Access as the
+    /// permission preset), or by the organization's access rule.
+    On,
+    /// Turned off ("N", or Screen Share as the permission preset), by the
+    /// owner or the access rule.
+    Off,
+}
+
+/// The choice in the option's `value` under the permission preset
+/// `access_mode` ("full", "view", or anything else for each option on its
+/// own). Any value but "" and "N" reads as on, as the option always did.
+pub fn choice_of(access_mode: &str, value: &str) -> Choice {
+    match access_mode {
+        "full" => return Choice::On,
+        "view" => return Choice::Off,
+        _ => {}
+    }
+    match value {
+        "" => Choice::Unset,
+        "N" => Choice::Off,
+        _ => Choice::On,
+    }
+}
+
+/// Whether a session may use privacy mode or block the person's input, by
+/// the device's choice: what someone chose holds, the access rule's off
+/// included; unset allows it only for a session the server vouches for or
+/// on a managed device. The server's own "off" for a session
+/// (control_permissions) comes on top and always wins.
+pub fn hiding_allowed(choice: Choice, vouched: bool, managed: bool) -> bool {
+    match choice {
+        Choice::On => true,
+        Choice::Off => false,
+        Choice::Unset => vouched || managed,
     }
 }
 
@@ -191,5 +241,38 @@ mod tests {
         assert_eq!(seen_option(Trigger::Session(session(Login::Request))), SESSION_SEEN);
         assert_eq!(seen_option(password()), PASSWORD_SEEN);
         assert_ne!(SESSION_SEEN, PASSWORD_SEEN);
+    }
+
+    #[test]
+    fn hiding_is_off_by_default_for_a_session_nobody_vouches_for() {
+        let unset = choice_of("", "");
+        assert_eq!(unset, Choice::Unset);
+        assert!(!hiding_allowed(unset, false, false));
+    }
+
+    #[test]
+    fn a_vouched_session_or_a_managed_device_keeps_hiding_by_default() {
+        assert!(hiding_allowed(Choice::Unset, true, false));
+        assert!(hiding_allowed(Choice::Unset, false, true));
+        // The organization's access rule turned it on
+        assert!(hiding_allowed(choice_of("", "Y"), true, true));
+        assert!(hiding_allowed(choice_of("", "Y"), false, false));
+    }
+
+    #[test]
+    fn the_owners_choice_holds_on_an_unmanaged_device() {
+        assert!(hiding_allowed(choice_of("", "Y"), false, false));
+        assert!(hiding_allowed(choice_of("full", ""), false, false), "Full Access");
+        assert!(!hiding_allowed(choice_of("view", "Y"), true, true), "Screen Share");
+    }
+
+    #[test]
+    fn off_wins_for_everyone() {
+        let off = choice_of("", "N");
+        assert_eq!(off, Choice::Off);
+        for (vouched, managed) in [(false, false), (true, false), (false, true), (true, true)] {
+            assert!(!hiding_allowed(off, vouched, managed), "{vouched} {managed}");
+        }
+        assert_eq!(choice_of("custom", "N"), Choice::Off);
     }
 }
