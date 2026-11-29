@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_hbb/common.dart' show translate;
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
 import 'package:flutter_hbb/models/branding_model.dart';
 import 'package:flutter_hbb/onboarding/onboarding_service.dart';
@@ -110,6 +111,10 @@ const _form = [
 /// The quick support window's states by the name of their screenshot.
 final quickSupportStates = {
   'connecting': _base.copyWith(phase: OnboardingPhase.supportConnecting),
+  'connecting-failed': _base.copyWith(
+      phase: OnboardingPhase.supportConnecting,
+      errorKind: OnboardingError.tooManyTries,
+      error: 'Too many tries. Wait a minute and try again.'),
   'consent': _base,
   'waiting': _base.copyWith(phase: OnboardingPhase.supportWaiting),
   'ended': _base.copyWith(phase: OnboardingPhase.supportEnded),
@@ -170,6 +175,59 @@ void main() {
     expect(find.text(tr('nd-qs-refused-title')), findsOneWidget);
     expect(find.text(words), findsOneWidget);
     expect(find.text(tr('nd-qs-ended-title')), findsNothing);
+  });
+
+  // A start that fails for another reason than no connection (too many
+  // tries, a certificate that isn't valid, a server error) says so with the
+  // core's sentence and offers Try again, instead of the spinner for ever
+  for (final failure in {
+    OnboardingError.tooManyTries: 'Too many tries. Wait a minute and try again.',
+    OnboardingError.refused: "help.fernhill.example didn't accept this computer.",
+    OnboardingError.other:
+        "The certificate of help.fernhill.example isn't valid, so the connection isn't safe. Ask your admin.",
+  }.entries) {
+    testWidgets('a start that failed says why and offers Try again (${failure.key.name})',
+        (tester) async {
+      final calls = <String>[];
+      await pumpScreen(
+          tester,
+          _qs(
+              _base.copyWith(
+                  phase: OnboardingPhase.supportConnecting,
+                  errorKind: failure.key,
+                  error: failure.value),
+              calls: calls),
+          size: qsSize);
+      expect(find.text(failure.value), findsOneWidget);
+      expect(find.text(tr('nd-join-failed-title')), findsOneWidget);
+      expect(find.text(tr('nd-qs-connecting-title')), findsNothing);
+      expect(find.byType(NdSpinner), findsNothing);
+      await tester.tap(find.text(tr('nd-try-again')));
+      await tester.tap(find.text(translate('Cancel')));
+      expect(calls, ['retry', 'cancel']);
+    });
+  }
+
+  testWidgets('a failed start without a sentence of the core still offers Try again',
+      (tester) async {
+    await pumpScreen(
+        tester,
+        _qs(_base.copyWith(
+            phase: OnboardingPhase.supportConnecting,
+            errorKind: OnboardingError.tooManyTries)),
+        size: qsSize);
+    expect(find.text(tr('nd-invite-error-too-many')), findsOneWidget);
+    expect(find.text(tr('nd-try-again')), findsOneWidget);
+    expect(find.byType(NdSpinner), findsNothing);
+  });
+
+  testWidgets('a start without an error keeps the spinner', (tester) async {
+    await pumpScreen(tester,
+        _qs(_base.copyWith(phase: OnboardingPhase.supportConnecting)),
+        size: qsSize);
+    expect(find.text(tr('nd-qs-connecting-title')), findsOneWidget);
+    expect(find.byType(NdSpinner), findsOneWidget);
+    expect(find.text(tr('nd-try-again')), findsNothing);
   });
 
   // One in-session UI (Companion step 1): during the session the shared
