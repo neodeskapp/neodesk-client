@@ -30,8 +30,8 @@ It fails with one line per problem, grouped by rule, when:
 A literal in Rust test code (a mod tests block, or a tests.rs file) counts
 for rule 1 but not for rule 4: a key only a test names is unused.
 
-Language files that are not in COMPLETE may lack nd- keys; every other rule
-applies to them.
+Every language file has to be complete. If COMPLETE names files, the other
+files may lack nd- keys; every other rule applies to them.
 
 Run from anywhere:
   python3 scripts/check_lang_keys.py                  the check, exit 1 on problems
@@ -53,10 +53,10 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 # Language files (names without .rs) that must have every nd- key of en.rs.
-# The other files of the mod list get their nd- texts in a later PR: add
-# each one here once it has them, and set COMPLETE to None when all have
-# them (None means every file must be complete, like --all).
-COMPLETE: tuple[str, ...] | None = ("en", "de", "template")
+# None means every file of the mod list in src/lang.rs, plus template.rs.
+# A tuple limits it to the named files, for a language that is added before
+# its texts are there.
+COMPLETE: tuple[str, ...] | None = None
 
 # Where the code that uses the keys lives, relative to the repository root.
 CODE_DIRS = ("flutter/lib", "src", "libs")
