@@ -11,7 +11,15 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd.dart'
-    show NdPoweredBy, NdTitleBar, NdTitleBrand, NdWindowControls, NdWindowFrame;
+    show
+        NdPoweredBy,
+        NdPoweredByForm,
+        NdTitleBar,
+        NdTitleBrand,
+        NdWindowControls,
+        NdWindowFrame;
+import 'package:flutter_hbb/companion/companion_app.dart'
+    show kCompanionWindowMinSize, kCompanionWindowSize;
 import 'package:flutter_hbb/desktop/pages/nd_chat_page.dart';
 import 'package:flutter_hbb/models/nd_chat_model.dart';
 import 'package:flutter_hbb/onboarding/onboarding_service.dart';
@@ -237,6 +245,8 @@ class Home {
         chat: chatModel,
         company: 'Fernhill Dental',
         poweredBy: NdPoweredBy(onOpen: () {}),
+        poweredByCompact:
+            NdPoweredBy(form: NdPoweredByForm.compact, onOpen: () {}),
         messages: (_) => NdChatPage(
           model: chatModel,
           showClose: false,
@@ -282,7 +292,8 @@ Future<Home> pumpHome(WidgetTester tester,
     CompanionArea area = CompanionArea.help,
     Brightness brightness = Brightness.light,
     String lang = 'en',
-    bool framed = false}) async {
+    bool framed = false,
+    Size? size}) async {
   final home = Home(tickets: tickets, area: area);
   // The screenshots show the window as the app draws it: the title bar
   // with the company's name from the branding, the window's buttons.
@@ -299,8 +310,12 @@ Future<Home> pumpHome(WidgetTester tester,
           ),
           child: home.widget())
       : home.widget();
+  // The window as it opens; the title bar takes 36 of its height
+  final window = size ?? kCompanionWindowSize;
   await pumpScreen(tester, screen,
-      size: Size(960, framed ? 660 : 624), brightness: brightness, lang: lang);
+      size: framed ? window : Size(window.width, window.height - 36),
+      brightness: brightness,
+      lang: lang);
   await settle(tester);
   addTearDown(() async {
     home.chatModel.dispose();
@@ -419,7 +434,66 @@ Future<Home> showCompanionTickets(WidgetTester tester,
   return home;
 }
 
+/// The three areas' buttons, in their order.
+List<Rect> navRects(WidgetTester tester) => [
+      for (final k in ['rcv-nav-help', 'rcv-nav-messages', 'rcv-nav-tickets'])
+        tester.getRect(find.byKey(ValueKey(k)))
+    ];
+
 void main() {
+  test('the window opens in portrait and no taller than 660', () {
+    for (final s in [kCompanionWindowSize, kCompanionWindowMinSize]) {
+      expect(s.height, greaterThan(s.width));
+      expect(s.height, lessThanOrEqualTo(660));
+    }
+    expect(kCompanionWindowSize.width, lessThan(kCompanionWideAt));
+  });
+
+  testWidgets(
+      'the window as it opens has the areas as tabs across the top and every page under them',
+      (tester) async {
+    final home = await pumpHome(tester, framed: true, tickets: [
+      ticket(24, 'The printer prints nothing', unread: true),
+    ]);
+    await home.model.load();
+    await settle(tester);
+    final size = kCompanionWindowSize;
+    final nav = navRects(tester);
+    expect(nav.map((r) => r.top).toSet(), hasLength(1),
+        reason: 'the areas stand side by side');
+    expect(nav[0].right, lessThanOrEqualTo(nav[1].left));
+    expect(nav[1].right, lessThanOrEqualTo(nav[2].left));
+    expect(nav.last.right, lessThanOrEqualTo(size.width));
+    // The count of new things stays on the tab
+    expect(
+        find.byKey(const ValueKey('rcv-nav-new-My tickets')), findsOneWidget);
+    for (final area in CompanionArea.values) {
+      home.router.go(area);
+      await settle(tester);
+      final page = tester.getRect(find.byKey(ValueKey(switch (area) {
+        CompanionArea.help => 'rcv-help',
+        CompanionArea.messages => 'rcv-messages',
+        CompanionArea.tickets => 'rcv-tickets',
+      })));
+      expect(page.top, greaterThanOrEqualTo(nav.first.bottom),
+          reason: '${area.name} starts under the tabs');
+      expect(page.width, size.width,
+          reason: '${area.name} has the window\'s width');
+    }
+    await takeDown(tester);
+  });
+
+  testWidgets('a window made wide has the areas in a bar at the side',
+      (tester) async {
+    await pumpHome(tester, framed: true, size: const Size(960, 660));
+    final nav = navRects(tester);
+    expect(nav.map((r) => r.left).toSet(), hasLength(1));
+    expect(nav[0].bottom, lessThanOrEqualTo(nav[1].top));
+    final page = tester.getRect(find.byKey(const ValueKey('rcv-help')));
+    expect(page.left, greaterThanOrEqualTo(nav.first.right));
+    await takeDown(tester);
+  });
+
   testWidgets(
       'the home window shows exactly Get help, Messages and My tickets, and nothing for settings or other computers',
       (tester) async {

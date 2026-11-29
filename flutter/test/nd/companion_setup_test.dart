@@ -1,0 +1,250 @@
+// Setting the Companion up: a Companion without a server opens on the
+// invite of the person's support team instead of a home that can't reach
+// anyone, shows the join and its end, and then its home. One that has a
+// server never sees it. With ND_SHOTS_DIR set it writes the screenshots of
+// the pull request.
+
+import 'package:flutter/material.dart';
+import 'package:flutter_hbb/common.dart' show translate;
+import 'package:flutter_hbb/common/widgets/nd/nd.dart'
+    show NdTitleBar, NdTitleBrand, NdWindowControls, NdWindowFrame, tr;
+import 'package:flutter_hbb/companion/companion_setup.dart';
+import 'package:flutter_hbb/onboarding/onboarding_service.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'fixtures.dart';
+import 'harness.dart';
+
+/// The Companion's window as it opens: portrait.
+const companionSetupSize = Size(440, 640);
+
+const _home = ValueKey('rcv-home');
+const _invite = ValueKey('rcv-setup-invite');
+const _server = ValueKey('rcv-setup-server');
+const _continue = ValueKey('rcv-setup-continue');
+const _link = 'https://help.fernhill.example/join/7KQ4M2XD';
+
+const _joined = OnboardingState(
+    phase: OnboardingPhase.joined,
+    server: fernServer,
+    company: fernCompany,
+    deviceName: 'Reception PC',
+    folder: 'Front desk',
+    deviceId: '418205739');
+
+/// The setup in the Companion's window, with the home behind it.
+Widget companionSetupScreen(OnboardingService service,
+        {VoidCallback? onJoined}) =>
+    NdWindowFrame(
+      titleBar: NdTitleBar(
+        height: 36,
+        brand: const NdTitleBrand(title: 'NeoDesk Companion'),
+        controls: NdWindowControls(
+            height: 36, onMinimize: () {}, onMaximize: () {}, onClose: () {}),
+      ),
+      child: CompanionSetup(
+        service: service,
+        logo: fernLogo(),
+        onJoined: onJoined,
+        child: const Center(child: Text('home', key: _home)),
+      ),
+    );
+
+/// The end of the setup: the computer is connected to Fernhill IT.
+Widget companionSetupDoneScreen() => companionSetupScreen(
+    FakeOnboardingService(_joined.copyWith(phase: OnboardingPhase.joining))
+      ..stepDelay = Duration.zero
+      ..emitLater(_joined));
+
+extension on FakeOnboardingService {
+  /// Emits once the screen listens.
+  void emitLater(OnboardingState s) =>
+      WidgetsBinding.instance.addPostFrameCallback((_) => emit(s));
+}
+
+Future<void> _type(WidgetTester tester, Key field, String text) async {
+  await tester.enterText(
+      find.descendant(of: find.byKey(field), matching: find.byType(TextField)),
+      text);
+  await tester.pump();
+}
+
+/// Lets a fake join run through its steps.
+Future<void> _join(WidgetTester tester) async {
+  for (var i = 0; i < 5; i++) {
+    await tester.pump(const Duration(milliseconds: 700));
+  }
+}
+
+void main() {
+  setUpAll(loadNdFonts);
+
+  testWidgets(
+      'a Companion without a server opens on the invite, joins with it and shows its home after Done',
+      (tester) async {
+    final service = FakeOnboardingService();
+    var joined = 0;
+    await pumpScreen(tester,
+        companionSetupScreen(service, onJoined: () => joined++),
+        size: companionSetupSize);
+    await tester.pump();
+    expect(find.byKey(_home), findsNothing);
+    expect(find.text(tr('nd-rcv-setup-title')), findsOneWidget);
+    // Nothing to continue with yet
+    await tester.tap(find.byKey(_continue));
+    await tester.pump();
+    expect(service.calls, isEmpty);
+
+    await _type(tester, _invite, _link);
+    await tester.tap(find.byKey(_continue));
+    await tester.pump();
+    expect(service.calls, ['redeemJoin:$_link']);
+    expect(find.byKey(_home), findsNothing);
+    expect(find.text(tr('nd-join-progress-title', [fernServer])),
+        findsOneWidget);
+
+    await _join(tester);
+    expect(joined, 1);
+    expect(find.byKey(_home), findsNothing,
+        reason: 'the end of the join shows before the home');
+    expect(find.text(tr('nd-join-done-title', [fernServer])), findsOneWidget);
+    expect(find.text(tr('nd-rcv-setup-done-lead', [fernServer])),
+        findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('rcv-setup-done')));
+    await tester.pump();
+    expect(service.calls, contains('dismissJoined'));
+    expect(find.byKey(_home), findsOneWidget);
+    expect(find.text(tr('nd-rcv-setup-title')), findsNothing);
+  });
+
+  testWidgets('a Companion that has its server opens on its home',
+      (tester) async {
+    final service = FakeOnboardingService(_joined);
+    var joined = 0;
+    await pumpScreen(tester,
+        companionSetupScreen(service, onJoined: () => joined++),
+        size: companionSetupSize);
+    await tester.pump();
+    expect(find.byKey(_home), findsOneWidget);
+    expect(find.text(tr('nd-rcv-setup-title')), findsNothing);
+    // A support session's end leaves it at home too
+    service.dismissSupport();
+    await tester.pump();
+    expect(find.byKey(_home), findsOneWidget);
+    expect(joined, 0);
+  });
+
+  testWidgets('a bare code asks for the server address and joins there',
+      (tester) async {
+    final service = FakeOnboardingService();
+    await pumpScreen(tester, companionSetupScreen(service),
+        size: companionSetupSize);
+    await tester.pump();
+    expect(find.byKey(_server), findsNothing);
+    await _type(tester, _invite, '7KQ4-M2XD');
+    expect(find.byKey(_server), findsOneWidget);
+    // Not without the address
+    await tester.tap(find.byKey(_continue));
+    await tester.pump();
+    expect(service.calls, isEmpty);
+    await _type(tester, _server, 'help.fernhill.example');
+    await tester.tap(find.byKey(_continue));
+    await tester.pump();
+    expect(service.calls,
+        ['redeemJoin:https://help.fernhill.example/join/7KQ4-M2XD']);
+    await _join(tester);
+  });
+
+  testWidgets(
+      'a failed join says why and takes another code, without a hand setup',
+      (tester) async {
+    final service = FakeOnboardingService()
+      ..nextJoinError = OnboardingError.expired;
+    await pumpScreen(tester, companionSetupScreen(service),
+        size: companionSetupSize);
+    await tester.pump();
+    await _type(tester, _invite, _link);
+    await tester.tap(find.byKey(_continue));
+    await _join(tester);
+    expect(find.text(tr('nd-join-failed-title')), findsOneWidget);
+    expect(find.text(tr('nd-join-failed-lead-expired')), findsOneWidget);
+    expect(find.text(tr('nd-set-up-by-hand')), findsNothing);
+    expect(find.byKey(_home), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('rcv-setup-try-another')));
+    await tester.pump();
+    expect(find.text(tr('nd-rcv-setup-title')), findsOneWidget);
+    service.nextJoinError = null;
+    await _type(tester, _invite, _link);
+    await tester.tap(find.byKey(_continue));
+    await _join(tester);
+    expect(find.text(tr('nd-join-done-title', [fernServer])), findsOneWidget);
+  });
+
+  testWidgets('the end of the setup shows no ID', (tester) async {
+    await pumpScreen(tester, companionSetupDoneScreen(),
+        size: companionSetupSize);
+    await tester.pump();
+    await tester.pump();
+    expect(find.text(tr('nd-join-done-title', [fernCompany])), findsOneWidget);
+    expect(find.text('Reception PC'), findsOneWidget);
+    expect(find.text(fernServer), findsOneWidget);
+    expect(find.text(tr('nd-fact-id')), findsNothing);
+    expect(find.textContaining('418'), findsNothing);
+  });
+
+  testWidgets('a plain HTTP invite is joined only after Continue anyway',
+      (tester) async {
+    final service = FakeOnboardingService();
+    await pumpScreen(tester, companionSetupScreen(service),
+        size: companionSetupSize);
+    await tester.pump();
+    await _type(tester, _invite, 'http://10.0.0.5:3375/join/7KQ4M2XD');
+    await tester.tap(find.byKey(_continue));
+    await tester.pump();
+    expect(service.calls, isEmpty);
+    expect(find.text(translate('Continue')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('rcv-setup-anyway')));
+    await tester.pump();
+    expect(service.calls, ['redeemJoin:http://10.0.0.5:3375/join/7KQ4M2XD']);
+    await _join(tester);
+  });
+
+  group('screenshots', () {
+    forBothThemes('setup', (tester, b) async {
+      await pumpScreen(tester, companionSetupScreen(FakeOnboardingService()),
+          size: companionSetupSize, brightness: b);
+      await tester.pump();
+      await shot(tester, 'companion-setup', b);
+    });
+
+    forBothThemes('setup with a code', (tester, b) async {
+      await pumpScreen(tester, companionSetupScreen(FakeOnboardingService()),
+          size: companionSetupSize, brightness: b);
+      await tester.pump();
+      await _type(tester, _invite, '7KQ4-M2XD');
+      await shot(tester, 'companion-setup-code', b);
+    });
+
+    forBothThemes('setup joining', (tester, b) async {
+      await pumpScreen(
+          tester,
+          companionSetupScreen(FakeOnboardingService(
+              _joined.copyWith(phase: OnboardingPhase.joining, joinStep: 1))),
+          size: companionSetupSize,
+          brightness: b,
+          accent: fernAccent);
+      await tester.pump();
+      await shot(tester, 'companion-setup-joining', b);
+    });
+
+    forBothThemes('setup done', (tester, b) async {
+      await pumpScreen(tester, companionSetupDoneScreen(),
+          size: companionSetupSize, brightness: b, accent: fernAccent);
+      await tester.pump();
+      await tester.pump();
+      await shot(tester, 'companion-setup-done', b);
+    });
+  });
+}

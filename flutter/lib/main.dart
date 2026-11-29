@@ -252,7 +252,8 @@ void runQuickSupportApp() async {
   });
 }
 
-/// The Companion: the home window with Get help, Messages and My tickets
+/// The Companion: one portrait window with its setup while it has no
+/// server, then Get help, Messages and My tickets
 /// (companion/companion_app.dart), nothing else.
 void runCompanionApp() async {
   await initEnv(kAppTypeMain);

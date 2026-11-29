@@ -17,6 +17,8 @@ import 'package:flutter_hbb/onboarding/first_start_view.dart'
 import 'package:flutter_hbb/onboarding/docs_server.dart';
 import 'package:flutter_hbb/onboarding/onboarding_service.dart';
 
+import 'companion_home.dart' show companionPagePadding;
+
 const _days = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 
 // Written out so the language key check finds every key.
@@ -162,7 +164,7 @@ class _GetHelpViewState extends State<GetHelpView> {
     final company = widget.company.trim();
     final lead = t.body.copyWith(fontSize: 15, height: 22 / 15, color: c.text);
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(40, 36, 40, 32),
+      padding: companionPagePadding(context),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 520),
         child: Column(

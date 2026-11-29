@@ -1563,5 +1563,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-scam-allow", "Ulertzen dut, baimendu"),
         ("nd-scam-understood", "Ulertzen dut"),
         ("nd-recording-recorded", "Saio hau grabatzen ari da."),
+        ("nd-rcv-setup-title", "Konektatu zure laguntza-taldearekin"),
+        ("nd-rcv-setup-lead", "Itsatsi zure laguntza-taldeak emandako gonbidapen-esteka edo kodea. Ondoren, ordenagailu honetan lagundu ahal izango dizute."),
+        ("nd-rcv-setup-done-lead", "{}(e)k ordenagailu honetan lagun zaitzake behar duzunean. Leiho honetan idatz diezaiokezu edo arazo baten berri eman."),
     ].iter().cloned().collect();
 }

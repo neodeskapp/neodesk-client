@@ -1563,5 +1563,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-scam-allow", "Értem, engedélyezés"),
         ("nd-scam-understood", "Értem"),
         ("nd-recording-recorded", "Ez a munkamenet rögzítésre kerül."),
+        ("nd-rcv-setup-title", "Kapcsolódás az ügyfélszolgálathoz"),
+        ("nd-rcv-setup-lead", "Illessze be az ügyfélszolgálattól kapott meghívólinket vagy kódot. Ezután segíthetnek Önnek ezen a számítógépen."),
+        ("nd-rcv-setup-done-lead", "Ha szükséges, {} segíthet Önnek ezen a számítógépen. Ebben az ablakban írhat nekik, vagy jelezhet egy problémát."),
     ].iter().cloned().collect();
 }

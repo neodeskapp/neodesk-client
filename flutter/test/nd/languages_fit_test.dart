@@ -1,8 +1,8 @@
 // The main screens in English, German, Finnish, Hungarian, Arabic and
 // Hebrew (checkedLanguages): Home, the five Settings pages, the session
 // toolbar, the connection window and its bar, the chat, the Companion's
-// Get help, Messages and My tickets, quick support, the first start and
-// the install window. Arabic and Hebrew lay out right to left, as on a
+// setup, Get help, Messages and My tickets, quick support, the first start
+// and the install window. Arabic and Hebrew lay out right to left, as on a
 // system in that language (harness.dart, pumpScreen).
 //
 // A screen fails when, in a language:
@@ -41,6 +41,8 @@ import 'companion_home_test.dart'
         showCompanionTickets,
         takeDown;
 import 'fixtures.dart';
+import 'companion_setup_test.dart'
+    show companionSetupDoneScreen, companionSetupScreen, companionSetupSize;
 import 'harness.dart';
 import 'home_screens_test.dart' show homeScreen;
 import 'onboarding_screens_test.dart' show firstStartScreen, joiningDoneScreen;
@@ -94,6 +96,14 @@ final Map<String, _Show> _screens = {
   'companion-ticket-form': _companion(showCompanionTicketForm),
   'companion-tickets': _companion(showCompanionTickets),
   'companion-ticket': _companion(showCompanionTickets, openTicket: true),
+  'companion-setup': _plain(
+      () => companionSetupScreen(FakeOnboardingService()), companionSetupSize),
+  'companion-setup-done': (tester, lang, inspect) async {
+    await pumpScreen(tester, companionSetupDoneScreen(),
+        size: companionSetupSize, lang: lang, accent: fernAccent);
+    await tester.pump();
+    await inspect();
+  },
   for (final s in ['consent', 'ended-feedback'])
     'quick-support-$s': _plain(
         () => quickSupportScreen(quickSupportStates[s]!), qsSize,

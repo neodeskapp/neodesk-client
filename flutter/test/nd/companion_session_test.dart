@@ -39,7 +39,7 @@ void main() {
           show: () async => window.add('show'),
         ),
       ),
-      size: const Size(960, 660),
+      size: const Size(440, 640),
     );
     await tester.pump();
     expect(find.byKey(const ValueKey('rcv-home')), findsOneWidget);

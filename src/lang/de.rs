@@ -1567,5 +1567,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-scam-text", "Niemand von einer Bank, von Microsoft oder der Polizei bittet um Fernzugriff. Wenn dich jemand angerufen und gebeten hat, diese App zu installieren oder ihn verbinden zu lassen, leg auf. Wer sich verbindet, sieht deinen Bildschirm und steuert dein Gerät."),
         ("nd-scam-allow", "Verstanden, erlauben"),
         ("nd-scam-understood", "Verstanden"),
+        ("nd-rcv-setup-title", "Mit deinem Support-Team verbinden"),
+        ("nd-rcv-setup-lead", "Füg den Einladungslink oder Code ein, den dir dein Support-Team gegeben hat. Danach kann es dir auf diesem Computer helfen."),
+        ("nd-rcv-setup-done-lead", "{} kann dir auf diesem Computer helfen, wenn du es brauchst. In diesem Fenster kannst du dem Team schreiben oder ein Problem melden."),
     ].iter().cloned().collect();
 }

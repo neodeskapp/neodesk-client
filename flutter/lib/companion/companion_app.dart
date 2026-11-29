@@ -1,5 +1,6 @@
-// The Companion's main window (main.dart runCompanionApp): the home window
-// with Get help, Messages and My tickets, the company's name and logo from
+// The Companion's main window (main.dart runCompanionApp): the setup of a
+// Companion without a server, then the home window with Get help, Messages
+// and My tickets, the company's name and logo from
 // the server's branding, and the bridge to the process that keeps the
 // device token (src/nd_tickets.rs, src/nd_screenshot.rs).
 
@@ -24,11 +25,15 @@ import 'package:window_manager/window_manager.dart';
 import 'companion_home.dart';
 import 'companion_links.dart';
 import 'companion_session.dart';
+import 'companion_setup.dart';
 import 'tickets_model.dart';
 import 'tickets_view.dart';
 
-const kCompanionWindowSize = Size(960, 660);
-const kCompanionWindowMinSize = Size(760, 520);
+/// The window opens in portrait, like the quick support window and a chat:
+/// every page is one column. Made wider than [kCompanionWideAt] it gets the
+/// side bar.
+const kCompanionWindowSize = Size(440, 640);
+const kCompanionWindowMinSize = Size(380, 520);
 
 /// The ticket requests and the notifications through the client core.
 class BridgeCompanionBackend implements CompanionBackend {
@@ -208,7 +213,11 @@ class _CompanionWindowState extends State<CompanionWindow> with WindowListener {
             ),
           ),
         ),
-        child: CompanionSession(
+        child: CompanionSetup(
+          service: widget.onboarding,
+          logo: _logo(),
+          onJoined: tickets.load,
+          child: CompanionSession(
           service: widget.onboarding,
           logo: _logo(),
           poweredBy: poweredByBadge(form: NdPoweredByForm.compact),
@@ -226,6 +235,7 @@ class _CompanionWindowState extends State<CompanionWindow> with WindowListener {
           chat: _chat.model,
           company: company,
           poweredBy: poweredByBadge(),
+          poweredByCompact: poweredByBadge(form: NdPoweredByForm.compact),
           messages: (_) => _chat.page(
             showClose: false,
             screenshot: () async {
@@ -241,6 +251,7 @@ class _CompanionWindowState extends State<CompanionWindow> with WindowListener {
               final p = await takeScreenshotHidden();
               return p == null ? null : NdTicketLocalFile(p.path, p.size);
             },
+          ),
           ),
           ),
         ),

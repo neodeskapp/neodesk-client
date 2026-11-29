@@ -1558,5 +1558,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-scam-text", ""),
         ("nd-scam-allow", ""),
         ("nd-scam-understood", ""),
+        ("nd-rcv-setup-title", ""),
+        ("nd-rcv-setup-lead", ""),
+        ("nd-rcv-setup-done-lead", ""),
     ].iter().cloned().collect();
 }

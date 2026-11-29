@@ -10,6 +10,7 @@ import 'package:flutter_hbb/common/widgets/nd/nd.dart';
 import 'package:flutter_hbb/desktop/pages/nd_chat_page.dart'
     show ndChatDate, ndChatSize;
 
+import 'companion_home.dart' show companionIsWide, companionPagePadding;
 import 'tickets_model.dart';
 
 /// What My tickets needs from the system.
@@ -50,6 +51,12 @@ String _date(DateTime? d) =>
 String _time(DateTime? d) => d == null
     ? ''
     : '${_date(d)}, ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+
+/// One ticket's page: the back arrow stands closer to the edge than a
+/// page's text does.
+EdgeInsets _detailPadding(BuildContext context) => companionIsWide(context)
+    ? const EdgeInsets.fromLTRB(32, 28, 40, 32)
+    : const EdgeInsets.fromLTRB(16, 20, 24, 24);
 
 class TicketsView extends StatefulWidget {
   const TicketsView({super.key, required this.model, required this.actions});
@@ -171,20 +178,25 @@ class _TicketsViewState extends State<TicketsView> {
         }
     }
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(40, 36, 40, 32),
+      padding: companionPagePadding(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(children: [
-            Expanded(
-              child: Semantics(
+          // The button goes under the title where they don't fit one line
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 16,
+            runSpacing: 12,
+            children: [
+              Semantics(
                 header: true,
                 child: Text(tr('nd-rcv-tickets-title'),
                     style: t.titleMd.copyWith(fontSize: 26, height: 32 / 26)),
               ),
-            ),
-            newButton,
-          ]),
+              newButton,
+            ],
+          ),
           const SizedBox(height: 20),
           body,
         ],
@@ -355,7 +367,7 @@ class _TicketFormViewState extends State<TicketFormView> {
     final t = context.ndText;
     final picture = _picture;
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(40, 28, 40, 28),
+      padding: companionPagePadding(context),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 560),
         child: Column(
@@ -390,7 +402,12 @@ class _TicketFormViewState extends State<TicketFormView> {
             ] else ...[
               Text(tr('nd-rcv-form-picture-label'), style: t.label),
               const SizedBox(height: 8),
-              Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              // The button goes under the picture in the narrow window
+              Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.end,
+                  spacing: 12,
+                  runSpacing: 8,
+                  children: [
                 Semantics(
                   image: true,
                   label: tr('nd-rcv-form-picture-label'),
@@ -412,7 +429,6 @@ class _TicketFormViewState extends State<TicketFormView> {
                                 size: 32, color: c.textMuted))),
                   ),
                 ),
-                const SizedBox(width: 12),
                 NdButton(
                   key: const ValueKey('rcv-form-picture-remove'),
                   label: tr('nd-rcv-form-picture-remove'),
@@ -420,7 +436,7 @@ class _TicketFormViewState extends State<TicketFormView> {
                   onPressed:
                       _sending ? null : () => setState(() => _picture = null),
                 ),
-              ]),
+                  ]),
             ],
             const SizedBox(height: 20),
             NdButton(
@@ -571,7 +587,7 @@ class _TicketDetailViewState extends State<TicketDetailView> {
     );
     if (detail == null) {
       return Padding(
-        padding: const EdgeInsets.fromLTRB(32, 28, 40, 32),
+        padding: _detailPadding(context),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -612,7 +628,7 @@ class _TicketDetailViewState extends State<TicketDetailView> {
         ),
     ];
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(32, 28, 40, 32),
+      padding: _detailPadding(context),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 640),
         child: Column(
