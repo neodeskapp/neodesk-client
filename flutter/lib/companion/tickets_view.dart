@@ -221,6 +221,7 @@ class _TicketRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(title,
+                    textDirection: ndTextDirection(title),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: t.label.copyWith(
@@ -624,6 +625,7 @@ class _TicketDetailViewState extends State<TicketDetailView> {
                 child: Semantics(
                   header: true,
                   child: Text(title,
+                      textDirection: ndTextDirection(title),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: t.titleMd.copyWith(fontSize: 22, height: 28 / 22)),
@@ -729,7 +731,13 @@ class _Entry extends StatelessWidget {
             Text(time, style: t.small.copyWith(color: c.textMuted)),
           ]),
           const SizedBox(height: 6),
-          SelectableText(body, style: t.body.copyWith(height: 1.45)),
+          // Full width, so a right-to-left text starts at the right edge.
+          SizedBox(
+            width: double.infinity,
+            child: SelectableText(body,
+                textDirection: ndTextDirection(body),
+                style: t.body.copyWith(height: 1.45)),
+          ),
         ],
       ),
     );
