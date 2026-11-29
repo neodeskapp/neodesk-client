@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart' show translate;
@@ -226,8 +228,14 @@ class NdTitleDragArea extends StatelessWidget {
   }
 }
 
+/// The room macOS takes at the start of a title bar for its close, minimize
+/// and zoom buttons, as the main window's tab bar leaves it.
+const double kNdMacWindowButtonsWidth = 78;
+
 /// The 40 px title bar: brand at the start, tabs when more than one page is
-/// open, then [actions] and the window controls.
+/// open, then [actions] and the window controls. On macOS the system draws
+/// its own window buttons at the start of the bar: the brand starts after
+/// them and [controls] stay out.
 class NdTitleBar extends StatelessWidget {
   const NdTitleBar({
     super.key,
@@ -247,6 +255,7 @@ class NdTitleBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.nd;
+    final mac = defaultTargetPlatform == TargetPlatform.macOS;
     return Container(
       height: height,
       decoration: BoxDecoration(
@@ -257,7 +266,8 @@ class NdTitleBar extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.only(left: 14, right: 12),
+            padding: EdgeInsets.only(
+                left: mac ? kNdMacWindowButtonsWidth : 14, right: 12),
             child: Center(child: brand),
           ),
           for (var i = 0; i < tabs.length; i++)
@@ -265,7 +275,7 @@ class NdTitleBar extends StatelessWidget {
           const Spacer(),
           ...actions,
           if (actions.isNotEmpty) const SizedBox(width: 8),
-          if (controls != null) controls!,
+          if (controls != null && !mac) controls!,
         ],
       ),
     );
