@@ -126,7 +126,7 @@ class _NavItemState extends State<_NavItem> {
 /// came from (the option neodesk-console), empty without a join.
 String serverPageLead(String console) {
   final lead = tr('nd-set-server-lead');
-  // if (console.trim().isEmpty) return lead;
+  if (console.trim().isEmpty) return lead;
   // Chinese and Japanese set no space between sentences.
   final gap = lead.endsWith('。') ? '' : ' ';
   return '$lead$gap${tr('nd-set-server-lead-invite')}';
