@@ -237,7 +237,7 @@ void main() {
         quickSupport: false,
         offersAllow: false);
     expect(of('desktop').name, 'Olga Operator');
-    expect(of('desktop').line, 'From the NeoDesk app');
+    expect(of('desktop').line, 'From NeoDesk Desktop');
     expect(of('desktop').warning, isNull);
     expect(of('console').line, 'From the NeoDesk web console');
     expect(of('').line, 'From the NeoDesk web console');
