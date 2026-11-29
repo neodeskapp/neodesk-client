@@ -558,6 +558,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Multiple Windows sessions found", "Rasta keletas Windows seansų"),
         ("Please select the session you want to connect to", "Pasirinkite seansą, prie kurio norite prisijungti"),
         ("powered_by_me", "Veikia su RustDesk"),
+        ("Powered by NeoDesk", "Veikia su NeoDesk"),
         ("outgoing_only_desk_tip", "Tai tinkinta laida.\nGalite jungtis prie kitų įrenginių, tačiau kiti įrenginiai negali prisijungti prie jūsų įrenginio."),
         ("preset_password_warning", "Šioje tinkintoje laidoje yra iš anksto nustatytas slaptažodis. Bet kas, žinantis šį slaptažodį, gali visiškai valdyti jūsų įrenginį. Jei to nesitikėjote, nedelsdami pašalinkite programinę įrangą."),
         ("Security Alert", "Saugumo įspėjimas"),
