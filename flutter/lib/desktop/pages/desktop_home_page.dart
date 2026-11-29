@@ -422,8 +422,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
 
   Widget buildGenericPairingQr(BuildContext context) {
     final server = bind.mainGetOptionSync(key: 'api-server').trim();
-    final deviceId = gFFI.serverModel.serverId.text.trim();
-    if (server.isEmpty || deviceId.isEmpty || deviceId == 'Generating ...') {
+    final deviceId = pairingDeviceId(
+        gFFI.serverModel.serverId.text, gFFI.serverModel.emptyIdShow);
+    if (server.isEmpty || deviceId.isEmpty) {
       return const SizedBox.shrink();
     }
     final payload = jsonEncode({
