@@ -1,6 +1,6 @@
 # winget manifests
 
-`make_manifests.py` writes the winget manifests of a stable client release
+`make_manifests.py` writes the winget manifests of a stable NeoDesk Desktop release
 (package identifier NeoDesk.NeoDesk, the x64 and arm64 MSI packages). The
 workflow `.github/workflows/neodesk-packages.yml` runs it for every stable
 desktop-v* release and keeps the result as the artifact

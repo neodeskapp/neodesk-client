@@ -16,7 +16,7 @@ desktop-v* release and sends the result to the web server, where
   swaps the new tree in with one rename.
 - `test/e2e.sh` builds from dummy releases with throwaway keys and installs,
   upgrades and tampers on Ubuntu, Debian, Fedora, Rocky Linux and openSUSE
-  in containers. Run it as root on a throwaway Ubuntu 24.04 machine with
+  in containers. Run it as root on a throwaway Ubuntu 24.04 computer with
   Docker.
 
 The repository key is RSA 4096, fingerprint

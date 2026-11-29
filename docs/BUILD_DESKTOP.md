@@ -1,6 +1,6 @@
-# Desktop client build (Windows + Linux)
+# NeoDesk Desktop build (Windows + Linux)
 
-Guide for compiling the **Flutter desktop** client on **Windows x64** and **Linux x64**.
+Guide for compiling NeoDesk Desktop, the **Flutter desktop** build, on **Windows x64** and **Linux x64**.
 Tool versions match CI in [`.github/workflows/flutter-build.yml`](../.github/workflows/flutter-build.yml).
 
 Mobile / web / macOS / ARM are out of scope here; leave those trees in the repo.
@@ -18,7 +18,7 @@ Mobile / web / macOS / ARM are out of scope here; leave those trees in the repo.
 
 ## Submodule (`libs/hbb_common`)
 
-`libs/hbb_common` is a **git submodule**. Without it, Cargo cannot build.
+`libs/hbb_common` is a **git submodule**. Without it, Cargo can't build.
 
 ```sh
 git submodule update --init --recursive
@@ -33,12 +33,12 @@ Environment check scripts also verify this (see below).
 From the repo root:
 
 ```powershell
-# Windows — load tools into the current session (optional -Persist writes User env)
+# Windows: load tools into the current session (optional -Persist writes User env)
 . .\scripts\activate_desktop_env_windows.ps1
 # or persist:
 . .\scripts\activate_desktop_env_windows.ps1 -Persist
 
-# Windows — verify
+# Windows: verify
 powershell -ExecutionPolicy Bypass -File .\scripts\check_desktop_env_windows.ps1
 ```
 
@@ -48,13 +48,7 @@ chmod +x scripts/check_desktop_env_linux.sh
 ./scripts/check_desktop_env_linux.sh
 ```
 
-Check scripts only **verify**; they do not install tools. On this machine the reference layout is:
-
-The installer/launcher contract can be checked without a desktop toolchain:
-
-```sh
-python3 scripts/validate_desktop_packaging.py
-```
+Check scripts only **verify**; they don't install tools. The Windows activate script expects this layout:
 
 | Tool | Path |
 |------|------|
@@ -62,13 +56,19 @@ python3 scripts/validate_desktop_packaging.py
 | vcpkg (CI commit) | `C:\tools\vcpkg` |
 | LLVM 15.0.6 | `C:\tools\LLVM-15.0.6` |
 
+The installer/launcher contract can be checked without a desktop toolchain:
+
+```sh
+python3 scripts/validate_desktop_packaging.py
+```
+
 ---
 
 ## Windows x64
 
 ### Prerequisites
 
-1. **Visual Studio 2022** — workload *Desktop development with C++* (MSVC + Windows SDK).
+1. **Visual Studio 2022** with the workload *Desktop development with C++* (MSVC + Windows SDK).
 2. **Rust 1.75**
    ```bat
    rustup toolchain install 1.75
@@ -80,7 +80,7 @@ python3 scripts/validate_desktop_packaging.py
    flutter config --enable-windows-desktop
    flutter doctor
    ```
-4. **LLVM 15.0.6** — set `LIBCLANG_PATH` to the LLVM `bin` directory (needed by bindgen).
+4. **LLVM 15.0.6**: set `LIBCLANG_PATH` to the LLVM `bin` directory (bindgen needs it).
 5. **vcpkg** pinned to the CI commit:
    ```bat
    git clone https://github.com/microsoft/vcpkg C:\vcpkg
@@ -157,7 +157,7 @@ sudo apt-get remove -y libopus-dev || true
    ```
 4. CMake 3.x+ (if vcpkg fails on SPDX scripts, install CMake **4.3.0** as in CI `VCPKG_CMAKE_VERSION`).
 
-Set `LIBCLANG_PATH` if bindgen cannot find libclang (often `/usr/lib/llvm-15/lib` or similar).
+Set `LIBCLANG_PATH` if bindgen can't find libclang (often `/usr/lib/llvm-15/lib` or similar).
 
 ### Smoke-build (Linux)
 
@@ -197,7 +197,7 @@ python3 ./build.py --flutter --hwcodec
 
 ---
 
-## What this guide does not cover
+## What this guide doesn't cover
 
 - Android / iOS / macOS / ARM builds
 - Automatic installation of Visual Studio or Flutter (install those manually, then use the check scripts)
@@ -209,7 +209,7 @@ Release workflow (NeoDesk Desktop packages + installers + generator templates): 
 ## Generator template validation
 
 The release workflow publishes clean templates only. A NeoDesk Companion with an
-organisation's server is created later
+organization's server is created later
 by the NeoDesk console with a signed `custom.txt`; release builds reject unsigned
 custom configuration. To build and validate a local template package:
 
