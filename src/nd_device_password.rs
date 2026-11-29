@@ -41,7 +41,7 @@ const CLOCK_SLACK_SECS: i64 = 3600;
 const MAX_SALT_LEN: usize = 128;
 
 /// Where the server process keeps what it took last (config::Status).
-const STATUS_KEY: &str = "nd-device-password";
+const STATUS_KEY: &str = "device-password-from-server";
 
 /// The plaintext of a pushed packet.
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
