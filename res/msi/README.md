@@ -11,6 +11,10 @@ This project is mainly derived from <https://github.com/MediaPortal/MediaPortal-
 
 Run `msiexec /i package.msi /l*v install.log` to record the log.
 
+## Languages
+
+The build makes one MSI per language in `Package/Language`. The release is the English MSI with German stored inside: `embed_language.ps1 -Base en-us\Package.msi -Language de-de\Package.msi`. Windows then shows the installer in German on a German system and in English everywhere else. `msiexec /i package.msi TRANSFORMS=:1031` shows the German one on any system.
+
 ## Usage
 
 1. Put the custom dialog bitmaps in "Resources" directory. The supported bitmaps are `['WixUIBannerBmp', 'WixUIDialogBmp', 'WixUIExclamationIco', 'WixUIInfoIco', 'WixUINewIco', 'WixUIUpIco']`.

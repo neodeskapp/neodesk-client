@@ -4,10 +4,11 @@
     </IncludeSearchPaths>
     <Configurations>Release</Configurations>
     <Platforms>x64;ARM64</Platforms>
-    <!-- The release MSI is English. Package.de-de.wxl builds the German one
-         on request: msbuild msi.sln -p:Cultures=de-de (output in
-         bin/<platform>/Release/de-de). -->
-    <Cultures>en-us</Cultures>
+    <!-- One MSI per language, in bin/<platform>/Release/<culture>. The
+         release is the English one with German stored inside
+         (embed_language.ps1), so Windows shows the installer in German on a
+         German system. -p:Cultures=en-us builds English alone. -->
+    <Cultures>en-us;de-de</Cultures>
   </PropertyGroup>
   <ItemGroup>
     <Content Include="Includes.wxi" />

@@ -587,6 +587,11 @@ jobs:
           $msiPlatform = if ('${{ matrix.job.arch }}' -eq 'aarch64') { 'ARM64' } else { 'x64' }
           msbuild msi.sln -p:Configuration=Release -p:Platform=$msiPlatform /p:TargetVersion=Windows10
           $msi = Get-ChildItem ./Package/bin/*/Release/en-us/Package.msi | Select-Object -First 1
+          # One installer for English and German: Windows picks German on a
+          # German system. The script checks the result and fails the build
+          # when the German texts aren't in it.
+          $german = Get-ChildItem ./Package/bin/*/Release/de-de/Package.msi | Select-Object -First 1
+          ./embed_language.ps1 -Base $msi.FullName -Language $german.FullName
           mv $msi.FullName ../../SignOutput/neodesk-${{ env.VERSION }}-${{ matrix.job.arch }}.msi
           Copy-Item ../../SignOutput/neodesk-${{ env.VERSION }}-${{ matrix.job.arch }}.msi ../../SignOutput/rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.msi
           sha256sum ../../SignOutput/neodesk-*.msi
@@ -639,7 +644,8 @@ jobs:
           python preprocess.py --arp --template --revision-version 0 -d ../../rustdesk-msi-template --app-name RDAPPNAM --exe-name RDAPPNAM.exe
           $msiPlatform = if ('${{ matrix.job.arch }}' -eq 'aarch64') { 'ARM64' } else { 'x64' }
           msbuild msi.sln -t:clean -p:Configuration=Release -p:Platform=$msiPlatform
-          msbuild msi.sln -p:Configuration=Release -p:Platform=$msiPlatform /p:TargetVersion=Windows10
+          # The template stays English: the server rewrites its texts in place.
+          msbuild msi.sln -p:Configuration=Release -p:Platform=$msiPlatform -p:Cultures=en-us /p:TargetVersion=Windows10
           $msi = Get-ChildItem ./Package/bin/*/Release/en-us/Package.msi | Select-Object -First 1
           popd
           mkdir ./msi-template
