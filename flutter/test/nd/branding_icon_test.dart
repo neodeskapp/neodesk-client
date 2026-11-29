@@ -130,6 +130,18 @@ void main() {
       if (e.readAsStringSync().contains('BrandingLogoImage(')) offenders.add(p);
     }
     expect(offenders, isEmpty);
+    // The windows with a square place for it, the session window (its own
+    // process) among them
+    for (final p in [
+      'lib/desktop/widgets/tabbar_widget.dart',
+      'lib/desktop/pages/cm/cm_branding.dart',
+      'lib/companion/companion_app.dart',
+      'lib/onboarding/quick_support_app.dart',
+      'lib/onboarding/onboarding_flow.dart',
+    ]) {
+      expect(File(p).readAsStringSync(), contains('brandingSquareMark('),
+          reason: p);
+    }
   });
 
   group('the quick support window', () {

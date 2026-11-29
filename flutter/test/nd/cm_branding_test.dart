@@ -9,9 +9,13 @@
 // are built from the parts it uses, with the branding as cmBrandOf makes it
 // from the branding the client applied.
 
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_hbb/common/widgets/branding_logo.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
 import 'package:flutter_hbb/consts.dart';
+import 'package:flutter_hbb/desktop/pages/cm/cm_branding.dart';
 import 'package:flutter_hbb/desktop/pages/cm/cm_widgets.dart';
 import 'package:flutter_hbb/desktop/pages/home/home_widgets.dart';
 import 'package:flutter_hbb/models/branding_model.dart';
@@ -292,6 +296,114 @@ void main() {
       expect(m.reloadIfSaved(), isTrue);
       expect(m.showsPoweredBy, isFalse);
       expect(cmBrandOf(m.applied).named, isFalse);
+    });
+  });
+
+  // The window's own process reads the branding the main window saved
+  // (BrandingModel.followSavedFile), so these tests stand in for the saved
+  // options with BrandingModel.readOption, as the window reads them.
+  group('the hoster picture from the saved branding', () {
+    late Directory tmp;
+    late String logoPath;
+    late Map<String, String> saved;
+    final read = BrandingModel.readOption;
+    setUpAll(() {
+      tmp = Directory.systemTemp.createTempSync('nd-cm-icon');
+      logoPath = '${tmp.path}/fern-logo.png';
+      File(fernIconPath).copySync(logoPath);
+    });
+    tearDownAll(() => tmp.deleteSync(recursive: true));
+    setUp(() {
+      saved = {
+        kOptionBrandingSource: kBrandingSourceServer,
+        kOptionBrandingRevision: '1764400000000',
+        kOptionBrandingMode: 'custom',
+        kOptionBrandingPoweredBy: 'Y',
+        kOptionBrandingCompanyName: fernCompany,
+        kOptionBrandingAccentColor: fernAccent,
+        kOptionBrandingLogo: 'Y',
+        kOptionBrandingLogoPath: logoPath,
+      };
+      BrandingModel.readOption = (k) => saved[k] ?? '';
+      Get.reset();
+    });
+    tearDown(() {
+      BrandingModel.readOption = read;
+      Get.reset();
+    });
+
+    /// The paths the window's pictures load, after it is built for
+    /// [state] from the saved branding.
+    Future<List<String>> shownPaths(WidgetTester tester, String state,
+        {Brightness b = Brightness.light}) async {
+      final (build, size, _) = _states[state]!;
+      final brand = currentCmBrand();
+      await pumpScreen(tester, build(brand),
+          size: size(brand), brightness: b, accent: fernAccent);
+      await settleFileImages(tester);
+      return [
+        for (final e in find.byType(BrandingLogoImage).evaluate())
+          (e.widget as BrandingLogoImage).path
+      ];
+    }
+
+    for (final b in Brightness.values) {
+      for (final state in _states.keys) {
+        testWidgets('$state shows the saved icon (${b.name})', (tester) async {
+          saved[kOptionBrandingIconPath] = fernIconPath;
+          expect(await shownPaths(tester, state, b: b), [fernIconPath]);
+          // A square place, 18 px like the main window's title bar
+          expect(
+              tester.getSize(find.descendant(
+                  of: find.byType(BrandingLogoImage),
+                  matching: find.byType(Image))),
+              const Size(18, 18));
+          expect(find.text(fernCompany), findsOneWidget);
+          await shot(tester,
+              'client-cm-branded-${state.replaceAll(' ', '-')}-icon', b);
+        });
+
+        testWidgets('$state shows the logo without an icon (${b.name})',
+            (tester) async {
+          expect(await shownPaths(tester, state, b: b), [logoPath]);
+        });
+      }
+    }
+
+    testWidgets('NeoDesk mode drops a saved icon', (tester) async {
+      saved[kOptionBrandingIconPath] = fernIconPath;
+      saved[kOptionBrandingMode] = 'neodesk';
+      for (final state in _states.keys) {
+        expect(await shownPaths(tester, state), isEmpty, reason: state);
+        expect(find.text(fernCompany), findsNothing);
+      }
+    });
+
+    testWidgets('a saved icon that is not a PNG is not shown', (tester) async {
+      final bad = File('${tmp.path}/bad.png')..writeAsStringSync('<svg/>');
+      saved[kOptionBrandingIconPath] = bad.path;
+      expect(await shownPaths(tester, 'bar'), [logoPath]);
+    });
+
+    test('follows the icon the main window saves, like the logo', () {
+      final m = BrandingModel.current;
+      String picture() => (currentCmBrand().logo as BrandingLogoImage).path;
+      expect(m.hasIcon.value, isFalse);
+      // The server sent an icon: the main window saved its path
+      saved[kOptionBrandingIconPath] = fernIconPath;
+      expect(m.reloadIfSaved(), isTrue);
+      expect(m.hasIcon.value, isTrue);
+      expect(picture(), fernIconPath);
+      // The next answer had none
+      saved[kOptionBrandingIconPath] = '';
+      expect(m.reloadIfSaved(), isTrue);
+      expect(m.hasIcon.value, isFalse);
+      // NeoDesk mode with the path still saved
+      saved[kOptionBrandingIconPath] = fernIconPath;
+      saved[kOptionBrandingMode] = 'neodesk';
+      expect(m.reloadIfSaved(), isTrue);
+      expect(m.hasIcon.value, isFalse);
+      expect(currentCmBrand().logo, isNull);
     });
   });
 
