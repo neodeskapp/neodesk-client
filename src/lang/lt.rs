@@ -1560,5 +1560,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-unattended-notice-nocompany", "{} prisijungė prie šio kompiuterio."),
         ("nd-cm-from-app", "Iš programos NeoDesk Desktop"),
         ("nd-docs-example-server", "Tai serveris iš mūsų dokumentacijos. Jūsų serverio adresas kitas."),
+        ("nd-scam-title", "Saugokitės telefoninių sukčių"),
+        ("nd-scam-text", "Niekas iš banko, „Microsoft“ ar policijos neprašo nuotolinės prieigos. Jei kas nors jums paskambino ir paprašė įdiegti šią programą arba leisti prisijungti, padėkite ragelį. Kas prisijungia, mato jūsų ekraną ir valdo jūsų įrenginį."),
+        ("nd-scam-allow", "Suprantu, leisti"),
+        ("nd-scam-understood", "Suprantu"),
     ].iter().cloned().collect();
 }

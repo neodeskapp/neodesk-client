@@ -397,6 +397,11 @@ pub enum Data {
         /// whatever the approve mode.
         #[serde(default)]
         ask_always: bool,
+        /// The window may warn about scam calls for this session
+        /// (onboard/scam_guard.rs eligible); it shows the warning until the
+        /// person said they understood it.
+        #[serde(default)]
+        scam_warning: bool,
     },
     ChatMessage {
         text: String,
@@ -1270,6 +1275,8 @@ async fn handle(data: Data, stream: &mut Connection) {
                 let drm_capture_was_on = crate::platform::linux::drm_login_screen_allowed();
                 // What the server's strategy manages stays the server's (A267)
                 crate::hbbs_http::sync::keep_server_managed(&mut value, &Config::get_options());
+                #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                crate::onboard::keep_service_options(&mut value, &Config::get_options());
                 Config::set_options_from_other_process(value);
                 allow_err!(stream.send(&Data::Options(None)).await);
                 // Not from a UI that hosts this IPC itself: its copy of the config can be older

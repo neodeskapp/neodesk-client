@@ -2501,6 +2501,28 @@ impl Connection {
             == crate::onboard::companion_policy::FullClientApproval::AskAlways;
         #[cfg(any(target_os = "android", target_os = "ios"))]
         let ask_always = false;
+        // The scam warning (onboard/scam_guard.rs): before the first
+        // request nobody vouches for on a device no server manages, and as
+        // the first such session with the one-time password starts
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        let scam_warning = {
+            use crate::onboard::scam_guard::{eligible, Login, Session, Trigger};
+            let login = if !authorized {
+                Login::Request
+            } else if self.conn_audit_primary_auth == ConnAuditPrimaryAuth::TemporaryPassword {
+                Login::OneTimePassword
+            } else {
+                Login::Other
+            };
+            eligible(Trigger::Session(Session {
+                quick_support: crate::onboard::is_quick_support(),
+                vouched,
+                managed: crate::onboard::device_managed(),
+                login,
+            }))
+        };
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        let scam_warning = false;
         // The quick support window says a request waits for the person
         // (L553), by name only for a caller the server vouched for
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -2531,6 +2553,7 @@ impl Connection {
             vouched_via,
             unattended,
             ask_always,
+            scam_warning,
         });
     }
 

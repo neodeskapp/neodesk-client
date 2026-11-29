@@ -1214,5 +1214,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-pair-error-http", "The server answered with HTTP {}."),
         ("nd-2fa-telegram-code", "Two-factor code: {}\n\nSomeone is connecting to your computer (ID {}) from the IP address {}."),
         // End of the NeoDesk client design keys.
+        ("nd-scam-title", "Beware of phone scams"),
+        ("nd-scam-text", "Nobody from a bank, Microsoft or the police asks for remote access. If someone called you and asked you to install this app or let them connect, hang up. Whoever connects can see your screen and control your device."),
+        ("nd-scam-allow", "I understand, allow"),
+        ("nd-scam-understood", "I understand"),
     ].iter().cloned().collect();
 }

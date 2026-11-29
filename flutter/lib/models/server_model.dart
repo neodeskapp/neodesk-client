@@ -858,6 +858,11 @@ class Client {
   /// (ask_always): Allow whatever the approve mode.
   bool askAlways = false;
 
+  /// The window may warn about scam calls for this session: nobody
+  /// vouched for the caller and no server manages this computer
+  /// (src/onboard/scam_guard.rs). It warns until the person understood it.
+  bool scamWarning = false;
+
   RxInt unreadChatMessageCount = 0.obs;
 
   /// When input of this caller last arrived, for the bar's "is using".
@@ -894,6 +899,7 @@ class Client {
     vouched = json['vouched'] == true;
     vouchedVia = json['vouched_via'] is String ? json['vouched_via'] : '';
     askAlways = json['ask_always'] == true;
+    scamWarning = json['scam_warning'] == true;
   }
 
   Map<String, dynamic> toJson() {
@@ -922,6 +928,7 @@ class Client {
     data['vouched'] = vouched;
     data['vouched_via'] = vouchedVia;
     data['ask_always'] = askAlways;
+    data['scam_warning'] = scamWarning;
     return data;
   }
 

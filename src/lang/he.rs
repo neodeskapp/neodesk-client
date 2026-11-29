@@ -1560,5 +1560,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-unattended-notice-nocompany", "התקבל חיבור למחשב הזה מ-{}."),
         ("nd-cm-from-app", "דרך NeoDesk Desktop"),
         ("nd-docs-example-server", "זה השרת מהתיעוד שלנו. לשרת שלך יש כתובת אחרת."),
+        ("nd-scam-title", "היזהרו מהונאות טלפוניות"),
+        ("nd-scam-text", "אף אחד מהבנק, מ-Microsoft או מהמשטרה לא מבקש גישה מרחוק. אם מישהו התקשר אליכם וביקש להתקין את האפליקציה הזו או לתת לו להתחבר, נתקו את השיחה. מי שמתחבר רואה את המסך שלכם ושולט במכשיר שלכם."),
+        ("nd-scam-allow", "הבנתי, לאפשר"),
+        ("nd-scam-understood", "הבנתי"),
     ].iter().cloned().collect();
 }

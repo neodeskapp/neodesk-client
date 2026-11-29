@@ -1555,5 +1555,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-pair-error-http", ""),
         ("nd-2fa-telegram-code", ""),
         // End of the NeoDesk client design keys.
+        ("nd-scam-title", ""),
+        ("nd-scam-text", ""),
+        ("nd-scam-allow", ""),
+        ("nd-scam-understood", ""),
     ].iter().cloned().collect();
 }

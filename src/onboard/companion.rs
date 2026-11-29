@@ -390,6 +390,7 @@ pub fn apply_full_client_policy(answer: &Value) {
         );
     }
     note_full_client_approval();
+    note_managed(true);
 }
 
 /// The full client lost its device token or its HTTPS server: no
@@ -399,6 +400,17 @@ pub fn forget_full_client_policy() {
     if had {
         log::info!("Organization policy no longer applies");
         note_full_client_approval();
+    }
+    note_managed(false);
+}
+
+/// Keeps whether the full client follows its server's device policy
+/// ([`super::OPTION_ORG_MANAGED`]).
+fn note_managed(managed: bool) {
+    let value = if managed { "Y" } else { "" };
+    if Config::get_option(super::OPTION_ORG_MANAGED) != value {
+        log::info!("Managed by the organization's server: {managed}");
+        Config::set_option(super::OPTION_ORG_MANAGED.to_owned(), value.to_owned());
     }
 }
 
@@ -697,6 +709,8 @@ admission=3f9c"));
         assert_eq!(Config::get_option("approve-mode"), "password");
         assert_eq!(Config::get_option(ORG_APPROVAL_OPTION), "ask_always");
         assert_eq!(unattended_policy().org.unwrap().operators, ["anna"]);
+        // A device policy answered: the device counts as managed
+        assert!(super::super::device_managed());
         // Attended with the device's unattended access: the vouched path
         note_access_policy(Some(&json!({"unattended_enabled": true})));
         apply_full_client_policy(&json!({"policies": {"connection": {"mode": "attended"}}}));
@@ -706,6 +720,7 @@ admission=3f9c"));
         forget_full_client_policy();
         assert_eq!(Config::get_option(ORG_APPROVAL_OPTION), "");
         assert_eq!(unattended_policy().org, None);
+        assert!(!super::super::device_managed(), "no longer managed");
         note_access_policy(None);
         Config::set_option("approve-mode".to_owned(), "".to_owned());
     }
