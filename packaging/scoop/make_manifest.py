@@ -40,7 +40,7 @@ def manifest(version, tag, repo, sums):
         auto[key] = {"url": f"{base}/desktop-v$version/neodesk-$version-windows-{a}.tar.gz"}
     return {
         "version": version,
-        "description": "Open-source remote desktop client for your own NeoDesk or RustDesk server.",
+        "description": "Remote desktop app for your own NeoDesk server.",
         "homepage": "https://neode.sk",
         "license": "AGPL-3.0-only",
         "notes": [

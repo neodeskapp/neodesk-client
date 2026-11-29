@@ -110,7 +110,7 @@ def nuspec(version, tag, repo):
         ("docsUrl", "https://docs.neode.sk"),
         ("bugTrackerUrl", f"{gh}/issues"),
         ("tags", "neodesk remote-desktop remote-support remote-access rustdesk self-hosted foss"),
-        ("summary", "Open-source remote desktop client for your own NeoDesk or RustDesk server."),
+        ("summary", "Remote desktop app for your own NeoDesk server."),
         ("description", DESCRIPTION),
         ("releaseNotes", f"{gh}/releases/tag/{tag}"),
     ]

@@ -1,0 +1,189 @@
+﻿<!--
+The German strings, one for every string in Package.en-us.wxl. WixUI brings
+German for its own strings that aren't overridden here.
+-->
+<WixLocalization Culture="de-de" Codepage="1252"
+	xmlns="http://wixtoolset.org/schemas/v4/wxl">
+
+	<String Id="SummaryCodepage" Value="1252" />
+	<String Id="ProductLanguage" Value="1031" />
+
+	<!-- General strings -->
+	<String Id="DowngradeError" Value="Eine neuere Version von [ProductName] ist bereits installiert." />
+
+	<!-- "RustDesk" in these strings is a placeholder: preprocess.py puts the
+	     app name in its place. -->
+	<String Id="AR_Comment" Value="RustDesk" />
+
+	<String Id="F_App" Value="RustDesk" />
+	<String Id="F_App_Desc" Value="Die App und ihr Dienst." />
+
+	<!-- The shortcut names are file names (Uninstall <app>.lnk, <app>.lnk,
+	     <app> Tray.lnk) that the app and the server's install scripts look
+	     for: they stay the same in every language. -->
+	<String Id="SC_Uninstall" Value="Uninstall RustDesk" />
+	<String Id="SC_Uninstall_Desc" Value="Entfernt RustDesk von diesem Computer." />
+
+	<String Id="SC_Client" Value="RustDesk" />
+	<String Id="SC_Client_Desc" Value="Öffnet RustDesk." />
+
+	<String Id="SC_Client_Tray" Value="RustDesk Tray" />
+	<String Id="SC_Client_Tray_Desc" Value="Zeigt das Symbol von RustDesk neben der Uhr." />
+
+	<!-- User Interfaces -->
+	<String Id="AnotherAppDialogTitle" Value="{\WixUI_Font_Bigger}[ProductName] ist bereits installiert"/>
+	<String Id="AnotherAppDialogDescription" Value="Es wurde mit dem Setup-Programm (.exe) installiert, nicht mit diesem Paket. Entferne es zuerst in den Einstellungen unter Apps und starte dieses Paket dann noch einmal."/>
+
+	<String Id="MyInstallDirDlgDesktopShortcuts" Value="Verknüpfung auf dem Desktop anlegen" />
+	<String Id="MyInstallDirDlgStartMenuShortcuts" Value="Zum Startmenü hinzufügen" />
+	<String Id="MyInstallDirDlgPrinter" Value="Drucker von [ProductName] installieren" />
+
+	<!-- The wizard's own texts in the product's words. -->
+	<String Id="WelcomeDlg_Title" Value="Setup von [ProductName]" />
+	<String Id="WelcomeDlgTitle" Value="{\WixUI_Font_Bigger}[ProductName] einrichten" />
+	<String Id="WelcomeDlgDescription" Value="Das Setup installiert die App und einen Dienst, der mit Windows startet, damit Personen, denen du es erlaubst, diesen Computer erreichen.&#13;&#10;&#13;&#10;Klicke auf Weiter, um fortzufahren." />
+	<String Id="WelcomeUpdateDlgDescriptionUpdate" Value="Das Setup aktualisiert [ProductName] auf diesem Computer.&#13;&#10;&#13;&#10;Klicke auf Weiter, um fortzufahren." />
+	<String Id="PrepareDlg_Title" Value="Setup von [ProductName]" />
+	<String Id="PrepareDlgTitle" Value="{\WixUI_Font_Bigger}[ProductName] einrichten" />
+	<String Id="PrepareDlgDescription" Value="Das Setup wird vorbereitet." />
+	<String Id="LicenseAgreementDlg_Title" Value="Setup von [ProductName]" />
+	<String Id="LicenseAgreementDlgTitle" Value="{\WixUI_Font_Title}Lizenz" />
+	<String Id="LicenseAgreementDlgDescription" Value="[ProductName] ist freie Software unter der AGPL-3.0." />
+	<String Id="LicenseAgreementDlgLicenseAcceptedCheckBox" Value="Ich &amp;akzeptiere die Lizenz" />
+	<String Id="InstallDirDlg_Title" Value="Setup von [ProductName]" />
+	<String Id="InstallDirDlgTitle" Value="{\WixUI_Font_Title}Installationsordner" />
+	<String Id="InstallDirDlgDescription" Value="Behalte diesen Ordner, wenn du keinen anderen brauchst." />
+	<String Id="InstallDirDlgFolderLabel" Value="[ProductName] installieren in:" />
+	<String Id="BrowseDlg_Title" Value="Setup von [ProductName]" />
+	<String Id="VerifyReadyDlg_Title" Value="Setup von [ProductName]" />
+	<String Id="VerifyReadyDlgInstallTitle" Value="{\WixUI_Font_Title}Bereit zur Installation" />
+	<String Id="VerifyReadyDlgInstallText" Value="Klicke auf Installieren, um [ProductName] einzurichten. Windows fragt vorher nach deiner Erlaubnis." />
+	<String Id="VerifyReadyDlgRepairTitle" Value="{\WixUI_Font_Title}Bereit zur Reparatur" />
+	<String Id="VerifyReadyDlgRepairText" Value="Klicke auf Reparieren, um fehlende oder beschädigte Dateien von [ProductName] wiederherzustellen." />
+	<String Id="VerifyReadyDlgRemoveTitle" Value="{\WixUI_Font_Title}Bereit zum Entfernen" />
+	<String Id="VerifyReadyDlgRemoveText" Value="Klicke auf Entfernen, um [ProductName] samt Dienst von diesem Computer zu entfernen." />
+	<String Id="VerifyReadyDlgUpdateTitle" Value="{\WixUI_Font_Title}Bereit zum Aktualisieren" />
+	<String Id="VerifyReadyDlgUpdateText" Value="Klicke auf Aktualisieren, um [ProductName] zu aktualisieren." />
+	<String Id="ProgressDlg_Title" Value="Setup von [ProductName]" />
+	<String Id="ProgressDlgTitleInstalling" Value="{\WixUI_Font_Title}[ProductName] wird installiert" />
+	<String Id="ProgressDlgTextInstalling" Value="Das dauert etwa eine halbe Minute." />
+	<String Id="ProgressDlgTitleRepairing" Value="{\WixUI_Font_Title}[ProductName] wird repariert" />
+	<String Id="ProgressDlgTextRepairing" Value="Das dauert etwa eine halbe Minute." />
+	<String Id="ProgressDlgTitleRemoving" Value="{\WixUI_Font_Title}[ProductName] wird entfernt" />
+	<String Id="ProgressDlgTextRemoving" Value="Das dauert ein paar Sekunden." />
+	<String Id="ProgressDlgTitleUpdating" Value="{\WixUI_Font_Title}[ProductName] wird aktualisiert" />
+	<String Id="ProgressDlgTextUpdating" Value="Das dauert etwa eine halbe Minute." />
+	<String Id="ProgressDlgTitleChanging" Value="{\WixUI_Font_Title}[ProductName] wird geändert" />
+	<String Id="ProgressDlgTextChanging" Value="Das dauert etwa eine halbe Minute." />
+	<String Id="MaintenanceWelcomeDlg_Title" Value="Setup von [ProductName]" />
+	<String Id="MaintenanceWelcomeDlgTitle" Value="{\WixUI_Font_Bigger}[ProductName] ist installiert" />
+	<String Id="MaintenanceWelcomeDlgDescription" Value="Das Setup kann [ProductName] reparieren oder von diesem Computer entfernen.&#13;&#10;&#13;&#10;Klicke auf Weiter, um zu wählen." />
+	<String Id="MaintenanceTypeDlg_Title" Value="Setup von [ProductName]" />
+	<String Id="MaintenanceTypeDlgTitle" Value="{\WixUI_Font_Title}Reparieren oder entfernen" />
+	<String Id="MaintenanceTypeDlgDescription" Value="Wähle, was das Setup tun soll." />
+	<String Id="MaintenanceTypeDlgChangeDisabledText" Value="[ProductName] hat keine Teile zur Auswahl, daher gibt es nichts zu ändern." />
+	<String Id="MaintenanceTypeDlgRepairText" Value="Stellt fehlende oder beschädigte Dateien, Verknüpfungen und Einstellungen von [ProductName] wieder her." />
+	<String Id="MaintenanceTypeDlgRemoveText" Value="Entfernt [ProductName] samt Dienst von diesem Computer." />
+	<String Id="CancelDlg_Title" Value="Setup von [ProductName]" />
+	<String Id="CancelDlgText" Value="Einrichtung von [ProductName] abbrechen?" />
+	<String Id="UserExit_Title" Value="Setup von [ProductName]" />
+	<String Id="UserExitTitle" Value="{\WixUI_Font_Bigger}Das Setup wurde abgebrochen" />
+	<String Id="UserExitDescription1" Value="[ProductName] wurde nicht installiert, und auf diesem Computer wurde nichts geändert." />
+	<String Id="UserExitDescription2" Value="Klicke auf Fertigstellen, um das Setup zu schließen." />
+	<String Id="FatalError_Title" Value="Setup von [ProductName]" />
+	<String Id="FatalErrorTitle" Value="{\WixUI_Font_Bigger}Das Setup konnte nicht abgeschlossen werden" />
+	<String Id="FatalErrorDescription1" Value="Ein Fehler hat das Setup gestoppt. Windows hat die Änderungen des Setups rückgängig gemacht, daher ist [ProductName] nicht installiert." />
+	<String Id="FatalErrorDescription2" Value="Klicke auf Fertigstellen, um das Setup zu schließen, und starte es dann noch einmal." />
+	<String Id="ResumeDlg_Title" Value="Setup von [ProductName]" />
+	<String Id="DiskCostDlg_Title" Value="Setup von [ProductName]" />
+	<String Id="InvalidDirDlg_Title" Value="Setup von [ProductName]" />
+	<String Id="ExitDialog_Title" Value="Setup von [ProductName]" />
+	<String Id="MsiRMFilesInUse_Title" Value="Setup von [ProductName]" />
+	<String Id="MsiRMFilesInUseTitle" Value="{\WixUI_Font_Title}[ProductName] läuft" />
+	<String Id="MsiRMFilesInUseDescription" Value="Das Setup muss Dateien ersetzen, die diese Programme verwenden." />
+	<String Id="MsiRMFilesInUseText" Value="Das Setup kann sie jetzt schließen und danach wieder starten. Sonst muss Windows neu starten, bevor das Update abgeschlossen ist." />
+	<String Id="MsiRMFilesInUseUseRM" Value="&amp;Schließen und danach wieder starten" />
+	<String Id="MsiRMFilesInUseDontUseRM" Value="&amp;Weiterlaufen lassen und Windows später neu starten" />
+	<String Id="FilesInUse_Title" Value="Setup von [ProductName]" />
+	<String Id="FilesInUseTitle" Value="{\WixUI_Font_Title}[ProductName] läuft" />
+	<String Id="FilesInUseDescription" Value="Das Setup muss Dateien ersetzen, die diese Programme verwenden." />
+	<String Id="FilesInUseText" Value="Schließe diese Programme und klicke dann auf Wiederholen, um fortzufahren, oder auf Beenden, um das Setup zu beenden." />
+
+	<!-- WixUI's own texts on the dialogs this package shows, in the same
+	     style as the rest. WixUI's German calls the finish button "Fertig
+	     stellen"; the texts above say "Fertigstellen". -->
+	<String Id="WixUIFinish" Value="&amp;Fertigstellen" />
+	<String Id="ErrorDlg_Title" Value="Setup von [ProductName]" />
+	<String Id="InstallDirDlgChange" Value="&amp;Ändern…" />
+	<String Id="BrowseDlgTitle" Value="{\WixUI_Font_Title}Ordner auswählen" />
+	<String Id="BrowseDlgDescription" Value="Wähle den Ordner, in den [ProductName] installiert wird." />
+	<String Id="UITextNewFolder" Value="Folder|Neuer Ordner" />
+	<String Id="InvalidDirDlgText" Value="Das Setup kann nicht in diesen Ordner installieren. Wähle einen Ordner auf einem Laufwerk dieses Computers." />
+	<String Id="DiskCostDlgTitle" Value="{\WixUI_Font_Title}Speicherplatz" />
+	<String Id="DiskCostDlgDescription" Value="So viel Platz braucht [ProductName] auf jedem Laufwerk." />
+	<String Id="DiskCostDlgText" Value="Auf den markierten Laufwerken ist nicht genug Platz frei. Gib dort Speicherplatz frei oder wähle einen Ordner auf einem anderen Laufwerk." />
+	<String Id="UITextVolumeCostSize" Value="Datenträgergröße" />
+	<String Id="MaintenanceTypeDlgRepairButtonTooltip" Value="[ProductName] reparieren" />
+	<String Id="MaintenanceTypeDlgRemoveButtonTooltip" Value="[ProductName] entfernen" />
+	<String Id="MaintenanceTypeDlgRemoveDisabledText" Value="[ProductName] kann nicht entfernt werden." />
+	<String Id="MaintenanceTypeDlgRepairDisabledText" Value="[ProductName] kann nicht repariert werden." />
+	<String Id="ResumeDlgTitle" Value="{\WixUI_Font_Bigger}Einrichtung von [ProductName] abschließen" />
+	<String Id="ResumeDlgDescription" Value="Das Setup schließt die Installation von [ProductName] auf diesem Computer ab.&#13;&#10;&#13;&#10;Klicke auf Installieren, um fortzufahren." />
+	<String Id="UITextScriptInProgress" Value="Wird vorbereitet…" />
+	<String Id="OutOfDiskDlg_Title" Value="Setup von [ProductName]" />
+	<String Id="OutOfDiskDlgTitle" Value="{\WixUI_Font_Title}Nicht genug Speicherplatz" />
+	<String Id="OutOfDiskDlgDescription" Value="[ProductName] braucht mehr Platz, als auf dem Laufwerk frei ist." />
+	<String Id="OutOfDiskDlgText" Value="Auf den markierten Laufwerken ist nicht genug Platz frei. Gib dort Speicherplatz frei oder wähle einen Ordner auf einem anderen Laufwerk." />
+	<String Id="OutOfRbDiskDlg_Title" Value="Setup von [ProductName]" />
+	<String Id="OutOfRbDiskDlgTitle" Value="{\WixUI_Font_Title}Nicht genug Speicherplatz" />
+	<String Id="OutOfRbDiskDlgDescription" Value="[ProductName] braucht mehr Platz, als auf dem Laufwerk frei ist." />
+	<String Id="OutOfRbDiskDlgText" Value="Auf den markierten Laufwerken ist nicht genug Platz frei. Gib dort Speicherplatz frei oder wähle einen Ordner auf einem anderen Laufwerk." />
+	<String Id="OutOfRbDiskDlgText2" Value="Das Setup kann auch weitermachen, ohne seine Änderungen rückgängig machen zu können. Wird es dann unterbrochen, kann es diesen Computer nicht in den vorherigen Zustand zurückversetzen. Klicke auf Ja, um so fortzufahren." />
+	<String Id="WaitForCostingDlg_Title" Value="Setup von [ProductName]" />
+	<String Id="WaitForCostingDlgText" Value="Das Setup ermittelt noch, wie viel Speicherplatz es braucht." />
+	<String Id="WaitForCostingDlgReturn" Value="&amp;Zurück" />
+
+	<!-- The finish page (UI/MyExitDlg.wxs). -->
+	<String Id="MyExitDialog_Title" Value="Setup von [ProductName]" />
+	<String Id="MyExitDlgTitleInstalled" Value="{\WixUI_Font_Bigger}[ProductName] ist eingerichtet" />
+	<String Id="MyExitDlgTitleRemoved" Value="{\WixUI_Font_Bigger}[ProductName] ist entfernt" />
+	<String Id="MyExitDlgTitleRepaired" Value="{\WixUI_Font_Bigger}[ProductName] ist repariert" />
+	<String Id="MyExitDlgRunning" Value="[ProductName] läuft. Das Symbol ist in der Taskleiste neben der Uhr. Wenn du es dort nicht siehst, klicke auf den Pfeil neben den Symbolen." />
+	<String Id="MyExitDlgReady" Value="[ProductName] ist bereit. Öffne es über das Startmenü." />
+	<String Id="MyExitDlgRemoved" Value="Die App und ihr Dienst sind von diesem Computer entfernt." />
+	<String Id="MyExitDlgRepaired" Value="Fehlende oder beschädigte Dateien sind wiederhergestellt." />
+	<String Id="MyExitDlgOpen" Value="[ProductName] öffnen" />
+
+	<!-- The step under the progress bar: what each action does, in place of
+	     the action's name. -->
+	<String Id="ProgressTextGenerateScript" Value="Wird vorbereitet" />
+	<String Id="ProgressTextInstallValidate" Value="Dieser Computer wird geprüft" />
+	<String Id="ProgressTextInstallFiles" Value="Dateien werden kopiert" />
+	<String Id="ProgressTextRemoveExistingProducts" Value="Die vorherige Version wird entfernt" />
+	<String Id="ProgressTextCreateShortcuts" Value="Verknüpfungen werden angelegt" />
+	<String Id="ProgressTextRemoveShortcuts" Value="Verknüpfungen werden entfernt" />
+	<String Id="ProgressTextRemoveFiles" Value="Dateien werden entfernt" />
+	<String Id="ProgressTextWriteRegistryValues" Value="Einstellungen werden gespeichert" />
+	<String Id="ProgressTextRemoveRegistryValues" Value="Einstellungen werden entfernt" />
+	<String Id="ProgressTextRegisterProduct" Value="Die App wird bei Windows registriert" />
+	<String Id="ProgressTextPublishProduct" Value="Die App wird bei Windows registriert" />
+	<String Id="ProgressTextPublishFeatures" Value="Die App wird bei Windows registriert" />
+	<String Id="ProgressTextUnpublishProduct" Value="Die Registrierung der App wird entfernt" />
+	<String Id="ProgressTextUnpublishFeatures" Value="Die Registrierung der App wird entfernt" />
+	<String Id="ProgressTextProcessComponents" Value="Die App wird bei Windows registriert" />
+	<String Id="ProgressTextRollbackCleanup" Value="Temporäre Dateien werden entfernt" />
+	<String Id="ProgressTextStopService" Value="Der Dienst wird gestoppt" />
+	<String Id="ProgressTextCloseApp" Value="Die App wird geschlossen" />
+	<String Id="ProgressTextRemoveAppFiles" Value="Dateien der App werden entfernt" />
+	<String Id="ProgressTextFirewallAdd" Value="Die App wird in der Windows-Firewall freigegeben" />
+	<String Id="ProgressTextFirewallRemove" Value="Die Firewall-Regeln werden entfernt" />
+	<String Id="ProgressTextPrinterAdd" Value="Der Drucker wird installiert" />
+	<String Id="ProgressTextPrinterRemove" Value="Der Drucker wird entfernt" />
+	<String Id="ProgressTextDisplayRemove" Value="Der Treiber für den virtuellen Bildschirm wird entfernt" />
+	<String Id="ProgressTextStartService" Value="Der Dienst wird gestartet" />
+	<String Id="ProgressTextSas" Value="Der Dienst bekommt die Erlaubnis für Strg+Alt+Entf" />
+	<String Id="ProgressTextLinks" Value="Links werden registriert" />
+	<String Id="ProgressTextFinish" Value="Wird abgeschlossen" />
+	<String Id="ProgressTextLaunch" Value="Die App wird gestartet" />
+
+</WixLocalization>

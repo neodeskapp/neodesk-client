@@ -31,7 +31,7 @@ g_arpsystemcomponent = {
     },
     "HelpLink": {
         "msi": "ARPHELPLINK",
-        "v": "https://github.com/neodeskapp/neodesk-client/issues",
+        "v": "https://docs.neode.sk",
     },
     "ReadMe": {
         "msi": "ARPREADME",
@@ -286,7 +286,7 @@ def gen_pre_vars(args, dist_dir):
             f'{indent}<?define Executable="{args.exe_name}" ?>\n',
             f'{indent}<?define UriScheme="neodesk" ?>\n',
             f'{indent}<?define LegacyUriScheme="rustdesk" ?>\n',
-            f'{indent}<?define Description="{args.app_name} Installer" ?>\n',
+            f'{indent}<?define Description="{args.app_name} installer" ?>\n',
             f'{indent}<?define ProductLower="{args.app_name.lower()}" ?>\n',
             f'{indent}<?define RegKeyRoot=".$(var.ProductLower)" ?>\n',
             f'{indent}<?define RegKeyInstall="$(var.RegKeyRoot)\\Install" ?>\n',

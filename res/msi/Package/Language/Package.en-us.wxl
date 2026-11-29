@@ -10,36 +10,24 @@ This file contains the declaration of all the localizable strings.
 	<!-- General strings -->
 	<String Id="DowngradeError" Value="A newer version of [ProductName] is already installed." />
 
+	<!-- "RustDesk" in these strings is a placeholder: preprocess.py puts the
+	     app name in its place. -->
 	<String Id="AR_Comment" Value="RustDesk" />
 
 	<String Id="F_App" Value="RustDesk" />
-	<String Id="F_App_Desc" Value="RustDesk - Main programs installations." />
+	<String Id="F_App_Desc" Value="The app and its service." />
 
+	<!-- The shortcut names are file names (Uninstall <app>.lnk, <app>.lnk,
+	     <app> Tray.lnk) that the app and the server's install scripts look
+	     for: they stay the same in every language. -->
 	<String Id="SC_Uninstall" Value="Uninstall RustDesk" />
-	<String Id="SC_Uninstall_Desc" Value="Removes RustDesk or parts of it from the computer" />
-
-	<!-- Client related strings -->
-	<String Id="F_Client" Value="Client" />
-	<String Id="F_Client_Desc" Value="The user interface. Plays media files." />
-	<String Id="F_LAVFilters" Value="LAV Filters" />
-	<String Id="F_LAVFilters_Desc" Value="Recommended directshow filters for best audio and video playback experience." />
+	<String Id="SC_Uninstall_Desc" Value="Removes RustDesk from this computer." />
 
 	<String Id="SC_Client" Value="RustDesk" />
-	<String Id="SC_Client_Desc" Value="Start RustDesk." />
+	<String Id="SC_Client_Desc" Value="Opens RustDesk." />
 
 	<String Id="SC_Client_Tray" Value="RustDesk Tray" />
-	<String Id="SC_Client_Tray_Desc" Value="Start RustDesk tray." />
-
-	<!-- Server related strings -->
-	<String Id="F_Server" Value="Server" />
-	<String Id="F_Server_Desc" Value="The server part of RustDesk. Provides the MediaLibrary and other services." />
-
-	<String Id="Service_DisplayName" Value="RustDesk Service" />
-	<String Id="Service_Description" Value="This service runs the RustDesk Server." />
-
-	<!-- Launch Conditions -->
-	<String Id="LC_OS" Value="[ProductName] requires minimum Windows 7 / 2008 R2 as operating system." />
-	<String Id="LC_ADMIN" Value="You need to be an administrator to install [ProductName]." />
+	<String Id="SC_Client_Tray_Desc" Value="Puts the RustDesk icon next to the clock." />
 
 	<!-- User Interfaces -->
 	<String Id="AnotherAppDialogTitle" Value="{\WixUI_Font_Bigger}[ProductName] is already installed"/>
@@ -60,9 +48,9 @@ This file contains the declaration of all the localizable strings.
 	<String Id="PrepareDlgTitle" Value="{\WixUI_Font_Bigger}Set up [ProductName]" />
 	<String Id="PrepareDlgDescription" Value="Setup is getting ready." />
 	<String Id="LicenseAgreementDlg_Title" Value="[ProductName] setup" />
-	<String Id="LicenseAgreementDlgTitle" Value="{\WixUI_Font_Title}Licence" />
+	<String Id="LicenseAgreementDlgTitle" Value="{\WixUI_Font_Title}License" />
 	<String Id="LicenseAgreementDlgDescription" Value="[ProductName] is free software under the AGPL-3.0." />
-	<String Id="LicenseAgreementDlgLicenseAcceptedCheckBox" Value="I &amp;accept the licence" />
+	<String Id="LicenseAgreementDlgLicenseAcceptedCheckBox" Value="I &amp;accept the license" />
 	<String Id="InstallDirDlg_Title" Value="[ProductName] setup" />
 	<String Id="InstallDirDlgTitle" Value="{\WixUI_Font_Title}Where to install" />
 	<String Id="InstallDirDlgDescription" Value="Keep this folder unless you need another one." />
@@ -94,19 +82,19 @@ This file contains the declaration of all the localizable strings.
 	<String Id="MaintenanceTypeDlg_Title" Value="[ProductName] setup" />
 	<String Id="MaintenanceTypeDlgTitle" Value="{\WixUI_Font_Title}Repair or remove" />
 	<String Id="MaintenanceTypeDlgDescription" Value="Choose what setup does." />
-	<String Id="MaintenanceTypeDlgChangeDisabledText" Value="[ProductName] has no parts to choose, so there is nothing to change." />
+	<String Id="MaintenanceTypeDlgChangeDisabledText" Value="[ProductName] has no parts to choose, so there's nothing to change." />
 	<String Id="MaintenanceTypeDlgRepairText" Value="Puts back missing or damaged files, shortcuts and settings of [ProductName]." />
 	<String Id="MaintenanceTypeDlgRemoveText" Value="Removes [ProductName] and its service from this computer." />
 	<String Id="CancelDlg_Title" Value="[ProductName] setup" />
 	<String Id="CancelDlgText" Value="Stop setting up [ProductName]?" />
 	<String Id="UserExit_Title" Value="[ProductName] setup" />
-	<String Id="UserExitTitle" Value="{\WixUI_Font_Bigger}Setup was cancelled" />
-	<String Id="UserExitDescription1" Value="[ProductName] was not installed, and nothing on this computer was changed." />
+	<String Id="UserExitTitle" Value="{\WixUI_Font_Bigger}Setup was canceled" />
+	<String Id="UserExitDescription1" Value="[ProductName] wasn't installed, and nothing on this computer was changed." />
 	<String Id="UserExitDescription2" Value="Click Finish to close setup." />
 	<String Id="FatalError_Title" Value="[ProductName] setup" />
-	<String Id="FatalErrorTitle" Value="{\WixUI_Font_Bigger}Setup could not finish" />
-	<String Id="FatalErrorDescription1" Value="An error stopped setup. Windows undid what setup had changed, so [ProductName] is not installed." />
-	<String Id="FatalErrorDescription2" Value="Click Finish to close setup." />
+	<String Id="FatalErrorTitle" Value="{\WixUI_Font_Bigger}Setup couldn't finish" />
+	<String Id="FatalErrorDescription1" Value="An error stopped setup. Windows undid what setup had changed, so [ProductName] isn't installed." />
+	<String Id="FatalErrorDescription2" Value="Click Finish to close setup, then run it again." />
 	<String Id="ResumeDlg_Title" Value="[ProductName] setup" />
 	<String Id="DiskCostDlg_Title" Value="[ProductName] setup" />
 	<String Id="InvalidDirDlg_Title" Value="[ProductName] setup" />
@@ -114,13 +102,44 @@ This file contains the declaration of all the localizable strings.
 	<String Id="MsiRMFilesInUse_Title" Value="[ProductName] setup" />
 	<String Id="MsiRMFilesInUseTitle" Value="{\WixUI_Font_Title}[ProductName] is running" />
 	<String Id="MsiRMFilesInUseDescription" Value="Setup needs to replace files these programs use." />
-	<String Id="MsiRMFilesInUseText" Value="Setup can close them now and start them again when it is done. Otherwise Windows has to restart before the update is complete." />
+	<String Id="MsiRMFilesInUseText" Value="Setup can close them now and start them again when it's done. Otherwise Windows has to restart before the update is complete." />
 	<String Id="MsiRMFilesInUseUseRM" Value="&amp;Close them and start them again" />
 	<String Id="MsiRMFilesInUseDontUseRM" Value="&amp;Leave them running and restart Windows later" />
 	<String Id="FilesInUse_Title" Value="[ProductName] setup" />
 	<String Id="FilesInUseTitle" Value="{\WixUI_Font_Title}[ProductName] is running" />
 	<String Id="FilesInUseDescription" Value="Setup needs to replace files these programs use." />
 	<String Id="FilesInUseText" Value="Close these programs, then click Retry to go on, or Exit to stop setup." />
+
+	<!-- WixUI's own texts on the dialogs this package shows, in the same
+	     style as the rest. -->
+	<String Id="ErrorDlg_Title" Value="[ProductName] setup" />
+	<String Id="InstallDirDlgChange" Value="&amp;Change…" />
+	<String Id="BrowseDlgTitle" Value="{\WixUI_Font_Title}Choose a folder" />
+	<String Id="BrowseDlgDescription" Value="Pick the folder to install [ProductName] in." />
+	<String Id="UITextNewFolder" Value="Folder|New folder" />
+	<String Id="InvalidDirDlgText" Value="Setup can't install to this folder. Pick a folder on a drive of this computer." />
+	<String Id="DiskCostDlgTitle" Value="{\WixUI_Font_Title}Disk space" />
+	<String Id="DiskCostDlgDescription" Value="How much space [ProductName] needs on each drive." />
+	<String Id="DiskCostDlgText" Value="The highlighted drives don't have enough free space. Free up space on them or pick a folder on another drive." />
+	<String Id="UITextVolumeCostSize" Value="Disk size" />
+	<String Id="MaintenanceTypeDlgRepairButtonTooltip" Value="Repair [ProductName]" />
+	<String Id="MaintenanceTypeDlgRemoveButtonTooltip" Value="Remove [ProductName]" />
+	<String Id="MaintenanceTypeDlgRemoveDisabledText" Value="[ProductName] can't be removed." />
+	<String Id="MaintenanceTypeDlgRepairDisabledText" Value="[ProductName] can't be repaired." />
+	<String Id="ResumeDlgTitle" Value="{\WixUI_Font_Bigger}Finish setting up [ProductName]" />
+	<String Id="ResumeDlgDescription" Value="Setup finishes installing [ProductName] on this computer.&#13;&#10;&#13;&#10;Click Install to continue." />
+	<String Id="UITextScriptInProgress" Value="Getting ready…" />
+	<String Id="OutOfDiskDlg_Title" Value="[ProductName] setup" />
+	<String Id="OutOfDiskDlgTitle" Value="{\WixUI_Font_Title}Not enough disk space" />
+	<String Id="OutOfDiskDlgDescription" Value="[ProductName] needs more space than the drive has free." />
+	<String Id="OutOfDiskDlgText" Value="The highlighted drives don't have enough free space. Free up space on them or pick a folder on another drive." />
+	<String Id="OutOfRbDiskDlg_Title" Value="[ProductName] setup" />
+	<String Id="OutOfRbDiskDlgTitle" Value="{\WixUI_Font_Title}Not enough disk space" />
+	<String Id="OutOfRbDiskDlgDescription" Value="[ProductName] needs more space than the drive has free." />
+	<String Id="OutOfRbDiskDlgText" Value="The highlighted drives don't have enough free space. Free up space on them or pick a folder on another drive." />
+	<String Id="OutOfRbDiskDlgText2" Value="Setup can also continue without a way to undo its changes. If setup is then interrupted, it can't put this computer back the way it was. Click Yes to continue that way." />
+	<String Id="WaitForCostingDlg_Title" Value="[ProductName] setup" />
+	<String Id="WaitForCostingDlgText" Value="Setup is still working out how much disk space it needs." />
 
 	<!-- The finish page (UI/MyExitDlg.wxs). -->
 	<String Id="MyExitDialog_Title" Value="[ProductName] setup" />

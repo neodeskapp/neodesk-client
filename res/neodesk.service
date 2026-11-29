@@ -1,5 +1,5 @@
 [Unit]
-Description=NeoDesk Desktop
+Description=NeoDesk Desktop service
 Requires=network.target
 After=systemd-user-sessions.service
 

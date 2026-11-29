@@ -1,1 +1,1 @@
-An open-source remote desktop application, the TeamViewer alternative
+Remote desktop app for your own NeoDesk server
