@@ -592,7 +592,7 @@ token=tok-123
 group=12
 ");
         let file = crate::onboard::install_file::InstallFile::parse(&text);
-        assert!(!file.receiver);
+        assert!(!file.companion);
         assert_eq!((file.server.as_str(), file.token.as_str(), file.group.as_str()), ("sup.example.com:21116", "tok-123", "12"));
         assert!(enroll_file(&args(&["--server", "x", "--key", "k"])).is_err(), "no token");
         assert!(enroll_file(&args(&["--server", "x y", "--key", "k", "--token", "t"])).is_err());
