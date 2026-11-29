@@ -1,3 +1,4 @@
+use super::idle_tracker::{IdleReport, IdleTracker};
 #[cfg(target_os = "windows")]
 use super::login_failure_check::try_acquire_os_credential_login_gate;
 use super::login_failure_check::{
@@ -406,6 +407,9 @@ pub struct Connection {
     video_ack_required: bool,
     server_audit_conn: String,
     server_audit_file: String,
+    server_billing_activity: String,
+    // Set once authorized when an api server is configured; see `note_remote_activity`.
+    idle_tracker: Option<IdleTracker>,
     controlled_context: Option<ControlledContext>,
     lr: LoginRequest,
     // Authentication retries may update credentials, but not the requested session scope.
@@ -641,6 +645,8 @@ impl Connection {
             video_ack_required: false,
             server_audit_conn: "".to_owned(),
             server_audit_file: "".to_owned(),
+            server_billing_activity: "".to_owned(),
+            idle_tracker: None,
             controlled_context,
             lr: Default::default(),
             login_scope: None,
@@ -1235,6 +1241,10 @@ impl Connection {
                     #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
                     conn.nd_send_logon_state().await;
                     raii::AuthedConnID::check_wake_lock_on_setting_changed();
+                    if !conn.read_jobs.is_empty() || !conn.cm_read_job_ids.is_empty() {
+                        conn.note_remote_activity();
+                    }
+                    conn.check_idle();
                     if let Some((instant, minute)) = conn.auto_disconnect_timer.as_ref() {
                         if instant.elapsed().as_secs() > minute * 60 {
                             conn.send_close_reason_no_retry("Connection failed due to inactivity").await;
@@ -1611,6 +1621,56 @@ impl Connection {
             Config::get_option("custom-rendezvous-server"),
             "file".to_owned(),
         );
+        self.server_billing_activity = crate::get_custom_api_endpoint(
+            Config::get_option("api-server"),
+            Config::get_option("custom-rendezvous-server"),
+            "billing/activity",
+        );
+    }
+
+    fn note_remote_activity(&mut self) {
+        let report = self
+            .idle_tracker
+            .as_mut()
+            .and_then(|t| t.on_activity(Instant::now()));
+        if let Some(report) = report {
+            self.post_billing_activity(report);
+        }
+    }
+
+    fn check_idle(&mut self) {
+        let report = self
+            .idle_tracker
+            .as_mut()
+            .and_then(|t| t.on_tick(Instant::now()));
+        if let Some(report) = report {
+            self.post_billing_activity(report);
+        }
+    }
+
+    fn post_billing_activity(&self, report: IdleReport) {
+        if self.server_billing_activity.is_empty() {
+            return;
+        }
+        #[allow(unused_mut)]
+        let mut v = json!({
+            "id": Config::get_id(),
+            "uuid": crate::encode64(hbb_common::get_uuid()),
+            "peer_id": self.lr.my_id,
+            "session_id": self.lr.session_id,
+            "conn_id": self.inner.id,
+            "state": report.state(),
+            "idle_seconds": report.idle_seconds(),
+        });
+        // The relay names the billed session: a controller with a desktop and
+        // a file transfer open has one per connection, and they go idle apart
+        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+        if let Some(relay_uuid) = self.nd_relay_uuid.as_deref() {
+            v["relay_uuid"] = json!(relay_uuid);
+        }
+        allow_err!(self
+            .tx_post_seq
+            .send((self.server_billing_activity.clone(), v)));
     }
 
     fn conn_audit_ref(&self) -> Option<&str> {
@@ -1971,6 +2031,9 @@ impl Connection {
         }
         self.authorized = true;
         self.unauthorized_id = None;
+        if !self.server_billing_activity.is_empty() && self.port_forward_socket.is_none() {
+            self.idle_tracker = Some(IdleTracker::new(Instant::now()));
+        }
         // Releases the budget `check_id_whitelist` charges against this address: only a peer
         // that got this far proved more than a self-reported id.
         self.clear_id_whitelist_failures();
@@ -3517,6 +3580,18 @@ impl Connection {
         } else if self.authorized {
             if self.port_forward_socket.is_some() {
                 return true;
+            }
+            // Input that doesn't reset the auto-disconnect timer but still means someone is
+            // working remotely.
+            if matches!(
+                msg.union,
+                Some(message::Union::Clipboard(_))
+                    | Some(message::Union::MultiClipboards(_))
+                    | Some(message::Union::FileAction(_))
+                    | Some(message::Union::FileResponse(_))
+                    | Some(message::Union::TerminalAction(_))
+            ) {
+                self.note_remote_activity();
             }
             match msg.union {
                 #[allow(unused_mut)]
@@ -6008,6 +6083,7 @@ impl Connection {
         self.auto_disconnect_timer
             .as_mut()
             .map(|t| t.0 = Instant::now());
+        self.note_remote_activity();
     }
 
     #[cfg(feature = "hwcodec")]
