@@ -7,8 +7,10 @@ After=network-online.target
 [Service]
 Type=simple
 ExecStart=/usr/bin/neodesk --service
-ExecStop=/usr/bin/pkill -f "neodesk --"
-KillMode=mixed
+# Stopping ends the service's own processes (its cgroup): the server, its
+# terminals and file helpers. A pkill of "neodesk --" would also end the
+# `neodesk --join` or `--enroll` that restarts the service.
+KillMode=control-group
 TimeoutStopSec=30
 User=root
 Restart=on-failure
