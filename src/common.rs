@@ -1485,6 +1485,12 @@ fn parse_json_header_entries(header: &str) -> ResultType<Vec<HeaderEntry>> {
     }
 }
 
+/// Whether a failed request to `url` is tried again with another TLS
+/// setting. A plain http URL has no TLS to change.
+fn tries_other_tls(url: &str) -> bool {
+    !url.trim_start().to_ascii_lowercase().starts_with("http://")
+}
+
 /// Returns (status_code, body_text). Separating status so the wrapper can decide on fallback.
 async fn post_request_http(url: &str, body: &str, header: &str) -> ResultType<(u16, String)> {
     let proxy_conf = Config::get_socks();
@@ -1521,6 +1527,18 @@ where
     if should_use_raw_tcp_for_api(url) {
         return tcp_fn.await;
     }
+    // The API server did not answer over HTTP a moment ago and the TCP
+    // proxy did: ask the proxy first
+    if can_fallback_to_raw_tcp(url) && unreachable_over_http(url) {
+        match tcp_fn.await {
+            Ok(resp) => return Ok(resp),
+            Err(tcp_err) => {
+                log::warn!("TCP proxy failed, trying HTTP again: {:?}", tcp_err);
+                forget_unreachable_over_http();
+                return http_fn.await.map(|(_status, text)| text);
+            }
+        }
+    }
 
     let http_result = http_fn.await;
     let should_fallback = match &http_result {
@@ -1539,7 +1557,12 @@ where
                 .map_err(|e| e.to_string()),
         );
         match tcp_fn.await {
-            Ok(resp) => return Ok(resp),
+            Ok(resp) => {
+                if http_result.is_err() {
+                    note_unreachable_over_http(url);
+                }
+                return Ok(resp);
+            }
             Err(tcp_err) => {
                 log::warn!("TCP proxy fallback also failed: {:?}", tcp_err);
             }
@@ -1547,6 +1570,54 @@ where
     }
 
     http_result.map(|(_status, text)| text)
+}
+
+/// How long the calls to an API server that did not answer over HTTP go to
+/// the TCP proxy first.
+const UNREACHABLE_OVER_HTTP_FOR: std::time::Duration = std::time::Duration::from_secs(600);
+
+lazy_static::lazy_static! {
+    /// The API server (scheme, host and port) that did not answer over HTTP
+    /// while the TCP proxy did, and when.
+    static ref UNREACHABLE_OVER_HTTP: Mutex<Option<(String, Instant)>> = Mutex::new(None);
+}
+
+/// Scheme, host and port of `url`.
+fn api_origin(url: &str) -> Option<String> {
+    let parsed = url::Url::parse(url).ok()?;
+    Some(format!(
+        "{}://{}:{}",
+        parsed.scheme(),
+        parsed.host_str()?,
+        parsed.port_or_known_default()?
+    ))
+}
+
+/// Whether the API server of `url` did not answer over HTTP within the last
+/// [`UNREACHABLE_OVER_HTTP_FOR`] while the TCP proxy did. A server whose API
+/// port is closed (RustDesk Server Pro without an API server set) otherwise
+/// costs every call the HTTP timeout.
+fn unreachable_over_http(url: &str) -> bool {
+    let Some(origin) = api_origin(url) else {
+        return false;
+    };
+    UNREACHABLE_OVER_HTTP
+        .lock()
+        .unwrap()
+        .as_ref()
+        .map_or(false, |(noted, at)| {
+            *noted == origin && at.elapsed() < UNREACHABLE_OVER_HTTP_FOR
+        })
+}
+
+fn note_unreachable_over_http(url: &str) {
+    if let Some(origin) = api_origin(url) {
+        *UNREACHABLE_OVER_HTTP.lock().unwrap() = Some((origin, Instant::now()));
+    }
+}
+
+fn forget_unreachable_over_http() {
+    *UNREACHABLE_OVER_HTTP.lock().unwrap() = None;
 }
 
 #[cfg(not(target_os = "ios"))]
@@ -1706,6 +1777,16 @@ pub async fn post_request_with_status(
     if should_use_raw_tcp_for_api(&url) {
         return post_request_via_tcp_proxy_status(&url, &body, header).await;
     }
+    if can_fallback_to_raw_tcp(&url) && unreachable_over_http(&url) {
+        match post_request_via_tcp_proxy_status(&url, &body, header).await {
+            Ok(resp) => return Ok(resp),
+            Err(tcp_err) => {
+                log::warn!("TCP proxy failed, trying HTTP again: {:?}", tcp_err);
+                forget_unreachable_over_http();
+                return post_request_http(&url, &body, header).await;
+            }
+        }
+    }
     let http_result = post_request_http(&url, &body, header).await;
     let should_fallback = match &http_result {
         Err(_) => true,
@@ -1721,7 +1802,12 @@ pub async fn post_request_with_status(
                 .map_err(|e| e.to_string()),
         );
         match post_request_via_tcp_proxy_status(&url, &body, header).await {
-            Ok(resp) => return Ok(resp),
+            Ok(resp) => {
+                if http_result.is_err() {
+                    note_unreachable_over_http(&url);
+                }
+                return Ok(resp);
+            }
             Err(tcp_err) => {
                 log::warn!("TCP proxy fallback also failed: {:?}", tcp_err);
             }
@@ -1775,7 +1861,10 @@ async fn post_request_(
                 Ok(resp)
             }
             Err(e) => {
-                if (tls_type.is_none() || danger_accept_invalid_cert.is_none()) && e.is_request() {
+                if (tls_type.is_none() || danger_accept_invalid_cert.is_none())
+                    && e.is_request()
+                    && tries_other_tls(url)
+                {
                     if danger_accept_invalid_cert.is_none() {
                         log::warn!(
                             "HTTP request failed: {:?}, try again, danger accept invalid cert",
@@ -1882,7 +1971,10 @@ async fn get_http_response_async(
                 Ok(resp)
             }
             Err(e) => {
-                if (tls_type.is_none() || danger_accept_invalid_cert.is_none()) && e.is_request() {
+                if (tls_type.is_none() || danger_accept_invalid_cert.is_none())
+                    && e.is_request()
+                    && tries_other_tls(url)
+                {
                     if danger_accept_invalid_cert.is_none() {
                         log::warn!(
                             "HTTP request failed: {:?}, try again, danger accept invalid cert",
@@ -3882,6 +3974,89 @@ mod tests {
                 .insert("api-server".to_owned(), api.to_owned());
             TestApiServer(guard)
         }
+    }
+
+    /// An API server that did not answer over HTTP while the TCP proxy did
+    /// is asked through the proxy first from then on, without waiting for
+    /// HTTP again. When the proxy fails, HTTP is tried again.
+    #[tokio::test]
+    async fn calls_go_to_the_tcp_proxy_first_after_http_did_not_answer() {
+        let _api = TestApiServer::set();
+        forget_unreachable_over_http();
+        let url = format!("{TEST_API}/api/ab/settings");
+        let http_calls = Arc::new(Mutex::new(0));
+        let call = |http_ok: bool, tcp_ok: bool| {
+            let http_calls = http_calls.clone();
+            let url = url.clone();
+            async move {
+                with_tcp_proxy_fallback(
+                    &url,
+                    "POST",
+                    async {
+                        *http_calls.lock().unwrap() += 1;
+                        if http_ok {
+                            Ok((200, "http".to_owned()))
+                        } else {
+                            Err(anyhow!("no answer"))
+                        }
+                    },
+                    async {
+                        if tcp_ok {
+                            Ok("tcp".to_owned())
+                        } else {
+                            Err(anyhow!("proxy down"))
+                        }
+                    },
+                )
+                .await
+            }
+        };
+
+        // HTTP answers: nothing is remembered
+        assert_eq!(call(true, true).await.unwrap(), "http");
+        assert_eq!(call(true, true).await.unwrap(), "http");
+        assert_eq!(*http_calls.lock().unwrap(), 2);
+
+        // HTTP does not answer, the proxy does: the next call skips HTTP
+        assert_eq!(call(false, true).await.unwrap(), "tcp");
+        assert_eq!(*http_calls.lock().unwrap(), 3);
+        assert_eq!(call(true, true).await.unwrap(), "tcp");
+        assert_eq!(*http_calls.lock().unwrap(), 3, "HTTP was tried again");
+        // Another server's calls are not affected
+        assert!(!unreachable_over_http("http://127.0.0.1:10/api/ab/settings"));
+
+        // The proxy fails: HTTP is tried, and first again from then on
+        assert_eq!(call(true, false).await.unwrap(), "http");
+        assert_eq!(*http_calls.lock().unwrap(), 4);
+        assert_eq!(call(true, true).await.unwrap(), "http");
+        assert_eq!(*http_calls.lock().unwrap(), 5);
+    }
+
+    /// A request to a plain http URL that fails is not sent again with other
+    /// TLS settings: one connection, not three.
+    #[tokio::test]
+    async fn a_failed_plain_http_request_is_not_repeated_for_tls() {
+        assert!(tries_other_tls("https://desk.example.com/api/ab"));
+        assert!(!tries_other_tls("http://desk.example.com:21121/api/ab"));
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/api/ab", listener.local_addr().unwrap());
+        let (seen, connections) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                // Closed without an answer
+                drop(stream);
+                if seen.send(()).is_err() {
+                    break;
+                }
+            }
+        });
+        let answer = get_http_response_async(&url, &url, "get", None, "{}", None, None, None).await;
+        assert!(answer.is_err());
+        let answer = post_request_(&url, &url, "{}".to_owned(), "", None, None, None).await;
+        assert!(answer.is_err());
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert_eq!(connections.try_iter().count(), 2);
     }
 
     /// A server without a telemetry key (RustDesk Server Pro answers 404)
