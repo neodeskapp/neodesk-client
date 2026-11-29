@@ -507,6 +507,9 @@ pub fn core_main() -> Option<CoreMainAction> {
             }
             if args.len() == 2 {
                 if crate::platform::is_installed() && is_root() {
+                    if let Some(warning) = cli_password_warning(&args[1]) {
+                        println!("{warning}");
+                    }
                     if let Err(err) = crate::ipc::set_permanent_password(args[1].to_owned()) {
                         println!("{err}");
                     } else {
@@ -954,6 +957,20 @@ fn is_user_main_ipc_scope_cli_command(args: &[String]) -> bool {
     )
 }
 
+/// The warning `--password` prints for a password shorter than the Set
+/// Password dialog takes. The command line still sets it: deployment
+/// scripts written before the minimum keep working.
+fn cli_password_warning(password: &str) -> Option<String> {
+    if config::is_permanent_password_long_enough(password) {
+        return None;
+    }
+    Some(format!(
+        "Warning: the password is shorter than {} characters. It is set anyway, but the Set Password dialog asks for at least {}.",
+        config::PERMANENT_PASSWORD_MIN_LEN,
+        config::PERMANENT_PASSWORD_MIN_LEN
+    ))
+}
+
 #[inline]
 fn is_cli_setting_change_disabled() -> bool {
     let option = config::keys::OPTION_ALLOW_COMMAND_LINE_SETTINGS_WHEN_SETTINGS_DISABLED;
@@ -1010,6 +1027,17 @@ mod tests {
             set_id_result_text("Failed to connect to rendezvous server", en),
             "Can't reach the ID server"
         );
+    }
+
+    // A deployment script's short password is set with a warning, not
+    // refused
+    #[test]
+    fn cli_password_warns_about_a_short_password_only() {
+        let warning = cli_password_warning("1234567").expect("a warning for 7 characters");
+        assert!(warning.contains("shorter than 8 characters"), "{warning}");
+        assert!(warning.contains("set anyway"), "{warning}");
+        assert_eq!(cli_password_warning("12345678"), None);
+        assert_eq!(cli_password_warning("a long deployment password"), None);
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
