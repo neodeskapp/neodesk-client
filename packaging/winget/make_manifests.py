@@ -169,7 +169,7 @@ def main():
         + "Publisher: NeoDesk\n"
         + "PublisherUrl: https://neode.sk\n"
         + "PublisherSupportUrl: https://github.com/neodeskapp/neodesk-client/issues\n"
-        + "PrivacyUrl: https://neode.sk/docs/project/privacy/\n"
+        + "PrivacyUrl: https://docs.neode.sk/project/privacy/\n"
         + "Author: NeoDesk contributors\n"
         + "PackageName: NeoDesk\n"
         + "PackageUrl: https://neode.sk\n"
