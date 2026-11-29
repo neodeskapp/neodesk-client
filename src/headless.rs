@@ -410,6 +410,32 @@ pub fn write_install_file(text: &str) -> std::io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
+/// Removes the install-time file at `path`, if there is one: true when it
+/// went.
+#[cfg(target_os = "linux")]
+fn drop_install_file_at(path: &std::path::Path) -> bool {
+    match std::fs::remove_file(path) {
+        Ok(()) => true,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => false,
+        Err(err) => {
+            log::warn!("NeoDesk Headless: could not remove {}: {err}", path.display());
+            false
+        }
+    }
+}
+
+/// After a `--join`: the server an earlier `--enroll` set up is replaced.
+/// Its install-time file would keep overriding the server, key and API the
+/// join stored (the service applies it over its settings), so the file goes
+/// and the service starts again without it.
+#[cfg(target_os = "linux")]
+pub fn after_join() {
+    if drop_install_file_at(std::path::Path::new(INSTALL_FILE)) {
+        log::info!("NeoDesk Headless: the join replaced the server of {INSTALL_FILE}");
+        let _ = std::process::Command::new("systemctl").args(["restart", "neodesk"]).status();
+    }
+}
+
 /// The install-time file's text from the arguments of `neodesk --enroll`:
 /// `--server <host[:port]> --key <key> --token <token>` and optionally
 /// `--api <url>` and `--group <folder id or name>`.
@@ -486,6 +512,22 @@ pub fn enroll_command(args: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_join_drops_the_install_file_of_an_earlier_enroll() {
+        let dir = std::env::temp_dir().join(format!("nd-install-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("neodesk-install.txt");
+        std::fs::write(&file, "server=old.example.com
+key=OLD
+").unwrap();
+        assert!(drop_install_file_at(&file));
+        assert!(!file.exists());
+        // Nothing to drop: nothing happens
+        assert!(!drop_install_file_at(&file));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn args(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| s.to_string()).collect()
