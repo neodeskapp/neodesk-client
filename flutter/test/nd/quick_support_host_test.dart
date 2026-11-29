@@ -119,7 +119,7 @@ void main() {
         'rs.fernhill.example');
   });
 
-  testWidgets('the receiver\'s title bar shows the host by the company',
+  testWidgets('the Companion\'s title bar shows the host by the company',
       (tester) async {
     await pumpScreen(
         tester,
