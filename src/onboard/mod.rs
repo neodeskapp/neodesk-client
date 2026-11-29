@@ -1281,14 +1281,18 @@ pub fn click_only() -> bool {
 
 /// Logs once that a relayed login without a password wasn't asked about
 /// because it carries no caller secret, where this process would have asked
-/// (the receiver, a Get help session). True when it logged.
+/// (the receiver, a Get help session, the full client with unattended
+/// access). True when it logged.
 pub fn note_login_without_secret(
     secured: bool,
     password_given: bool,
     secret: &str,
     relay_session: Option<&str>,
 ) -> bool {
-    if !(is_receiver() || in_support_session())
+    let would_ask = is_receiver()
+        || in_support_session()
+        || full_client_approval() == receiver_policy::FullClientApproval::Vouched;
+    if !would_ask
         || !receiver_policy::lacks_only_the_secret(secured, password_given, secret, relay_session)
     {
         return false;
@@ -1302,6 +1306,27 @@ pub fn note_login_without_secret(
 pub fn refuses_unencrypted(secured: bool) -> bool {
     receiver_policy::unencrypted_refused(secured, is_receiver(), in_support_session())
 }
+
+/// The organization's say about session approval on the full desktop
+/// client; the receiver and quick support keep their own ways.
+pub fn full_client_approval() -> receiver_policy::FullClientApproval {
+    if is_receiver() || is_quick_support() {
+        return receiver_policy::FullClientApproval::AsToday;
+    }
+    unattended::full_client_approval_of(&receiver::unattended_policy())
+}
+
+/// What the organization's policy does with a login on the full client
+/// before its own approve mode (ask_always); None leaves it to the client's
+/// settings.
+pub fn policy_login(password_given: bool) -> Option<receiver_policy::PolicyLogin> {
+    receiver_policy::policy_login(full_client_approval(), password_given)
+}
+
+pub use receiver_policy::PolicyLogin;
+
+/// What the caller hears when ask_always refuses its password.
+pub const POLICY_PASSWORD_REFUSED: &str = "The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.";
 
 /// Whether the logon screen fallback may take a permanent password: never
 /// on the receiver, which has none (A279).
