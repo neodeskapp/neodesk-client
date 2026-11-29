@@ -1,5 +1,10 @@
 <resources>
-    <string name="app_name">RustDesk</string>
-    <string name="accessibility_service_description">Allow other devices to control your phone using virtual touch, when RustDesk screen sharing is established</string>
-    <string name="foreground_service_special_use_subtype">Keeps the RustDesk remote desktop host available for authorized unattended connections and foreground notifications without starting screen capture before user approval.</string>
+    <!-- Product names aren't translated: app_name stays as it is in every language. -->
+    <string name="app_name" translatable="false">NeoDesk Desktop</string>
+    <string name="accessibility_service_label">Remote control for NeoDesk Desktop</string>
+    <string name="accessibility_service_description">Lets someone connected to this phone control it with a mouse or by touch while you share your screen.</string>
+    <string name="foreground_service_special_use_subtype">Keeps this phone reachable for unattended connections you set up and shows the app's notifications. Screen capture starts only after you approve it.</string>
+    <string name="boot_started">NeoDesk Desktop is running</string>
+    <string name="notification_channel_name">Service and connections</string>
+    <string name="notification_channel_description">Shows that the service is running and asks you before someone connects.</string>
 </resources>

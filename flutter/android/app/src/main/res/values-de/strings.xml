@@ -1,0 +1,8 @@
+<resources>
+    <string name="accessibility_service_label">Fernsteuerung für NeoDesk Desktop</string>
+    <string name="accessibility_service_description">Erlaubt jemandem, der mit diesem Smartphone verbunden ist, es per Maus oder Touch zu steuern, während du deinen Bildschirm teilst.</string>
+    <string name="foreground_service_special_use_subtype">Hält dieses Smartphone für unbeaufsichtigte Verbindungen erreichbar, die du eingerichtet hast, und zeigt die Benachrichtigungen der App. Die Bildschirmaufnahme startet erst, wenn du sie erlaubst.</string>
+    <string name="boot_started">NeoDesk Desktop läuft</string>
+    <string name="notification_channel_name">Dienst und Verbindungen</string>
+    <string name="notification_channel_description">Zeigt, dass der Dienst läuft, und fragt dich, bevor sich jemand verbindet.</string>
+</resources>

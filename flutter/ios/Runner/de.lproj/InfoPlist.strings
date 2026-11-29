@@ -1,0 +1,3 @@
+/* German texts of Info.plist. */
+"NSCameraUsageDescription" = "Scannt einen QR-Code mit den Servereinstellungen.";
+"NSPhotoLibraryUsageDescription" = "Liest einen QR-Code mit den Servereinstellungen aus einem Bild.";
