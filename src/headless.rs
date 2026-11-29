@@ -424,16 +424,29 @@ fn drop_install_file_at(path: &std::path::Path) -> bool {
     }
 }
 
-/// After a `--join`: the server an earlier `--enroll` set up is replaced.
-/// Its install-time file would keep overriding the server, key and API the
-/// join stored (the service applies it over its settings), so the file goes
-/// and the service starts again without it.
+/// A `--join` the server accepted replaces the server an earlier
+/// `--enroll` set up. The service applies that install-time file over its
+/// settings and keeps the server, key and API it names, so the settings the
+/// join hands over would not hold. Called after the server's answer and
+/// before the join's settings go to the service: the file goes, the service
+/// starts again without it, and this waits until it answers.
 #[cfg(target_os = "linux")]
-pub fn after_join() {
-    if drop_install_file_at(std::path::Path::new(INSTALL_FILE)) {
-        log::info!("NeoDesk Headless: the join replaced the server of {INSTALL_FILE}");
-        let _ = std::process::Command::new("systemctl").args(["restart", "neodesk"]).status();
+pub fn before_join_settings() {
+    if !drop_install_file_at(std::path::Path::new(INSTALL_FILE)) {
+        return;
     }
+    log::info!("NeoDesk Headless: the join replaces the server of {INSTALL_FILE}");
+    let _ = std::process::Command::new("systemctl").args(["restart", "neodesk"]).status();
+    let Ok(rt) = hbb_common::tokio::runtime::Builder::new_current_thread().enable_all().build() else {
+        return;
+    };
+    for _ in 0..40 {
+        if rt.block_on(crate::ipc::connect(500, "")).is_ok() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    log::warn!("NeoDesk Headless: the service did not answer after its restart");
 }
 
 /// The install-time file's text from the arguments of `neodesk --enroll`:

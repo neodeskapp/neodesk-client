@@ -861,6 +861,10 @@ fn join_with(console: Option<Console>, code: &str) -> Result<(Joined, Console), 
     };
     let (joined, answered) = redeem_at(console, from_invite, redeem)?;
     STATE.update(|s| s.join_step = 1);
+    #[cfg(target_os = "linux")]
+    if crate::headless::ENABLED {
+        crate::headless::before_join_settings();
+    }
     apply_join(&joined, &device.device_id);
     STATE.update(|s| {
         s.join_step = 2;
@@ -1746,10 +1750,6 @@ fn cli_join(invite: Invite) -> Option<CoreMainAction> {
     match join_now(invite.console, &invite.code) {
         Ok((joined, answered)) => {
             say(&joined_line(&answered, &joined.device_name, &Config::get_id()));
-            #[cfg(target_os = "linux")]
-            if crate::headless::ENABLED {
-                crate::headless::after_join();
-            }
             None
         }
         Err(err) => exit_with(&err, &server),
