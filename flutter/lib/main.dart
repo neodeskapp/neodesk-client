@@ -392,6 +392,9 @@ void runMultiWindow(
 
 void runConnectionManagerScreen() async {
   await initEnv(kAppTypeConnectionManager);
+  // The main window's process applies the server's branding and saves it;
+  // this window reads and follows what it saved.
+  BrandingModel.followSavedFile();
   _runApp(
     '',
     const DesktopServerPage(),

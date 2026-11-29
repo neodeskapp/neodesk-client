@@ -1301,6 +1301,13 @@ pub fn main_get_local_option(key: String) -> SyncReturn<String> {
     SyncReturn(get_local_option(key))
 }
 
+/// A local option as the saved file has it now. Each process keeps the
+/// local options it loaded at its start, so the connection manager reads
+/// the branding the main window saved after it started from the file.
+pub fn main_get_local_option_from_file(key: String) -> SyncReturn<String> {
+    SyncReturn(LocalConfig::get_option_from_file(&key))
+}
+
 pub fn main_get_use_texture_render() -> SyncReturn<bool> {
     SyncReturn(use_texture_render())
 }
