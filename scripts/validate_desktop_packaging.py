@@ -318,6 +318,13 @@ if "<string>rustdesk</string>" in mac_plist:
     failures.append("flutter/macos/Runner/Info.plist: declares rustdesk://, which is stock RustDesk's")
 macos_runtime = read("src/platform/macos.rs")
 require("src/platform/macos.rs", macos_runtime, 'sk.neode.{}_service.plist')
+# The app's name has a space ("NeoDesk Desktop.app"), so launchd starts the
+# service binary itself: through `/bin/sh -c <path>` the shell splits the
+# path at the space and the service never runs.
+mac_daemon = read("src/platform/privileges_scripts/daemon.plist")
+mac_program = re.search(r"<key>ProgramArguments</key>\s*<array>\s*<string>([^<]*)</string>", mac_daemon)
+if not mac_program or mac_program.group(1) != "/Applications/RustDesk.app/Contents/MacOS/service":
+    failures.append("src/platform/privileges_scripts/daemon.plist: launchd does not start the service binary itself")
 require("src/platform/macos.rs", macos_runtime, 'sk.neode.{}_server.plist')
 
 release = read(".github/workflows/neodesk-desktop-release.yml")
