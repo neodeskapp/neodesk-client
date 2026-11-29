@@ -406,20 +406,26 @@ class _NdTitleBarTextState extends State<NdTitleBarText> {
 }
 
 /// The brand at the start of the title bar: the server's logo and name
-/// when the branding has them, otherwise the NeoDesk mark (and wordmark
-/// when [wordmark]).
+/// when the branding has them (with the server's real host next to the
+/// name when [serverHost] is given), otherwise the NeoDesk mark (and
+/// wordmark when [wordmark]).
 class NdTitleBrand extends StatelessWidget {
   const NdTitleBrand({
     super.key,
     this.wordmark = true,
     this.serverLogo,
     this.serverName,
+    this.serverHost,
     this.title,
   });
 
   final bool wordmark;
   final Widget? serverLogo;
   final String? serverName;
+
+  /// The host of the server this app talks to, from its settings, never
+  /// from the branding: shown muted next to [serverName].
+  final String? serverHost;
 
   /// Small windows show their name after the mark (Quick Support).
   final String? title;
@@ -433,8 +439,21 @@ class NdTitleBrand extends StatelessWidget {
           SizedBox(height: 18, width: 18, child: serverLogo),
           const SizedBox(width: 8),
         ],
-        Text(serverName!,
-            style: t.label.copyWith(fontWeight: FontWeight.w600)),
+        Flexible(
+          child: Text(serverName!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: t.label.copyWith(fontWeight: FontWeight.w600)),
+        ),
+        if ((serverHost ?? '').isNotEmpty) ...[
+          const SizedBox(width: 10),
+          Flexible(
+            child: Text(serverHost!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: t.small.copyWith(color: context.nd.textMuted)),
+          ),
+        ],
       ]);
     }
     if (title != null) {

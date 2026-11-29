@@ -196,7 +196,12 @@ class _CompanionWindowState extends State<CompanionWindow> with WindowListener {
           child: NdTitleBar(
             height: 36,
             brand: company.isNotEmpty
-                ? NdTitleBrand(serverName: company, serverLogo: _logo())
+                ? NdTitleBrand(
+                    serverName: company,
+                    serverHost: companionServerHost(
+                        bind.mainGetOptionSync(key: 'neodesk-console'),
+                        bind.mainGetOptionSync(key: 'custom-rendezvous-server')),
+                    serverLogo: _logo())
                 : const NdTitleBrand(title: 'NeoDesk Companion'),
             controls: NdWindowControls(
               height: 36,
@@ -252,3 +257,9 @@ class _CompanionWindowState extends State<CompanionWindow> with WindowListener {
     });
   }
 }
+
+/// The host of the Companion's server for the title bar, next to the
+/// company's name: the console address the Companion was installed for, or
+/// its ID server, never a name from the branding.
+String companionServerHost(String console, String idServer) =>
+    serverHostOf(console.trim().isNotEmpty ? console : idServer);

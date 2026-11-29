@@ -141,6 +141,9 @@ class _QuickSupportViewState extends State<QuickSupportView> {
     final full = (s.supporterName ?? '').trim();
     final short = s.supporterShortName.isNotEmpty ? s.supporterShortName : full;
     final companyOrServer = company.isNotEmpty ? company : (s.server ?? '');
+    // The host of the link the session came from (the console's address in
+    // the support link), never a name from the branding
+    final host = (s.server ?? '').trim();
     final lead = t.body.copyWith(fontSize: 15, height: 22 / 15, color: c.text);
     final title = t.titleMd.copyWith(fontSize: 26, height: 32 / 26);
 
@@ -217,14 +220,6 @@ class _QuickSupportViewState extends State<QuickSupportView> {
                 onChanged: (v) => setState(() => _files = v)),
             const SizedBox(height: 16),
             Text(tr('nd-qs-consent-after'), style: lead),
-            if ((s.server ?? '').isNotEmpty) ...[
-              const SizedBox(height: 20),
-              Row(children: [
-                Icon(NdIcons.lock, size: 16, color: c.textMuted),
-                const SizedBox(width: 10),
-                Text(tr('nd-qs-origin', [s.server]), style: t.small),
-              ]),
-            ],
           ]);
           primary = NdButton.primary(
               label: tr('nd-allow'),
@@ -435,16 +430,9 @@ class _QuickSupportViewState extends State<QuickSupportView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (company.isNotEmpty) ...[
-            Row(children: [
-              if (widget.logo != null) ...[
-                SizedBox(width: 26, height: 26, child: widget.logo),
-                const SizedBox(width: 8),
-              ],
-              Text(company,
-                  style: t.label.copyWith(
-                      fontSize: 17, height: 1, fontWeight: FontWeight.w600)),
-            ]),
+          if (company.isNotEmpty || host.isNotEmpty) ...[
+            QuickSupportHeader(
+                company: company, host: host, logo: widget.logo),
             const SizedBox(height: 24),
           ],
           Expanded(
@@ -467,6 +455,63 @@ class _QuickSupportViewState extends State<QuickSupportView> {
         ],
       ),
     );
+  }
+}
+
+/// The top of every quick support screen: the company's logo and name from
+/// the branding, and next to it the host of the link the session came from
+/// with a lock, so the person can see which server they are talking to
+/// whatever the branding says. Without a company the host stands alone as
+/// "Link from <host>".
+class QuickSupportHeader extends StatelessWidget {
+  const QuickSupportHeader(
+      {super.key, required this.company, required this.host, this.logo});
+
+  final String company;
+
+  /// The link's host; empty for none.
+  final String host;
+  final Widget? logo;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.nd;
+    final t = context.ndText;
+    final origin = host.isEmpty
+        ? null
+        : Semantics(
+            label: tr('nd-qs-origin', [host]),
+            excludeSemantics: true,
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(NdIcons.lock, size: 14, color: c.textMuted),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                    company.isEmpty ? tr('nd-qs-origin', [host]) : host,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.small.copyWith(color: c.textMuted)),
+              ),
+            ]),
+          );
+    if (company.isEmpty) return origin ?? const SizedBox.shrink();
+    return Row(children: [
+      if (logo != null) ...[
+        SizedBox(width: 26, height: 26, child: logo),
+        const SizedBox(width: 8),
+      ],
+      Flexible(
+        child: Text(company,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: t.label
+                .copyWith(fontSize: 17, height: 1, fontWeight: FontWeight.w600)),
+      ),
+      if (origin != null) ...[
+        const SizedBox(width: 12),
+        Flexible(child: origin),
+      ],
+    ]);
   }
 }
 
