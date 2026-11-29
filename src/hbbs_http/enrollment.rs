@@ -16,9 +16,17 @@ use hbb_common::{
 use serde_json::Value;
 use std::time::Duration;
 
-/// Time between enrollment attempts while the device is not approved or
-/// holds no token for the current id.
+/// Time between enrollment attempts after the server rejected the device.
 pub const ENROLLMENT_RETRY: Duration = Duration::from_secs(120);
+/// While a device waits for approval it asks every [`APPROVAL_RETRY_FAST`]
+/// for the first [`APPROVAL_FAST_FOR`], so an approval shows within seconds,
+/// then every [`APPROVAL_RETRY_SLOW`] until [`APPROVAL_SLOW_FOR`] and every
+/// [`ENROLLMENT_RETRY`] after that, so a device nobody approves does not
+/// keep asking the server every few seconds.
+pub const APPROVAL_RETRY_FAST: Duration = Duration::from_secs(5);
+pub const APPROVAL_FAST_FOR: Duration = Duration::from_secs(5 * 60);
+pub const APPROVAL_RETRY_SLOW: Duration = Duration::from_secs(30);
+pub const APPROVAL_SLOW_FOR: Duration = Duration::from_secs(30 * 60);
 /// Time between token checks once the device is approved and holds a token.
 pub const TOKEN_CHECK_INTERVAL: Duration = Duration::from_secs(600);
 
@@ -278,19 +286,35 @@ pub enum EnrollmentStep {
     CheckToken,
 }
 
+/// The time between two attempts of a device that has waited `waiting` for
+/// its approval (the signal server's register retry uses it too).
+pub fn approval_retry(waiting: Duration) -> Duration {
+    if waiting < APPROVAL_FAST_FOR {
+        APPROVAL_RETRY_FAST
+    } else if waiting < APPROVAL_SLOW_FOR {
+        APPROVAL_RETRY_SLOW
+    } else {
+        ENROLLMENT_RETRY
+    }
+}
+
 /// Until the device is approved and holds a token for the current id, it
-/// registers every [`ENROLLMENT_RETRY`]. After that it checks its token every
-/// [`TOKEN_CHECK_INTERVAL`]. `since_last` is the time since the last attempt,
-/// None when there was none in this process.
+/// registers at the pace of [`approval_retry`] for the time it has been
+/// `waiting`, or every [`ENROLLMENT_RETRY`] once rejected. After that it
+/// checks its token every [`TOKEN_CHECK_INTERVAL`]. `since_last` is the time
+/// since the last attempt, None when there was none in this process.
 pub fn next_enrollment_step(
     status: &str,
     has_token: bool,
     since_last: Option<Duration>,
+    waiting: Duration,
 ) -> EnrollmentStep {
     let (step, interval) = if status == "approved" && has_token {
         (EnrollmentStep::CheckToken, TOKEN_CHECK_INTERVAL)
-    } else {
+    } else if status == "rejected" {
         (EnrollmentStep::Register, ENROLLMENT_RETRY)
+    } else {
+        (EnrollmentStep::Register, approval_retry(waiting))
     };
     match since_last {
         Some(elapsed) if elapsed < interval => EnrollmentStep::Wait,
@@ -595,54 +619,54 @@ mod tests {
     }
 
     #[test]
-    fn schedule_registers_every_120s_until_approved_with_a_token() {
-        let secs = |s| Some(Duration::from_secs(s));
+    fn a_waiting_device_asks_every_few_seconds_then_backs_off() {
+        let secs = Duration::from_secs;
+        let step = |status, since: u64, waiting: u64| {
+            next_enrollment_step(status, false, Some(secs(since)), secs(waiting))
+        };
         assert_eq!(
-            next_enrollment_step("", false, None),
+            next_enrollment_step("", false, None, Duration::ZERO),
             EnrollmentStep::Register
         );
-        assert_eq!(
-            next_enrollment_step("pending", false, secs(119)),
-            EnrollmentStep::Wait
-        );
-        assert_eq!(
-            next_enrollment_step("pending", false, secs(120)),
-            EnrollmentStep::Register
-        );
-        assert_eq!(
-            next_enrollment_step("rejected", false, secs(300)),
-            EnrollmentStep::Register
-        );
+        // The first minutes: an approval reaches the device within 5 s.
+        assert_eq!(step("pending", 4, 10), EnrollmentStep::Wait);
+        assert_eq!(step("pending", 5, 10), EnrollmentStep::Register);
+        assert_eq!(step("pending", 5, 299), EnrollmentStep::Register);
+        // After five minutes every 30 s, after half an hour every 120 s.
+        assert_eq!(step("pending", 29, 300), EnrollmentStep::Wait);
+        assert_eq!(step("pending", 30, 300), EnrollmentStep::Register);
+        assert_eq!(step("pending", 119, 1800), EnrollmentStep::Wait);
+        assert_eq!(step("pending", 120, 1800), EnrollmentStep::Register);
         // Approved earlier, but no token for this id yet.
-        assert_eq!(
-            next_enrollment_step("approved", false, secs(130)),
-            EnrollmentStep::Register
-        );
+        assert_eq!(step("approved", 5, 10), EnrollmentStep::Register);
         // A token alone is not enough while the status is not approved.
         assert_eq!(
-            next_enrollment_step("pending", true, secs(130)),
+            next_enrollment_step("pending", true, Some(secs(5)), secs(10)),
             EnrollmentStep::Register
         );
+        // A rejected device does not hurry.
+        assert_eq!(step("rejected", 30, 10), EnrollmentStep::Wait);
+        assert_eq!(step("rejected", 120, 10), EnrollmentStep::Register);
+    }
+
+    #[test]
+    fn approval_retry_backs_off_after_a_few_minutes() {
+        let secs = Duration::from_secs;
+        assert_eq!(approval_retry(Duration::ZERO), secs(5));
+        assert_eq!(approval_retry(secs(299)), secs(5));
+        assert_eq!(approval_retry(secs(300)), secs(30));
+        assert_eq!(approval_retry(secs(1799)), secs(30));
+        assert_eq!(approval_retry(secs(1800)), secs(120));
+        assert_eq!(approval_retry(secs(86400)), secs(120));
     }
 
     #[test]
     fn schedule_checks_the_token_every_600s_once_approved() {
         let secs = |s| Some(Duration::from_secs(s));
-        assert_eq!(
-            next_enrollment_step("approved", true, None),
-            EnrollmentStep::CheckToken
-        );
-        assert_eq!(
-            next_enrollment_step("approved", true, secs(130)),
-            EnrollmentStep::Wait
-        );
-        assert_eq!(
-            next_enrollment_step("approved", true, secs(599)),
-            EnrollmentStep::Wait
-        );
-        assert_eq!(
-            next_enrollment_step("approved", true, secs(600)),
-            EnrollmentStep::CheckToken
-        );
+        let step = |since| next_enrollment_step("approved", true, since, Duration::from_secs(3600));
+        assert_eq!(step(None), EnrollmentStep::CheckToken);
+        assert_eq!(step(secs(130)), EnrollmentStep::Wait);
+        assert_eq!(step(secs(599)), EnrollmentStep::Wait);
+        assert_eq!(step(secs(600)), EnrollmentStep::CheckToken);
     }
 }
