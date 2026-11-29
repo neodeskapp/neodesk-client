@@ -20,7 +20,7 @@ use std::{
 
 use hbb_common::{
     config::{self, keys, Config},
-    lazy_static, log,
+    lazy_static, log, tokio,
 };
 use serde::Deserialize;
 
@@ -171,6 +171,32 @@ pub(crate) fn refusal(rule: Option<&Rule>, computer_allows: bool) -> Option<Stri
     })
 }
 
+/// The session runs unrecorded although the rule says always, because this
+/// computer doesn't allow recording: the server keeps that on record for
+/// the session history and the audit log (`POST /api/record?type=unrecorded`).
+pub(crate) fn unrecorded(rule: Option<&Rule>, computer_allows: bool) -> bool {
+    !computer_allows && rule.map_or(false, |r| r.must_record)
+}
+
+/// Tells the server that a session runs unrecorded (see `unrecorded`).
+pub async fn report_unrecorded() {
+    let Some((base, token)) = credentials() else {
+        return;
+    };
+    let url = format!("{base}/api/record?type=unrecorded");
+    let client = create_http_client_async_with_url(&url).await;
+    if let Err(err) = client
+        .post(&url)
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {token}"))
+        .header("Content-Type", "application/octet-stream")
+        .timeout(FRESH_TIMEOUT)
+        .send()
+        .await
+    {
+        log::debug!("unrecorded session not reported: {err}");
+    }
+}
+
 /// Before a remote session starts: a fresh rule (or the last one when the
 /// server doesn't answer in time), and the refusal when the session can't be
 /// recorded.
@@ -179,7 +205,11 @@ pub async fn check_session() -> Option<String> {
         Some(rule) => Some(rule),
         None => current(),
     };
-    refusal(rule.as_ref(), computer_allows())
+    let allows = computer_allows();
+    if unrecorded(rule.as_ref(), allows) {
+        tokio::spawn(report_unrecorded());
+    }
+    refusal(rule.as_ref(), allows)
 }
 
 #[cfg(test)]
@@ -219,6 +249,14 @@ mod tests {
         assert_eq!(refusal(Some(&rule("always", true)), true), None);
         // A server without recordings refuses nothing
         assert_eq!(refusal(None, true), None);
+    }
+
+    #[test]
+    fn an_unrecorded_session_is_reported_only_under_always_with_the_switch_off() {
+        assert!(unrecorded(Some(&rule("always", true)), false));
+        assert!(!unrecorded(Some(&rule("always", true)), true));
+        assert!(!unrecorded(Some(&rule("on_request", true)), false));
+        assert!(!unrecorded(None, false));
     }
 
     #[test]
