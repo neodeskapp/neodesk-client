@@ -1756,12 +1756,13 @@ fn the_start_mode_follows_the_file_name_and_the_config() {
             });
             assert_eq!(mode, by_config(config), "{exe} on another system with {config}");
         }
-        // A support link as the argument: the app's link and the console's
-        for link in [
-            "neodesk://support/desk.example.com/ABCDEF23",
-            "https://desk.example.com/s/ABCDEF23",
+        // A support link: the app's link as the only argument, the
+        // console's after --join
+        for args in [
+            vec!["neodesk://support/desk.example.com/ABCDEF23".to_owned()],
+            vec!["--join".to_owned(), "https://desk.example.com/s/ABCDEF23".to_owned()],
         ] {
-            let args = [link.to_owned()];
+            let link = args.join(" ");
             let (mode, _, _) = start_mode(&StartFacts {
                 exe: Some("neodesk"),
                 packed: None,
