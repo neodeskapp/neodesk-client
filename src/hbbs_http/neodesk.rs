@@ -160,7 +160,12 @@ pub fn merge_device_identity(target: &mut Value) {
 lazy_static::lazy_static! {
     static ref LAST_BRANDING_POLL: Mutex<Option<Instant>> = Mutex::new(None);
     static ref TELEMETRY_SERVER_KEY: Mutex<Option<(String, String, String, Instant)>> = Mutex::new(None);
+    /// The API server that answered it has no telemetry key, and when.
+    static ref TELEMETRY_KEY_ABSENT: Mutex<Option<(String, Instant)>> = Mutex::new(None);
 }
+
+/// How long "this server has no telemetry key" holds before asking again.
+const TELEMETRY_KEY_ABSENT_INTERVAL: Duration = Duration::from_secs(600);
 
 fn api_base() -> String {
     let api = crate::get_api_server(
@@ -244,11 +249,29 @@ pub async fn fetch_server_key() -> ResultType<String> {
 /// protection. The key is cached briefly so heartbeat does not add a request
 /// for every sample.
 pub async fn fetch_telemetry_server_key() -> ResultType<(String, String)> {
+    match telemetry_server_key().await? {
+        Some(key) => Ok(key),
+        None => bail!("the API server has no NeoDesk telemetry key"),
+    }
+}
+
+/// Whether the answer to the telemetry key request says the API server has
+/// no such key: a server that is not a NeoDesk server (RustDesk Server Pro)
+/// answers 404.
+pub(crate) fn answers_no_telemetry_key(status: u16) -> bool {
+    status == 404
+}
+
+/// The telemetry key of the API server, None when the server has none
+/// ([`answers_no_telemetry_key`]). Requests to such a server go unsealed.
+/// The request falls back to the ID server's TCP proxy like the other API
+/// calls; the key's signature is checked against the configured server key.
+pub async fn telemetry_server_key() -> ResultType<Option<(String, String)>> {
     {
         let cache = TELEMETRY_SERVER_KEY.lock().unwrap();
         if let Some((key_id, public_key, _signature, fetched_at)) = cache.as_ref() {
             if fetched_at.elapsed() < TELEMETRY_KEY_POLL_INTERVAL {
-                return Ok((key_id.clone(), public_key.clone()));
+                return Ok(Some((key_id.clone(), public_key.clone())));
             }
         }
     }
@@ -257,13 +280,24 @@ pub async fn fetch_telemetry_server_key() -> ResultType<(String, String)> {
     if base.is_empty() {
         bail!("NeoDesk API server is not configured");
     }
-    let url = format!("{base}/api/telemetry/key");
-    let client = create_http_client_async_with_url(&url).await;
-    let resp = client.get(&url).send().await?;
-    if !resp.status().is_success() {
-        bail!("telemetry key fetch failed: HTTP {}", resp.status());
+    {
+        let absent = TELEMETRY_KEY_ABSENT.lock().unwrap();
+        if let Some((absent_base, asked_at)) = absent.as_ref() {
+            if *absent_base == base && asked_at.elapsed() < TELEMETRY_KEY_ABSENT_INTERVAL {
+                return Ok(None);
+            }
+        }
     }
-    let value: Value = resp.json().await?;
+    let url = format!("{base}/api/telemetry/key");
+    let (status, text) = crate::common::plain_api_get(&url).await?;
+    if answers_no_telemetry_key(status) {
+        *TELEMETRY_KEY_ABSENT.lock().unwrap() = Some((base, Instant::now()));
+        return Ok(None);
+    }
+    if !(200..300).contains(&status) {
+        bail!("telemetry key fetch failed: HTTP {status}");
+    }
+    let value: Value = serde_json::from_str(&text)?;
     let key_id = match value
         .get("key_id")
         .and_then(Value::as_str)
@@ -312,7 +346,7 @@ pub async fn fetch_telemetry_server_key() -> ResultType<(String, String)> {
         "neodesk-telemetry-server-key-id".to_owned(),
         key_id.clone(),
     );
-    Ok((key_id, public_key))
+    Ok(Some((key_id, public_key)))
 }
 
 /// Log a one-line identity banner at startup (no network).

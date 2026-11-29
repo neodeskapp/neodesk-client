@@ -1599,10 +1599,14 @@ async fn secure_neodesk_post(
     if !payload.is_object() {
         return Ok((body.to_owned(), header.to_owned()));
     }
+    // A server without a telemetry key is not a NeoDesk server: plain
+    let Some((key_id, public_key)) = crate::hbbs_http::neodesk::telemetry_server_key().await?
+    else {
+        return Ok((body.to_owned(), header.to_owned()));
+    };
     if !seals_neodesk_requests() {
         bail!("only the device's server process sends sealed POST requests");
     }
-    let (key_id, public_key) = crate::hbbs_http::neodesk::fetch_telemetry_server_key().await?;
     let envelope =
         crate::telemetry::seal_payload(&payload, &key_id, &public_key, &Config::get_id())
             .map_err(|err| anyhow!("NeoDesk request encryption failed: {err}"))?;
@@ -1971,6 +1975,14 @@ pub async fn http_request_sync(
 ) -> ResultType<String> {
     #[cfg(not(target_os = "ios"))]
     if neodesk_api_url(&url) {
+        // A server without a telemetry key takes the call unsealed, from
+        // any process
+        if matches!(
+            crate::hbbs_http::neodesk::telemetry_server_key().await,
+            Ok(None)
+        ) {
+            return unsealed_http_request(&url, &method, body, &header).await;
+        }
         if !seals_neodesk_requests() {
             return call_through_server_process(
                 &url,
@@ -1993,6 +2005,39 @@ pub async fn http_request_sync(
     .await
 }
 
+/// The API request as it is, for a server without a telemetry key (RustDesk
+/// Server Pro): no envelope, no device headers.
+async fn unsealed_http_request(
+    url: &str,
+    method: &str,
+    body: Option<String>,
+    header: &str,
+) -> ResultType<String> {
+    let header = if header.trim().is_empty() { "{}" } else { header };
+    with_tcp_proxy_fallback(
+        url,
+        method,
+        http_request_http(url, method, body.clone(), header),
+        http_request_via_tcp_proxy(url, method, body.as_deref(), header),
+    )
+    .await
+}
+
+/// GET `url` on the API server without sealing: the status and the body.
+pub(crate) async fn plain_api_get(url: &str) -> ResultType<(u16, String)> {
+    let answer: Value = serde_json::from_str(&unsealed_http_request(url, "GET", None, "{}").await?)?;
+    let status = answer
+        .get("status_code")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| anyhow!("the answer has no status"))? as u16;
+    let body = answer
+        .get("body")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    Ok((status, body))
+}
+
 /// Seals the NeoDesk API request with the device's key and sequence number,
 /// sends it and opens the answer. In the process that seals only
 /// ([`seals_neodesk_requests`]).
@@ -2008,7 +2053,10 @@ async fn sealed_http_request(
         .and_then(|value| serde_json::from_str::<Value>(value).ok())
         .filter(|value| value.is_object())
         .unwrap_or_else(|| json!({}));
-    let (key_id, public_key) = crate::hbbs_http::neodesk::fetch_telemetry_server_key().await?;
+    let Some((key_id, public_key)) = crate::hbbs_http::neodesk::telemetry_server_key().await?
+    else {
+        return unsealed_http_request(url, method, body, header).await;
+    };
     let envelope =
         crate::telemetry::seal_payload(&payload, &key_id, &public_key, &Config::get_id())
             .map_err(|err| anyhow!("NeoDesk request encryption failed: {err}"))?;
@@ -3820,6 +3868,10 @@ mod tests {
 
     impl TestApiServer {
         fn set() -> Self {
+            Self::set_to(TEST_API)
+        }
+
+        fn set_to(api: &str) -> Self {
             static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
             let guard = ONE_AT_A_TIME
                 .lock()
@@ -3827,8 +3879,90 @@ mod tests {
             config::OVERWRITE_SETTINGS
                 .write()
                 .unwrap()
-                .insert("api-server".to_owned(), TEST_API.to_owned());
+                .insert("api-server".to_owned(), api.to_owned());
             TestApiServer(guard)
+        }
+    }
+
+    /// A server without a telemetry key (RustDesk Server Pro answers 404)
+    /// gets the Devices tab's calls as they are: from the window itself,
+    /// with the account token, without an envelope. The key is not asked
+    /// for again with the next call.
+    #[test]
+    fn a_server_without_a_telemetry_key_gets_the_calls_unsealed() {
+        use std::io::{Read, Write};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let api = format!("http://{}", listener.local_addr().unwrap());
+        let _api = TestApiServer::set_to(&api);
+        assert!(!seals_neodesk_requests());
+        let (seen, requests) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut request = Vec::new();
+                let mut buf = [0u8; 4096];
+                while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+                    let read = stream.read(&mut buf).unwrap();
+                    if read == 0 {
+                        break;
+                    }
+                    request.extend_from_slice(&buf[..read]);
+                }
+                let request = String::from_utf8_lossy(&request).to_ascii_lowercase();
+                let answer = if request.starts_with("get /api/telemetry/key ") {
+                    "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        .to_owned()
+                } else {
+                    let body = r#"{"total":1,"data":[{"id":"525129550"}]}"#;
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                };
+                stream.write_all(answer.as_bytes()).unwrap();
+                if seen.send(request).is_err() {
+                    break;
+                }
+            }
+        });
+
+        let header = json!({"Authorization": "Bearer t0k"}).to_string();
+        for path in [
+            "/api/peers?current=1&pageSize=100",
+            "/api/users?current=1&pageSize=100",
+        ] {
+            let answer =
+                http_request_sync(format!("{api}{path}"), "get".to_owned(), None, header.clone())
+                    .expect("an answer, not an error");
+            let answer: Value = serde_json::from_str(&answer).unwrap();
+            assert_eq!(answer["status_code"], 200, "{path}: {answer}");
+            assert_eq!(
+                answer["body"],
+                r#"{"total":1,"data":[{"id":"525129550"}]}"#,
+                "{path}"
+            );
+        }
+        let requests: Vec<String> = requests.try_iter().collect();
+        let lines: Vec<&str> = requests
+            .iter()
+            .map(|request| request.lines().next().unwrap_or(""))
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                "get /api/telemetry/key http/1.1",
+                "get /api/peers?current=1&pagesize=100 http/1.1",
+                "get /api/users?current=1&pagesize=100 http/1.1",
+            ]
+        );
+        for request in &requests[1..] {
+            assert!(
+                request.contains("\r\nauthorization: bearer t0k\r\n"),
+                "{request:?}"
+            );
+            assert!(!request.contains("x-neodesk-"), "{request:?}");
+            assert!(!request.contains("neodesk_envelope"), "{request:?}");
         }
     }
 
