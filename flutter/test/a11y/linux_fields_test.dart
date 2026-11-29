@@ -2,7 +2,11 @@
 // workaround (flutter/flutter#153560) hides them only on Cinnamon while no
 // screen reader runs. (findings.md F43)
 //
-// The widget test runs on Linux, so isLinux is true here, as for a user.
+// The app applies the workaround only on Linux (isLinux), so the widget test
+// that expects the field hidden runs only there; on macOS and Windows the
+// field always stays visible.
+
+import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -63,5 +67,5 @@ void main() {
     await pumpScreen(tester, _field(), size: const Size(400, 120));
     expect(find.bySemanticsLabel(RegExp('Remote ID')), findsNothing);
     handle.dispose();
-  });
+  }, skip: !Platform.isLinux);
 }
