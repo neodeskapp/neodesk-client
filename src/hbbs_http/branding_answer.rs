@@ -251,11 +251,11 @@ mod tests {
                "logo": {"mime": "image/png", "data_base64": "bG9nbw=="},
                "icon": {"mime": "image/png", "data_base64": "aWNvbg=="}"#,
         ));
-        let icon = p.icon.expect("icon");
+        assert_eq!(p.step(), BrandingStep::Apply);
+        let icon = p.icon.as_ref().expect("icon");
         assert_eq!(icon.mime, "image/png");
         assert_eq!(icon.data_base64, "aWNvbg==");
-        assert_eq!(p.logo.expect("logo").data_base64, "bG9nbw==");
-        assert_eq!(p.step(), BrandingStep::Apply);
+        assert_eq!(p.logo.as_ref().expect("logo").data_base64, "bG9nbw==");
     }
 
     #[test]
