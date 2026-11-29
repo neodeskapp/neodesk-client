@@ -353,7 +353,10 @@ impl support::SupportHost for ServiceHost {
         if let Some(saved) = SAVED_OPTIONS.lock().unwrap().take() {
             // The Companion's own way in, also when the session began before
             // the policy was read
-            for (key, value) in companion_policy::options_after_session(saved, super::is_companion()) {
+            let console_password = crate::nd_device_password::console_password_active();
+            for (key, value) in
+                companion_policy::options_after_session_with(saved, super::is_companion(), console_password)
+            {
                 Config::set_option(key, value);
             }
         }
@@ -450,7 +453,8 @@ pub fn apply_policy(answer: &Value) {
     }
     // A session sets its own way in and puts these back when it ends
     if !SESSION.load(Ordering::Relaxed) {
-        for (key, value) in companion_policy::connection_options() {
+        let console_password = crate::nd_device_password::console_password_active();
+        for (key, value) in companion_policy::connection_options_with(console_password) {
             if Config::get_option(key) != value {
                 Config::set_option(key.to_owned(), value.to_owned());
             }

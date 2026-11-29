@@ -5,9 +5,10 @@
 //! them as the device's resolved policy; it has no default of its own.
 //!
 //! - Session approval: nobody gets in with a password outside a Get help
-//!   session, and the person's Allow lets a caller in
-//!   ([`connection_options`]). A caller the server vouches for gets in
-//!   without Allow when [`unattended_rule`] allows it for that caller now
+//!   session unless the server's console set the device's password, and
+//!   the person's Allow lets a caller in ([`connection_options_with`]). A
+//!   caller the server vouches for gets in without Allow when
+//!   [`unattended_rule`] allows it for that caller now
 //!   (lead/receiver-app/UNATTENDED-CONTRACT.md, the same rule as the
 //!   server's, checked against the same test vectors).
 //! - `policies.security.allow_uninstall`: false hides the app's entry in
@@ -37,6 +38,19 @@ pub fn resolve(allow_uninstall: Option<bool>) -> Resolved {
 /// Companion has no permanent password, A279). A caller the server vouches
 /// for skips the click in the connection itself, not through these.
 pub fn connection_options() -> [(&'static str, &'static str); 2] {
+    connection_options_with(false)
+}
+
+/// [`connection_options`] for a Companion whose permanent password is one
+/// the server's console set (nd_device_password.rs): that password lets a
+/// caller in as well as the person's click.
+pub fn connection_options_with(console_password: bool) -> [(&'static str, &'static str); 2] {
+    if console_password {
+        return [
+            ("approve-mode", ""),
+            ("verification-method", "use-permanent-password"),
+        ];
+    }
     [
         ("approve-mode", "click"),
         ("verification-method", "use-temporary-password"),
@@ -56,13 +70,29 @@ pub fn logon_screen_password_allowed(option_on: bool, on_logon_screen: bool, com
 /// session puts back what it found), and with it a caller would see the
 /// password prompt instead of waiting for Allow.
 pub fn click_only(companion: bool, support_session: bool) -> bool {
-    companion && !support_session
+    click_only_with(companion, support_session, false)
+}
+
+/// [`click_only`] for a Companion that may have a password the console set:
+/// then the password counts too.
+pub fn click_only_with(companion: bool, support_session: bool, console_password: bool) -> bool {
+    companion && !support_session && !console_password
 }
 
 /// The options after a Get help session on the Companion: what the session
 /// found, with the Companion's own way in ([`connection_options`]) over it,
 /// as the session may have started before the policy was read.
 pub fn options_after_session(saved: Vec<(String, String)>, companion: bool) -> Vec<(String, String)> {
+    options_after_session_with(saved, companion, false)
+}
+
+/// [`options_after_session`] with the Companion's way in for a password the
+/// console set ([`connection_options_with`]).
+pub fn options_after_session_with(
+    saved: Vec<(String, String)>,
+    companion: bool,
+    console_password: bool,
+) -> Vec<(String, String)> {
     if !companion {
         return saved;
     }
@@ -70,7 +100,11 @@ pub fn options_after_session(saved: Vec<(String, String)>, companion: bool) -> V
         .into_iter()
         .filter(|(key, _)| !connection_options().iter().any(|(k, _)| k == key))
         .collect();
-    options.extend(connection_options().iter().map(|(k, v)| (k.to_string(), v.to_string())));
+    options.extend(
+        connection_options_with(console_password)
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string())),
+    );
     options
 }
 
@@ -561,6 +595,24 @@ mod tests {
         assert_eq!(get("temporary-password-length"), Some("6"));
         assert_eq!(after.len(), 3);
         assert_eq!(options_after_session(saved.clone(), false), saved);
+    }
+
+    /// With a password the console set, the Companion takes that password as
+    /// well as the click, also after a Get help session.
+    #[test]
+    fn a_console_password_opens_the_companion_too() {
+        assert!(!click_only_with(true, false, true));
+        assert!(click_only_with(true, false, false));
+        assert_eq!(
+            connection_options_with(true),
+            [("approve-mode", ""), ("verification-method", "use-permanent-password")]
+        );
+        assert_eq!(connection_options_with(false), connection_options());
+        let saved = vec![("approve-mode".to_owned(), "click".to_owned())];
+        let after = options_after_session_with(saved, true, true);
+        let get = |key: &str| after.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
+        assert_eq!(get("approve-mode"), Some(""));
+        assert_eq!(get("verification-method"), Some("use-permanent-password"));
     }
 
     #[test]

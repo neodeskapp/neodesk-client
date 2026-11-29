@@ -1,0 +1,478 @@
+//! The device password the NeoDesk server's console sets (part 3, device
+//! passwords from the console).
+//!
+//! The server keeps the password and hands this device only its salted
+//! hash, sealed to the device's key, in the sealed answer to a heartbeat
+//! (`device_password`). The server process takes it as its permanent
+//! password ([`handle_push`]) and reports what it did in the next
+//! heartbeat ([`report`]): applied, refused with a reason, or changed when
+//! someone set another permanent password at the device afterwards. The
+//! wire format is the server's (neodesk-server
+//! crypto/devicevault/password.go); `src/testdata/device-password-v1.json`
+//! is its test vector.
+//!
+//! The viewer side: a desktop app signed in to the server asks the server
+//! for the answer to a device's password question when it has no password
+//! of its own for the device ([`server_answer`]), so it connects with the
+//! console's password without ever holding it.
+//!
+//! Nothing here logs the hash or an answer.
+
+use hbb_common::{
+    base64::{engine::general_purpose::STANDARD, Engine as _},
+    config::{self, Config, LocalConfig},
+    log,
+    sodiumoxide::crypto::{sealedbox, sign},
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+
+/// The capability the heartbeat names.
+pub const CAPABILITY: &str = "device_password_v1";
+
+/// The packet format this client takes.
+const FORMAT: i64 = 1;
+
+/// How far past a packet's not_after the device's clock may be.
+const CLOCK_SLACK_SECS: i64 = 3600;
+
+/// The longest salt the device stores.
+const MAX_SALT_LEN: usize = 128;
+
+/// Where the server process keeps what it took last (config::Status).
+const STATUS_KEY: &str = "device-password-from-server";
+
+/// The plaintext of a pushed packet.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+pub struct Packet {
+    pub v: i64,
+    pub device_id: String,
+    pub op: String,
+    #[serde(default)]
+    pub salt: String,
+    #[serde(default)]
+    pub h1: String,
+    pub serial: i64,
+    pub not_after: i64,
+    #[serde(default)]
+    pub nonce: String,
+}
+
+/// What the device took last and reports.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Taken {
+    pub serial: i64,
+    /// set or clear
+    pub op: String,
+    /// applied, refused or changed
+    pub state: String,
+    #[serde(default)]
+    pub reason: String,
+    /// The fingerprint of the stored permanent password the console's
+    /// password became ([`fingerprint`]), "" for a clear or a refusal
+    #[serde(default)]
+    pub fp: String,
+}
+
+/// Why a packet was not taken, as the report names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    BadPacket,
+    Expired,
+    /// A serial older than one already taken: no report changes
+    Old,
+}
+
+impl Refusal {
+    pub fn reason(self) -> &'static str {
+        match self {
+            Refusal::BadPacket => "bad_packet",
+            Refusal::Expired => "expired",
+            Refusal::Old => "old",
+        }
+    }
+}
+
+/// Checks the opened plaintext of a packet for this device: the format,
+/// its own ID, the clock and a serial higher than `last_serial` (the same
+/// serial is taken again without change, see [`handle_push`]).
+pub fn check_packet(plain: &[u8], device_id: &str, now: i64, last_serial: i64) -> Result<Packet, Refusal> {
+    let p: Packet = serde_json::from_slice(plain).map_err(|_| Refusal::BadPacket)?;
+    if p.v != FORMAT || p.device_id != device_id || p.serial <= 0 {
+        return Err(Refusal::BadPacket);
+    }
+    match p.op.as_str() {
+        "set" => {
+            if p.salt.is_empty() || p.salt.len() > MAX_SALT_LEN || h1_of(&p).is_none() {
+                return Err(Refusal::BadPacket);
+            }
+        }
+        "clear" => {}
+        _ => return Err(Refusal::BadPacket),
+    }
+    if p.serial < last_serial {
+        return Err(Refusal::Old);
+    }
+    if now > p.not_after + CLOCK_SLACK_SECS {
+        return Err(Refusal::Expired);
+    }
+    Ok(p)
+}
+
+fn h1_of(p: &Packet) -> Option<[u8; 32]> {
+    let raw = STANDARD.decode(p.h1.as_bytes()).ok()?;
+    raw.try_into().ok()
+}
+
+/// Opens a packet (standard base64 of crypto_box_seal) with the device's
+/// Ed25519 key pair as Config::get_key_pair keeps it.
+pub fn open_packet(packet_b64: &str, pk: &[u8], sk: &[u8]) -> Option<Vec<u8>> {
+    let sealed = STANDARD.decode(packet_b64.as_bytes()).ok()?;
+    let pk = sign::PublicKey::from_slice(pk)?;
+    let sk = sign::SecretKey::from_slice(sk)?;
+    let xpk = sign::to_curve25519_pk(&pk).ok()?;
+    let xsk = sign::to_curve25519_sk(&sk).ok()?;
+    sealedbox::open(&sealed, &xpk, &xsk).ok()
+}
+
+/// The fingerprint of a stored permanent password: SHA-256 of its hash and
+/// salt, "" when there is none. A password changed at the device has
+/// another one.
+pub fn fingerprint(storage: &str, salt: &str) -> String {
+    let Some(h1) = config::decode_permanent_password_h1_from_storage(storage) else {
+        return String::new();
+    };
+    let mut h = Sha256::new();
+    h.update(h1);
+    h.update(salt.as_bytes());
+    hex(&h.finalize())
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The stored form of a permanent password given as its salted hash, the
+/// one hbb_common's `Config::set_permanent_password` makes for a typed
+/// password ("01" and the encrypted "00" + base64 of the hash). The test
+/// checks it against hbb_common's own decoder.
+pub fn storage_of(h1: &[u8; 32]) -> Option<String> {
+    let hashed = format!("00{}", STANDARD.encode(h1));
+    let encrypted = hbb_common::password_security::symmetric_crypt(hashed.as_bytes(), true).ok()?;
+    Some(format!("01{}", STANDARD.encode(encrypted)))
+}
+
+/// Stores the console's password as the permanent password, as
+/// `Config::set_permanent_password` would store it typed: only in the
+/// process that holds the device's secrets, and not when changing the
+/// permanent password is turned off.
+fn store(h1: &[u8; 32], salt: &str) -> Result<(), &'static str> {
+    if Config::is_disable_change_permanent_password() {
+        return Err("locked");
+    }
+    if !Config::holds_secrets() {
+        return Err("not_holder");
+    }
+    let storage = storage_of(h1).ok_or("store_failed")?;
+    Config::set_permanent_password_storage_for_sync(&storage, salt).map_err(|_| "store_failed")?;
+    Ok(())
+}
+
+fn current_fingerprint() -> String {
+    let (storage, salt) = Config::get_local_permanent_password_storage_and_salt();
+    fingerprint(&storage, &salt)
+}
+
+/// What the device did with a packet, given how storing went.
+pub fn taken_after(p: &Packet, stored: Result<String, &'static str>) -> Taken {
+    match stored {
+        Ok(fp) => Taken { serial: p.serial, op: p.op.clone(), state: "applied".into(), reason: String::new(), fp },
+        Err(reason) => Taken { serial: p.serial, op: p.op.clone(), state: "refused".into(), reason: reason.into(), fp: String::new() },
+    }
+}
+
+/// The report for what was taken, with the stored password's fingerprint
+/// now: a console password someone replaced at the device is changed.
+pub fn report_of(taken: &Taken, current_fp: &str) -> Taken {
+    let mut out = taken.clone();
+    if out.op == "set" && out.state == "applied" && out.fp != current_fp {
+        out.state = "changed".into();
+    }
+    out
+}
+
+/// Whether the console's password is the device's permanent password now.
+pub fn console_password_in_use(taken: &Taken, current_fp: &str) -> bool {
+    taken.op == "set" && taken.state == "applied" && !taken.fp.is_empty() && taken.fp == current_fp
+}
+
+fn load() -> Option<Taken> {
+    let text = config::Status::get(STATUS_KEY);
+    if text.is_empty() {
+        return None;
+    }
+    serde_json::from_str(&text).ok()
+}
+
+fn save(taken: &Taken) {
+    if let Ok(text) = serde_json::to_string(taken) {
+        config::Status::set(STATUS_KEY, text);
+    }
+}
+
+fn refusal_of_store() -> &'static str {
+    if Config::is_disable_change_permanent_password() {
+        "locked"
+    } else if !Config::holds_secrets() {
+        "not_holder"
+    } else {
+        "store_failed"
+    }
+}
+
+fn now_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
+/// Takes the `device_password` field of a sealed heartbeat answer. Call it
+/// only for a field from inside the sealed envelope.
+pub fn handle_push(push: &Value) {
+    let Some(packet) = push.get("packet").and_then(Value::as_str) else {
+        return;
+    };
+    let previous = load().unwrap_or_default();
+    let (mut sk, pk) = Config::get_key_pair();
+    let opened = open_packet(packet, &pk, &sk);
+    hbb_common::sodiumoxide::utils::memzero(&mut sk);
+    let Some(mut plain) = opened else {
+        log::warn!("The device password from the server does not open with this device's key");
+        return;
+    };
+    let checked = check_packet(&plain, &Config::get_id(), now_secs(), previous.serial);
+    let serial_seen = serde_json::from_slice::<Value>(&plain)
+        .ok()
+        .and_then(|v| v.get("serial")?.as_i64())
+        .unwrap_or(0);
+    hbb_common::sodiumoxide::utils::memzero(&mut plain);
+    let p = match checked {
+        Ok(p) => p,
+        Err(Refusal::Old) => return,
+        Err(refusal) => {
+            log::warn!("The device password from the server was not taken: {}", refusal.reason());
+            if serial_seen > previous.serial {
+                save(&Taken {
+                    serial: serial_seen,
+                    op: String::new(),
+                    state: "refused".into(),
+                    reason: refusal.reason().into(),
+                    fp: String::new(),
+                });
+            }
+            return;
+        }
+    };
+    if p.serial == previous.serial && previous.state != "refused" {
+        // Taken before; the report says so again
+        return;
+    }
+    let stored = match p.op.as_str() {
+        "set" => {
+            let h1 = h1_of(&p).unwrap_or_default();
+            store(&h1, &p.salt).map(|()| current_fingerprint())
+        }
+        _ => {
+            // Only the console's own password goes; one set at the device
+            // stays
+            let current = current_fingerprint();
+            if console_password_in_use(&previous, &current) {
+                if Config::set_permanent_password("") {
+                    Ok(String::new())
+                } else {
+                    Err(refusal_of_store())
+                }
+            } else {
+                Ok(String::new())
+            }
+        }
+    };
+    let taken = taken_after(&p, stored);
+    log::info!(
+        "Device password from the server, serial {}: {} {}",
+        taken.serial,
+        taken.state,
+        taken.reason
+    );
+    save(&taken);
+}
+
+/// The `device_password` field of the next heartbeat, None before the
+/// device took or refused any packet.
+pub fn report() -> Option<Value> {
+    let taken = load()?;
+    let now = report_of(&taken, &current_fingerprint());
+    if now != taken {
+        log::info!("The device password the console set was changed at the device");
+        save(&now);
+    }
+    Some(json!({"serial": now.serial, "state": now.state, "reason": now.reason}))
+}
+
+/// Whether the device's permanent password is the one the console set:
+/// the Companion then lets a caller in with it.
+pub fn console_password_active() -> bool {
+    load().map_or(false, |taken| console_password_in_use(&taken, &current_fingerprint()))
+}
+
+/// The answer to a device's password question from the console's device
+/// password, for a desktop app signed in to the server; None when the app
+/// is not signed in, the account may not use it, or the server has none.
+pub async fn server_answer(id: &str, salt: &str, challenge: &str) -> Option<Vec<u8>> {
+    let token = LocalConfig::get_option("access_token");
+    if token.is_empty() || salt.is_empty() || challenge.is_empty() {
+        return None;
+    }
+    let api = crate::common::get_api_server(
+        Config::get_option("api-server"),
+        Config::get_option("custom-rendezvous-server"),
+    );
+    if api.is_empty() {
+        return None;
+    }
+    let url = format!("{}/api/device-password/answer", api.trim_end_matches('/'));
+    let body = json!({"id": id, "salt": salt, "challenge": challenge}).to_string();
+    let header = format!("Authorization: Bearer {token}");
+    let call = crate::common::post_request_with_status(url, body, &header);
+    let (status, text) = match hbb_common::tokio::time::timeout(std::time::Duration::from_secs(5), call).await {
+        Ok(Ok(answer)) => answer,
+        _ => return None,
+    };
+    if status != 200 {
+        return None;
+    }
+    answer_of(&text)
+}
+
+/// The answer bytes of the server's reply, None unless it holds 32 bytes.
+pub fn answer_of(text: &str) -> Option<Vec<u8>> {
+    let v: Value = serde_json::from_str(text).ok()?;
+    if v.get("password_set").and_then(Value::as_bool) != Some(true) {
+        return None;
+    }
+    let raw = STANDARD.decode(v.get("answer")?.as_str()?.as_bytes()).ok()?;
+    (raw.len() == 32).then_some(raw)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const VECTOR: &str = include_str!("testdata/device-password-v1.json");
+
+    fn field(name: &str) -> String {
+        let v: Value = serde_json::from_str(VECTOR).unwrap();
+        v[name].as_str().unwrap().to_owned()
+    }
+
+    fn unhex(s: &str) -> Vec<u8> {
+        (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
+    }
+
+    fn vector_keys() -> (sign::PublicKey, sign::SecretKey) {
+        let seed = sign::Seed::from_slice(&unhex(&field("ed25519_seed_hex"))).unwrap();
+        sign::keypair_from_seed(&seed)
+    }
+
+    /// The server's vector opens with its key to its plaintext, passes
+    /// the checks for its device, and its hash with the salt and challenge
+    /// gives the login answer the server would send.
+    #[test]
+    fn the_servers_vector_opens_and_checks() {
+        let (pk, sk) = vector_keys();
+        assert_eq!(pk.0.to_vec(), unhex(&field("ed25519_public_hex")));
+        let plain = open_packet(&field("packet_base64"), &pk.0, &sk.0).expect("opens");
+        assert_eq!(String::from_utf8(plain.clone()).unwrap(), field("plaintext"));
+        let p = check_packet(&plain, "123456789", 1795000000, 0).expect("checks");
+        assert_eq!(p.op, "set");
+        let h1 = h1_of(&p).unwrap();
+        let mut hasher = Sha256::new();
+        hasher.update(field("password").as_bytes());
+        hasher.update(p.salt.as_bytes());
+        assert_eq!(hasher.finalize().as_slice(), &h1);
+        let mut answer = Sha256::new();
+        answer.update(h1);
+        answer.update(field("challenge").as_bytes());
+        assert_eq!(STANDARD.encode(answer.finalize()), field("login_answer_base64"));
+    }
+
+    #[test]
+    fn another_key_does_not_open_it() {
+        let (pk, sk) = sign::gen_keypair();
+        assert!(open_packet(&field("packet_base64"), &pk.0, &sk.0).is_none());
+    }
+
+    #[test]
+    fn packets_for_another_device_old_or_late_are_refused() {
+        let plain = field("plaintext");
+        let plain = plain.as_bytes();
+        assert_eq!(check_packet(plain, "987654321", 1795000000, 0), Err(Refusal::BadPacket));
+        assert_eq!(check_packet(plain, "123456789", 1795000000, 1795000000124), Err(Refusal::Old));
+        assert!(check_packet(plain, "123456789", 1795000000, 1795000000123).is_ok());
+        assert_eq!(check_packet(plain, "123456789", 1795000600 + 3601, 0), Err(Refusal::Expired));
+        assert!(check_packet(plain, "123456789", 1795000600 + 3600, 0).is_ok());
+        for bad in [
+            r#"{"v":2,"device_id":"123456789","op":"set","salt":"s","h1":"4rGyiGwWFVeoPaZNKCqzq3dAocw4cZhEl7C3ZEJ+OL0=","serial":1,"not_after":9999999999}"#,
+            r#"{"v":1,"device_id":"123456789","op":"set","salt":"","h1":"4rGyiGwWFVeoPaZNKCqzq3dAocw4cZhEl7C3ZEJ+OL0=","serial":1,"not_after":9999999999}"#,
+            r#"{"v":1,"device_id":"123456789","op":"set","salt":"s","h1":"c2hvcnQ=","serial":1,"not_after":9999999999}"#,
+            r#"{"v":1,"device_id":"123456789","op":"wipe","serial":1,"not_after":9999999999}"#,
+            r#"{"v":1,"device_id":"123456789","op":"clear","serial":0,"not_after":9999999999}"#,
+            "not json",
+        ] {
+            assert_eq!(check_packet(bad.as_bytes(), "123456789", 1, 0), Err(Refusal::BadPacket), "{bad}");
+        }
+        let clear = r#"{"v":1,"device_id":"123456789","op":"clear","salt":"","h1":"","serial":5,"not_after":9999999999}"#;
+        assert!(check_packet(clear.as_bytes(), "123456789", 1, 0).is_ok());
+    }
+
+    /// A console password stays applied while the stored password is the
+    /// one it became, and reads as changed once someone set another one.
+    #[test]
+    fn a_password_changed_at_the_device_is_reported() {
+        let p = Packet { v: 1, device_id: "1".into(), op: "set".into(), salt: "s".into(), h1: String::new(), serial: 7, not_after: 0, nonce: String::new() };
+        let taken = taken_after(&p, Ok("fp-console".into()));
+        assert_eq!(report_of(&taken, "fp-console").state, "applied");
+        assert!(console_password_in_use(&taken, "fp-console"));
+        let changed = report_of(&taken, "fp-other");
+        assert_eq!((changed.state.as_str(), changed.serial), ("changed", 7));
+        assert!(!console_password_in_use(&taken, "fp-other"));
+        let refused = taken_after(&p, Err("locked"));
+        assert_eq!((refused.state.as_str(), refused.reason.as_str()), ("refused", "locked"));
+        assert_eq!(report_of(&refused, "anything").state, "refused");
+        assert!(!console_password_in_use(&refused, ""));
+    }
+
+    #[test]
+    fn the_fingerprint_follows_the_hash_and_the_salt() {
+        let h1 = config::compute_permanent_password_h1("pw-1", "salt");
+        let storage = storage_of(&h1).unwrap();
+        // hbb_common reads back the hash this stored form holds
+        assert_eq!(config::decode_permanent_password_h1_from_storage(&storage), Some(h1));
+        let a = fingerprint(&storage, "salt");
+        assert_eq!(a.len(), 64);
+        assert_ne!(a, fingerprint(&storage, "pepper"));
+        let other = storage_of(&config::compute_permanent_password_h1("pw-2", "salt")).unwrap();
+        assert_ne!(a, fingerprint(&other, "salt"));
+        assert_eq!(fingerprint("", "salt"), "");
+    }
+
+    #[test]
+    fn only_a_32_byte_answer_counts() {
+        let good = STANDARD.encode([7u8; 32]);
+        assert_eq!(answer_of(&format!(r#"{{"password_set":true,"answer":"{good}"}}"#)), Some(vec![7u8; 32]));
+        assert_eq!(answer_of(&format!(r#"{{"password_set":false,"answer":"{good}"}}"#)), None);
+        assert_eq!(answer_of(r#"{"password_set":true,"answer":"c2hvcnQ="}"#), None);
+        assert_eq!(answer_of("<html>"), None);
+    }
+}

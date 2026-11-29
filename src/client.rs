@@ -3680,6 +3680,22 @@ pub async fn handle_hash(
         return true;
     }
 
+    // No password of its own for the device: a desktop app signed in to the
+    // server asks it for the answer from the password the console set, so
+    // it never holds that password (nd_device_password.rs)
+    #[cfg(not(target_os = "ios"))]
+    if password.is_empty() {
+        let id = lc.read().unwrap().id.clone();
+        if let Some(answer) =
+            crate::nd_device_password::server_answer(&id, &hash.salt, &hash.challenge).await
+        {
+            lc.write().unwrap().password_source = Default::default();
+            send_login(lc.clone(), String::new(), String::new(), answer, peer).await;
+            lc.write().unwrap().hash = hash;
+            return true;
+        }
+    }
+
     let password = if password.is_empty() {
         // login without password, the remote side can click accept
         interface.msgbox("input-password", "Password Required", "", "");

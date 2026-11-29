@@ -1424,7 +1424,11 @@ pub async fn unattended_caller(check: &CallerCheck) -> Option<Unattended> {
 /// Whether a login is let in by click only, whatever the approve mode
 /// option says: on the Companion outside a Get help session.
 pub fn click_only() -> bool {
-    companion_policy::click_only(is_companion(), in_support_session())
+    #[cfg(not(target_os = "ios"))]
+    let console_password = crate::nd_device_password::console_password_active();
+    #[cfg(target_os = "ios")]
+    let console_password = false;
+    companion_policy::click_only_with(is_companion(), in_support_session(), console_password)
 }
 
 /// Logs once that a relayed login without a password wasn't asked about

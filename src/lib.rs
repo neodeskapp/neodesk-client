@@ -62,6 +62,8 @@ mod nd_chat;
 mod nd_screenshot;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod nd_tickets;
+#[cfg(not(target_os = "ios"))]
+mod nd_device_password;
 mod lang;
 mod own_name;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]

@@ -291,6 +291,11 @@ async fn start_hbbs_sync_async() {
                 let modified_at = LocalConfig::get_option("strategy_timestamp").parse::<i64>().unwrap_or(0);
                 v["modified_at"] = json!(modified_at);
                 crate::hbbs_http::neodesk::merge_device_identity(&mut v);
+                // What this device did with the password the console set;
+                // the server counts it only inside the sealed envelope
+                if let Some(report) = crate::nd_device_password::report() {
+                    v["device_password"] = report;
+                }
                 let telemetry_due = !telemetry_results.is_empty()
                     || last_telemetry_sent
                         .map(|sent| sent.elapsed() >= telemetry_interval(&id))
@@ -424,6 +429,13 @@ async fn start_hbbs_sync_async() {
                         if let Some(count) = sealed_only.remove("tickets_unread").and_then(|v| v.as_u64()) {
                             crate::nd_tickets::set_unread(count);
                         }
+                        // The password the console set, sealed once more to
+                        // this device's key (nd_device_password.rs)
+                        if let Some(push) = sealed_only.remove("device_password") {
+                            if secure_response {
+                                crate::nd_device_password::handle_push(&push);
+                            }
+                        }
                         if let Some(commands) = sealed_only.remove("telemetry_commands") {
                             if let Ok(commands) = serde_json::from_value::<Vec<Value>>(commands) {
                                 telemetry_results.extend(telemetry::process_commands(&commands));
@@ -453,6 +465,7 @@ const SEALED_ONLY: &[&str] = &[
     "modified_at",
     "tickets_unread",
     "access_policy",
+    "device_password",
 ];
 
 /// A heartbeat answer as the sync loop reads it.
@@ -1030,5 +1043,21 @@ mod tests {
             Ok(json!({"tickets_unread": 2})),
         );
         assert_eq!(answer.sealed_only.get("tickets_unread"), Some(&json!(2)));
+    }
+
+    /// The password the console set counts only from the sealed answer: a
+    /// plain one, or one beside the envelope, is dropped.
+    #[test]
+    fn a_device_password_counts_only_from_inside_the_envelope() {
+        let push = json!({"packet": "AAAA"});
+        let answer = read(json!({"device_password": push}), Err("no envelope".to_owned()));
+        assert_eq!(answer.fields.get("device_password"), None);
+        assert_eq!(answer.sealed_only.get("device_password"), None);
+        let answer = read(
+            json!({"neodesk_envelope": {"version": 1}, "device_password": {"packet": "beside"}}),
+            Ok(json!({"device_password": push})),
+        );
+        assert_eq!(answer.fields.get("device_password"), None);
+        assert_eq!(answer.sealed_only.get("device_password"), Some(&push));
     }
 }

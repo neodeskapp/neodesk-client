@@ -109,6 +109,8 @@ pub fn device_capabilities() -> Vec<&'static str> {
         "service.control",
         "process.terminate",
         "restart",
+        // Takes device passwords set in the console (nd_device_password.rs)
+        "device_password_v1",
     ];
     if config::is_remote_connection_mode_controlled() {
         capabilities.push("connection-mode.remote-control");
