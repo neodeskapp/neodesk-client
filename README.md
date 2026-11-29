@@ -46,7 +46,7 @@ Getting help: ask on the [NeoDesk Discord](https://discord.gg/nwERSawufr) or in
   **Settings**, **Server**, **Join a server**. **Pair with code** and
   **Set up by hand** are on the same page.
 - **Connect to another computer:** by its ID, or from **Recent**,
-  **Favourites**, **On this network** and **Address book** on Home. A session
+  **Favorites**, **On this network** and **Address book** on Home. A session
   has the keyboard, files, chat and full screen in its bar, and the client
   also opens a terminal or a TCP tunnel to the other computer.
 - **Quick support:** a link from the console gives the person NeoDesk
@@ -64,7 +64,7 @@ Getting help: ask on the [NeoDesk Discord](https://discord.gg/nwERSawufr) or in
   in the tray pauses all connections and keeps NeoDesk installed.
   **Accept connections** turns them back on.
 - **Made for your console:** the client sends the server its hardware and
-  system information for the device's page, and takes the logo and colours
+  system information for the device's page, and takes the logo and colors
   set under **Client app branding**.
 
 | <img src="docs/assets/readme/screen-files-light.png" alt="File transfer: the local and the remote computer side by side, with Send and Receive, and the list of transfers on the right, with example data"> |
@@ -192,7 +192,7 @@ The release builds for every system come from
 
 ## Security
 
-Please report a security problem privately, not on Discord or in the
+Report a security problem privately, not on Discord or in the
 Discussions: use [Report a vulnerability](https://github.com/neodeskapp/neodesk-client/security/advisories/new)
 on the Security tab, or email security@neode.sk. The
 [security policy](https://github.com/neodeskapp/.github/blob/main/SECURITY.md)
@@ -216,9 +216,9 @@ The language flags in `flutter/assets/flags` are from [Twemoji](https://github.c
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) lists the other fonts and
 pictures from other projects that the apps ship.
 
-The developers of this software do not condone or support any unethical or
+The developers of this software don't condone or support any unethical or
 illegal use. Misuse, such as unauthorized access, control or invasion of
-privacy, is strictly against our guidelines. The authors are not responsible
+privacy, is strictly against our guidelines. The authors aren't responsible
 for any misuse of the application.
 
 NeoDesk Desktop and NeoDesk Companion are created and maintained with the assistance of AI tools.
