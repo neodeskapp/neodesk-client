@@ -1582,6 +1582,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-scam-text", "بینک، Microsoft یا پولیس سے کوئی بھی ریموٹ رسائی نہیں مانگتا۔ اگر کسی نے آپ کو فون کر کے یہ ایپ انسٹال کرنے یا انہیں کنیکٹ ہونے دینے کو کہا ہے تو فون بند کر دیں۔ جو کنیکٹ ہوتا ہے وہ آپ کی اسکرین دیکھ سکتا ہے اور آپ کا آلہ کنٹرول کر سکتا ہے۔"),
         ("nd-scam-allow", "سمجھ لیا، اجازت دیں"),
         ("nd-scam-understood", "سمجھ لیا"),
+        ("nd-recording-recorded", "یہ سیشن ریکارڈ ہو رہا ہے۔"),
     ].iter().cloned().collect();
 }
 
