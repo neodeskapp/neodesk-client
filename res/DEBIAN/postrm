@@ -4,7 +4,9 @@ set -e
 
 case $1 in
     purge)
-		rm -rf /root/.config/neodeskclient || true
+		# The service's settings, under the app's name and the names it had
+		# before the rename (NeoDesk Client, NeoDesk Support Agent).
+		rm -rf /root/.config/neodeskdesktop /root/.config/neodeskcompanion /root/.config/neodeskclient /root/.config/neodesksupportagent || true
         ;;
 esac
 
