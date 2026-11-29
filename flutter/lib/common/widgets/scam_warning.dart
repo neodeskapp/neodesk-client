@@ -3,7 +3,8 @@
 // letting them onto the computer. The desktop app warns once before the
 // first session nobody vouches for on a computer no server manages, and
 // before the first permanent password is set. Each warning shows until the
-// person said they understood it.
+// person said they understood it. The Android app shows the same texts
+// before its screen sharing starts ([ScamWarningCard]).
 
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart' show translate;
@@ -100,4 +101,122 @@ Future<bool> scamWarningBeforePassword() async {
   if (understood != true) return false;
   await bind.mainSetLocalOption(key: kScamSeenPassword, value: 'Y');
   return true;
+}
+
+/// The Android warning before screen sharing starts, with the texts of the
+/// desktop warning: the agree button waits [countdown] seconds, and "Don't
+/// show again" keeps it from coming back.
+class ScamWarningCard extends StatelessWidget {
+  const ScamWarningCard({
+    super.key,
+    required this.countdown,
+    required this.dontShowAgain,
+    required this.onDontShowAgain,
+    required this.onAgree,
+    required this.onDecline,
+  });
+
+  /// Seconds until the agree button takes a tap; 0 or less for now.
+  final int countdown;
+  final bool dontShowAgain;
+  final ValueChanged<bool> onDontShowAgain;
+  final VoidCallback onAgree;
+  final VoidCallback onDecline;
+
+  @override
+  Widget build(BuildContext context) {
+    final locked = countdown > 0;
+    final onDanger = context.nd.onDanger;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(20.0),
+      child: SingleChildScrollView(
+        child: Container(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topRight,
+              end: Alignment.bottomLeft,
+              colors: [context.nd.danger, context.nd.dangerHover],
+            ),
+          ),
+          padding: const EdgeInsets.all(25.0),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(children: [
+                Icon(NdIcons.warning, color: onDanger),
+                const SizedBox(width: 10),
+                Text(
+                  translate("Warning"),
+                  style: TextStyle(
+                      color: onDanger,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 20.0),
+                ),
+              ]),
+              const SizedBox(height: 20),
+              Center(child: Image.asset('assets/scam.png', width: 180)),
+              const SizedBox(height: 18),
+              Text(
+                tr('nd-scam-title'),
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                    color: onDanger, fontWeight: FontWeight.bold, fontSize: 22.0),
+              ),
+              const SizedBox(height: 18),
+              Text(
+                tr('nd-scam-text'),
+                style: TextStyle(
+                    color: onDanger, fontWeight: FontWeight.bold, fontSize: 16.0),
+              ),
+              const SizedBox(height: 18),
+              Row(children: [
+                Checkbox(
+                  value: dontShowAgain,
+                  onChanged: (value) => onDontShowAgain(value == true),
+                ),
+                Flexible(
+                  child: Text(
+                    translate("Don't show again"),
+                    style: TextStyle(
+                        color: onDanger,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15.0),
+                  ),
+                ),
+              ]),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  _button(
+                      context,
+                      locked
+                          ? '${tr('nd-scam-understood')} (${countdown}s)'
+                          : tr('nd-scam-understood'),
+                      locked ? null : onAgree),
+                  const SizedBox(width: 15),
+                  _button(context, translate("Decline"), onDecline),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _button(BuildContext context, String label, VoidCallback? onPressed) =>
+      Container(
+        constraints: const BoxConstraints(maxWidth: 150),
+        child: ElevatedButton(
+          onPressed: onPressed,
+          style: ElevatedButton.styleFrom(backgroundColor: context.nd.accent),
+          child: Text(
+            label,
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.0),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      );
 }
