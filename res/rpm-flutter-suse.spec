@@ -1,7 +1,8 @@
 Name:       neodesk
 Version:    1.5.0
 Release:    0
-Summary:    NeoDesk remote desktop client
+Summary:    Remote desktop app for your own NeoDesk server
+Summary(de): Remote-Desktop-App für deinen eigenen NeoDesk-Server
 License:    AGPL-3.0-only
 URL:        https://neode.sk
 Vendor:     NeoDesk <security@neode.sk>
@@ -16,7 +17,10 @@ Provides:   libdesktop_drop_plugin.so()(64bit), libdesktop_multi_window_plugin.s
 # https://docs.fedoraproject.org/en-US/packaging-guidelines/Scriptlets/
 
 %description
-The best open-source remote desktop client software, written in Rust.
+NeoDesk Desktop lets you connect to other computers and lets people you allow connect to this one, through your own NeoDesk server.
+
+%description -l de
+Mit NeoDesk Desktop verbindest du dich über deinen eigenen NeoDesk-Server mit anderen Computern, und Personen, denen du es erlaubst, können sich mit diesem Computer verbinden.
 
 %prep
 # we have no source, so nothing here
