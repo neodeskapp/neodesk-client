@@ -14,6 +14,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
 import 'package:flutter_hbb/onboarding/first_start_view.dart'
     show onboardingErrorText;
+import 'package:flutter_hbb/onboarding/docs_server.dart';
 import 'package:flutter_hbb/onboarding/onboarding_service.dart';
 
 const _days = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
@@ -125,6 +126,10 @@ class _GetHelpViewState extends State<GetHelpView> {
     final p = InviteInput.parse(text);
     if (p.kind != InviteKind.code && p.kind != InviteKind.supportLink) {
       setState(() => _error = tr('nd-invite-error-not-invite'));
+      return;
+    }
+    if (p.kind == InviteKind.supportLink && isDocsExampleServer(text)) {
+      setState(() => _error = tr(docsExampleServerKey));
       return;
     }
     setState(() {

@@ -1252,6 +1252,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-qs-files", "Dateien"),
         ("nd-qs-files-count", "Dateien ({})"),
         ("nd-invite-server-missing", "Gib die Serveradresse von der Einladungsseite ein."),
+        ("nd-docs-example-server", "Das ist der Server aus unserer Doku. Ihrer hat eine andere Adresse."),
         ("nd-verify-password-tip", "Gib das Passwort ein, das auf dem anderen Computer angezeigt wird oder dort festgelegt ist."),
         ("nd-tray-status-off", "Verbindungen sind aus"),
         ("nd-tray-status-no-server", "Noch nicht eingerichtet"),
