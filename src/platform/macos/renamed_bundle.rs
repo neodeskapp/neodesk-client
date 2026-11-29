@@ -79,12 +79,18 @@ pub fn sh_quote(text: &str) -> String {
 /// The lines the daemon install runs as root for the old bundles: for each
 /// that is there and has the bundle id `bundle_id`, its processes end and it
 /// is removed. Bundles of another app are left alone.
+///
+/// The pattern pkill gets has its dots as `[.]`: it still matches the old
+/// bundle's processes, but no longer the command line of the shell and the
+/// osascript that run this script, which carry the pattern as text. A plain
+/// pattern made pkill end the install itself, before it loaded the new
+/// service.
 pub fn root_cleanup_script(bundles: &[String], bundle_id: &str) -> String {
     let mut out = String::new();
     for bundle in bundles {
         let b = sh_quote(bundle);
         let id = sh_quote(bundle_id);
-        let macos = sh_quote(&format!("{bundle}/Contents/MacOS/"));
+        let macos = sh_quote(&format!("{bundle}/Contents/MacOS/").replace('.', "[.]"));
         out.push_str(&format!(
             "if [ -d {b} ] && [ \"$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' {b}/Contents/Info.plist 2>/dev/null)\" = {id} ]; then /usr/bin/pkill -f {macos} || true; rm -rf {b}; fi;"
         ));
@@ -194,8 +200,11 @@ mod tests {
         );
         assert_eq!(
             script,
-            "if [ -d '/Applications/NeoDesk Client.app' ] && [ \"$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' '/Applications/NeoDesk Client.app'/Contents/Info.plist 2>/dev/null)\" = 'sk.neode.neodesk' ]; then /usr/bin/pkill -f '/Applications/NeoDesk Client.app/Contents/MacOS/' || true; rm -rf '/Applications/NeoDesk Client.app'; fi;"
+            "if [ -d '/Applications/NeoDesk Client.app' ] && [ \"$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' '/Applications/NeoDesk Client.app'/Contents/Info.plist 2>/dev/null)\" = 'sk.neode.neodesk' ]; then /usr/bin/pkill -f '/Applications/NeoDesk Client[.]app/Contents/MacOS/' || true; rm -rf '/Applications/NeoDesk Client.app'; fi;"
         );
+        // The script's own text doesn't carry the path pkill looks for, so
+        // pkill doesn't end the shell or the osascript that runs it
+        assert!(!script.contains("/Applications/NeoDesk Client.app/Contents/MacOS/"), "{script}");
         assert_eq!(sh_quote("it's"), "'it'\\''s'");
         assert_eq!(root_cleanup_script(&[], "sk.neode.neodesk"), "");
     }
