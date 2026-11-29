@@ -1,6 +1,6 @@
 ## What's new since 1.6.0-rc.1
 
-- After an administrator approves a waiting computer in the console, Home and the tray say Ready and the computer comes online within seconds. Before, they could keep saying "Waiting for an administrator to approve this computer" for up to two minutes. While it waits, NeoDesk asks the server every 5 seconds for the first five minutes, then every 30 seconds, and after half an hour every two minutes. With the NeoDesk server 3.7.31 or later the server also tells the computer the moment it is approved.
+- After an administrator approves a waiting computer in the console, Home and the tray say Ready and the computer comes online within seconds. Before, they could keep saying "Waiting for an administrator to approve this computer" for up to two minutes. While it waits, NeoDesk asks the server every 5 seconds for the first five minutes, then every 30 seconds, and after half an hour every two minutes. With the NeoDesk server 3.7.37 or later the server also tells the computer the moment it is approved.
 
 ## Known issues
 
