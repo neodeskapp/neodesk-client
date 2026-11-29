@@ -1,6 +1,6 @@
 [Unit]
 Description=NeoDesk Headless
-Documentation=https://neode.sk/docs/devices/headless
+Documentation=https://neode.sk/docs/console/servers-without-a-desktop
 Wants=network-online.target
 After=network-online.target
 
