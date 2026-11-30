@@ -2018,7 +2018,7 @@ impl Connection {
         self.nd_guard_hiding();
         // NeoDesk Headless: a file session works in a helper that runs as
         // the shell account; no helper, no session (A283)
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         if crate::headless::ENABLED && self.file_transfer.is_some() {
             if let Err(err) = self.start_file_helper() {
                 log::warn!("NeoDesk Headless: {err}");
@@ -3240,7 +3240,7 @@ impl Connection {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     /// NeoDesk Headless: starts the file helper as the shell account and
     /// puts it where the connection manager would be.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     fn start_file_helper(&mut self) -> Result<(), String> {
         let policy = crate::headless::policy();
         let user = crate::headless::resolve_run_as(
@@ -3253,14 +3253,34 @@ impl Connection {
         let Some(para) = self.start_cm_ipc_para.take() else {
             return Err("the session already has a helper".to_owned());
         };
-        let (child, stream) =
-            super::file_helper::spawn(&user, self.inner.id()).map_err(|e| e.to_string())?;
-        super::CHILD_PROCESS.lock().unwrap().push(child);
-        tokio::spawn(async move {
-            if let Err(err) = super::file_helper::bridge(stream, para.rx_to_cm, para.tx_from_cm).await {
-                log::info!("NeoDesk Headless: file helper bridge ends: {err}");
-            }
-        });
+        #[cfg(target_os = "linux")]
+        {
+            let (child, stream) =
+                super::file_helper::spawn(&user, self.inner.id()).map_err(|e| e.to_string())?;
+            super::CHILD_PROCESS.lock().unwrap().push(child);
+            tokio::spawn(async move {
+                if let Err(err) = super::file_helper::bridge(stream, para.rx_to_cm, para.tx_from_cm).await {
+                    log::info!("NeoDesk Headless: file helper bridge ends: {err}");
+                }
+            });
+        }
+        // On Windows the helper connects to its pipe once it runs; it ends
+        // with the bridge, which owns it
+        #[cfg(windows)]
+        {
+            let (helper, pipe) =
+                super::file_helper::spawn(&user, self.inner.id()).map_err(|e| e.to_string())?;
+            tokio::spawn(async move {
+                let _helper = helper;
+                let res = match super::file_helper::connected(pipe).await {
+                    Ok(stream) => super::file_helper::bridge(stream, para.rx_to_cm, para.tx_from_cm).await,
+                    Err(err) => Err(err),
+                };
+                if let Err(err) = res {
+                    log::info!("NeoDesk Headless: file helper bridge ends: {err}");
+                }
+            });
+        }
         Ok(())
     }
 
@@ -4683,6 +4703,11 @@ impl Connection {
     // Note: Only local and domain users are supported, Microsoft account (online account) not supported for now.
     #[cfg(target_os = "windows")]
     fn fill_terminal_user_token(&mut self, username: &str, password: &str) -> Option<&'static str> {
+        // NeoDesk Headless (A283): the shell account's own token, whether
+        // or not anyone is signed in at the console
+        if crate::headless::ENABLED {
+            return self.fill_headless_terminal_token();
+        }
         // No need to check if the password is empty.
         if !username.is_empty() {
             return self.handle_administrator_check(username, password);
@@ -4699,6 +4724,46 @@ impl Connection {
 
         self.terminal_user_token = Some(TerminalUserToken::SelfUser);
         None
+    }
+
+    /// NeoDesk Headless on Windows: the terminal runs as the account the
+    /// server vouched for (else the console's or the join's), with its token
+    /// from an S4U logon; SYSTEM only when the device was joined to take it.
+    #[cfg(target_os = "windows")]
+    fn fill_headless_terminal_token(&mut self) -> Option<&'static str> {
+        let user = match self.nd_shell_run_as.clone() {
+            Some(user) => user,
+            None => match crate::headless::run_as_for(&self.terminal_service_id) {
+                Ok(user) => user,
+                Err(why) => return Some(why),
+            },
+        };
+        if let Err(why) = crate::headless::resolve_run_as(
+            Some(&user),
+            "",
+            "",
+            crate::headless::root_allowed(),
+        ) {
+            return Some(why);
+        }
+        match crate::headless::windows::terminal_token(&user) {
+            Ok(None) => {
+                log::info!("NeoDesk Headless: terminal as SYSTEM");
+                self.terminal_user_token = Some(TerminalUserToken::SelfUser);
+                None
+            }
+            Ok(Some(token)) => {
+                log::info!("NeoDesk Headless: terminal as {user} (S4U)");
+                self.terminal_user_token = Some(TerminalUserToken::CurrentLogonUser(
+                    crate::terminal_service::UserToken::new(token as usize),
+                ));
+                None
+            }
+            Err(err) => {
+                log::warn!("NeoDesk Headless: no token for {user}: {err}");
+                Some("Can't start a shell as the shell account on this computer. The device's log says why.")
+            }
+        }
     }
 
     #[cfg(target_os = "windows")]

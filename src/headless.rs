@@ -29,6 +29,7 @@ use hbb_common::{config::Config, log, tokio};
 use serde_json::{json, Value};
 
 /// What `neodesk` without a command prints in NeoDesk Headless.
+#[cfg(not(windows))]
 pub const USAGE: &str = "NeoDesk Headless runs as a service and has no window.
 
   sudo neodesk --join <invite link or code> [--shell-user <account>] [--allow-root-shell]
@@ -43,8 +44,35 @@ pub const USAGE: &str = "NeoDesk Headless runs as a service and has no window.
                             Set the device password, for servers whose policy asks for it
   systemctl status neodesk  See whether the service runs";
 
+/// What `neodesk.exe` without a command prints in NeoDesk Headless for
+/// Windows (install.ps1 puts it in Program Files\NeoDesk Headless).
+#[cfg(windows)]
+pub const USAGE: &str = "NeoDesk Headless runs as a service and has no window. Run these in an
+elevated PowerShell, in the folder of neodesk.exe.
+
+  .\\neodesk.exe --join <invite link or code> [--shell-user <account>] [--allow-root-shell]
+      Join the server. The shell of terminal sessions runs as the account,
+      a local one (admin) or a domain one (CORP\\admin); default: the account
+      of the prompt. SYSTEM only with --shell-user SYSTEM or --allow-root-shell.
+  .\\neodesk.exe --enroll --server <host[:port]> --key <key> --token <token> [--api <url>] [--group <folder>]
+      Join with an enrollment or rollout token from Devices, Add computers, Device tokens.
+      Takes --shell-user and --allow-root-shell too.
+  .\\neodesk.exe --get-id     Show this computer's NeoDesk ID
+  .\\neodesk.exe --password <password>
+                            Set the device password, for servers whose policy asks for it
+  sc.exe query \"NeoDesk Headless\"
+                            See whether the service runs";
+
+#[cfg(windows)]
+pub mod windows;
+
 /// This build is NeoDesk Headless.
 pub const ENABLED: bool = cfg!(feature = "headless");
+/// The app name of NeoDesk Headless for Windows: its service's, its
+/// folders' in Program Files and ProgramData, its pipes'. Not NeoDesk
+/// Desktop's, whose service and config are another computer's role.
+#[cfg(windows)]
+pub const WINDOWS_APP_NAME: &str = "NeoDesk Headless";
 /// The product its heartbeat names.
 pub const PRODUCT_SKU: &str = "neodesk-headless";
 /// The console's route for the shell question.
@@ -119,14 +147,33 @@ pub fn join_shell(args: &[String], sudo_user: Option<&str>) -> Result<JoinShell,
         i += 1;
     }
     if !named {
-        if let Some(sudo) = sudo_user.map(str::trim).filter(|u| valid_user(u) && *u != "root") {
+        if let Some(sudo) = sudo_user.map(str::trim).filter(|u| valid_user(u) && !is_root_name(u)) {
             out.user = sudo.to_owned();
         }
     }
-    if out.user == "root" {
+    if is_root_name(&out.user) {
         out.root = true;
     }
     Ok(out)
+}
+
+/// The account that has every right: root, and on Windows SYSTEM (the
+/// service's own account) under any of its names.
+pub fn is_root_name(user: &str) -> bool {
+    #[cfg(windows)]
+    if windows::is_system_name(user) {
+        return true;
+    }
+    user.trim() == "root"
+}
+
+/// The account that ran the join or enroll command, the shell user when it
+/// names none: the one that ran sudo, or on Windows the elevated prompt's.
+pub fn invoking_user() -> Option<String> {
+    #[cfg(windows)]
+    return windows::invoking_user();
+    #[cfg(not(windows))]
+    std::env::var("SUDO_USER").ok()
 }
 
 /// Stores the join's shell settings: in the running server's config over
@@ -233,7 +280,7 @@ pub fn resolve_run_as(
     if !valid_user(user) {
         return Err("The shell user of this computer is not an account name.");
     }
-    if user == "root" && !root_allowed {
+    if is_root_name(user) && !root_allowed {
         return Err("This computer doesn't run a shell as root. Join it again with --shell-user root to allow it.");
     }
     Ok(user.to_owned())
@@ -373,6 +420,39 @@ pub async fn login(session: &str, secret: &str, kind: Kind) -> Decision {
 /// the Companion's MSI file (onboard/install_file.rs).
 pub const INSTALL_FILE: &str = "/etc/neodesk/neodesk-install.txt";
 
+/// Where the install-time file is on this system.
+pub fn install_file_path() -> std::path::PathBuf {
+    #[cfg(windows)]
+    return windows::install_file_path();
+    #[cfg(not(windows))]
+    std::path::PathBuf::from(INSTALL_FILE)
+}
+
+/// The install-time file's text on Windows, where `write_install_file`
+/// gave it to Administrators and SYSTEM alone.
+#[cfg(windows)]
+pub fn install_file_text() -> Option<String> {
+    std::fs::read_to_string(windows::install_file_path()).ok()
+}
+
+/// Writes the install-time file on Windows (Administrators and SYSTEM only).
+#[cfg(windows)]
+pub fn write_install_file(text: &str) -> std::io::Result<()> {
+    windows::write_install_file(text)
+}
+
+/// Starts the service again: systemd's unit, or the Windows service.
+#[cfg(any(target_os = "linux", windows))]
+pub fn restart_service() -> bool {
+    #[cfg(windows)]
+    return windows::restart_service();
+    #[cfg(not(windows))]
+    std::process::Command::new("systemctl")
+        .args(["restart", "neodesk"])
+        .status()
+        .map_or(false, |s| s.success())
+}
+
 /// The file's text when only root can change it (owned by root, not
 /// writable by group or others, in a folder of the same kind); None
 /// otherwise, with the reason in the log.
@@ -412,7 +492,7 @@ pub fn write_install_file(text: &str) -> std::io::Result<()> {
 
 /// Removes the install-time file at `path`, if there is one: true when it
 /// went.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn drop_install_file_at(path: &std::path::Path) -> bool {
     match std::fs::remove_file(path) {
         Ok(()) => true,
@@ -430,13 +510,14 @@ fn drop_install_file_at(path: &std::path::Path) -> bool {
 /// join hands over would not hold. Called after the server's answer and
 /// before the join's settings go to the service: the file goes, the service
 /// starts again without it, and this waits until it answers.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 pub fn before_join_settings() {
-    if !drop_install_file_at(std::path::Path::new(INSTALL_FILE)) {
+    let path = install_file_path();
+    if !drop_install_file_at(&path) {
         return;
     }
-    log::info!("NeoDesk Headless: the join replaces the server of {INSTALL_FILE}");
-    let _ = std::process::Command::new("systemctl").args(["restart", "neodesk"]).status();
+    log::info!("NeoDesk Headless: the join replaces the server of {}", path.display());
+    restart_service();
     let Ok(rt) = hbb_common::tokio::runtime::Builder::new_current_thread().enable_all().build() else {
         return;
     };
@@ -453,10 +534,10 @@ pub fn before_join_settings() {
 /// server, key and API it uses all come from the join. A running service
 /// keeps what it took from the server it was with before (its pushed
 /// client settings, the key of its relay connections) until it restarts.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 pub fn after_join_settings() {
     log::info!("NeoDesk Headless: restarting the service with the joined server's settings");
-    let _ = std::process::Command::new("systemctl").args(["restart", "neodesk"]).status();
+    restart_service();
 }
 
 /// The install-time file's text from the arguments of `neodesk --enroll`:
@@ -493,23 +574,34 @@ key={key}
 /// `sudo neodesk --enroll ...`: writes the install-time file, keeps the
 /// shell settings and restarts the service, which registers with the
 /// token. The exit code: 0 done, 1 refused.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 pub fn enroll_command(args: &[String]) -> i32 {
-    if !crate::platform::is_root() {
+    #[cfg(windows)]
+    let admin = crate::platform::is_elevated(None).unwrap_or(false);
+    #[cfg(not(windows))]
+    let admin = crate::platform::is_root();
+    if !admin {
+        #[cfg(windows)]
+        eprintln!("Run it in an elevated prompt: the service's settings belong to the administrators.");
+        #[cfg(not(windows))]
         eprintln!("Run it with sudo: the service's settings belong to root.");
         return 1;
     }
     let text = match enroll_file(args) {
         Ok(text) => text,
         Err(err) => {
+            #[cfg(windows)]
+            let command = ".\\neodesk.exe --enroll";
+            #[cfg(not(windows))]
+            let command = "sudo neodesk --enroll";
             eprintln!("{err}
 
-  sudo neodesk --enroll --server <host[:port]> --key <key> --token <token> [--api <url>] [--group <folder>] [--shell-user <account>]");
+  {command} --server <host[:port]> --key <key> --token <token> [--api <url>] [--group <folder>] [--shell-user <account>]");
             return 1;
         }
     };
-    let sudo = std::env::var("SUDO_USER").ok();
-    match join_shell(args, sudo.as_deref()) {
+    let invoking = invoking_user();
+    match join_shell(args, invoking.as_deref()) {
         Ok(shell) => store_join_shell(&shell),
         Err(err) => {
             eprintln!("{err}");
@@ -517,16 +609,15 @@ pub fn enroll_command(args: &[String]) -> i32 {
         }
     }
     if let Err(err) = write_install_file(&text) {
-        eprintln!("Could not write {INSTALL_FILE}: {err}");
+        eprintln!("Could not write {}: {err}", install_file_path().display());
         return 1;
     }
-    let restarted = std::process::Command::new("systemctl")
-        .args(["restart", "neodesk"])
-        .status()
-        .map_or(false, |s| s.success());
-    if restarted {
+    if restart_service() {
         println!("This computer registers with the server now. It shows under Devices once the server let it in.");
     } else {
+        #[cfg(windows)]
+        println!("Saved. Start the service to register: sc.exe start {}", crate::get_app_name());
+        #[cfg(not(windows))]
         println!("Saved. Start the service to register: sudo systemctl restart neodesk");
     }
     0

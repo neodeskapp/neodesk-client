@@ -51,6 +51,12 @@ pub fn core_main() -> Option<CoreMainAction> {
         crate::platform::linux::dispatch_wayland_display_probe();
         crate::load_custom_client();
     }
+    // NeoDesk Headless for Windows is an app of its own name, set before
+    // anything reads Config, whose folder is named after the app
+    #[cfg(all(windows, feature = "headless"))]
+    {
+        *config::APP_NAME.write().unwrap() = crate::headless::WINDOWS_APP_NAME.to_owned();
+    }
     if !crate::common::global_init() {
         return None;
     }
@@ -205,7 +211,10 @@ pub fn core_main() -> Option<CoreMainAction> {
     }
     #[cfg(windows)]
     {
-        _is_quick_support |= !crate::platform::is_installed()
+        // NeoDesk Headless is never quick support: without a command it
+        // prints its usage
+        _is_quick_support |= !crate::headless::ENABLED
+            && !crate::platform::is_installed()
             && args.is_empty()
             && (is_quick_support_exe(&arg_exe)
                 || config::LocalConfig::get_option("pre-elevate-service") == "Y"
@@ -251,6 +260,13 @@ pub fn core_main() -> Option<CoreMainAction> {
     #[cfg(windows)]
     if !crate::platform::is_installed() && (_is_elevate || _is_run_as_system) {
         crate::platform::elevate_or_run_as_system(click_setup, _is_elevate, _is_run_as_system);
+        return None;
+    }
+    // NeoDesk Headless without a command prints how to use it and ends:
+    // the service runs the server, never a bare start at the prompt
+    #[cfg(feature = "headless")]
+    if args.is_empty() {
+        println!("{}", crate::headless::USAGE);
         return None;
     }
     if args.is_empty() || crate::common::is_empty_uni_link(&args[0]) {
@@ -768,7 +784,7 @@ pub fn core_main() -> Option<CoreMainAction> {
             return None;
         } else if args[0] == "--enroll" {
             // NeoDesk Headless: join with an enrollment or rollout token
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             if crate::headless::ENABLED {
                 std::process::exit(crate::headless::enroll_command(&args[1..]));
             }
@@ -777,7 +793,7 @@ pub fn core_main() -> Option<CoreMainAction> {
         } else if args[0] == "--file-helper" {
             // NeoDesk Headless: a file session's helper, already running as
             // the shell account (server/file_helper.rs)
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             crate::server::file_helper::run(&args[1..]);
             return None;
         } else if args[0] == "--terminal-helper" {
