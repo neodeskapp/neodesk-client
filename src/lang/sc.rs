@@ -1002,7 +1002,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Language", "Sa limba de NeoDesk."),
         ("nd-desc:Theme", "Craru, iscuru o comente su sistema."),
         ("nd-desc:Check for software update on startup", "Mustrat unu messàgiu cando essit una versione noa."),
-        ("nd-desc:Auto update", "Sas atualizatziones s'installant in s'isfundu e si àplicant a s'aviu imbeniente."),
+        ("nd-desc:Auto update", "Installat sas versiones noas luego a pustis de s'aviu de s'elaboradore o de un'intrada, mai cando NeoDesk est in impreu."),
         ("nd-desc:Open connection in new tab", "Ogni elaboradore s'aberit comente ischeda in una ventana ebbia, imbetzes de in una ventana sua."),
         ("nd-desc:Confirm before closing multiple tabs", "Ti impedit de acabare prus sessiones pro errore."),
         ("nd-desc:keep-awake-during-outgoing-sessions-label", "Custu elaboradore non s'addormit cando ses controllende un'àteru."),

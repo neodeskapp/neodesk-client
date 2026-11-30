@@ -1002,7 +1002,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Language", "Ngôn ngữ của NeoDesk."),
         ("nd-desc:Theme", "Sáng, tối, hoặc theo hệ thống."),
         ("nd-desc:Check for software update on startup", "Hiện thông báo khi có phiên bản mới."),
-        ("nd-desc:Auto update", "Bản cập nhật được cài ở chế độ nền và áp dụng ở lần khởi động tiếp theo."),
+        ("nd-desc:Auto update", "Cài phiên bản mới ngay sau khi máy tính khởi động hoặc có người đăng nhập, không bao giờ khi NeoDesk đang được dùng."),
         ("nd-desc:Open connection in new tab", "Mỗi máy tính mở thành một tab trong cùng một cửa sổ thay vì cửa sổ riêng."),
         ("nd-desc:Confirm before closing multiple tabs", "Tránh việc vô tình kết thúc nhiều phiên cùng lúc."),
         ("nd-desc:keep-awake-during-outgoing-sessions-label", "Máy tính này không chuyển sang chế độ ngủ khi bạn đang điều khiển máy tính khác."),

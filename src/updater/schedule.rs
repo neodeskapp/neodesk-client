@@ -1,0 +1,220 @@
+//! When the automatic update may install a new version: only shortly after
+//! the updater started (the computer booted, the service or app was started,
+//! or an update restarted it) and shortly after someone signed in at the
+//! computer. Outside those windows it leaves the running app alone, so an
+//! update never replaces NeoDesk while it is in use.
+//!
+//! The schedule only decides when to try. The caller looks for a release,
+//! skips the try while a session is open, and reports back.
+
+use std::time::{Duration, Instant};
+
+/// Wait after the updater started or someone signed in before the first
+/// try, so the network and the session are up.
+pub const FIRST_TRY_DELAY: Duration = Duration::from_secs(30);
+
+/// How long after a start or a sign-in the update may still be installed.
+pub const WINDOW: Duration = Duration::from_secs(10 * 60);
+
+/// Wait between tries inside a window, after a failed check or while a
+/// session is open.
+pub const RETRY_DELAY: Duration = Duration::from_secs(60);
+
+/// How often the caller looks at who is signed in.
+pub const USER_POLL: Duration = Duration::from_secs(20);
+
+/// What came of a try.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// Nothing more to do until the next start or sign-in: the update is
+    /// off, there is no newer release, or the update was started.
+    Done,
+    /// Try again later in this window: the check failed or a session is
+    /// open.
+    Retry,
+}
+
+#[derive(Debug)]
+pub struct Schedule {
+    /// The next try, None while no window is open.
+    next_try: Option<Instant>,
+    /// The end of the open window.
+    window_ends: Option<Instant>,
+    /// Who was signed in at the last look: Some("") when nobody, None
+    /// before the first look.
+    last_user: Option<String>,
+}
+
+impl Schedule {
+    /// The schedule of an updater that started at `now`: its first window
+    /// is open.
+    pub fn started(now: Instant) -> Self {
+        let mut schedule = Schedule {
+            next_try: None,
+            window_ends: None,
+            last_user: None,
+        };
+        schedule.open_window(now);
+        schedule
+    }
+
+    fn open_window(&mut self, now: Instant) {
+        self.next_try = Some(now + FIRST_TRY_DELAY);
+        self.window_ends = Some(now + FIRST_TRY_DELAY + WINDOW);
+    }
+
+    /// Records who is signed in at the computer now (`user`, empty for
+    /// nobody). Someone signing in, or another person taking over the
+    /// computer, opens a window. The first look only records the user: the
+    /// start's window covers it.
+    pub fn saw_user(&mut self, now: Instant, user: &str) {
+        let user = signed_in_user(user);
+        if let Some(last) = &self.last_user {
+            if !user.is_empty() && *last != user {
+                self.open_window(now);
+            }
+        }
+        self.last_user = Some(user.to_owned());
+    }
+
+    /// Whether a try is due at `now`.
+    pub fn due(&self, now: Instant) -> bool {
+        self.next_try.is_some_and(|at| now >= at)
+    }
+
+    /// Records the outcome of the try made at `now`.
+    pub fn tried(&mut self, now: Instant, outcome: Outcome) {
+        let retry_at = now + RETRY_DELAY;
+        self.next_try = match (outcome, self.window_ends) {
+            (Outcome::Retry, Some(ends)) if retry_at <= ends => Some(retry_at),
+            _ => None,
+        };
+        if self.next_try.is_none() {
+            self.window_ends = None;
+        }
+    }
+
+    /// How long the caller may wait before it looks again: until the next
+    /// try, and at most until it should look at the signed-in user again.
+    pub fn wait(&self, now: Instant) -> Duration {
+        match self.next_try {
+            Some(at) => at.saturating_duration_since(now).min(USER_POLL),
+            None => USER_POLL,
+        }
+    }
+}
+
+/// The user name as the schedule counts it: empty at the login screen, where
+/// macOS reports root (or loginwindow) as the console's owner.
+fn signed_in_user(user: &str) -> &str {
+    match user.trim() {
+        "root" | "loginwindow" => "",
+        user => user,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn secs(n: u64) -> Duration {
+        Duration::from_secs(n)
+    }
+
+    #[test]
+    fn tries_once_shortly_after_the_start_and_never_again_while_running() {
+        let t0 = Instant::now();
+        let mut s = Schedule::started(t0);
+        s.saw_user(t0, "anna");
+        assert!(!s.due(t0 + secs(29)));
+        assert!(s.due(t0 + FIRST_TRY_DELAY));
+        s.tried(t0 + FIRST_TRY_DELAY, Outcome::Done);
+        // A day, a week later with the same person signed in: no try.
+        for later in [secs(3600), secs(86_400), secs(7 * 86_400)] {
+            s.saw_user(t0 + later, "anna");
+            assert!(!s.due(t0 + later), "tried {later:?} after the start");
+        }
+    }
+
+    #[test]
+    fn retries_only_inside_the_window() {
+        let t0 = Instant::now();
+        let mut s = Schedule::started(t0);
+        let mut now = t0 + FIRST_TRY_DELAY;
+        let mut tries = 0;
+        while s.due(now) && tries < 1000 {
+            tries += 1;
+            s.tried(now, Outcome::Retry);
+            now += RETRY_DELAY;
+        }
+        assert!(now <= t0 + FIRST_TRY_DELAY + WINDOW + RETRY_DELAY);
+        assert_eq!(tries as u64, WINDOW.as_secs() / RETRY_DELAY.as_secs() + 1);
+        assert!(!s.due(t0 + secs(86_400)));
+    }
+
+    #[test]
+    fn a_sign_in_opens_a_window() {
+        let t0 = Instant::now();
+        let mut s = Schedule::started(t0);
+        // Booted to the login screen.
+        s.saw_user(t0, "");
+        s.tried(t0 + FIRST_TRY_DELAY, Outcome::Done);
+        let signed_in = t0 + secs(3 * 3600);
+        s.saw_user(signed_in, "anna");
+        assert!(!s.due(signed_in));
+        assert!(s.due(signed_in + FIRST_TRY_DELAY));
+    }
+
+    #[test]
+    fn the_macos_login_window_counts_as_nobody() {
+        let t0 = Instant::now();
+        let mut s = Schedule::started(t0);
+        s.saw_user(t0, "root");
+        s.tried(t0 + FIRST_TRY_DELAY, Outcome::Done);
+        s.saw_user(t0 + secs(600), "loginwindow");
+        assert!(!s.due(t0 + secs(700)));
+        let signed_in = t0 + secs(900);
+        s.saw_user(signed_in, "anna");
+        assert!(s.due(signed_in + FIRST_TRY_DELAY));
+    }
+
+    #[test]
+    fn signing_in_again_or_as_someone_else_opens_a_window() {
+        let t0 = Instant::now();
+        let mut s = Schedule::started(t0);
+        s.saw_user(t0, "anna");
+        s.tried(t0 + FIRST_TRY_DELAY, Outcome::Done);
+
+        let switched = t0 + secs(3600);
+        s.saw_user(switched, "ben");
+        assert!(s.due(switched + FIRST_TRY_DELAY));
+        s.tried(switched + FIRST_TRY_DELAY, Outcome::Done);
+
+        let signed_out = t0 + secs(7200);
+        s.saw_user(signed_out, "");
+        assert!(!s.due(signed_out + FIRST_TRY_DELAY));
+        let back = t0 + secs(7300);
+        s.saw_user(back, "ben");
+        assert!(s.due(back + FIRST_TRY_DELAY));
+    }
+
+    #[test]
+    fn the_first_look_at_the_user_opens_no_extra_window() {
+        let t0 = Instant::now();
+        let mut s = Schedule::started(t0);
+        s.tried(t0 + FIRST_TRY_DELAY, Outcome::Done);
+        s.saw_user(t0 + secs(120), "anna");
+        assert!(!s.due(t0 + secs(300)));
+    }
+
+    #[test]
+    fn waits_no_longer_than_the_next_try_or_the_next_look() {
+        let t0 = Instant::now();
+        let mut s = Schedule::started(t0);
+        assert_eq!(s.wait(t0), USER_POLL);
+        assert_eq!(s.wait(t0 + secs(25)), secs(5));
+        assert_eq!(s.wait(t0 + secs(40)), Duration::ZERO);
+        s.tried(t0 + secs(40), Outcome::Done);
+        assert_eq!(s.wait(t0 + secs(40)), USER_POLL);
+    }
+}

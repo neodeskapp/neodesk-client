@@ -460,8 +460,13 @@ class _GeneralState extends State<_General> {
                   (isMacOS &&
                       bind.mainIsInstalled() &&
                       bind.mainIsInstalledDaemon(prompt: false))))
+            // On unless set to N, unlike other allow- options (updater.rs).
             _OptionCheckBox(context, 'Auto update', kOptionAllowAutoUpdate,
-                isServer: true),
+                isServer: true,
+                optGetter: () =>
+                    bind.mainGetOptionSync(key: kOptionAllowAutoUpdate) != 'N',
+                optSetter: (key, on) =>
+                    bind.mainSetOption(key: key, value: on ? 'Y' : 'N')),
         ];
         if (updates.isNotEmpty) {
           children.add(_Card(title: 'nd-sec-updates', children: updates));

@@ -1002,7 +1002,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Language", "NeoDesk-en hizkuntza."),
         ("nd-desc:Theme", "Argia, iluna edo sistemaren berdina."),
         ("nd-desc:Check for software update on startup", "Bertsio berri bat ateratzen denean mezu bat erakusten du."),
-        ("nd-desc:Auto update", "Eguneratzeak atzeko planoan instalatzen dira eta hurrengo abiaraztean aplikatzen dira."),
+        ("nd-desc:Auto update", "Bertsio berriak ordenagailua piztu edo norbaitek saioa hasi bezain laster instalatzen ditu, inoiz ez NeoDesk erabiltzen den bitartean."),
         ("nd-desc:Open connection in new tab", "Ordenagailu bakoitza leiho bakarreko fitxa batean irekitzen da, bere leihoan beharrean."),
         ("nd-desc:Confirm before closing multiple tabs", "Hainbat saio nahi gabe amaitzea saihesten du."),
         ("nd-desc:keep-awake-during-outgoing-sessions-label", "Ordenagailu hau ez da lokartzen beste bat kontrolatzen duzun bitartean."),

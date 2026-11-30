@@ -1,6 +1,7 @@
 ﻿mod artifact;
 mod download;
 pub(crate) mod release;
+mod schedule;
 
 use crate::common::do_check_software_update;
 pub use release::{update_channel, NewRelease};
@@ -12,6 +13,7 @@ pub use artifact::{
 };
 use hbb_common::config::keys;
 use download::ensure_verified_update_artifact;
+use schedule::{Outcome, Schedule};
 pub(crate) use download::remove_update_file;
 use hbb_common::{bail, config, log, ResultType};
 use std::{
@@ -83,16 +85,10 @@ lazy_static::lazy_static! {
 
 static CONTROLLING_SESSION_COUNT: AtomicUsize = AtomicUsize::new(0);
 
-/// Initial wait after startup before the first update check (30 seconds).
-pub const INITIAL_CHECK_DELAY: Duration = Duration::from_secs(30);
-
-/// One full day — default interval between update checks.
-pub const DUR_ONE_DAY: Duration = Duration::from_secs(60 * 60 * 24);
-
-/// Minimum interval between consecutive update checks (10 minutes).
+/// Minimum interval between manual update checks (10 minutes).
 pub const MIN_INTERVAL: Duration = Duration::from_secs(60 * 10);
 
-/// Retry interval when an update check fails or a session is active (30 minutes).
+/// How long a failed macOS update keeps the next one from starting (30 minutes).
 pub const RETRY_INTERVAL: Duration = Duration::from_secs(60 * 30);
 
 pub fn update_controlling_session_count(count: usize) {
@@ -167,38 +163,79 @@ fn start_auto_update_check() -> Sender<UpdateMsg> {
     return tx;
 }
 
+/// Installs updates only shortly after this process started or someone
+/// signed in at the computer (schedule.rs), never later while it runs. A
+/// check the person asks for runs at any time.
 fn start_auto_update_check_(rx_msg: Receiver<UpdateMsg>) {
-    std::thread::sleep(INITIAL_CHECK_DELAY);
-    if let Err(e) = check_update(false) {
-        log::error!("Error checking for updates: {}", e);
-    }
-
-    let mut last_check_time = Instant::now();
-    let mut check_interval = DUR_ONE_DAY;
+    let mut schedule = Schedule::started(Instant::now());
+    let mut last_manual_check: Option<Instant> = None;
     loop {
-        let recv_res = rx_msg.recv_timeout(check_interval);
-        match &recv_res {
-            Ok(UpdateMsg::CheckUpdate) | Err(_) => {
-                if last_check_time.elapsed() < MIN_INTERVAL {
-                    // log::debug!("Update check skipped due to minimum interval.");
+        let now = Instant::now();
+        schedule.saw_user(now, &signed_in_user());
+        let wait = schedule.wait(now);
+        match rx_msg.recv_timeout(wait) {
+            Ok(UpdateMsg::CheckUpdate) => {
+                if last_manual_check.is_some_and(|at| at.elapsed() < MIN_INTERVAL) {
                     continue;
                 }
-                // Don't check update if there are alive connections.
+                last_manual_check = Some(Instant::now());
                 if !has_no_active_conns() {
-                    check_interval = RETRY_INTERVAL;
                     continue;
                 }
-                if let Err(e) = check_update(matches!(recv_res, Ok(UpdateMsg::CheckUpdate))) {
+                if let Err(e) = check_update(true) {
                     log::error!("Error checking for updates: {}", e);
-                    check_interval = RETRY_INTERVAL;
-                } else {
-                    last_check_time = Instant::now();
-                    check_interval = DUR_ONE_DAY;
                 }
             }
             Ok(UpdateMsg::Exit) => break,
+            Err(_) => {
+                let now = Instant::now();
+                if !schedule.due(now) {
+                    continue;
+                }
+                let outcome = if !auto_update_allowed() {
+                    Outcome::Done
+                } else if !has_no_active_conns() {
+                    log::info!("A session is open, the update waits.");
+                    Outcome::Retry
+                } else {
+                    match check_update(false) {
+                        Ok(()) => Outcome::Done,
+                        Err(e) => {
+                            log::error!("Error checking for updates: {}", e);
+                            Outcome::Retry
+                        }
+                    }
+                };
+                schedule.tried(now, outcome);
+            }
         }
     }
+}
+
+/// Whether updates install by themselves: on unless the setting (or the
+/// server's strategy) turned them off.
+pub fn auto_update_allowed() -> bool {
+    auto_update_allowed_by(&config::Config::get_option(keys::OPTION_ALLOW_AUTO_UPDATE))
+}
+
+fn auto_update_allowed_by(value: &str) -> bool {
+    value.trim() != "N"
+}
+
+/// Who is signed in at the computer the updater runs on, empty for nobody.
+#[cfg(target_os = "windows")]
+fn signed_in_user() -> String {
+    crate::platform::get_active_username()
+}
+
+#[cfg(target_os = "macos")]
+fn signed_in_user() -> String {
+    mac_console_user()
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+fn signed_in_user() -> String {
+    String::new()
 }
 
 fn check_update(manually: bool) -> ResultType<()> {
@@ -213,7 +250,7 @@ fn check_update(manually: bool) -> ResultType<()> {
         crate::platform::is_msi_installed()? && crate::common::is_neodesk_client_build();
     #[cfg(not(target_os = "windows"))]
     let update_msi = false;
-    if !(manually || config::Config::get_bool_option(keys::OPTION_ALLOW_AUTO_UPDATE)) {
+    if !(manually || auto_update_allowed()) {
         return Ok(());
     }
     if !crate::common::is_neodesk_client_build() {
@@ -452,17 +489,17 @@ async fn query_no_active_conns_ipc() -> ResultType<bool> {
     Ok(true)
 }
 
+/// Whether an update failed less than [`RETRY_INTERVAL`] ago. The updater
+/// script records the failure right before launchd restarts the old daemon,
+/// so the restart doesn't retry the same broken release at once. An older
+/// marker is removed.
 #[cfg(target_os = "macos")]
-fn wait_for_failed_update_retry() {
+fn previous_update_failed_recently() -> bool {
     const FAILURE_MARKER: &str = "/var/root/.rustdeskupdate_failed";
     let marker = std::path::Path::new(FAILURE_MARKER);
     if !marker.exists() {
-        return;
+        return false;
     }
-
-    // The updater script records failure immediately before launchd restarts
-    // the old daemon. Preserve the retry deadline across that restart instead
-    // of consuming the marker and retrying the same broken release in 30 sec.
     let remaining = std::fs::metadata(marker)
         .and_then(|metadata| metadata.modified())
         .ok()
@@ -475,54 +512,53 @@ fn wait_for_failed_update_retry() {
         .unwrap_or(RETRY_INTERVAL);
     if !remaining.is_zero() {
         log::info!(
-            "[root-update] Previous update failed; retrying in {} seconds.",
+            "[root-update] Previous update failed; no new try for {} seconds.",
             remaining.as_secs()
         );
-        std::thread::sleep(remaining);
+        return true;
     }
     match std::fs::remove_file(marker) {
         Ok(()) => log::info!("[root-update] Previous update retry interval elapsed."),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
         Err(err) => log::warn!("[root-update] Failed to clear failure marker: {}", err),
     }
+    false
 }
 
-/// Starts the background silent auto-update scheduler for macOS.
-/// Called from `start_os_service()` which runs as root via LaunchDaemon.
+/// Starts the silent automatic update for macOS, in `start_os_service()`,
+/// which runs as root through the LaunchDaemon. Like on Windows it installs
+/// only shortly after the daemon started or someone signed in (schedule.rs).
 #[cfg(target_os = "macos")]
 pub fn start_auto_update_macos() {
     let spawn_result = std::thread::Builder::new()
         .name("rustdesk-auto-update".to_owned())
         .spawn(|| {
             log::info!("[root-update] Auto-update scheduler thread started.");
-            std::thread::sleep(INITIAL_CHECK_DELAY);
-            wait_for_failed_update_retry();
-            let mut interval = DUR_ONE_DAY;
+            let mut schedule = Schedule::started(Instant::now());
             loop {
-                log::info!("[root-update] Running scheduled update check...");
-                let no_active_conns = has_no_active_conns_ipc();
-                if !no_active_conns {
-                    log::info!("[root-update] Active session in progress, retrying in 10 min.");
-                    interval = MIN_INTERVAL;
-                } else {
-                    match check_update_as_root() {
-                        Ok(update_started) => {
-                            if update_started {
-                                // The replacement script is detached and may fail
-                                // after this process returns. Always retry at the
-                                // failure interval until the new daemon replaces us.
-                                interval = RETRY_INTERVAL;
-                            } else {
-                                interval = DUR_ONE_DAY;
+                let now = Instant::now();
+                schedule.saw_user(now, &mac_console_user());
+                if schedule.due(now) {
+                    let outcome = if !auto_update_allowed() || previous_update_failed_recently() {
+                        Outcome::Done
+                    } else if !has_no_active_conns_ipc() {
+                        log::info!("[root-update] Active session in progress, the update waits.");
+                        Outcome::Retry
+                    } else {
+                        // A started update is done here even though the
+                        // detached script may still fail: the restarted
+                        // daemon opens the next window.
+                        match check_update_as_root() {
+                            Ok(_) => Outcome::Done,
+                            Err(e) => {
+                                log::error!("[root-update] Update check failed: {}", e);
+                                Outcome::Retry
                             }
                         }
-                        Err(e) => {
-                            log::error!("[root-update] Update check failed: {}", e);
-                            interval = RETRY_INTERVAL;
-                        }
-                    }
+                    };
+                    schedule.tried(now, outcome);
                 }
-                std::thread::sleep(interval);
+                std::thread::sleep(schedule.wait(Instant::now()));
             }
         });
     if let Err(err) = spawn_result {
@@ -530,11 +566,21 @@ pub fn start_auto_update_macos() {
     }
 }
 
+/// The owner of the console as a uid, empty at the login window (root owns
+/// it there). Read without starting a process, since it is read every few
+/// seconds.
+#[cfg(target_os = "macos")]
+fn mac_console_user() -> String {
+    match std::fs::metadata("/dev/console") {
+        Ok(metadata) if metadata.uid() != 0 => metadata.uid().to_string(),
+        _ => String::new(),
+    }
+}
+
 #[cfg(target_os = "macos")]
 pub fn check_update_as_root() -> ResultType<bool> {
     let _update_lock = acquire_mac_update_lock()?;
-    // Allow-auto-update setting
-    if !config::Config::get_bool_option(keys::OPTION_ALLOW_AUTO_UPDATE) {
+    if !auto_update_allowed() {
         log::info!("[root-update] Auto update is disabled, skipping.");
         return Ok(false);
     }
@@ -652,4 +698,16 @@ pub fn check_update_as_root() -> ResultType<bool> {
         );
     }
     result.map(|_| true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::auto_update_allowed_by;
+
+    #[test]
+    fn updates_install_by_themselves_unless_turned_off() {
+        assert!(auto_update_allowed_by(""));
+        assert!(auto_update_allowed_by("Y"));
+        assert!(!auto_update_allowed_by("N"));
+    }
 }
