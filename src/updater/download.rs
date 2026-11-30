@@ -49,6 +49,26 @@ pub(super) fn ensure_verified_update_artifact(
     )
 }
 
+/// Checks a downloaded update file once more: a regular file of the size
+/// and SHA-256 given.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub(super) fn verify_cached_artifact(
+    file_path: &Path,
+    expected_size: u64,
+    expected_sha256: &str,
+) -> ResultType<()> {
+    match cached_update_artifact_size(file_path)? {
+        Some(size) if size == expected_size => verify_file_sha256(file_path, expected_sha256),
+        Some(size) => bail!(
+            "Update artifact size mismatch for {}: expected {}, got {}",
+            file_path.display(),
+            expected_size,
+            size
+        ),
+        None => bail!("Update file is gone: {}", file_path.display()),
+    }
+}
+
 fn cached_update_artifact_size(file_path: &Path) -> ResultType<Option<u64>> {
     let metadata = match std::fs::symlink_metadata(file_path) {
         Ok(metadata) => metadata,

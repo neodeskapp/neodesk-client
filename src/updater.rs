@@ -1,4 +1,5 @@
 ﻿mod artifact;
+pub(crate) mod companion;
 mod download;
 pub(crate) mod release;
 mod schedule;
@@ -248,6 +249,15 @@ fn check_update(manually: bool) -> ResultType<()> {
     #[cfg(target_os = "macos")]
     if !manually {
         return Ok(());
+    }
+    // An installed Companion updates from the server it is paired with
+    // (companion.rs), Desktop from GitHub
+    #[cfg(target_os = "windows")]
+    if let Some(kind) = companion::companion_update_kind() {
+        if !(manually || auto_update_allowed()) {
+            return Ok(());
+        }
+        return companion::check_and_install(kind);
     }
     #[cfg(target_os = "windows")]
     let update_msi =

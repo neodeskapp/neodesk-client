@@ -167,6 +167,11 @@ fn fetch_release_list_page(page: u32) -> ResultType<Vec<u8>> {
     read_limited_response_bytes(&mut response, RELEASE_LIST_MAX_BYTES, "Release list")
 }
 
+/// A small file of an update (a manifest or its signature), at most 1 MB.
+pub(super) fn fetch_update_file(url: &str) -> ResultType<Vec<u8>> {
+    fetch_update_sidecar_bytes(url)
+}
+
 fn fetch_update_sidecar_bytes(url: &str) -> ResultType<Vec<u8>> {
     let client = create_http_client_with_url_strict(url);
     let mut response = client
