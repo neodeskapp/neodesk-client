@@ -79,6 +79,7 @@ fn install_android_deps() {
 fn validate_embedded_support_config() {
     println!("cargo:rerun-if-env-changed=NEODESK_SUPPORT_CONFIG_B64");
     println!("cargo:rerun-if-env-changed=NEODESK_GENERIC_SUPPORT");
+    println!("cargo:rerun-if-env-changed=NEODESK_COMPANION_VERSION");
 
     let Ok(value) = std::env::var("NEODESK_SUPPORT_CONFIG_B64") else {
         return;

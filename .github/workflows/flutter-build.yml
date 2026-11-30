@@ -38,6 +38,13 @@ on:
           the version in Cargo.toml.
         type: string
         default: ""
+      companion-version:
+        description: >-
+          The generic Companion's own version (0.0.15), compiled in so its
+          updater compares it with the releases the server offers; empty
+          for every other build.
+        type: string
+        default: ""
 
 env:
   # Keep 1.75 on desktop Flutter/Windows (ABI / historical constraints from upstream).
@@ -61,6 +68,7 @@ env:
   NEODESK_SUPPORT_CONFIG_B64: "${{ inputs.support-config-b64 }}"
   NEODESK_GENERIC_SUPPORT: "${{ inputs.generic-support && '1' || '' }}"
   NEODESK_RELEASE_VERSION: ${{ inputs.version }}
+  NEODESK_COMPANION_VERSION: ${{ inputs.companion-version }}
   # The app's name: the MSI's product, folder and service, the macOS bundle
   # (<name>.app) and the name the signatures carry.
   APP_DISPLAY_NAME: ${{ (inputs.support-config-b64 != '' || inputs.generic-support) && 'NeoDesk Companion' || 'NeoDesk Desktop' }}
