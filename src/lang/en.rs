@@ -502,7 +502,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Language", "The language of NeoDesk."),
         ("nd-desc:Theme", "Light, dark, or the same as your system."),
         ("nd-desc:Check for software update on startup", "Shows a message when a new version is out."),
-        ("nd-desc:Auto update", "Updates install in the background and apply at the next start."),
+        ("nd-desc:Auto update", "Installs new versions right after the computer starts or someone signs in, never while NeoDesk is in use."),
         ("nd-desc:Open connection in new tab", "Each computer opens as a tab in one window instead of in its own window."),
         ("nd-desc:Confirm before closing multiple tabs", "Stops you from ending several sessions by accident."),
         ("nd-desc:keep-awake-during-outgoing-sessions-label", "This computer doesn't go to sleep while you control another one."),

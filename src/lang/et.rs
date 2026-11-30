@@ -1002,7 +1002,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Language", "NeoDeski keel."),
         ("nd-desc:Theme", "Hele, tume või sama mis süsteemis."),
         ("nd-desc:Check for software update on startup", "Annab teada, kui uus versioon on saadaval."),
-        ("nd-desc:Auto update", "Uuendused installitakse taustal ja rakenduvad järgmisel käivitamisel."),
+        ("nd-desc:Auto update", "Paigaldab uued versioonid kohe pärast arvuti käivitamist või sisselogimist, mitte kunagi NeoDeski kasutamise ajal."),
         ("nd-desc:Open connection in new tab", "Iga arvuti avaneb ühe akna vahekaardil, mitte eraldi aknas."),
         ("nd-desc:Confirm before closing multiple tabs", "Hoiab ära mitme seansi kogemata lõpetamise."),
         ("nd-desc:keep-awake-during-outgoing-sessions-label", "See arvuti ei lähe unerežiimi, kui juhid teist arvutit."),

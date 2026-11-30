@@ -1066,7 +1066,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Language", "NeoDesk에 표시되는 언어입니다."),
         ("nd-desc:Theme", "밝은 테마, 어두운 테마 또는 시스템 설정을 따릅니다."),
         ("nd-desc:Check for software update on startup", "새 버전이 나오면 알려 줍니다."),
-        ("nd-desc:Auto update", "업데이트를 백그라운드에서 설치하고 다음에 시작할 때 적용합니다."),
+        ("nd-desc:Auto update", "컴퓨터를 시작하거나 로그인한 직후에 새 버전을 설치하며, NeoDesk를 사용하는 중에는 설치하지 않습니다."),
         ("nd-desc:Open connection in new tab", "각 컴퓨터를 별도 창 대신 한 창의 탭으로 엽니다."),
         ("nd-desc:Confirm before closing multiple tabs", "실수로 여러 세션을 한꺼번에 끝내지 않도록 막아 줍니다."),
         ("nd-desc:keep-awake-during-outgoing-sessions-label", "다른 컴퓨터를 제어하는 동안 이 컴퓨터가 절전 모드로 들어가지 않습니다."),
