@@ -894,6 +894,11 @@ impl Connection {
                                 conn.send_to_cm(ipc::Data::SwitchPermission { name, enabled: false });
                                 continue;
                             }
+                            if enabled && Self::org_policy_blocks_switch(&name) {
+                                log::info!("Permission {} stays off: the organization's policy turned it off", name);
+                                conn.send_to_cm(ipc::Data::SwitchPermission { name, enabled: false });
+                                continue;
+                            }
                             log::info!("Change permission {} -> {}", name, enabled);
                             if &name == "keyboard" {
                                 conn.keyboard = enabled;
@@ -1551,6 +1556,16 @@ impl Connection {
                 AlarmAuditType::IpWhitelist, //"ip whitelist",
                 json!({ "ip":addr.ip() }),
             );
+            return false;
+        }
+        // The organization's allowed IP ranges (NeoDesk), with the same
+        // message, which the RustDesk apps show in their language
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        if !crate::onboard::org_policy_allows_ip(addr.ip()) {
+            log::info!("#{} Refused {}: not in the organization's allowed IP ranges", self.inner.id, addr.ip());
+            self.send_login_error("Your ip is blocked by the peer")
+                .await;
+            self.post_alarm_audit(AlarmAuditType::IpWhitelist, json!({ "ip": addr.ip() }));
             return false;
         }
         true
@@ -3057,6 +3072,18 @@ impl Connection {
         )
     }
 
+    /// Whether the organization's policy keeps the connection manager's
+    /// switch `name` from turning its feature on.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    fn org_policy_blocks_switch(name: &str) -> bool {
+        !crate::onboard::org_policy_allows_switch(name)
+    }
+
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    fn org_policy_blocks_switch(_name: &str) -> bool {
+        false
+    }
+
     fn permission(
         enable_prefix_option: &str,
         control_permissions: &Option<ControlPermissions>,
@@ -3064,6 +3091,13 @@ impl Connection {
         use hbb_common::rendezvous_proto::control_permissions::Permission;
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         if !crate::onboard::quick_support_allows(enable_prefix_option) {
+            return false;
+        }
+        // The organization's policy switched the feature off (NeoDesk):
+        // off wins over the server's account features and the computer's
+        // own setting
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        if !crate::onboard::org_policy_allows(enable_prefix_option) {
             return false;
         }
         if let Some(control_permissions) = control_permissions {

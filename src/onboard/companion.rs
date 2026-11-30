@@ -27,8 +27,10 @@ use hbb_common::{
 use serde_json::{json, Value};
 
 use super::{
-    caller, install_file::InstallFile, join::DeviceIdentity, link, companion_policy, support,
-    unattended, Grants, Kind, ServerSettings, GRANTS, OPTION_CONSOLE, REQUESTS, STATE, SUPPORT,
+    caller, install_file::InstallFile, join::DeviceIdentity, link, companion_policy,
+    session_policy::{Ranges, SessionPolicy, Switch},
+    support, unattended, Grants, Kind, ServerSettings, GRANTS, OPTION_CONSOLE, REQUESTS, STATE,
+    SUPPORT,
 };
 
 /// The install-time file this process took, with what is left of it.
@@ -43,6 +45,10 @@ static POLICY: Mutex<unattended::Policy> = Mutex::new(unattended::Policy {
 });
 /// The policy applied last.
 static APPLIED: Mutex<Option<companion_policy::Resolved>> = Mutex::new(None);
+/// The session rules of the organization's policy (the features it
+/// switched off, the allowed IP ranges) as applied last; None before this
+/// process applied a policy, when the saved copy counts ([`session_rules`]).
+static SESSION_RULES: Mutex<Option<SessionPolicy>> = Mutex::new(None);
 /// Whether the uninstall entry follows the policy already (None: not
 /// touched in this process).
 static UNINSTALL_APPLIED: Mutex<Option<bool>> = Mutex::new(None);
@@ -416,9 +422,11 @@ pub fn note_access_policy(policy: Option<&Value>) {
 pub const ORG_APPROVAL_OPTION: &str = "nd-org-approval";
 
 /// The full desktop client (not the Companion) applies the answer of
-/// GET /api/nd/device-policy: only the organization's session approval mode
-/// and allowed operators, for the vouched path and ask_always. Its own
-/// settings stay as the person set them; no other group applies.
+/// GET /api/nd/device-policy: the organization's session approval mode and
+/// allowed operators, for the vouched path and ask_always, and its session
+/// rules (the features it switched off, the allowed IP ranges,
+/// [`session_rules_of`]). Its own settings stay as the person set them; no
+/// other setting applies.
 pub fn apply_full_client_policy(answer: &Value) {
     let org = unattended::OrgPolicy::of(answer);
     let before = POLICY.lock().unwrap().org.replace(org.clone());
@@ -430,6 +438,7 @@ pub fn apply_full_client_policy(answer: &Value) {
         );
     }
     note_full_client_approval();
+    note_session_rules(answer);
     note_managed(true);
 }
 
@@ -441,7 +450,106 @@ pub fn forget_full_client_policy() {
         log::info!("Organization policy no longer applies");
         note_full_client_approval();
     }
+    forget_session_rules();
     note_managed(false);
+}
+
+/// The client option that keeps the session rules of the policy applied
+/// last, as the policy's own JSON, so a service that starts again applies
+/// them before it has read the policy.
+pub const SESSION_RULES_OPTION: &str = "nd-org-session-rules";
+
+/// The session rules in an answer of GET /api/nd/device-policy:
+/// `policies.features` (each switch true, false or missing; a group or a
+/// switch of another kind counts as off) and
+/// `policies.network.ip_allowlist` (a list of texts or missing; anything
+/// else lets nobody in).
+pub fn session_rules_of(answer: &Value) -> SessionPolicy {
+    let features = answer.pointer("/policies/features");
+    let switch = |name: &str| match features {
+        None | Some(Value::Null) => Switch::NotSet,
+        Some(Value::Object(group)) => match group.get(name) {
+            None | Some(Value::Null) => Switch::NotSet,
+            Some(Value::Bool(true)) => Switch::On,
+            Some(Value::Bool(false)) => Switch::Off,
+            Some(_) => Switch::Malformed,
+        },
+        Some(_) => Switch::Malformed,
+    };
+    let ranges = match answer.pointer("/policies/network/ip_allowlist") {
+        None | Some(Value::Null) => Ranges::NotSet,
+        Some(Value::Array(list)) => Ranges::List(
+            list.iter()
+                .map(|entry| entry.as_str().unwrap_or_default().to_owned())
+                .collect(),
+        ),
+        Some(_) => Ranges::Malformed,
+    };
+    SessionPolicy::of(switch, ranges)
+}
+
+/// Applies the session rules of an answer of GET /api/nd/device-policy to
+/// the sessions that start from now on, and keeps them in
+/// [`SESSION_RULES_OPTION`].
+fn note_session_rules(answer: &Value) {
+    let rules = session_rules_of(answer);
+    let before = SESSION_RULES.lock().unwrap().replace(rules.clone());
+    if before.as_ref() != Some(&rules) {
+        log::info!(
+            "Organization session rules: off {:?}, allowed IP ranges {}",
+            rules.off,
+            rules
+                .ranges
+                .as_ref()
+                .map_or("not set".to_owned(), |ranges| ranges.len().to_string())
+        );
+    }
+    let saved = if rules.is_empty() {
+        String::new()
+    } else {
+        json!({ "policies": {
+            "features": answer.pointer("/policies/features"),
+            "network": { "ip_allowlist": answer.pointer("/policies/network/ip_allowlist") },
+        } })
+        .to_string()
+    };
+    if Config::get_option(SESSION_RULES_OPTION) != saved {
+        Config::set_option(SESSION_RULES_OPTION.to_owned(), saved);
+    }
+}
+
+/// No session rule applies any more, also after a restart.
+fn forget_session_rules() {
+    let before = SESSION_RULES.lock().unwrap().replace(SessionPolicy::default());
+    if before.map_or(false, |rules| !rules.is_empty()) {
+        log::info!("Organization session rules no longer apply");
+    }
+    if !Config::get_option(SESSION_RULES_OPTION).is_empty() {
+        Config::set_option(SESSION_RULES_OPTION.to_owned(), String::new());
+    }
+}
+
+/// The session rules in force: those applied last, or before this process
+/// applied a policy, the saved ones ([`SESSION_RULES_OPTION`]). Saved rules
+/// that can't be read let nobody in and switch every feature off, so a
+/// broken copy never opens what the policy closed.
+pub fn session_rules() -> SessionPolicy {
+    let mut rules = SESSION_RULES.lock().unwrap();
+    if rules.is_none() {
+        let saved = Config::get_option(SESSION_RULES_OPTION);
+        *rules = Some(if saved.trim().is_empty() {
+            SessionPolicy::default()
+        } else {
+            match serde_json::from_str::<Value>(&saved) {
+                Ok(answer) => session_rules_of(&answer),
+                Err(err) => {
+                    log::warn!("The saved session rules can't be read: {err}");
+                    SessionPolicy::of(|_| Switch::Malformed, Ranges::Malformed)
+                }
+            }
+        });
+    }
+    rules.clone().unwrap_or_default()
 }
 
 /// Keeps whether the full client follows its server's device policy
@@ -470,7 +578,8 @@ pub fn unattended_policy() -> unattended::Policy {
 
 /// Applies the answer of GET /api/nd/device-policy: session approval (the
 /// organization's mode and allowed operators for the unattended access
-/// rule), and whether the app may be removed.
+/// rule), the session rules ([`session_rules_of`]), and whether the app may
+/// be removed.
 pub fn apply_policy(answer: &Value) {
     let org = unattended::OrgPolicy::of(answer);
     let resolved = companion_policy::resolve(
@@ -480,6 +589,7 @@ pub fn apply_policy(answer: &Value) {
     );
     let before = POLICY.lock().unwrap().org.replace(org.clone());
     let applied_before = APPLIED.lock().unwrap().replace(resolved);
+    note_session_rules(answer);
     if before.as_ref() != Some(&org) || applied_before != Some(resolved) {
         log::info!(
             "Companion policy: session approval {}, {} allowed operators, removing allowed {}",
