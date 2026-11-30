@@ -262,6 +262,13 @@ pub fn core_main() -> Option<CoreMainAction> {
         crate::platform::elevate_or_run_as_system(click_setup, _is_elevate, _is_run_as_system);
         return None;
     }
+    // NeoDesk Headless without a command prints how to use it and ends:
+    // the service runs the server, never a bare start at the prompt
+    #[cfg(feature = "headless")]
+    if args.is_empty() {
+        println!("{}", crate::headless::USAGE);
+        return None;
+    }
     if args.is_empty() || crate::common::is_empty_uni_link(&args[0]) {
         #[cfg(target_os = "macos")]
         {

@@ -47,6 +47,8 @@ jobs:
   build:
     name: NeoDesk Headless linux ${{ matrix.job.arch }}
     runs-on: ${{ matrix.job.on }}
+    # The jobs take about 35 minutes; a hang ends here, not at 6 hours
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -154,6 +156,8 @@ jobs:
   windows:
     name: NeoDesk Headless windows x86_64
     runs-on: windows-2022
+    # The build takes about 20 minutes, the tests 15; a hang ends here
+    timeout-minutes: 75
     env:
       LLVM_VERSION: "15.0.6"
     steps:
@@ -226,6 +230,7 @@ jobs:
       # a scheduled task runs them as SYSTEM with a throwaway local account
       - name: Tests as SYSTEM
         shell: pwsh
+        timeout-minutes: 15
         run: |
           $bytes = New-Object byte[] 24
           [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
@@ -298,31 +303,57 @@ jobs:
       # -Uninstall removes it again
       - name: Install from the zip
         shell: pwsh
+        timeout-minutes: 10
         run: |
+          $logs = Join-Path $env:ProgramData 'NeoDesk Headless\log'
+          function Show-Logs {
+            Get-ChildItem $logs -Recurse -File -ErrorAction SilentlyContinue |
+              ForEach-Object { Write-Output "== $($_.FullName)"; Get-Content $_.FullName -Tail 60 }
+          }
+          # Runs a program with its output in files and a time limit; on
+          # expiry it ends the program, prints the service's log and fails
+          function Invoke-Bounded([string]$file, [string[]]$arguments, [int]$seconds) {
+            $o = New-TemporaryFile
+            $e = New-TemporaryFile
+            $start = @{ FilePath = $file; RedirectStandardOutput = $o; RedirectStandardError = $e; NoNewWindow = $true; PassThru = $true }
+            if ($arguments) { $start.ArgumentList = $arguments }
+            $p = Start-Process @start
+            # ExitCode stays empty unless the handle is taken before the exit
+            $null = $p.Handle
+            if (-not $p.WaitForExit($seconds * 1000)) {
+              Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+              Write-Output "== stdout"; Get-Content $o; Write-Output "== stderr"; Get-Content $e
+              Show-Logs
+              throw "$file $arguments did not end within $seconds s"
+            }
+            $p.WaitForExit()
+            return [pscustomobject]@{ Code = $p.ExitCode; Out = ((Get-Content $o -Raw) + (Get-Content $e -Raw)) }
+          }
           $zip = Get-ChildItem dist\*.zip | Select-Object -First 1
           Expand-Archive $zip.FullName "$env:RUNNER_TEMP\ndh" -Force
           $dir = Get-ChildItem "$env:RUNNER_TEMP\ndh" -Directory | Select-Object -First 1
-          powershell -NoProfile -ExecutionPolicy Bypass -File "$($dir.FullName)\install.ps1"
-          if ($LASTEXITCODE -ne 0) { throw "install.ps1 exit code $LASTEXITCODE" }
+          $script = Join-Path $dir.FullName 'install.ps1'
+          $r = Invoke-Bounded 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$script`"") 120
+          Write-Output $r.Out
+          if ($r.Code -ne 0) { Show-Logs; throw "install.ps1 exit code $($r.Code)" }
           $svc = Get-Service -Name 'NeoDesk Headless'
-          if ($svc.Status -ne 'Running') { throw "the service is $($svc.Status)" }
+          if ($svc.Status -ne 'Running') { Show-Logs; throw "the service is $($svc.Status)" }
           $exe = Join-Path $env:ProgramFiles 'NeoDesk Headless\neodesk.exe'
-          $usage = & $exe 2>&1 | Out-String
-          if ($usage -notmatch '--join') { throw "no usage: $usage" }
+          # The bare command prints how to use it and ends
+          $usage = Invoke-Bounded $exe @() 30
+          if ($usage.Out -notmatch '--join') { throw "no usage: $($usage.Out)" }
           $id = ''
           $until = (Get-Date).AddSeconds(60)
           while ((Get-Date) -lt $until) {
-            $id = (& $exe --get-id 2>&1 | Out-String).Trim()
+            $id = (Invoke-Bounded $exe @('--get-id') 30).Out.Trim()
             if ($id -match '^\d{6,}$') { break }
             Start-Sleep -Seconds 3
           }
           Write-Output "ID: $id"
-          if ($id -notmatch '^\d{6,}$') {
-            Get-ChildItem "$env:ProgramData\NeoDesk Headless\log" -Recurse -File -ErrorAction SilentlyContinue |
-              ForEach-Object { Write-Output "== $($_.FullName)"; Get-Content $_.FullName -Tail 60 }
-            throw 'the service did not answer --get-id'
-          }
-          powershell -NoProfile -ExecutionPolicy Bypass -File "$($dir.FullName)\install.ps1" -Uninstall
+          if ($id -notmatch '^\d{6,}$') { Show-Logs; throw 'the service did not answer --get-id' }
+          $r = Invoke-Bounded 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$script`"", '-Uninstall') 120
+          Write-Output $r.Out
+          if ($r.Code -ne 0) { throw "install.ps1 -Uninstall exit code $($r.Code)" }
           if (Get-Service -Name 'NeoDesk Headless' -ErrorAction SilentlyContinue) { throw 'the service is still there' }
           if (Test-Path $exe) { throw 'the program is still there' }
 
