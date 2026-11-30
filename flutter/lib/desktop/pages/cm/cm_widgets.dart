@@ -702,20 +702,17 @@ class CmBarText {
 
 /// The bar's sentence for the people connected now, each named as the
 /// window names them (cmCaller) and counted once however many connections
-/// they have: "<name> is viewing and controlling your computer", "<name>
-/// is using your computer" while their input arrives, or how many people
-/// are connected. A session that is recorded says so after it.
-CmBarText cmBarText(List<String> names,
-    {required bool using, bool recorded = false}) {
+/// they have: "<name> is viewing and controlling your computer", or how
+/// many people are connected. The sentence stays the same while they use
+/// the mouse and keyboard, so the bar doesn't change size under them. A
+/// session that is recorded says so after it.
+CmBarText cmBarText(List<String> names, {bool recorded = false}) {
   final note = recorded ? '. ${tr('nd-recording-recorded')}' : '';
   if (names.length > 1) {
     return CmBarText(tr('nd-cm-bar-count', [names.length]) + note);
   }
   final name = names.isEmpty ? '' : names.first;
-  return CmBarText(
-      (using ? tr('nd-qs-bar-using', [name]) : tr('nd-qs-bar-viewing', [name])) +
-          note,
-      name: name);
+  return CmBarText(tr('nd-qs-bar-viewing', [name]) + note, name: name);
 }
 
 /// The bar at the top of the screen during a session: drag handle, the

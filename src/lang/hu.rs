@@ -956,7 +956,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-qs-end-confirm", "Befejezi a munkamenetet vele: {}?"),
         ("nd-end-session", "Munkamenet befejezése"),
         ("nd-qs-bar-viewing", "{} látja és vezérli a számítógépét"),
-        ("nd-qs-bar-using", "{} használja a számítógépét"),
         ("nd-cm-bar-count", "{} személy kapcsolódik"),
         ("nd-cm-bar-expand", "Részletek"),
         ("nd-cm-bar-collapse", "Összecsukás"),

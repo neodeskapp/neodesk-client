@@ -513,8 +513,6 @@ pub struct Connection {
     // NeoDesk Headless (A282): the account the server vouched the terminal
     // to run as
     nd_shell_run_as: Option<String>,
-    // When the connection window last heard that this peer's input arrived (ms)
-    nd_input_told_ms: AtomicI64,
 }
 
 impl ConnInner {
@@ -734,7 +732,6 @@ impl Connection {
             #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
             nd_hiding_guarded: false,
             nd_shell_run_as: None,
-            nd_input_told_ms: AtomicI64::new(0),
         };
         let addr = hbb_common::try_into_v4(addr);
         if !conn.on_open(addr).await {
@@ -2862,15 +2859,10 @@ impl Connection {
         self.tx_input.send(MessageInput::Key((msg, press))).ok();
     }
 
-    /// Input of this connection's peer arrived. The connection window hears
-    /// it at most once per [`PEER_INPUT_EVERY_MS`] while it keeps coming, and
-    /// says "is using your computer" for a while after each.
+    /// Input of this connection's peer arrived.
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     fn note_peer_input(&self) {
         crate::onboard::note_input();
-        if peer_input_due(&self.nd_input_told_ms, hbb_common::get_time()) {
-            self.tx_to_cm.send(ipc::Data::PeerInput).ok();
-        }
     }
 
     fn verify_h1(&self, h1: &[u8]) -> bool {
@@ -7447,22 +7439,6 @@ pub fn get_control_permission_state(
             None
         }
     }
-}
-
-/// How often the connection window hears that a peer's input arrives.
-const PEER_INPUT_EVERY_MS: i64 = 500;
-
-/// Whether the connection window should hear of input that arrived at
-/// `now`: the first time, then again [`PEER_INPUT_EVERY_MS`] after it last
-/// heard. Remembers `now` in `last` when it answers yes.
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-fn peer_input_due(last: &AtomicI64, now: i64) -> bool {
-    let before = last.load(Ordering::Relaxed);
-    if before > 0 && now - before < PEER_INPUT_EVERY_MS {
-        return false;
-    }
-    last.store(now, Ordering::Relaxed);
-    true
 }
 
 pub struct AuthedConn {
