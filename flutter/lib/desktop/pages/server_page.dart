@@ -376,7 +376,6 @@ class ConnectionManagerState extends State<ConnectionManager>
         primary.type_() == ClientType.camera;
     final people = cmBarPeople(clients,
         quickSupport: bind.mainOnboardIsQuickSupport());
-    final using = clients.any((c) => cmActive(c) && c.inputActive);
     final recorded = clients.any((c) => cmActive(c) && c.recorded);
     final chatOpen = tab == CmTab.chat;
     // With the chat open only its message field takes keyboard focus while
@@ -397,7 +396,7 @@ class ConnectionManagerState extends State<ConnectionManager>
           excluding: guard,
           child: CmSessionBar(
             brand: currentCmBrand(),
-            text: cmBarText(people, using: using, recorded: recorded),
+            text: cmBarText(people, recorded: recorded),
             onDrag: () => windowManager.startDragging(),
             onFiles: showFiles
                 ? () => setTab(tab == CmTab.files ? CmTab.access : CmTab.files)

@@ -108,7 +108,7 @@ Widget requestScreen(CmBrand brand) {
 Widget barScreen(CmBrand brand) => CmBarWindow(
       bar: CmSessionBar(
         brand: brand,
-        text: cmBarText(['Mara Jensen'], using: false),
+        text: cmBarText(['Mara Jensen']),
         onChat: () {},
         onStop: () {},
         onExpand: () {},

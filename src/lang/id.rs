@@ -1012,7 +1012,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-qs-end-confirm", "Akhiri sesi dengan {}?"),
         ("nd-end-session", "Akhiri sesi"),
         ("nd-qs-bar-viewing", "{} sedang melihat dan mengontrol komputer Anda"),
-        ("nd-qs-bar-using", "{} sedang menggunakan komputer Anda"),
         ("nd-cm-bar-count", "{} orang terhubung"),
         ("nd-cm-bar-expand", "Tampilkan detail"),
         ("nd-cm-bar-collapse", "Tampilkan sebagai bilah"),

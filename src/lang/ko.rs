@@ -1020,7 +1020,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-qs-end-confirm", "{} 님과의 세션을 끝내시겠습니까?"),
         ("nd-end-session", "세션 종료"),
         ("nd-qs-bar-viewing", "{} 님이 내 컴퓨터를 보면서 제어하고 있습니다"),
-        ("nd-qs-bar-using", "{} 님이 내 컴퓨터를 사용하고 있습니다"),
         ("nd-cm-bar-count", "{}명이 연결되어 있습니다"),
         ("nd-cm-bar-expand", "자세히 보기"),
         ("nd-cm-bar-collapse", "막대로 표시"),

@@ -1013,7 +1013,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-qs-end-confirm", ""),
         ("nd-end-session", ""),
         ("nd-qs-bar-viewing", ""),
-        ("nd-qs-bar-using", ""),
         ("nd-cm-bar-count", ""),
         ("nd-cm-bar-expand", ""),
         ("nd-recording-recorded", ""),

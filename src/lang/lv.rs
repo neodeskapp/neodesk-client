@@ -1020,7 +1020,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-qs-end-confirm", "Beigt sesiju ar {}?"),
         ("nd-end-session", "Beigt sesiju"),
         ("nd-qs-bar-viewing", "{} skatās un vada jūsu datoru"),
-        ("nd-qs-bar-using", "{} lieto jūsu datoru"),
         ("nd-cm-bar-count", "Pievienojušies cilvēki: {}"),
         ("nd-cm-bar-expand", "Rādīt detaļas"),
         ("nd-cm-bar-collapse", "Rādīt kā joslu"),

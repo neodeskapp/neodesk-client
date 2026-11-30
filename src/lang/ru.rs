@@ -956,7 +956,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-qs-end-confirm", "Завершить сеанс с {}?"),
         ("nd-end-session", "Завершить сеанс"),
         ("nd-qs-bar-viewing", "{} видит ваш компьютер и управляет им"),
-        ("nd-qs-bar-using", "{} работает на вашем компьютере"),
         ("nd-cm-bar-count", "Подключено человек: {}"),
         ("nd-cm-bar-expand", "Показать подробности"),
         ("nd-cm-bar-collapse", "Свернуть в панель"),

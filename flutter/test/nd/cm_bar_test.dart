@@ -70,14 +70,13 @@ List<CmPermission> _perms() => [
 /// The bar as the page builds it for [clients].
 Widget _bar(List<Client> clients, VoidCallback expand,
     {bool quickSupport = true,
-    bool using = false,
     List<String>? calls,
     Widget? panel,
     bool files = false}) {
   final people = cmBarPeople(clients, quickSupport: quickSupport);
   return CmBarWindow(
     bar: CmSessionBar(
-      text: cmBarText(people, using: using),
+      text: cmBarText(people),
       onChat: () => calls?.add('chat'),
       onFiles: files ? () => calls?.add('files') : null,
       filesLabel: files ? tr('nd-qs-files-count', [2]) : null,
@@ -283,7 +282,7 @@ void main() {
     expect(find.byKey(const ValueKey('tab-Jo Berg')), findsOneWidget);
     expect(cmBarPeople([two[0], two[1]], quickSupport: true), ['Mara Jensen']);
     useLanguage('de');
-    expect(cmBarText(['a', 'b'], using: false).sentence,
+    expect(cmBarText(['a', 'b']).sentence,
         '2 Personen sind verbunden');
     useLanguage('en');
   });
@@ -400,29 +399,29 @@ void main() {
     expect(cmBarClient([_client(1, 'a', '1', authorized: false)], 0), isNull);
   });
 
-  testWidgets('the bar says "is using your computer" while input arrives',
-      (tester) async {
+  testWidgets('the bar keeps one sentence for one person', (tester) async {
     useLanguage('en');
-    await pumpScreen(tester, _bar([_mara], () {}, using: true),
-        size: cmBarSize);
-    expect(find.text('Mara Jensen is using your computer', findRichText: true),
+    await pumpScreen(tester, _bar([_mara], () {}), size: cmBarSize);
+    expect(
+        find.text('Mara Jensen is viewing and controlling your computer',
+            findRichText: true),
         findsOneWidget);
     useLanguage('de');
-    expect(cmBarText(['Mara'], using: true).sentence, 'Mara benutzt deinen Computer');
+    expect(cmBarText(['Mara']).sentence, 'Mara sieht und steuert deinen Computer');
     useLanguage('en');
   });
 
   test('a recorded session says so after who is connected', () {
     useLanguage('en');
-    expect(cmBarText(['Mara'], using: false, recorded: true).sentence,
+    expect(cmBarText(['Mara'], recorded: true).sentence,
         'Mara is viewing and controlling your computer. This session is recorded.');
-    expect(cmBarText(['a', 'b'], using: false, recorded: true).sentence,
+    expect(cmBarText(['a', 'b'], recorded: true).sentence,
         '2 people are connected. This session is recorded.');
-    expect(cmBarText(['Mara'], using: false).sentence,
+    expect(cmBarText(['Mara']).sentence,
         'Mara is viewing and controlling your computer');
     useLanguage('de');
-    expect(cmBarText(['Mara'], using: true, recorded: true).sentence,
-        'Mara benutzt deinen Computer. Diese Sitzung wird aufgezeichnet.');
+    expect(cmBarText(['Mara'], recorded: true).sentence,
+        'Mara sieht und steuert deinen Computer. Diese Sitzung wird aufgezeichnet.');
     useLanguage('en');
   });
 
