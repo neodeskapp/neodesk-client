@@ -201,6 +201,15 @@ pub(crate) fn reset_needs_deploy_notification() {
     NOTIFIED_NEEDS_DEPLOY.store(false, Ordering::SeqCst);
 }
 
+/// Whether the log should say now that no server is set, `no_server`
+/// telling whether that is so: once when it starts, not on every look
+/// while no server is set (first start, before an invite or pairing).
+fn says_no_server(said: &mut bool, no_server: bool) -> bool {
+    let say = no_server && !*said;
+    *said = no_server;
+    say
+}
+
 #[derive(Clone)]
 pub struct RendezvousMediator {
     addr: TargetAddr<'static>,
@@ -248,6 +257,8 @@ impl RendezvousMediator {
         }
         scrap::codec::test_av1();
         register_now();
+        // Whether the log already says that no server is set
+        let mut said_no_server = false;
         loop {
             let timeout = Arc::new(RwLock::new(CONNECT_TIMEOUT));
             let conn_start_time = Instant::now();
@@ -263,12 +274,15 @@ impl RendezvousMediator {
                 let servers = Config::get_rendezvous_servers();
                 if servers.is_empty() {
                     Config::reset_online();
-                    log::error!(
-                        "No rendezvous server is configured; the device cannot be visible by ID"
-                    );
+                    if says_no_server(&mut said_no_server, true) {
+                        log::info!(
+                            "No rendezvous server is configured yet; the device can't be reached by ID until an invite, a pairing code or the settings give it one"
+                        );
+                    }
                     sleep(5.).await;
                     continue;
                 }
+                says_no_server(&mut said_no_server, false);
                 SHOULD_EXIT.store(false, Ordering::SeqCst);
                 MANUAL_RESTARTED.store(false, Ordering::SeqCst);
                 for host in servers.clone() {
@@ -491,10 +505,12 @@ impl RendezvousMediator {
                             .get_or_insert_with(Instant::now);
                         // Clear key_confirmed so the UI reflects the truth: this device is
                         // not currently registered. Covers the case where an online device
-                        // was deleted by an admin while running.
+                        // was deleted by an admin while running. An unconfirmed key already
+                        // keeps the online state from ready (get_online_state); the latency
+                        // stays, since the loop writes it again only when it changes, and
+                        // -1 would read "can't reach the server" after the approval.
                         Config::set_key_confirmed(false);
                         Config::set_host_key_confirmed(&self.host_prefix, false);
-                        Config::update_latency(&self.host, -1);
                         #[cfg(target_os = "android")]
                         notify_android_needs_deploy();
                     }
@@ -1275,6 +1291,20 @@ fn id_change(discovery: &PeerDiscovery, my_id: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    /// A computer without a server yet logged an error every 5 seconds
+    /// until it got one; the log says it once, and again only after a
+    /// server came and went.
+    #[test]
+    fn no_server_is_logged_once() {
+        let mut said = false;
+        let looks = [true, true, true, false, false, true, true];
+        let logged: Vec<bool> = looks
+            .iter()
+            .map(|no_server| super::says_no_server(&mut said, *no_server))
+            .collect();
+        assert_eq!(logged, [true, false, false, false, false, true, false]);
+    }
+
     /// What this computer sends to signal for a relay never carries a caller
     /// secret (A279): only signal hands one out, to the controller.
     #[test]
@@ -1369,6 +1399,66 @@ mod tests {
         assert!(!Config::get_host_key_confirmed("refused-key-test"));
         assert!(Config::get_option(crate::hbbs_http::enrollment::OPTION_STANDING)
             .contains("refused"));
+    }
+
+    /// A computer waiting for approval gets NOT_DEPLOYED, then OK once an
+    /// admin approved it. It is online from then on: the server answers, so
+    /// the latency the loop measured before still holds. The loop writes the
+    /// latency only when it changes (update_latency), so a -1 written for
+    /// NOT_DEPLOYED stayed, and Home said "Can't reach <server>" until the
+    /// next restart.
+    #[tokio::test]
+    async fn an_approved_computer_is_online_after_waiting_for_approval() {
+        use hbb_common::{
+            config::{self, Config},
+            rendezvous_proto::{register_pk_response, rendezvous_message, RegisterPkResponse},
+            udp::FramedSocket,
+        };
+        let mut socket = FramedSocket::new("127.0.0.1:0").await.unwrap();
+        let host = socket.local_addr().unwrap();
+        let target = host.into_target_addr().unwrap();
+        let mut mediator = RendezvousMediator {
+            addr: target.clone(),
+            host: host.to_string(),
+            host_prefix: "approval-test".to_owned(),
+            keep_alive: 0,
+        };
+        let answer = |result: register_pk_response::Result| RendezvousMessage {
+            union: Some(rendezvous_message::Union::RegisterPkResponse(RegisterPkResponse {
+                result: result.into(),
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        // The answer to the first register_peer measured the latency
+        Config::update_latency(&host.to_string(), 11_000);
+        let server = crate::server::new_for_test();
+        mediator
+            .handle_resp(
+                answer(register_pk_response::Result::NOT_DEPLOYED).union,
+                super::Sink::Framed(&mut socket, &target),
+                &server,
+                &mut || {},
+            )
+            .await
+            .unwrap();
+        assert!(config::get_online_state() <= 0, "waiting for approval is not ready");
+        mediator
+            .handle_resp(
+                answer(register_pk_response::Result::OK).union,
+                super::Sink::Framed(&mut socket, &target),
+                &server,
+                &mut || {},
+            )
+            .await
+            .unwrap();
+        assert!(Config::get_key_confirmed());
+        assert!(
+            config::get_online_state() > 0,
+            "approved and answering: online, got {}",
+            config::get_online_state()
+        );
+        super::NEEDS_DEPLOY.store(false, Ordering::SeqCst);
     }
 
     // The pools are statics and the tests run in parallel: the ones that count them take turns.

@@ -6,8 +6,11 @@
 
 import 'dart:io';
 
+import 'package:flutter_hbb/common.dart' show translate;
 import 'package:flutter_hbb/desktop/pages/settings/settings_index.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'harness.dart';
 
 String _securityPageCode() {
   final s = File('lib/desktop/pages/desktop_setting_page.dart')
@@ -86,6 +89,28 @@ void main() {
       for (final e in security)
         if (!sections.contains(e.section)) '${e.label} in ${e.section}',
     ], isEmpty, reason: 'sections the page does not have');
+  });
+
+  // The General page calls the theme row Appearance; the search knew it as
+  // Theme ("Farbgebung" in German), so searching for the name the page
+  // shows found nothing. Texts are compared here: the recordings folder has
+  // a key of its own in the index with the page's text.
+  test('search names the General page settings as the page does', () {
+    final s = File('lib/desktop/pages/desktop_setting_page.dart')
+        .readAsStringSync();
+    final names = _literals(s.substring(
+        s.indexOf('class _General extends'), s.indexOf('enum _AccessMode')));
+    // Account is a sign-in button with no name of its own on the page.
+    final general = kSettingsIndex
+        .where((e) => e.group == 'general' && e.section != 'nd-sec-account');
+    for (final lang in ['en', 'de']) {
+      useLanguage(lang);
+      final texts = {for (final n in names) translate(n)};
+      expect([
+        for (final e in general)
+          if (!texts.contains(translate(e.label))) translate(e.label),
+      ], isEmpty, reason: 'names the General page does not show in $lang');
+    }
   });
 
   test('search finds every switch of the Security page there', () {
