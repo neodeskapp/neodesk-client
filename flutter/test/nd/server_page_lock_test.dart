@@ -1,7 +1,9 @@
 // On an installed computer the Server page starts locked, but Join a
 // server, Set up by hand and Pair with code above the lock notice still
 // changed the server without Unlock. They are off now until Unlock, as the
-// Connection settings under the lock are; Copy key stays.
+// Connection settings under the lock are; Copy key stays. On Security the
+// Allow connections switch looked as if it took a click while locked; it
+// shows off as the other locked switches do.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
@@ -62,5 +64,19 @@ void main() {
       onCopyKey: () {},
     );
     expect(actions, hasLength(3));
+  });
+
+  testWidgets('Allow connections is off while Security is locked',
+      (tester) async {
+    useLanguage('en');
+    for (final locked in [true, false]) {
+      await pumpScreen(
+          tester,
+          AllowConnectionsRow(on: true, locked: locked, onChanged: (_) {}),
+          size: const Size(800, 200));
+      final sw = tester.widget<NdSwitch>(find.byType(NdSwitch));
+      expect(sw.onChanged == null, locked, reason: 'locked: $locked');
+      expect(sw.value, isTrue);
+    }
   });
 }

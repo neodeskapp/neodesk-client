@@ -863,15 +863,12 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
     return Obx(() {
       if (hideStopService && !_serviceStop.value) return const Offstage();
       return _Card(title: 'nd-sec-connections-to-this-computer', children: [
-        SettingsRow(
-          label: tr('nd-set-allow-connections'),
-          description: translateOrNull('nd-desc:nd-set-allow-connections'),
-          control: NdSwitch(
-            value: !_serviceStop.value,
-            onChanged: (v) async {
-              await start_service(v);
-            },
-          ),
+        AllowConnectionsRow(
+          on: !_serviceStop.value,
+          locked: locked,
+          onChanged: (v) async {
+            await start_service(v);
+          },
         ),
       ]);
     });

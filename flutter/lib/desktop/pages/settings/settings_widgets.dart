@@ -316,6 +316,28 @@ class SettingsLockNotice extends StatelessWidget {
   }
 }
 
+/// Allow connections to this computer, on Security. Off while the page is
+/// locked, as every other control under the lock notice.
+class AllowConnectionsRow extends StatelessWidget {
+  const AllowConnectionsRow({
+    super.key,
+    required this.on,
+    required this.locked,
+    required this.onChanged,
+  });
+
+  final bool on;
+  final bool locked;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) => SettingsRow(
+        label: tr('nd-set-allow-connections'),
+        description: translateOrNull('nd-desc:nd-set-allow-connections'),
+        control: NdSwitch(value: on, onChanged: locked ? null : onChanged),
+      );
+}
+
 /// The Server group's buttons under the addresses: Join a server, Set up by
 /// hand, Pair with code and, with a key, Copy key. While the page is locked
 /// (an installed computer before Unlock) the three that change the server
