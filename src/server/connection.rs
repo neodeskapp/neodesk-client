@@ -80,9 +80,10 @@ const ID_WHITELIST_FAILURE_DECAY_MINUTES: i32 = 10;
 
 /// A connection not authorized within this long of starting is closed, however alive it
 /// keeps itself: a wrong password, a pending 2FA, an accept prompt or an admin-terminal
-/// credential prompt still unanswered. The controller is told the connection timed out
-/// (a close reason, so it doesn't read a reset socket as a network fault) and can connect
-/// again. A connection that says nothing at all goes at the 30 s idle timeout already.
+/// credential prompt still unanswered. The controller is told the connection timed out (a
+/// close reason, not a reset socket it would show as a network error); a controller still
+/// waiting for the accept prompt then asks again on its own and the prompt comes back. A
+/// connection that says nothing at all goes at the 30 s idle timeout already.
 #[cfg(not(test))]
 const LOGIN_GRACE: Duration = Duration::from_secs(180);
 /// Short in tests, so a test connection reaches it before the idle timeout.
