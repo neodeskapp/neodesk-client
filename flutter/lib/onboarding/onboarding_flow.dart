@@ -8,6 +8,8 @@ import 'package:flutter_hbb/common/widgets/nd/nd_dialog_host.dart';
 import 'package:flutter_hbb/common/widgets/branding_logo.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_setting_page.dart';
+import 'package:flutter_hbb/desktop/pages/settings/settings_widgets.dart'
+    show ServerSummary;
 import 'package:flutter_hbb/models/branding_model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:get/get.dart';
@@ -401,11 +403,44 @@ Map<String, dynamic> jsonDecodeOptions(String raw) {
 /// twice, from uni_links and from the start arguments, and is asked once.
 final Set<String> _joinLinksAsked = {};
 
+/// What a join link checks before its question: whether this computer is
+/// installed, and the server it is on, as the Server page shows it.
+class JoinLinkFacts {
+  const JoinLinkFacts({required this.installed, required this.currentServer});
+
+  final bool installed;
+
+  /// The ID server; empty without a server.
+  final String currentServer;
+
+  static Future<JoinLinkFacts> read() async => JoinLinkFacts(
+        installed: !isWeb && bind.mainIsInstalled(),
+        currentServer: ServerConfig.fromOptions(
+                jsonDecodeOptions(await bind.mainGetOptions()))
+            .idServer,
+      );
+
+  /// Whether a join link to [linkHost] needs Unlock first: on an installed
+  /// computer that has a server, joining another one changes the server,
+  /// which the Server page keeps locked until Unlock. The first setup, a
+  /// link to the server the computer is on and a computer that runs without
+  /// installing ask nothing more.
+  bool needsUnlock(String linkHost) =>
+      installed &&
+      ServerSummary.isSet(currentServer) &&
+      !isSameServer(currentServer, linkHost);
+}
+
 /// A neodesk://join link opens a question naming the server before the
-/// computer joins it (plain HTTP links also carry the warning). Support
-/// links and anything else go straight to [handle].
+/// computer joins it (plain HTTP links also carry the warning). On an
+/// installed computer that has another server the question asks for Unlock
+/// ([JoinLinkFacts.needsUnlock], [unlock]), and the join starts once it
+/// worked. Support links and anything else go straight to [handle].
 Future<void> confirmOnboardingLink(
-    String link, void Function(String link) handle) async {
+    String link, void Function(String link) handle,
+    {Future<JoinLinkFacts> Function() facts = JoinLinkFacts.read,
+    Future<void> Function(void Function() onUnlock) unlock =
+        unlockSettings}) async {
   final input = InviteInput.parse(link);
   if ((input.kind == InviteKind.joinLink ||
           input.kind == InviteKind.supportLink) &&
@@ -419,7 +454,7 @@ Future<void> confirmOnboardingLink(
   }
   if (!_joinLinksAsked.add(link)) return;
   try {
-    await _askBeforeJoining(input, link, handle);
+    await _askBeforeJoining(input, link, handle, await facts(), unlock);
   } finally {
     _joinLinksAsked.remove(link);
   }
@@ -458,9 +493,14 @@ Future<void> _sayDocsExample() async {
 }
 
 Future<void> _askBeforeJoining(
-    InviteInput input, String link, void Function(String link) handle) async {
+    InviteInput input,
+    String link,
+    void Function(String link) handle,
+    JoinLinkFacts facts,
+    Future<void> Function(void Function() onUnlock) unlock) async {
   await _showWindowForLink();
   final host = input.host ?? '';
+  final locked = facts.needsUnlock(host);
   final ok = await showNdDialog<bool>((close, _) {
     final t = globalKey.currentContext!.ndText;
     return NdDialog(
@@ -469,7 +509,11 @@ Future<void> _askBeforeJoining(
       onClose: () => close(false),
       closeTooltip: translate('Close'),
       children: [
-        Text(tr('nd-join-link-text', [host]), style: t.body),
+        Text(
+            locked
+                ? tr('nd-join-link-unlock', [facts.currentServer, host])
+                : tr('nd-join-link-text', [host]),
+            style: t.body),
         if (input.isPlainHttp)
           NdNotice(
               tone: NdTone.warning, text: tr('nd-invite-insecure', [host])),
@@ -477,10 +521,17 @@ Future<void> _askBeforeJoining(
       actions: [
         NdButton(label: translate('Cancel'), onPressed: () => close(false)),
         NdButton.primary(
-            label: input.isPlainHttp ? tr('nd-continue-anyway') : tr('nd-join'),
+            label: locked
+                ? tr('nd-set-unlock')
+                : (input.isPlainHttp ? tr('nd-continue-anyway') : tr('nd-join')),
             onPressed: () => close(true)),
       ],
     );
   });
-  if (ok == true) handle(link);
+  if (ok != true) return;
+  if (locked) {
+    await unlock(() => handle(link));
+  } else {
+    handle(link);
+  }
 }

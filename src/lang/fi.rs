@@ -971,6 +971,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-set-up", "Määritä"),
         ("nd-join-link-title", "Liitytäänkö palvelimeen {}?"),
         ("nd-join-link-text", "Tämä tietokone liittyy palvelimeen {}. Palvelimen ylläpitäjät voivat sen jälkeen auttaa sinua tällä tietokoneella."),
+        ("nd-join-link-unlock", "Tämä tietokone on palvelimella {}. Liittyminen sen sijaan palvelimeen {} vaatii järjestelmänvalvojan oikeudet tai PIN-koodisi."),
         ("nd-tb-keyboard", "Näppäimistö"),
         ("nd-tb-files", "Tiedostot"),
         ("nd-tb-full-screen", "Koko näyttö"),
