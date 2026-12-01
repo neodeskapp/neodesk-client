@@ -23,6 +23,16 @@ typedef PopupMenuEntryBuilder = Future<List<mod_menu.PopupMenuEntry<String>>>
 
 enum PeerUiType { grid, tile, list }
 
+/// Builds a row with whether [id] is one of [favourites], and again each
+/// time that list loads or changes, so the star of Recent and the other
+/// lists follows "Add to favorites" and doesn't wait for the Favorites tab.
+Widget withFavourite(
+        Peers favourites, String id, Widget Function(bool fav) builder) =>
+    ListenableBuilder(
+        listenable: favourites,
+        builder: (context, _) =>
+            builder(favourites.peers.any((p) => p.id == id)));
+
 final peerCardUiType = PeerUiType.list.obs;
 
 bool? hideUsernameOnCard;
@@ -102,30 +112,37 @@ class _PeerCardState extends State<_PeerCard>
     final name = peer.alias.isNotEmpty
         ? peer.alias
         : (peer.hostname.isNotEmpty ? peer.hostname : formatID(peer.id));
-    final fav = widget.tab == PeerTabIndex.fav ||
-        gFFI.favoritePeersModel.peers.any((p) => p.id == peer.id);
-    return NdPeerRow(
-      name: name,
-      id: peer.id,
-      platform: peer.platform,
-      online: peer.online,
-      favourite: fav,
-      note: _showNote(peer) ? peer.note : null,
-      showStatus: stateGlobal.svcStatus.value == SvcStatus.ready,
-      selected: selected,
-      leading: multi
-          ? Icon(selected ? NdIcons.checkBox : NdIcons.checkBoxOutlineBlank,
-              size: 18, color: selected ? context.nd.accent : context.nd.border)
-          : null,
-      onTap: () => peerTabModel.select(peer),
-      onConnect: multi ? null : () => widget.connect(context, peer.id),
-      onMenu: multi
-          ? null
-          : (pos) {
-              _menuPos = RelativeRect.fromLTRB(pos.dx, pos.dy, pos.dx, pos.dy);
-              _showPeerMenu(peer.id);
-            },
-    );
+    final showStatus = stateGlobal.svcStatus.value == SvcStatus.ready;
+    return withFavourite(
+        gFFI.favoritePeersModel,
+        peer.id,
+        (fav) => NdPeerRow(
+              name: name,
+              id: peer.id,
+              platform: peer.platform,
+              online: peer.online,
+              favourite: widget.tab == PeerTabIndex.fav || fav,
+              note: _showNote(peer) ? peer.note : null,
+              showStatus: showStatus,
+              selected: selected,
+              leading: multi
+                  ? Icon(
+                      selected
+                          ? NdIcons.checkBox
+                          : NdIcons.checkBoxOutlineBlank,
+                      size: 18,
+                      color: selected ? context.nd.accent : context.nd.border)
+                  : null,
+              onTap: () => peerTabModel.select(peer),
+              onConnect: multi ? null : () => widget.connect(context, peer.id),
+              onMenu: multi
+                  ? null
+                  : (pos) {
+                      _menuPos =
+                          RelativeRect.fromLTRB(pos.dx, pos.dy, pos.dx, pos.dy);
+                      _showPeerMenu(peer.id);
+                    },
+            ));
   }
 
   Widget _buildLandscape() {
@@ -927,6 +944,7 @@ abstract class BasePeerCard extends StatelessWidget {
           if (!favs.contains(id)) {
             favs.add(id);
             await bind.mainStoreFav(favs: favs);
+            await bind.mainLoadFavPeers();
           }
           showToast(translate('Successful'));
         }();
@@ -1044,7 +1062,7 @@ class RecentPeerCard extends BasePeerCard {
     if (!favs.contains(peer.id)) {
       menuItems.add(_addFavAction(peer.id));
     } else {
-      menuItems.add(_rmFavAction(peer.id, () async {}));
+      menuItems.add(_rmFavAction(peer.id, bind.mainLoadFavPeers));
     }
 
     if (gFFI.userModel.userName.isNotEmpty) {
@@ -1163,7 +1181,7 @@ class DiscoveredPeerCard extends BasePeerCard {
     if (!favs.contains(peer.id)) {
       menuItems.add(_addFavAction(peer.id));
     } else {
-      menuItems.add(_rmFavAction(peer.id, () async {}));
+      menuItems.add(_rmFavAction(peer.id, bind.mainLoadFavPeers));
     }
 
     if (gFFI.userModel.userName.isNotEmpty) {
