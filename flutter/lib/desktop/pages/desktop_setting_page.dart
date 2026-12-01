@@ -5,11 +5,14 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
+import 'package:flutter_hbb/desktop/pages/settings/pair_errors.dart';
 import 'package:flutter_hbb/desktop/pages/settings/server_status.dart';
 import 'package:flutter_hbb/desktop/pages/settings/settings_index.dart';
 import 'package:flutter_hbb/desktop/pages/settings/settings_widgets.dart';
 import 'package:flutter_hbb/onboarding/onboarding_flow.dart';
 import 'package:flutter_hbb/onboarding/onboarding_service.dart';
+import 'package:flutter_hbb/onboarding/setup_by_hand.dart'
+    show addressErrorText;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
@@ -453,8 +456,15 @@ class _GeneralState extends State<_General> {
             _OptionCheckBox(context, 'nd-update-beta', kOptionUpdateChannel,
                 optGetter: () =>
                     bind.mainGetCommonSync(key: 'nd-update-channel') == 'beta',
-                optSetter: (key, beta) => bind.mainSetOption(
-                    key: key, value: beta ? 'beta' : 'stable')),
+                optSetter: (key, beta) async {
+                  await bind.mainSetOption(
+                      key: key, value: beta ? 'beta' : 'stable');
+                  // The notice of a release candidate goes with Beta
+                  final result = UpdateCheckResult.parse(
+                      await bind.mainGetCommon(key: 'nd-update-check'));
+                  stateGlobal.updateUrl.value =
+                      result.noticeUrl(stateGlobal.updateUrl.value);
+                }),
           if (updatable &&
               ((isWindows && bind.mainIsInstalled()) ||
                   (isMacOS &&
@@ -2682,7 +2692,8 @@ class _AboutState extends State<_About> {
     final result =
         UpdateCheckResult.parse(await bind.mainGetCommon(key: 'nd-update-check'));
     if (!mounted) return;
-    if (result.hasUpdate) stateGlobal.updateUrl.value = result.url!;
+    stateGlobal.updateUrl.value =
+        result.noticeUrl(stateGlobal.updateUrl.value);
     setState(() {
       _checking = false;
       _found = result.hasUpdate ? result : null;
@@ -3196,8 +3207,9 @@ void changeSocks5Proxy() async {
         if (domainPort.contains('://')) {
           domainPort = domainPort.split('://')[1];
         }
-        proxyMsg = translate(await bind.mainTestIfValidServer(
-            server: domainPort, testWithProxy: false));
+        proxyMsg = addressErrorText(await bind.mainTestIfValidServer(
+                server: domainPort, testWithProxy: false)) ??
+            '';
         if (proxyMsg.isEmpty) {
           // ignore
         } else {
@@ -3249,6 +3261,7 @@ void changeSocks5Proxy() async {
                   child: TextField(
                     decoration: InputDecoration(
                       errorText: proxyMsg.isNotEmpty ? proxyMsg : null,
+                      errorMaxLines: 3,
                       labelText: isMobile ? translate('Server') : null,
                       helperText:
                           isMobile ? translate("default_proxy_tip") : null,
@@ -3379,7 +3392,7 @@ void showPairWithCodeDialog(
         } else if (ok) {
           message = tr('nd-pair-waits');
         } else {
-          message = translate(error.isEmpty ? 'Failed' : error);
+          message = pairErrorText(error);
         }
       });
     }

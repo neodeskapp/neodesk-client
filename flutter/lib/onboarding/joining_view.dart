@@ -84,8 +84,11 @@ class JoiningView extends StatelessWidget {
         break;
       case OnboardingPhase.joinFailed:
         final kind = state.errorKind ?? OnboardingError.other;
-        final refused = kind == OnboardingError.refused;
-        final tryAgain = refused ? onTryAgain : null;
+        // The invite still works after a refusal or when the server didn't
+        // answer: the same one can be tried again.
+        final sameInviteWorks = kind == OnboardingError.refused ||
+            kind == OnboardingError.unreachable;
+        final tryAgain = sameInviteWorks ? onTryAgain : null;
         children.addAll([
           _title(tr('nd-join-failed-title'), t.title),
           const SizedBox(height: 12),
@@ -201,10 +204,11 @@ String joinFailedNotice(OnboardingState state) {
 }
 
 /// What to do after a failed join, under its notice.
-String joinFailedNext(OnboardingState state) =>
-    tr(state.errorKind == OnboardingError.refused
-        ? 'nd-join-failed-next-refused'
-        : 'nd-join-failed-next');
+String joinFailedNext(OnboardingState state) => tr(switch (state.errorKind) {
+      OnboardingError.refused => 'nd-join-failed-next-refused',
+      OnboardingError.unreachable => 'nd-join-failed-next-unreachable',
+      _ => 'nd-join-failed-next',
+    });
 
 /// The notice ends the sentence itself.
 String _withoutFinalStop(String text) =>

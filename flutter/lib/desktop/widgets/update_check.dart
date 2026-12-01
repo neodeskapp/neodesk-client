@@ -52,6 +52,15 @@ class UpdateCheckResult {
     return UpdateCheckResult._(error: answer);
   }
 
+  /// The release page the home screen's update notice offers after this
+  /// check, [current] before it: the newer release, none when the check
+  /// found none (the channel went back to Stable, or the release is
+  /// installed), and still [current] when the check failed.
+  String noticeUrl(String current) {
+    if (error != null) return current;
+    return hasUpdate ? url! : '';
+  }
+
   /// The line About shows after the check.
   String message() {
     if (error != null) return tr('nd-about-check-failed', [error!]);
