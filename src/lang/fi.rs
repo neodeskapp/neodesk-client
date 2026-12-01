@@ -1077,7 +1077,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Always use software rendering", "Kokeile tätä, jos istuntoikkuna sulkeutuu heti yhdistämisen jälkeen. Vaatii uudelleenkäynnistyksen."),
         ("nd-desc:Use texture rendering", "Tasaisempi kuva. Poista tämä käytöstä, jos kuvassa näkyy virheitä."),
         ("nd-desc:Use D3D rendering", "Voi olla nopeampi, mutta istunto jää joillakin tietokoneilla mustaksi."),
-        ("nd-desc:Clear", "Asettanut: Fernhill IT. Ilman palvelinta voit asettaa tässä nimen, logon, yhteystiedot ja värin."),
+        ("nd-desc:Clear", "Ilman palvelinta voit asettaa tässä nimen, logon, yhteystiedot ja värin."),
         ("nd-set-general", "Yleiset"),
         ("nd-set-general-lead", "Kieli, ulkoasu, päivitykset ja aloittamasi istunnot."),
         ("nd-set-security", "Turvallisuus"),

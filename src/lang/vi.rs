@@ -1077,7 +1077,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Always use software rendering", "Hãy thử nếu cửa sổ phiên đóng ngay sau khi kết nối. Cần khởi động lại."),
         ("nd-desc:Use texture rendering", "Hình ảnh mượt hơn. Tắt nếu hình ảnh bị lỗi."),
         ("nd-desc:Use D3D rendering", "Có thể nhanh hơn, nhưng trên một số máy tính phiên chỉ hiện màn hình đen."),
-        ("nd-desc:Clear", "Do Fernhill IT thiết lập. Nếu không có máy chủ, bạn có thể đặt tên, logo, thông tin liên hệ và màu tại đây."),
+        ("nd-desc:Clear", "Nếu không có máy chủ, bạn có thể đặt tên, logo, thông tin liên hệ và màu tại đây."),
         ("nd-set-general", "Chung"),
         ("nd-set-general-lead", "Ngôn ngữ, giao diện, cập nhật và các phiên bạn bắt đầu."),
         ("nd-set-security", "Bảo mật"),

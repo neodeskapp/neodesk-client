@@ -1077,7 +1077,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Always use software rendering", "如果会话窗口在连接后立即关闭，可以试试。需要重启。"),
         ("nd-desc:Use texture rendering", "画面更流畅。如果画面显示异常，关闭此项。"),
         ("nd-desc:Use D3D rendering", "可能更快，但在某些电脑上会话画面会一直黑屏。"),
-        ("nd-desc:Clear", "由 Fernhill IT 设置。没有服务器时，你可以在这里设置名称、徽标、联系方式和颜色。"),
+        ("nd-desc:Clear", "没有服务器时，你可以在这里设置名称、徽标、联系方式和颜色。"),
         ("nd-set-general", "常规"),
         ("nd-set-general-lead", "语言、外观、更新以及你发起的会话。"),
         ("nd-set-security", "安全"),

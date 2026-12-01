@@ -1161,7 +1161,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Always use software rendering", "اگر سیشن ونڈو کنیکٹ ہوتے ہی بند ہو جائے تو اسے آزمائیں۔ ری اسٹارٹ ضروری ہے۔"),
         ("nd-desc:Use texture rendering", "زیادہ ہموار تصویر۔ اگر تصویر میں خرابیاں نظر آئیں تو اسے بند کریں۔"),
         ("nd-desc:Use D3D rendering", "تیز ہو سکتا ہے، لیکن کچھ کمپیوٹرز پر سیشن سیاہ رہتا ہے۔"),
-        ("nd-desc:Clear", "Fernhill IT نے سیٹ کیا ہے۔ سرور کے بغیر آپ یہاں نام، لوگو، رابطہ اور رنگ سیٹ کر سکتے ہیں۔"),
+        ("nd-desc:Clear", "سرور کے بغیر آپ یہاں نام، لوگو، رابطہ اور رنگ سیٹ کر سکتے ہیں۔"),
         ("nd-set-general", "عمومی"),
         ("nd-set-general-lead", "زبان، شکل، اپ ڈیٹس اور آپ کے شروع کیے گئے سیشنز۔"),
         ("nd-set-security", "سیکورٹی"),

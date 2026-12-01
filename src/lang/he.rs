@@ -1077,7 +1077,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Always use software rendering", "נסה את זה אם חלון ההפעלה נסגר מיד אחרי החיבור. דורש הפעלה מחדש."),
         ("nd-desc:Use texture rendering", "תמונה חלקה יותר. כבה את זה אם מופיעות שגיאות בתמונה."),
         ("nd-desc:Use D3D rendering", "יכול להיות מהיר יותר, אבל במחשבים מסוימים ההפעלה נשארת שחורה."),
-        ("nd-desc:Clear", "הוגדר על ידי Fernhill IT. בלי שרת אפשר להגדיר כאן שם, לוגו, פרטי קשר וצבע."),
+        ("nd-desc:Clear", "בלי שרת אפשר להגדיר כאן שם, לוגו, פרטי קשר וצבע."),
         ("nd-set-general", "כללי"),
         ("nd-set-general-lead", "שפה, מראה, עדכונים וההפעלות שאתה מתחיל."),
         ("nd-set-security", "אבטחה"),

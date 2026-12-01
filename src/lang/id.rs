@@ -1141,7 +1141,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Always use software rendering", "Coba ini jika jendela sesi langsung tertutup setelah terhubung. Perlu memulai ulang aplikasi."),
         ("nd-desc:Use texture rendering", "Gambar lebih halus. Matikan ini jika gambarnya bermasalah."),
         ("nd-desc:Use D3D rendering", "Bisa lebih cepat, tetapi sesi tetap hitam di beberapa komputer."),
-        ("nd-desc:Clear", "Diatur oleh Fernhill IT. Tanpa server, Anda bisa mengatur nama, logo, kontak, dan warna di sini."),
+        ("nd-desc:Clear", "Tanpa server, Anda bisa mengatur nama, logo, kontak, dan warna di sini."),
         ("nd-set-general", "Umum"),
         ("nd-set-general-lead", "Bahasa, tampilan, pembaruan, dan sesi yang Anda mulai."),
         ("nd-set-security", "Keamanan"),

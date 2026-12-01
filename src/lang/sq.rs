@@ -1077,7 +1077,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Always use software rendering", "Provojeni nëse dritarja e seancës mbyllet menjëherë pas lidhjes. Kërkon rinisje."),
         ("nd-desc:Use texture rendering", "Imazh më i butë. Çaktivizojeni nëse imazhi shfaq gabime."),
         ("nd-desc:Use D3D rendering", "Mund të jetë më i shpejtë, por në disa kompjuterë seanca mbetet e zezë."),
-        ("nd-desc:Clear", "Vendosur nga Fernhill IT. Pa server mund të vendosni këtu emrin, logon, kontaktin dhe ngjyrën."),
+        ("nd-desc:Clear", "Pa server mund të vendosni këtu emrin, logon, kontaktin dhe ngjyrën."),
         ("nd-set-general", "Të përgjithshme"),
         ("nd-set-general-lead", "Gjuha, pamja, përditësimet dhe seancat që nisni."),
         ("nd-set-security", "Siguria"),

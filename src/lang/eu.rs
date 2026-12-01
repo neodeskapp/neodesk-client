@@ -1077,7 +1077,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Always use software rendering", "Probatu hau saioaren leihoa konektatu eta berehala ixten bada. Berrabiarazi behar da."),
         ("nd-desc:Use texture rendering", "Irudi leunagoa. Desgaitu hau irudian akatsak agertzen badira."),
         ("nd-desc:Use D3D rendering", "Azkarragoa izan daiteke, baina saioa beltz geratzen da ordenagailu batzuetan."),
-        ("nd-desc:Clear", "Fernhill IT-k ezarria. Zerbitzaririk gabe, izena, logoa, kontaktua eta kolorea hemen ezar ditzakezu."),
+        ("nd-desc:Clear", "Zerbitzaririk gabe, izena, logoa, kontaktua eta kolorea hemen ezar ditzakezu."),
         ("nd-set-general", "Orokorra"),
         ("nd-set-general-lead", "Hizkuntza, itxura, eguneratzeak eta zuk hasten dituzun saioak."),
         ("nd-set-security", "Segurtasuna"),

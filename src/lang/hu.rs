@@ -1077,7 +1077,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Always use software rendering", "Próbálja ki, ha a munkamenet ablaka kapcsolódás után azonnal bezárul. Újraindítás szükséges."),
         ("nd-desc:Use texture rendering", "Simább kép. Kapcsolja ki, ha a képen hibák jelennek meg."),
         ("nd-desc:Use D3D rendering", "Gyorsabb lehet, de egyes számítógépeken fekete marad a munkamenet."),
-        ("nd-desc:Clear", "Beállította: Fernhill IT. Kiszolgáló nélkül itt adhatja meg a nevet, a logót, az elérhetőséget és a színt."),
+        ("nd-desc:Clear", "Kiszolgáló nélkül itt adhatja meg a nevet, a logót, az elérhetőséget és a színt."),
         ("nd-set-general", "Általános"),
         ("nd-set-general-lead", "Nyelv, megjelenés, frissítések és az Ön által indított munkamenetek."),
         ("nd-set-security", "Biztonság"),

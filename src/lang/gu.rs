@@ -1141,7 +1141,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Always use software rendering", "કનેક્ટ થયા પછી તરત સત્ર વિન્ડો બંધ થઈ જાય તો આ અજમાવો. રિસ્ટાર્ટ જરૂરી છે."),
         ("nd-desc:Use texture rendering", "વધુ સરળ ઇમેજ. ઇમેજમાં ખામી દેખાય તો આ બંધ કરો."),
         ("nd-desc:Use D3D rendering", "ઝડપી હોઈ શકે, પણ કેટલાક કમ્પ્યુટર પર સત્ર કાળું રહે છે."),
-        ("nd-desc:Clear", "Fernhill IT દ્વારા સેટ કરેલ. સર્વર વગર તમે અહીં નામ, લોગો, સંપર્ક અને રંગ સેટ કરી શકો છો."),
+        ("nd-desc:Clear", "સર્વર વગર તમે અહીં નામ, લોગો, સંપર્ક અને રંગ સેટ કરી શકો છો."),
         ("nd-set-general", "સામાન્ય"),
         ("nd-set-general-lead", "ભાષા, દેખાવ, અપડેટ અને તમે શરૂ કરો તે સત્રો."),
         ("nd-set-security", "સુરક્ષા"),

@@ -1141,7 +1141,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Always use software rendering", "Probajte ovo ako se prozor sesije zatvori odmah posle povezivanja. Potreban je restart."),
         ("nd-desc:Use texture rendering", "Glađa slika. Isključite ovo ako slika ima greške."),
         ("nd-desc:Use D3D rendering", "Može biti brže, ali sesija ostaje crna na nekim računarima."),
-        ("nd-desc:Clear", "Podešava Fernhill IT. Bez servera ovde možete podesiti ime, logo, kontakt i boju."),
+        ("nd-desc:Clear", "Bez servera ovde možete podesiti ime, logo, kontakt i boju."),
         ("nd-set-general", "Opšte"),
         ("nd-set-general-lead", "Jezik, izgled, ažuriranja i sesije koje započinjete."),
         ("nd-set-security", "Bezbednost"),

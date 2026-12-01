@@ -1077,7 +1077,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Always use software rendering", "Prova det här om sessionsfönstret stängs direkt efter anslutningen. Kräver omstart."),
         ("nd-desc:Use texture rendering", "Jämnare bild. Stäng av det här om bilden visar fel."),
         ("nd-desc:Use D3D rendering", "Kan gå snabbare, men sessionen blir svart på vissa datorer."),
-        ("nd-desc:Clear", "Inställt av Fernhill IT. Utan server kan du ställa in namn, logotyp, kontaktuppgifter och färg här."),
+        ("nd-desc:Clear", "Utan server kan du ställa in namn, logotyp, kontaktuppgifter och färg här."),
         ("nd-set-general", "Allmänt"),
         ("nd-set-general-lead", "Språk, utseende, uppdateringar och sessionerna du startar."),
         ("nd-set-security", "Säkerhet"),

@@ -1077,7 +1077,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Always use software rendering", "工作階段視窗在連線後立刻關閉時可以試試看。需要重新啟動。"),
         ("nd-desc:Use texture rendering", "畫面更流暢。畫面出現錯誤時關閉此選項。"),
         ("nd-desc:Use D3D rendering", "可能更快，但在部分電腦上工作階段畫面會一直是黑的。"),
-        ("nd-desc:Clear", "由 Fernhill IT 設定。沒有伺服器時，您可以在這裡設定名稱、標誌、聯絡資訊和顏色。"),
+        ("nd-desc:Clear", "沒有伺服器時，您可以在這裡設定名稱、標誌、聯絡資訊和顏色。"),
         ("nd-set-general", "一般"),
         ("nd-set-general-lead", "語言、外觀、更新，以及您發起的工作階段。"),
         ("nd-set-security", "安全"),

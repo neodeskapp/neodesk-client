@@ -1141,7 +1141,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Always use software rendering", "Oturum penceresi bağlandıktan hemen sonra kapanıyorsa bunu deneyin. Yeniden başlatma gerektirir."),
         ("nd-desc:Use texture rendering", "Daha akıcı görüntü. Görüntüde hatalar olursa bunu kapatın."),
         ("nd-desc:Use D3D rendering", "Daha hızlı olabilir, ancak bazı bilgisayarlarda oturum ekranı siyah kalır."),
-        ("nd-desc:Clear", "Fernhill IT tarafından ayarlandı. Sunucu olmadan adı, logoyu, iletişim bilgilerini ve rengi buradan ayarlayabilirsiniz."),
+        ("nd-desc:Clear", "Sunucu olmadan adı, logoyu, iletişim bilgilerini ve rengi buradan ayarlayabilirsiniz."),
         ("nd-set-general", "Genel"),
         ("nd-set-general-lead", "Dil, görünüm, güncellemeler ve başlattığınız oturumlar."),
         ("nd-set-security", "Güvenlik"),
