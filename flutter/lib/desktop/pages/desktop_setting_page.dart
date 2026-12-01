@@ -2065,7 +2065,7 @@ class _DisplayState extends State<_Display> {
       groupValue = bind.mainDefaultPrivacyModeImpl();
     }
     return _Card(
-      title: 'Privacy mode',
+      title: 'nd-set-row-privacy-mode-method',
       children: privacyModeImpls.map((impl) {
         final d = impl as List<dynamic>;
         return _Radio(context,
