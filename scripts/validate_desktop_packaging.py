@@ -154,7 +154,18 @@ for relative in ("res/rpm-flutter.spec", "res/rpm-flutter-suse.spec"):
 # Every package puts the service's unit where packages keep theirs, and
 # tells systemd once it took the unit away again, so systemctl no longer
 # lists a unit whose file is gone.
-for relative in ("res/DEBIAN/postinst", "res/rpm-flutter.spec", "res/rpm-flutter-suse.spec"):
+# The sciter packages (rpm.spec, rpm-suse.spec, PKGBUILD with
+# pacman_install) too, although CI builds none of them.
+UNIT_INSTALLERS = (
+    "res/DEBIAN/postinst",
+    "res/rpm-flutter.spec",
+    "res/rpm-flutter-suse.spec",
+    "res/rpm.spec",
+    "res/rpm-suse.spec",
+    "res/pacman_install",
+)
+for relative in UNIT_INSTALLERS:
+    require(relative, read(relative), "/usr/lib/systemd/system/neodesk.service")
     for number, line in enumerate(read(relative).splitlines(), 1):
         code = line.split("#", 1)[0]
         if re.search(r"(^|\s)(cp|install)\s.*\s/etc/systemd/system/", code):
@@ -163,9 +174,15 @@ for relative, section in (
     ("res/DEBIAN/prerm", None),
     ("res/rpm-flutter.spec", "%preun"),
     ("res/rpm-flutter-suse.spec", "%preun"),
+    ("res/rpm.spec", "%preun"),
+    ("res/rpm-suse.spec", "%preun"),
+    ("res/pacman_install", "pre_remove()"),
 ):
     text = read(relative)
-    if section:
+    if section and section.endswith("()"):
+        # A function of a pacman install script, up to its closing brace
+        text = text.split(f"\n{section} {{\n", 1)[-1].split("\n}", 1)[0]
+    elif section:
         text = re.split(r"^%\w+", text.split(f"\n{section}\n", 1)[-1], maxsplit=1, flags=re.M)[0]
     removed = text.find("/usr/lib/systemd/system/neodesk.service")
     if removed < 0 or "systemctl daemon-reload" not in text[removed:]:
