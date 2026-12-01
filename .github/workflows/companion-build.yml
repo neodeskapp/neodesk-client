@@ -209,7 +209,11 @@ jobs:
 
           package_windows() {
             local arch="$1" src
+            # The artifact holds the contents of the build's rustdesk folder
+            # (upload-artifact drops the folder itself); an older layout
+            # kept the folder
             src="$(find "raw/windows" -type d -path "*rustdesk-unsigned-windows-${arch}/rustdesk" -print -quit)"
+            [ -n "${src}" ] || src="$(find "raw/windows" -type d -name "rustdesk-unsigned-windows-${arch}" -print -quit)"
             test -n "${src}"
             mkdir -p "stage/windows-${arch}"
             cp -a "${src}/." "stage/windows-${arch}/"
