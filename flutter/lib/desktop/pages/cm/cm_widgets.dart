@@ -700,19 +700,35 @@ class CmBarText {
   final String name;
 }
 
+/// What one person does on this computer, as the bar says it: the most
+/// the connections of theirs that run allow, control first.
+enum CmBarActivity { control, view, terminal, files, camera, tunnel }
+
+String _barSentenceKey(CmBarActivity activity) => switch (activity) {
+      CmBarActivity.control => 'nd-qs-bar-viewing',
+      CmBarActivity.view => 'nd-cm-bar-view',
+      CmBarActivity.terminal => 'nd-cm-bar-terminal',
+      CmBarActivity.files => 'nd-cm-bar-files',
+      CmBarActivity.camera => 'nd-cm-bar-camera',
+      CmBarActivity.tunnel => 'nd-cm-bar-tunnel',
+    };
+
 /// The bar's sentence for the people connected now, each named as the
 /// window names them (cmCaller) and counted once however many connections
-/// they have: "<name> is viewing and controlling your computer", or how
-/// many people are connected. The sentence stays the same while they use
-/// the mouse and keyboard, so the bar doesn't change size under them. A
-/// session that is recorded says so after it.
-CmBarText cmBarText(List<String> names, {bool recorded = false}) {
+/// they have: what one person does ([activity]: "<name> is viewing and
+/// controlling your computer", "<name> is viewing your screen", files, a
+/// terminal, the camera or a tunnel), or how many people are connected.
+/// The sentence stays the same while they use the mouse and keyboard, so
+/// the bar doesn't change size under them. A session that is recorded says
+/// so after it.
+CmBarText cmBarText(List<String> names,
+    {bool recorded = false, CmBarActivity activity = CmBarActivity.control}) {
   final note = recorded ? '. ${tr('nd-recording-recorded')}' : '';
   if (names.length > 1) {
     return CmBarText(tr('nd-cm-bar-count', [names.length]) + note);
   }
   final name = names.isEmpty ? '' : names.first;
-  return CmBarText(tr('nd-qs-bar-viewing', [name]) + note, name: name);
+  return CmBarText(tr(_barSentenceKey(activity), [name]) + note, name: name);
 }
 
 /// The bar at the top of the screen during a session: drag handle, the

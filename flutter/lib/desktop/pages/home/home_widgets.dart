@@ -576,7 +576,11 @@ class _NdPeerRowState extends State<NdPeerRow> {
             color: hover || widget.selected ? c.hover : Colors.transparent,
             border: Border(bottom: BorderSide(color: c.rule)),
           ),
-          child: Row(children: [
+          child: LayoutBuilder(builder: (context, constraints) {
+            final cols = NdPeerRowColumns.forWidth(constraints.maxWidth,
+                lastSeen: widget.lastSeen != null,
+                leading: widget.leading != null);
+            return Row(children: [
             if (widget.leading != null) ...[
               widget.leading!,
               const SizedBox(width: 10),
@@ -617,19 +621,23 @@ class _NdPeerRowState extends State<NdPeerRow> {
             ExcludeSemantics(
               child: Row(mainAxisSize: MainAxisSize.min, children: [
             SizedBox(
-              width: 126,
+              width: cols.platformText
+                  ? NdPeerRowColumns.platformWidth
+                  : NdPeerRowColumns.markWidth,
               child: Row(children: [
                 NdOsMark(os: os),
-                const SizedBox(width: 10),
-                Flexible(
-                  child: Text(widget.platform,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: t.body),
-                ),
+                if (cols.platformText) ...[
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Text(widget.platform,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.body),
+                  ),
+                ],
               ]),
             ),
-            if (widget.lastSeen != null)
+            if (widget.lastSeen != null && cols.lastSeen)
               SizedBox(
                 width: 98,
                 child: Text(widget.lastSeen!,
@@ -637,8 +645,9 @@ class _NdPeerRowState extends State<NdPeerRow> {
                     overflow: TextOverflow.ellipsis,
                     style: t.body.copyWith(color: c.textMuted)),
               ),
+            if (cols.status)
             SizedBox(
-              width: 76,
+              width: NdPeerRowColumns.statusWidth,
               child: widget.showStatus
                   ? NdStatus(
                       kind: widget.online
@@ -678,10 +687,48 @@ class _NdPeerRowState extends State<NdPeerRow> {
                       },
               ),
             ),
-          ]),
+          ]);
+          }),
         ),
       ),
     );
+  }
+}
+
+/// Which columns of an [NdPeerRow] fit next to the name. The name and ID
+/// keep at least [nameMin]; on a narrower row the last seen time goes
+/// first, then the system's name (its mark stays), then the status.
+class NdPeerRowColumns {
+  const NdPeerRowColumns(
+      {this.lastSeen = true, this.platformText = true, this.status = true});
+
+  final bool lastSeen;
+  final bool platformText;
+  final bool status;
+
+  static const double nameMin = 110;
+  static const double platformWidth = 126;
+  static const double markWidth = 28;
+  static const double lastSeenWidth = 98;
+  static const double statusWidth = 76;
+
+  /// The gap after the name, the Connect slot, the gap and the menu
+  /// button. The width given is inside the row's padding.
+  static const double _fixed = 8 + 76 + 6 + 30;
+
+  static NdPeerRowColumns forWidth(double width,
+      {required bool lastSeen, bool leading = false}) {
+    final room = width - _fixed - (leading ? 34 : 0) - nameMin;
+    final full = platformWidth + statusWidth + (lastSeen ? lastSeenWidth : 0);
+    if (room >= full) return const NdPeerRowColumns();
+    if (room >= platformWidth + statusWidth) {
+      return const NdPeerRowColumns(lastSeen: false);
+    }
+    if (room >= markWidth + statusWidth) {
+      return const NdPeerRowColumns(lastSeen: false, platformText: false);
+    }
+    return const NdPeerRowColumns(
+        lastSeen: false, platformText: false, status: false);
   }
 }
 
