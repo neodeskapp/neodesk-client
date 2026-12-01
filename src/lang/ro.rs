@@ -1275,7 +1275,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Updated successfully!", "Actualizat."),
         ("Physical Keyboard Input Mode", "Mod de introducere pentru tastatura fizică"),
         ("nd-join-failed-next-refused", "După ce administratorul tău a făcut asta, încearcă din nou aceeași invitație. Încă funcționează."),
-        ("nd-join-failed-next-unreachable", "Verifică conexiunea la internet și adresa serverului, apoi încearcă din nou. Invitația este încă valabilă."),
+        ("nd-join-failed-next-unreachable", "Verifică și adresa serverului. Invitația este încă valabilă."),
         ("nd-home-status-key-refused", "Cheia nouă a acestui computer nu este acceptată de {}. Cere-i administratorului tău să o aprobe sau să șteargă dispozitivul din consolă."),
         ("nd-home-status-no-service", "Serviciul NeoDesk nu rulează pe acest computer."),
         ("nd-home-start-service", "Pornește serviciul"),

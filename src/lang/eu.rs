@@ -1211,7 +1211,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-install-failed", "Instalazioak huts egin du: {}."),
         ("nd-join-failed-lead-refused", "Zerbitzariak ez du ordenagailu hau onartu."),
         ("nd-join-failed-next-refused", "Administratzaileak hori egin duenean, saiatu berriro gonbidapen berarekin. Oraindik balio du."),
-        ("nd-join-failed-next-unreachable", "Egiaztatu Interneteko konexioa eta zerbitzariaren helbidea, eta saiatu berriro. Gonbidapenak balio du oraindik."),
+        ("nd-join-failed-next-unreachable", "Egiaztatu zerbitzariaren helbidea ere. Gonbidapenak balio du oraindik."),
         ("nd-home-status-key-refused", "{} zerbitzariak ez du ordenagailu honen gako berria onartzen. Eskatu administratzaileari onartzeko edo kontsolan gailua ezabatzeko."),
         ("nd-home-status-no-service", "NeoDesk zerbitzua ez dago martxan ordenagailu honetan."),
         ("nd-home-start-service", "Hasi zerbitzua"),

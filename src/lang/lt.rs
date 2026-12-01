@@ -1211,7 +1211,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-install-failed", "Įdiegti nepavyko: {}."),
         ("nd-join-failed-lead-refused", "Serveris nepriėmė šio kompiuterio."),
         ("nd-join-failed-next-refused", "Kai administratorius tai atliks, bandykite tą patį kvietimą dar kartą. Jis vis dar galioja."),
-        ("nd-join-failed-next-unreachable", "Patikrinkite interneto ryšį ir serverio adresą, tada bandykite dar kartą. Kvietimas vis dar galioja."),
+        ("nd-join-failed-next-unreachable", "Patikrinkite ir serverio adresą. Kvietimas vis dar galioja."),
         ("nd-home-status-key-refused", "{} nepriima naujo šio kompiuterio rakto. Paprašykite administratoriaus jį patvirtinti arba ištrinti įrenginį konsolėje."),
         ("nd-home-status-no-service", "Šiame kompiuteryje neveikia NeoDesk paslauga."),
         ("nd-home-start-service", "Paleisti paslaugą"),

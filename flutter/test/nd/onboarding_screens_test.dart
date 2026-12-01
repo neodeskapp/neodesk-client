@@ -225,6 +225,36 @@ void main() {
     expect(find.text('Try another code'), findsOneWidget);
   });
 
+  // The notice of a server that didn't answer already says to check the
+  // connection and try again; the line under it doesn't say it a second
+  // time, on the first start, in Settings and in the Companion alike.
+  for (final (lang, connection) in [
+    ('en', 'internet connection'),
+    ('de', 'Internetverbindung'),
+  ]) {
+    testWidgets('a server that did not answer says once to check the '
+        'connection ($lang)', (tester) async {
+      const state = OnboardingState(
+          phase: OnboardingPhase.joinFailed,
+          server: fernServer,
+          errorKind: OnboardingError.unreachable,
+          link: 'https://$fernServer/join/2EQ9AJ3X');
+      await pumpScreen(
+          tester,
+          mainWindow(JoiningView(
+              state: state,
+              onDone: () {},
+              onTryAnother: () {},
+              onSetUpByHand: () {},
+              onTryAgain: () {})),
+          size: mainSize,
+          lang: lang);
+      expect(joinFailedNotice(state), contains(connection));
+      expect(joinFailedNext(state), isNot(contains(connection)));
+      expect(find.textContaining(connection), findsOneWidget);
+    });
+  }
+
   forBothThemes('joining failed', (tester, b) async {
     await pumpScreen(
         tester,
