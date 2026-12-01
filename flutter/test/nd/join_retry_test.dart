@@ -18,7 +18,7 @@ import 'harness.dart';
 
 /// What the core says for a code the server doesn't know, an expired or a
 /// used one (src/onboard/http.rs, nd-join-error-expired).
-const _coreExpired = 'This link has expired or was already used. '
+const _coreExpired = 'This link is wrong, was already used or has expired. '
     'Ask the person who sent it for a new one.';
 
 /// A failed join of the code 7KQ4-M2XD typed with the server address.
