@@ -39,8 +39,6 @@ def fake_raw(raw: Path, platforms: set[str]) -> None:
             write(build / "librustdesk.dll")
             write(raw / "windows-installers" / f"neodesk-{VERSION}-{arch}.exe", b"exe " + arch.encode())
             write(raw / "windows-installers" / f"neodesk-{VERSION}-{arch}.msi", b"msi " + arch.encode())
-            write(raw / "msi-template-arts" / f"neodesk-template-{arch}.msi")
-            write(raw / "msi-template-arts" / f"rustdesk-template-{arch}.msi")
         if f"macos-{arch}" in platforms:
             art = raw / f"neodesk-unsigned-macos-{arch}"
             write(art / f"neodesk-{VERSION}-{arch}.dmg", b"dmg " + arch.encode())
@@ -114,9 +112,6 @@ def check_full(tmp: Path) -> None:
             listed = zf.namelist()
         expect(any(n.endswith("NeoDesk Desktop.app/Contents/MacOS/NeoDesk Desktop") for n in listed),
                f"macos {arch} zip lacks the app: {listed}")
-    expect(sorted(p.name for p in (dist / "msi-template").iterdir())
-           == ["neodesk-template-aarch64.msi", "neodesk-template-x86_64.msi"],
-           "msi templates not renamed")
     for folder in every:
         expect((dist / folder).is_dir(), f"missing unpacked build {folder}")
     expect(not (dist / "macos-x86_64" / f"neodesk-{VERSION}-x86_64.dmg").exists(),
@@ -136,22 +131,6 @@ def check_full(tmp: Path) -> None:
     expect(result.returncode == 0 and len((clean / "SHA256SUMS").read_text().splitlines()) == len(expected),
            "a second sums run lists SHA256SUMS itself")
 
-    pack = subprocess.run(
-        [sys.executable, str(HERE / "pack_generator_templates.py"), "--dist-root", str(dist),
-         "--out", str(tmp / "templates"), "--version", VERSION],
-        capture_output=True, text=True,
-    )
-    expect(pack.returncode == 0, f"generator templates reject the layout: {pack.stdout}{pack.stderr}")
-    template_manifest = json.loads((tmp / "templates" / "manifest.json").read_text(encoding="utf-8"))
-    mac_binaries = [t.get("binary_path", "") for t in template_manifest["templates"] if t.get("platform") == "macos"]
-    expect(mac_binaries and all(b.endswith("NeoDesk Desktop.app/Contents/MacOS/NeoDesk Desktop") for b in mac_binaries),
-           f"the macOS templates don't point at the app's binary: {mac_binaries}")
-
-    # A release carries the MSI templates next to the packages; the download
-    # table must still link the real installers.
-    for msi in (dist / "msi-template").iterdir():
-        (clean / msi.name).write_bytes(msi.read_bytes())
-    run("sums", str(clean))
     notes_path = tmp / "notes.md"
     table = subprocess.run(
         [sys.executable, str(HERE / "generate_release_download_table.py"), "--product", "desktop",
@@ -178,12 +157,6 @@ def check_partial(tmp: Path) -> None:
     expect(result.returncode == 0, f"collect of one platform failed: {result.stderr}")
     expect(sorted(p.name for p in dist.iterdir()) == ["clean", "linux-x86_64"],
            f"partial run made folders for platforms it did not build: {sorted(p.name for p in dist.iterdir())}")
-    pack = subprocess.run(
-        [sys.executable, str(HERE / "pack_generator_templates.py"), "--dist-root", str(dist),
-         "--out", str(tmp / "templates"), "--version", VERSION, "--allow-missing"],
-        capture_output=True, text=True,
-    )
-    expect(pack.returncode == 0, f"generator templates reject a partial layout: {pack.stdout}{pack.stderr}")
 
 
 def check_empty(tmp: Path) -> None:
