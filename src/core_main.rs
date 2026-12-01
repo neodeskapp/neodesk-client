@@ -458,6 +458,14 @@ pub fn core_main() -> Option<CoreMainAction> {
             return None;
         } else if args[0] == "--install-service" {
             log::info!("start --install-service");
+            // macOS: installs the LaunchDaemon and waits for it, without a
+            // password prompt when run as root (an MDM's script)
+            #[cfg(target_os = "macos")]
+            if !crate::platform::macos::install_service_and_wait() {
+                log::error!("The background service was not installed");
+                std::process::exit(1);
+            }
+            #[cfg(not(target_os = "macos"))]
             crate::platform::install_service();
             return None;
         } else if args[0] == "--start-service" {

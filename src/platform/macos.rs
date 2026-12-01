@@ -242,6 +242,18 @@ pub fn is_installed_daemon(prompt: bool) -> bool {
         // are not this app's: the install writes them for this bundle
         return renamed_bundle::plists_start(&[daemon_body.as_str(), agent_body.as_str()], &own_bundle);
     }
+    install_daemon(false)
+}
+
+/// Installs the background service with the app's install script, which
+/// asks for an administrator's password unless this runs as root. `wait`
+/// runs it here and answers whether the jobs start this app afterwards;
+/// otherwise it runs in the background and the answer is false.
+fn install_daemon(wait: bool) -> bool {
+    let daemon = format!("{}_service.plist", crate::get_full_name());
+    let agent = format!("{}_server.plist", crate::get_full_name());
+    let agent_plist_file = format!("/Library/LaunchAgents/{}", agent);
+    let daemon_plist_file = format!("/Library/LaunchDaemons/{}", daemon);
     // What the install removes as root: the bundle of the app's old name and
     // a bundle of an old name the jobs start (renamed_bundle.rs)
     let started = std::fs::read_to_string(&daemon_plist_file)
@@ -286,7 +298,7 @@ pub fn is_installed_daemon(prompt: bool) -> bool {
         return false;
     };
 
-    std::thread::spawn(move || {
+    let job = move || {
         match std::process::Command::new("osascript")
             .arg("-e")
             .arg(install_script_body)
@@ -306,22 +318,54 @@ pub fn is_installed_daemon(prompt: bool) -> bool {
                 if installed {
                     log::info!("launch server");
                     // An agent of the old bundle still loaded under the same
-                    // label goes first
+                    // label goes first. Run as root (--install-service), the
+                    // agent goes to the signed-in person's session; at the
+                    // login window launchd loads it at the next sign-in.
                     let uid = unsafe { hbb_common::libc::getuid() };
                     let label = agent.trim_end_matches(".plist").to_owned();
-                    std::process::Command::new("launchctl")
-                        .args(&["bootout", &format!("gui/{uid}/{label}")])
-                        .status()
-                        .ok();
-                    std::process::Command::new("launchctl")
-                        .args(&["load", "-w", &agent_plist_file])
-                        .status()
-                        .ok();
+                    if uid == 0 {
+                        let console = get_active_userid();
+                        if !console.is_empty() && console != "0" {
+                            std::process::Command::new("launchctl")
+                                .args(&["bootout", &format!("gui/{console}/{label}")])
+                                .status()
+                                .ok();
+                            std::process::Command::new("launchctl")
+                                .args(&["bootstrap", &format!("gui/{console}"), &agent_plist_file])
+                                .status()
+                                .ok();
+                        }
+                    } else {
+                        std::process::Command::new("launchctl")
+                            .args(&["bootout", &format!("gui/{uid}/{label}")])
+                            .status()
+                            .ok();
+                        std::process::Command::new("launchctl")
+                            .args(&["load", "-w", &agent_plist_file])
+                            .status()
+                            .ok();
+                    }
                 }
             }
         }
-    });
+    };
+    if wait {
+        job();
+        return is_installed_daemon(false);
+    }
+    std::thread::spawn(job);
     false
+}
+
+/// `--install-service`: installs the background service (the LaunchDaemon
+/// and the LaunchAgent) and waits for it. Run as root, as an MDM's script
+/// does, macOS asks for no password; otherwise it asks for an
+/// administrator's. True when the jobs start this app afterwards.
+pub fn install_service_and_wait() -> bool {
+    if is_installed_daemon(false) {
+        return true;
+    }
+    install_daemon(true)
 }
 
 enum UpdateSource {
@@ -1286,6 +1330,43 @@ fn verify_update_app_identity(installed: &Path, candidate: &Path) -> ResultType<
 /// Performs a silent update from a DMG file without any osascript dialog.
 /// Must be called from a process running as root (e.g. the service binary).
 pub fn update_from_dmg_as_root(dmg_path: &str, expected_version: &str) -> ResultType<()> {
+    update_as_root(dmg_path, false, Some(expected_version))
+}
+
+/// The silent root update of an installed Companion from the package its
+/// server handed out: a generic release's dmg, or an embedded build's
+/// tar.gz with the .app (`tar_gz`). The signed manifest bound the package to
+/// its version already, by its SHA-256; the bundle's own version is
+/// Desktop's, so it isn't compared.
+pub fn update_companion_as_root(package_path: &str, tar_gz: bool) -> ResultType<()> {
+    update_as_root(package_path, tar_gz, None)
+}
+
+/// Unpacks an embedded Companion build's tar.gz into `target_dir` (root's
+/// own) and moves its `<app_name>.app` to the top of it, where the update
+/// takes the staged bundle from.
+fn extract_app_tar_gz_into(archive: &str, target_dir: &str, app_name: &str) -> ResultType<()> {
+    let unpacked = Path::new(target_dir).join("unpacked");
+    std::fs::create_dir(&unpacked)?;
+    let status = Command::new("/usr/bin/tar")
+        .arg("-xzf")
+        .arg(archive)
+        .arg("-C")
+        .arg(&unpacked)
+        .status()?;
+    if !status.success() {
+        bail!("[root-update] failed to unpack {}: {}", archive, status);
+    }
+    let Some(app) = crate::updater::companion::app_in_unpacked(&unpacked, app_name) else {
+        bail!("[root-update] {}.app is not in {}", app_name, archive);
+    };
+    std::fs::rename(&app, Path::new(target_dir).join(format!("{app_name}.app")))?;
+    std::fs::remove_dir_all(&unpacked).ok();
+    Ok(())
+}
+
+fn update_as_root(package_path: &str, tar_gz: bool, expected_version: Option<&str>) -> ResultType<()> {
+    let dmg_path = package_path;
     let app_name = crate::get_app_name();
     validate_install_app_name(&app_name)?;
     let app_bundle = format!("/Applications/{}.app", app_name);
@@ -1311,8 +1392,12 @@ pub fn update_from_dmg_as_root(dmg_path: &str, expected_version: &str) -> Result
     if !crate::updater::has_no_active_conns_ipc() {
         bail!("[root-update] Active session detected, deferring update.");
     }
-    // Extract DMG to temp dir
-    extract_dmg_into_existing_dir(dmg_path, &tmp_dir)?;
+    // Extract DMG (or a Companion build's tar.gz) to temp dir
+    if tar_gz {
+        extract_app_tar_gz_into(dmg_path, &tmp_dir, &app_name)?;
+    } else {
+        extract_dmg_into_existing_dir(dmg_path, &tmp_dir)?;
+    }
     let src_app = format!("{}/{}.app", tmp_dir, app_name);
     log::info!("[root-update] DMG extracted to {}", tmp_dir);
     validate_update_tree(Path::new(&src_app), None)?;
@@ -1353,7 +1438,9 @@ pub fn update_from_dmg_as_root(dmg_path: &str, expected_version: &str) -> Result
             return Err(err);
         }
     };
-    if !crate::updater::release::bundle_version_matches(&staged_version, expected_version) {
+    if expected_version
+        .is_some_and(|expected| !crate::updater::release::bundle_version_matches(&staged_version, expected))
+    {
         if let Err(err) = std::fs::remove_dir_all(&tmp_dir) {
             log::warn!(
                 "[root-update] Failed to remove temp dir {}: {}",

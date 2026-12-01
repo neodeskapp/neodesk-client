@@ -290,3 +290,114 @@ fn generic_package_names_carry_the_version() {
     assert_eq!(version_in_name("NeoDesk-Companion-x64.exe"), None);
     assert_eq!(version_in_name("neodesk-1.6.0-x86_64.exe"), None);
 }
+
+fn with_macos(manifest: Vec<u8>, assets: Value) -> Vec<u8> {
+    edited(manifest, |m| {
+        for asset in assets.as_array().unwrap() {
+            m["assets"].as_array_mut().unwrap().push(asset.clone());
+        }
+    })
+}
+
+#[test]
+fn a_macos_companion_takes_the_dmg_of_its_arch() {
+    let k = keys();
+    let manifest = with_macos(
+        generic_manifest("0.0.15"),
+        json!([
+            {"name": "NeoDesk-Companion-0.0.15-macOS-arm64.dmg", "platform": "macos", "arch": "aarch64", "format": "dmg", "sha256": HASH, "size": 9},
+            {"name": "NeoDesk-Companion-0.0.15-macOS-x64.dmg", "platform": "macos", "arch": "x86_64", "format": "dmg", "sha256": HASH, "size": 10},
+            {"name": "NeoDesk-Companion-0.0.15-macOS-arm64.tar.gz", "platform": "macos", "arch": "aarch64", "format": "portable", "sha256": HASH, "size": 11},
+        ]),
+    );
+    let sig = signature(&manifest, &k.secret);
+    let take = |arch: &str| {
+        verified_package_on("macos", Kind::Generic, &manifest, &sig, &k.public, "0.0.14", None, arch, macos_format(Kind::Generic))
+    };
+    let arm = take("aarch64").unwrap().unwrap();
+    assert_eq!((arm.name.as_str(), arm.size, arm.version.as_str()), ("NeoDesk-Companion-0.0.15-macOS-arm64.dmg", 9, "0.0.15"));
+    assert_eq!(take("x86_64").unwrap().unwrap().size, 10);
+    // Windows takes none of them, and a release without macOS packages has none
+    assert_eq!(verified_package(Kind::Generic, &manifest, &sig, &k.public, "0.0.14", None, "x86_64", "exe").unwrap().size, 5);
+    let windows_only = generic_manifest("0.0.15");
+    let sig2 = signature(&windows_only, &k.secret);
+    assert!(verified_package_on("macos", Kind::Generic, &windows_only, &sig2, &k.public, "0.0.14", None, "x86_64", "exe").is_err());
+}
+
+#[test]
+fn a_macos_embedded_build_takes_the_tar_gz_of_its_own_profile() {
+    let k = keys();
+    let manifest = with_macos(
+        embedded_manifest("0.0.15", "prof1"),
+        json!([{"name": "neodesk-companion-0123456789ab-macos-arm64.tar.gz", "platform": "macos", "arch": "arm64", "format": "portable", "sha256": HASH, "size": 12}]),
+    );
+    let sig = signature(&manifest, &k.secret);
+    let package = verified_package_on("macos", Kind::Embedded, &manifest, &sig, &k.public, "0.0.14", Some("prof1"), "aarch64", macos_format(Kind::Embedded))
+        .unwrap()
+        .unwrap();
+    assert_eq!(package.name, "neodesk-companion-0123456789ab-macos-arm64.tar.gz");
+    assert!(verified_package_on("macos", Kind::Embedded, &manifest, &sig, &k.public, "0.0.14", Some("prof2"), "aarch64", "portable").is_err());
+    assert!(verified_package_on("macos", Kind::Embedded, &manifest, &sig, &k.public, "0.0.14", Some("prof1"), "x86_64", "portable").is_err());
+}
+
+#[test]
+fn the_root_service_sees_no_update_in_the_same_or_an_older_version() {
+    let k = keys();
+    let manifest = with_macos(
+        generic_manifest("0.0.15"),
+        json!([{"name": "NeoDesk-Companion-0.0.15-macOS-arm64.dmg", "platform": "macos", "arch": "aarch64", "format": "dmg", "sha256": HASH, "size": 9}]),
+    );
+    let sig = signature(&manifest, &k.secret);
+    for running in ["0.0.15", "0.0.16"] {
+        let got = verified_package_on("macos", Kind::Generic, &manifest, &sig, &k.public, running, None, "aarch64", "dmg").unwrap();
+        assert!(got.is_none(), "{running}");
+    }
+    // A bad signature is still an error, not "no update"
+    let other = keys();
+    assert!(verified_package_on("macos", Kind::Generic, &manifest, &sig, &other.public, "0.0.15", None, "aarch64", "dmg").is_err());
+}
+
+#[test]
+fn the_root_service_loads_from_its_kinds_path() {
+    assert_eq!(root_update_base(Kind::Generic, None).as_deref(), Some("/api/companion-update/generic/latest/"));
+    assert_eq!(root_update_base(Kind::Generic, Some("prof1")).as_deref(), Some("/api/companion-update/generic/latest/"));
+    assert_eq!(root_update_base(Kind::Embedded, Some(" prof1 ")).as_deref(), Some("/api/companion-update/embedded/prof1/"));
+    for bad in [None, Some(""), Some(".."), Some("a/b"), Some(".hidden"), Some("a b")] {
+        assert_eq!(root_update_base(Kind::Embedded, bad), None, "{bad:?}");
+    }
+    assert_eq!(update_url("https://desk.example.com/", &root_update_base(Kind::Generic, None).unwrap(), "manifest.json"),
+        "https://desk.example.com/api/companion-update/generic/latest/manifest.json");
+}
+
+#[test]
+fn the_app_of_an_embedded_build_is_found_at_the_top_or_one_folder_down() {
+    let make = |paths: &[&str]| {
+        let dir = std::env::temp_dir().join(format!("nd-app-{}", hbb_common::rand::random::<u64>()));
+        for p in paths {
+            std::fs::create_dir_all(dir.join(p)).unwrap();
+        }
+        dir
+    };
+    let nested = make(&["macos-aarch64/Acme Support.app/Contents/MacOS"]);
+    assert_eq!(app_in_unpacked(&nested, "Acme Support"), Some(nested.join("macos-aarch64/Acme Support.app")));
+    let top = make(&["Acme Support.app/Contents"]);
+    assert_eq!(app_in_unpacked(&top, "Acme Support"), Some(top.join("Acme Support.app")));
+    let other = make(&["macos-aarch64/NeoDesk Companion.app"]);
+    assert_eq!(app_in_unpacked(&other, "Acme Support"), None);
+    let two = make(&["a/Acme Support.app", "b/Acme Support.app"]);
+    assert_eq!(app_in_unpacked(&two, "Acme Support"), None);
+    let deeper = make(&["x/y/Acme Support.app"]);
+    assert_eq!(app_in_unpacked(&deeper, "Acme Support"), None);
+    #[cfg(unix)]
+    {
+        let linked = make(&["real/Acme Support.app"]);
+        std::os::unix::fs::symlink(linked.join("real/Acme Support.app"), linked.join("Acme Support.app")).unwrap();
+        std::fs::remove_dir_all(linked.join("real")).ok();
+        std::fs::create_dir_all(linked.join("real")).unwrap();
+        std::os::unix::fs::symlink(&top, linked.join("real/Acme Support.app")).unwrap();
+        assert_eq!(app_in_unpacked(&linked, "Acme Support"), None);
+    }
+    for d in [nested, top, other, two, deeper] {
+        std::fs::remove_dir_all(d).ok();
+    }
+}

@@ -172,6 +172,29 @@ pub(super) fn fetch_update_file(url: &str) -> ResultType<Vec<u8>> {
     fetch_update_sidecar_bytes(url)
 }
 
+/// [`fetch_update_file`], with None when the server answers 404 (it has no
+/// such update).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(super) fn fetch_update_file_if_there(url: &str) -> ResultType<Option<Vec<u8>>> {
+    let client = create_http_client_with_url_strict(url);
+    let mut response = client
+        .get(url)
+        .timeout(UPDATE_SIDECAR_HTTP_REQUEST_TIMEOUT)
+        .send()?;
+    if response.status().as_u16() == 404 {
+        return Ok(None);
+    }
+    if !response.status().is_success() {
+        bail!("Failed to download update metadata sidecar: {}", response.status());
+    }
+    read_limited_response_bytes(
+        &mut response,
+        UPDATE_METADATA_SIDECAR_MAX_BYTES,
+        "Update metadata sidecar",
+    )
+    .map(Some)
+}
+
 fn fetch_update_sidecar_bytes(url: &str) -> ResultType<Vec<u8>> {
     let client = create_http_client_with_url_strict(url);
     let mut response = client
