@@ -100,7 +100,7 @@ for relative in PACKAGE_SCRIPTS:
 
 service = read("res/neodesk.service") if exists("res/neodesk.service") else ""
 require("res/neodesk.service", service, "ExecStart=/usr/bin/neodesk --service")
-require("res/neodesk.service", service, 'ExecStop=/usr/bin/pkill -f "neodesk --"')
+require("res/neodesk.service", service, 'ExecStop=/usr/bin/pkill -f "^([^ ]*/)?neodesk --"')
 
 postinst = read("res/DEBIAN/postinst")
 require("res/DEBIAN/postinst", postinst, "ln -f -s /usr/share/neodesk/neodesk /usr/bin/neodesk")
