@@ -26,12 +26,15 @@ void main() {
     expect(trimID('\toffice-pc_2 '), 'office-pc_2');
   });
 
-  test('the field shows a pasted ID in groups of three', () {
+  // The text keeps the digits; the field draws the groups
+  // (IDTextEditingController, test/nd/id_typing_test.dart).
+  test('a pasted ID keeps only its digits, shown in groups', () {
     final formatted = IDTextInputFormatter().formatEditUpdate(
         TextEditingValue.empty,
         const TextEditingValue(
             text: '\t231 254 877',
             selection: TextSelection.collapsed(offset: 12)));
-    expect(formatted.text, '231 254 877');
+    expect(formatted.text, '231254877');
+    expect(idGroupEnds(formatted.text), [3, 6]);
   });
 }
