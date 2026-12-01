@@ -923,7 +923,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-not-installed", "NeoDesk가 설치되어 있지 않습니다. 이 창이 열려 있는 동안에만 다른 사람이 연결할 수 있습니다."),
         ("nd-home-perm-screen", "다른 사람이 이 화면을 볼 수 있도록 화면 기록을 허용하세요."),
         ("nd-home-perm-accessibility", "다른 사람이 마우스와 키보드를 사용할 수 있도록 손쉬운 사용을 허용하세요."),
-        ("nd-home-perm-input", "다른 사람이 이 컴퓨터에서 입력할 수 있도록 입력 모니터링을 허용하세요."),
         ("nd-home-open-system-settings", "시스템 설정 열기"),
         ("nd-home-daemon", "아무도 로그인하지 않았을 때도 연결할 수 있도록 백그라운드 서비스를 설치하세요."),
         ("nd-login-screen-portable", "이 컴퓨터의 로그인 화면은 Wayland에서 실행됩니다. 누군가 로그인하기 전에 연결하려면 NeoDesk 패키지를 설치하세요. 이 포터블 버전은 로그인 화면을 표시할 수 없습니다."),

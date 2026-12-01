@@ -923,7 +923,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-not-installed", "NeoDesk er ikke installert. Andre kan bare koble til mens dette vinduet er åpent."),
         ("nd-home-perm-screen", "Tillat skjermopptak, så andre kan se denne skjermen."),
         ("nd-home-perm-accessibility", "Tillat tilgjengelighet, så andre kan bruke musen og tastaturet."),
-        ("nd-home-perm-input", "Tillat inndataovervåking, så andre kan skrive på denne datamaskinen."),
         ("nd-home-open-system-settings", "Åpne Systeminnstillinger"),
         ("nd-home-daemon", "Installer bakgrunnstjenesten, så andre kan koble til når ingen er logget inn."),
         ("nd-login-screen-portable", "Innloggingsskjermen på denne datamaskinen kjører på Wayland. For å nå den før noen logger inn, installer NeoDesk-pakken: denne bærbare versjonen kan ikke vise innloggingsskjermen."),

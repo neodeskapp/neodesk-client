@@ -859,7 +859,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-not-installed", "NeoDesk nie je nainštalovaný. Ostatní sa môžu pripojiť, len kým je toto okno otvorené."),
         ("nd-home-perm-screen", "Povoľte nahrávanie obrazovky, aby ostatní videli túto obrazovku."),
         ("nd-home-perm-accessibility", "Povoľte prístupnosť, aby ostatní mohli používať myš a klávesnicu."),
-        ("nd-home-perm-input", "Povoľte sledovanie vstupu, aby ostatní mohli na tomto počítači písať."),
         ("nd-home-open-system-settings", "Otvoriť Systémové nastavenia"),
         ("nd-home-daemon", "Nainštalujte službu na pozadí, aby sa ostatní mohli pripojiť, aj keď nie je nikto prihlásený."),
         ("nd-login-screen-portable", "Prihlasovacia obrazovka tohto počítača beží na Wayland. Ak sa k nej chcete dostať skôr, ako sa niekto prihlási, nainštalujte balík NeoDesk: táto prenosná verzia prihlasovaciu obrazovku zobraziť nedokáže."),

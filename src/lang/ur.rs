@@ -943,7 +943,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-not-installed", "NeoDesk انسٹال نہیں ہے۔ دوسرے صرف تب کنیکٹ ہو سکتے ہیں جب یہ ونڈو کھلی ہو۔"),
         ("nd-home-perm-screen", "Screen Recording کی اجازت دیں تاکہ دوسرے یہ سکرین دیکھ سکیں۔"),
         ("nd-home-perm-accessibility", "Accessibility کی اجازت دیں تاکہ دوسرے ماؤس اور کی بورڈ استعمال کر سکیں۔"),
-        ("nd-home-perm-input", "Input Monitoring کی اجازت دیں تاکہ دوسرے اس کمپیوٹر پر ٹائپ کر سکیں۔"),
         ("nd-home-open-system-settings", "سسٹم کی ترتیبات کھولیں"),
         ("nd-home-daemon", "بیک گراؤنڈ سروس انسٹال کریں تاکہ کوئی سائن ان نہ ہو تب بھی دوسرے کنیکٹ ہو سکیں۔"),
         ("nd-login-screen-portable", "اس کمپیوٹر کی سائن ان سکرین Wayland پر چلتی ہے۔ کسی کے سائن ان کرنے سے پہلے اس تک پہنچنے کے لیے NeoDesk پیکج انسٹال کریں: یہ پورٹیبل ورژن سائن ان سکرین نہیں دکھا سکتا۔"),

@@ -859,7 +859,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-not-installed", "A NeoDesk nincs telepítve. Mások csak addig kapcsolódhatnak, amíg ez az ablak nyitva van."),
         ("nd-home-perm-screen", "Engedélyezze a képernyőfelvételt, hogy mások lássák ezt a képernyőt."),
         ("nd-home-perm-accessibility", "Engedélyezze a kisegítő lehetőségeket, hogy mások használhassák az egeret és a billentyűzetet."),
-        ("nd-home-perm-input", "Engedélyezze a bemenetfigyelést, hogy mások gépelhessenek ezen a számítógépen."),
         ("nd-home-open-system-settings", "Rendszerbeállítások megnyitása"),
         ("nd-home-daemon", "Telepítse a háttérszolgáltatást, hogy mások akkor is kapcsolódhassanak, amikor senki sincs bejelentkezve."),
         ("nd-login-screen-portable", "A számítógép bejelentkezési képernyője Waylanden fut. Ha bejelentkezés előtt is el szeretné érni, telepítse a NeoDesk csomagot: ez a hordozható verzió nem tudja megjeleníteni a bejelentkezési képernyőt."),

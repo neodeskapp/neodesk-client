@@ -859,7 +859,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-not-installed", "NeoDesk neįdiegtas. Kiti gali prisijungti tik tol, kol šis langas atidarytas."),
         ("nd-home-perm-screen", "Įjunkite „Screen Recording“ (ekrano įrašymas), kad kiti matytų šį ekraną."),
         ("nd-home-perm-accessibility", "Įjunkite „Accessibility“ (pritaikymas neįgaliesiems), kad kiti galėtų naudoti pelę ir klaviatūrą."),
-        ("nd-home-perm-input", "Įjunkite „Input Monitoring“ (įvesties stebėjimas), kad kiti galėtų rašyti šiame kompiuteryje."),
         ("nd-home-open-system-settings", "Atidaryti sistemos nustatymus"),
         ("nd-home-daemon", "Įdiekite foninę paslaugą, kad kiti galėtų jungtis, net kai niekas nėra prisijungęs."),
         ("nd-login-screen-portable", "Šio kompiuterio prisijungimo ekranas veikia su Wayland. Kad jį pasiektumėte, kol dar niekas neprisijungė, įdiekite NeoDesk paketą: ši nešiojamoji versija negali rodyti prisijungimo ekrano."),

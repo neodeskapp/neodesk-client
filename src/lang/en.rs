@@ -358,7 +358,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-not-installed", "NeoDesk isn't installed. Others can only connect while this window is open."),
         ("nd-home-perm-screen", "Allow screen recording so others can see this screen."),
         ("nd-home-perm-accessibility", "Allow accessibility so others can use the mouse and keyboard."),
-        ("nd-home-perm-input", "Allow input monitoring so others can type on this computer."),
         ("nd-home-open-system-settings", "Open System Settings"),
         ("nd-home-daemon", "Install the background service so others can connect when nobody is signed in."),
         ("nd-login-screen-portable", "This computer's sign-in screen runs on Wayland. To reach it before anyone signs in, install the NeoDesk package: this portable version can't show the sign-in screen."),

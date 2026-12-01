@@ -859,7 +859,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-not-installed", "NeoDesk pole installitud. Teised saavad ühenduse luua ainult siis, kui see aken on avatud."),
         ("nd-home-perm-screen", "Luba ekraanisalvestus, et teised näeksid seda ekraani."),
         ("nd-home-perm-accessibility", "Luba juurdepääsetavus, et teised saaksid kasutada hiirt ja klaviatuuri."),
-        ("nd-home-perm-input", "Luba sisendi jälgimine, et teised saaksid selles arvutis trükkida."),
         ("nd-home-open-system-settings", "Ava süsteemiseaded"),
         ("nd-home-daemon", "Installi taustateenus, et teised saaksid ühenduse luua ka siis, kui keegi pole sisse loginud."),
         ("nd-login-screen-portable", "Selle arvuti sisselogimisekraan töötab Waylandiga. Et sellele enne sisselogimist ligi pääseda, installi NeoDeski pakett: see kaasaskantav versioon ei saa sisselogimisekraani näidata."),

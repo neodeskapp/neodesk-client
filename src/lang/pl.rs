@@ -923,7 +923,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-not-installed", "NeoDesk nie jest zainstalowany. Inni mogą się łączyć tylko wtedy, gdy to okno jest otwarte."),
         ("nd-home-perm-screen", "Włącz uprawnienie „Nagrywanie ekranu”, aby inni mogli widzieć ten ekran."),
         ("nd-home-perm-accessibility", "Włącz uprawnienie „Dostępność”, aby inni mogli używać myszy i klawiatury."),
-        ("nd-home-perm-input", "Włącz uprawnienie „Monitorowanie wprowadzania”, aby inni mogli pisać na tym komputerze."),
         ("nd-home-open-system-settings", "Otwórz Ustawienia systemowe"),
         ("nd-home-daemon", "Zainstaluj usługę w tle, aby inni mogli się łączyć, gdy nikt nie jest zalogowany."),
         ("nd-login-screen-portable", "Ekran logowania tego komputera działa w Wayland. Aby mieć do niego dostęp, zanim ktoś się zaloguje, zainstaluj pakiet NeoDesk: ta wersja przenośna nie potrafi pokazać ekranu logowania."),

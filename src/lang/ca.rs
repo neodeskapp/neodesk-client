@@ -923,7 +923,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-not-installed", "NeoDesk no està instal·lat. Altres persones només s'hi poden connectar mentre aquesta finestra estigui oberta."),
         ("nd-home-perm-screen", "Permeteu la gravació de pantalla perquè altres persones puguin veure aquesta pantalla."),
         ("nd-home-perm-accessibility", "Permeteu l'accessibilitat perquè altres persones puguin utilitzar el ratolí i el teclat."),
-        ("nd-home-perm-input", "Permeteu el monitoratge de l'entrada perquè altres persones puguin escriure en aquest ordinador."),
         ("nd-home-open-system-settings", "Obre la Configuració del Sistema"),
         ("nd-home-daemon", "Instal·leu el servei en rerefons perquè altres persones s'hi puguin connectar quan no hi ha ningú amb la sessió iniciada."),
         ("nd-login-screen-portable", "La pantalla d'inici de sessió d'aquest ordinador funciona amb Wayland. Per a accedir-hi abans que algú iniciï la sessió, instal·leu el paquet de NeoDesk: aquesta versió portàtil no pot mostrar la pantalla d'inici de sessió."),
