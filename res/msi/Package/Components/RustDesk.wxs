@@ -48,6 +48,10 @@
 		     removal only while it still starts the client. -->
 		<CustomAction Id="ClaimRustDeskScheme" ExeCommand="--claim-rustdesk-scheme" Execute="deferred" Impersonate="no" Return="ignore" FileRef="App.exe" />
 		<CustomAction Id="ReleaseRustDeskScheme" ExeCommand="--release-rustdesk-scheme" Execute="deferred" Impersonate="no" Return="ignore" FileRef="App.exe" />
+		<!-- The window registers neodesk:// for the person too (HKCU), which
+		     overrides the machine's entry: on removal it goes for the person
+		     who removes the app, as the exe's uninstall does. -->
+		<CustomAction Id="ReleaseUserUriSchemes" ExeCommand="--release-user-uri-schemes" Execute="deferred" Impersonate="yes" Return="ignore" FileRef="App.exe" />
 		<Property Id="TerminateProcesses" Value="AppTest.exe" />
 		<CustomAction Id="TerminateProcesses.SetParam" Return="check" Property="TerminateProcesses" Value="$(var.Executable)" />
 		<CustomAction Id="TerminateBrokers.SetParam" Return="check" Property="TerminateProcesses" Value="RuntimeBroker_neodesk.exe" />
@@ -130,6 +134,7 @@
 
 			<Custom Action="ClaimRustDeskScheme" Before="InstallFinalize" Condition="NOT (Installed AND REMOVE AND NOT UPGRADINGPRODUCTCODE)"/>
 			<Custom Action="ReleaseRustDeskScheme" Before="RemoveFiles" Condition="Installed AND (REMOVE=&quot;ALL&quot; OR UPGRADINGPRODUCTCODE)"/>
+			<Custom Action="ReleaseUserUriSchemes" Before="RemoveFiles" Condition="Installed AND REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE"/>
 
 			<Custom Action="RemoveFirewallRules" Before="RemoveFiles"/>
 			<Custom Action="RemoveFirewallRules.SetParam" Before="RemoveFirewallRules"/>

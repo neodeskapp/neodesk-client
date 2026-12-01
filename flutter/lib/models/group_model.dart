@@ -47,6 +47,8 @@ class GroupModel {
     if (!gFFI.userModel.isLogin || groupLoading.value) return;
     if (gFFI.userModel.networkError.isNotEmpty) return;
     if (!force && initialized) return;
+    // The account's token goes to its own server only (account_server.dart).
+    if (await gFFI.userModel.accountServer.check()) return;
     if (!quiet) {
       groupLoading.value = true;
       groupLoadError.value = "";

@@ -54,7 +54,7 @@ class HttpService {
         header: headersJson);
 
     var resJson = await _pollForResponse(url.toString());
-    return _parseHttpResponse(resJson);
+    return parseRustHttpResponse(resJson);
   }
 
   // Bounds only the pure-Dart branch below, which the OS would otherwise
@@ -117,21 +117,36 @@ class HttpService {
     }
     return responseJson!;
   }
+}
 
-  http.Response _parseHttpResponse(String responseJson) {
-    try {
-      var parsedJson = jsonDecode(responseJson);
-      String body = parsedJson['body'];
-      Map<String, String> headers = {};
-      for (var key in parsedJson['headers'].keys) {
-        headers[key] = parsedJson['headers'][key];
-      }
-      int statusCode = parsedJson['status_code'];
-      return http.Response(body, statusCode, headers: headers);
-    } catch (e) {
-      print('Failed to parse response\n$responseJson\nError:\n$e');
-      throw tr('nd-server-error-bad-answer');
+/// The answer of a request the Rust side made, from its JSON. Status 0 is
+/// a request that didn't reach the server (src/ui_interface.rs puts the
+/// error in the body); it throws the sentence for that, since
+/// http.Response takes no status below 100.
+http.Response parseRustHttpResponse(String responseJson) {
+  int statusCode = 0;
+  String body = '';
+  final Map<String, String> headers = {};
+  try {
+    var parsedJson = jsonDecode(responseJson);
+    body = parsedJson['body'];
+    for (var key in parsedJson['headers'].keys) {
+      headers[key] = parsedJson['headers'][key];
     }
+    statusCode = parsedJson['status_code'];
+  } catch (e) {
+    print('Failed to parse response\n$responseJson\nError:\n$e');
+    throw tr('nd-server-error-bad-answer');
+  }
+  if (statusCode == 0) {
+    debugPrint('The request did not reach the server: $body');
+    throw httpErrorText(0);
+  }
+  try {
+    return http.Response(body, statusCode, headers: headers);
+  } catch (e) {
+    print('Failed to parse response\n$responseJson\nError:\n$e');
+    throw tr('nd-server-error-bad-answer');
   }
 }
 
