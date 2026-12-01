@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
+import 'package:flutter_hbb/desktop/pages/settings/pair_errors.dart';
 import 'package:flutter_hbb/desktop/pages/settings/server_status.dart';
 import 'package:flutter_hbb/desktop/pages/settings/settings_index.dart';
 import 'package:flutter_hbb/desktop/pages/settings/settings_widgets.dart';
@@ -3372,7 +3373,7 @@ void showPairWithCodeDialog() async {
         } else if (ok) {
           message = tr('nd-pair-waits');
         } else {
-          message = translate(error.isEmpty ? 'Failed' : error);
+          message = pairErrorText(error);
         }
       });
     }
