@@ -10,15 +10,18 @@ import 'package:flutter_test/flutter_test.dart';
 import 'harness.dart';
 
 void main() {
+  // The texts are looked up as the widget builds, in the harness's language.
   Widget notice(bool Function() installed, VoidCallback install) =>
       Material(
-        child: CompanionServiceNotice(
-          text: translate('nd-companion-daemon'),
-          action: translate('Install'),
-          installed: installed,
-          install: install,
-          poll: const Duration(seconds: 1),
-          pollFor: const Duration(seconds: 10),
+        child: Builder(
+          builder: (_) => CompanionServiceNotice(
+            text: translate('nd-companion-daemon'),
+            action: translate('Install'),
+            installed: installed,
+            install: install,
+            poll: const Duration(seconds: 1),
+            pollFor: const Duration(seconds: 10),
+          ),
         ),
       );
 

@@ -71,6 +71,8 @@ const EMBEDDED_SKU: &str = "neodesk-companion-embedded";
 
 /// Where the server keeps the files, below its client API.
 const UPDATE_PATH_PREFIX: &str = "/api/companion-update/";
+/// The tag that stands for the newest generic release in that path.
+const GENERIC_LATEST: &str = "latest";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
