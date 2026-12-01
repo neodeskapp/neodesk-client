@@ -1095,13 +1095,33 @@ async fn send_close_async(postfix: &str) -> ResultType<()> {
     Ok(())
 }
 
+/// SendSAS from System32's sas.dll, None where Windows has no sas.dll.
+fn sas_function() -> Option<unsafe extern "system" fn(BOOL)> {
+    let dll = CString::new("sas.dll").ok()?;
+    let name = CString::new("SendSAS").ok()?;
+    unsafe {
+        let module = LoadLibraryExA(dll.as_ptr(), std::ptr::null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if module.is_null() {
+            return None;
+        }
+        let function = GetProcAddress(module, name.as_ptr());
+        if function.is_null() {
+            return None;
+        }
+        Some(std::mem::transmute::<_, unsafe extern "system" fn(BOOL)>(function))
+    }
+}
+
 // https://docs.microsoft.com/en-us/windows/win32/api/sas/nf-sas-sendsas
 // https://www.cnblogs.com/doutu/p/4892726.html
 pub fn send_sas() {
-    #[link(name = "sas")]
-    extern "system" {
-        pub fn SendSAS(AsUser: BOOL);
-    }
+    // sas.dll comes with the desktop only: Windows Server Core has none,
+    // and a program that imports it doesn't start there at all (NeoDesk
+    // Headless). So it is looked up when Ctrl+Alt+Del is sent.
+    let Some(send) = sas_function() else {
+        log::warn!("SAS received, but this Windows has no sas.dll (Server Core)");
+        return;
+    };
     unsafe {
         log::info!("SAS received");
 
@@ -1148,7 +1168,7 @@ pub fn send_sas() {
         }
 
         // Send SAS
-        SendSAS(FALSE);
+        send(FALSE);
 
         // Restore original value if we changed it
         if let Some(original) = original_value {
