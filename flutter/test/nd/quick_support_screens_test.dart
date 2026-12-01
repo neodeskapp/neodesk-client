@@ -245,6 +245,35 @@ void main() {
     expect(find.byType(NdSpinner), findsNothing);
   });
 
+  // A server that doesn't answer is not always the person's internet: the
+  // server may be down. The screen said "No internet connection".
+  testWidgets('a server that does not answer is named, not the internet',
+      (tester) async {
+    for (final lang in checkedLanguages) {
+      await pumpScreen(
+          tester,
+          _qs(_base.copyWith(
+              phase: OnboardingPhase.supportConnecting,
+              errorKind: OnboardingError.unreachable)),
+          size: qsSize,
+          lang: lang);
+      expect(find.text(langTable(lang)['nd-qs-offline-title']!), findsOneWidget,
+          reason: lang);
+      expect(find.text(tr('nd-qs-offline-lead', [fernCompany])), findsOneWidget,
+          reason: lang);
+      expect(find.text(tr('nd-try-again')), findsOneWidget, reason: lang);
+    }
+    await pumpScreen(
+        tester,
+        _qs(_base.copyWith(
+            phase: OnboardingPhase.supportConnecting,
+            errorKind: OnboardingError.unreachable)),
+        size: qsSize);
+    expect(find.text("Can't reach the server"), findsOneWidget);
+    expect(find.textContaining('No internet'), findsNothing);
+    expect(find.textContaining('the server may be down'), findsOneWidget);
+  });
+
   testWidgets('a start without an error keeps the spinner', (tester) async {
     await pumpScreen(tester,
         _qs(_base.copyWith(phase: OnboardingPhase.supportConnecting)),
