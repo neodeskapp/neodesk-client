@@ -175,7 +175,9 @@ if "$(var.LegacyUriScheme)" in regs:
     failures.append("res/msi/Package/Components/Regs.wxs: registers rustdesk:// unconditionally")
 msi_components = read("res/msi/Package/Components/RustDesk.wxs")
 for needle in ('ExeCommand="--claim-rustdesk-scheme"', 'ExeCommand="--release-rustdesk-scheme"',
-               '<Custom Action="ClaimRustDeskScheme"', '<Custom Action="ReleaseRustDeskScheme"'):
+               '<Custom Action="ClaimRustDeskScheme"', '<Custom Action="ReleaseRustDeskScheme"',
+               # The person's own neodesk:// entry goes with the app (HKCU overrides HKCR)
+               'ExeCommand="--release-user-uri-schemes"', '<Custom Action="ReleaseUserUriSchemes"'):
     require("res/msi/Package/Components/RustDesk.wxs", msi_components, needle)
 # A pause (stop-service) keeps the service: the running service refuses
 # connections itself. So every install, repair and update creates and starts
