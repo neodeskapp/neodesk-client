@@ -1083,7 +1083,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Always use software rendering", "Poskusite to, če se okno seje zapre takoj po povezavi. Zahteva ponovni zagon."),
         ("nd-desc:Use texture rendering", "Bolj tekoča slika. Izklopite, če se na sliki pojavljajo napake."),
         ("nd-desc:Use D3D rendering", "Je lahko hitrejše, a seja na nekaterih računalnikih ostane črna."),
-        ("nd-desc:Clear", "Nastavitve določa Fernhill IT. Brez strežnika lahko tukaj nastavite ime, logotip, kontaktne podatke in barvo."),
+        ("nd-desc:Clear", "Brez strežnika lahko tukaj nastavite ime, logotip, kontaktne podatke in barvo."),
         ("nd-set-general", "Splošno"),
         ("nd-set-general-lead", "Jezik, videz, posodobitve in seje, ki jih začnete."),
         ("nd-set-security", "Varnost"),

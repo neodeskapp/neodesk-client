@@ -1083,7 +1083,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Always use software rendering", "Proa custu si sa ventana de sa sessione si serrat deretu a pustis de sa connessione. Bisòngiat de torrare a aviare."),
         ("nd-desc:Use texture rendering", "Un'immàgine prus flùida. Istuda·lu si s'immàgine mustrat errores."),
         ("nd-desc:Use D3D rendering", "Podet èssere prus lestru, ma in unos cantos elaboradores sa sessione abarrat niedda."),
-        ("nd-desc:Clear", "Impostadu dae Fernhill IT. Chene serbidore, inoghe podes impostare nùmene, logo, cuntatos e colore."),
+        ("nd-desc:Clear", "Chene serbidore, inoghe podes impostare nùmene, logo, cuntatos e colore."),
         ("nd-set-general", "Generale"),
         ("nd-set-general-lead", "Limba, aspetu, atualizatziones e sas sessiones chi incumintzas."),
         ("nd-set-security", "Seguresa"),

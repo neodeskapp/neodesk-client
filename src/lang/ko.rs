@@ -1147,7 +1147,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Always use software rendering", "연결 직후 세션 창이 닫히면 사용해 보세요. 다시 시작해야 합니다."),
         ("nd-desc:Use texture rendering", "화면이 더 부드러워집니다. 화면에 오류가 보이면 끄세요."),
         ("nd-desc:Use D3D rendering", "더 빠를 수 있지만 일부 컴퓨터에서는 세션 화면이 검게 나옵니다."),
-        ("nd-desc:Clear", "Fernhill IT에서 설정했습니다. 서버가 없으면 여기서 이름, 로고, 연락처, 색상을 설정할 수 있습니다."),
+        ("nd-desc:Clear", "서버가 없으면 여기서 이름, 로고, 연락처, 색상을 설정할 수 있습니다."),
         ("nd-set-general", "일반"),
         ("nd-set-general-lead", "언어, 모양, 업데이트, 내가 시작하는 세션."),
         ("nd-set-security", "보안"),

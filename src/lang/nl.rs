@@ -1083,7 +1083,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Always use software rendering", "Probeer dit als het sessievenster meteen na het verbinden sluit. Vereist een herstart."),
         ("nd-desc:Use texture rendering", "Een vloeiender beeld. Zet dit uit als het beeld fouten toont."),
         ("nd-desc:Use D3D rendering", "Kan sneller zijn, maar op sommige computers blijft de sessie zwart."),
-        ("nd-desc:Clear", "Ingesteld door Fernhill IT. Zonder server kunt u hier naam, logo, contactgegevens en kleur instellen."),
+        ("nd-desc:Clear", "Zonder server kunt u hier naam, logo, contactgegevens en kleur instellen."),
         ("nd-set-general", "Algemeen"),
         ("nd-set-general-lead", "Taal, uiterlijk, updates en de sessies die u start."),
         ("nd-set-security", "Beveiliging"),

@@ -1083,7 +1083,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Always use software rendering", "Proovi seda, kui seansiaken sulgub kohe pärast ühendumist. Vajab taaskäivitust."),
         ("nd-desc:Use texture rendering", "Sujuvam pilt. Lülita see välja, kui pildis on vigu."),
         ("nd-desc:Use D3D rendering", "Võib olla kiirem, aga mõnes arvutis jääb seanss mustaks."),
-        ("nd-desc:Clear", "Määras Fernhill IT. Ilma serverita saad siin määrata nime, logo, kontaktid ja värvi."),
+        ("nd-desc:Clear", "Ilma serverita saad siin määrata nime, logo, kontaktid ja värvi."),
         ("nd-set-general", "Üldine"),
         ("nd-set-general-lead", "Keel, välimus, uuendused ja seansid, mida alustad."),
         ("nd-set-security", "Turvalisus"),

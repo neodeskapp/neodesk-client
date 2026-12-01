@@ -1083,7 +1083,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Always use software rendering", "Išbandykite, jei seanso langas užsidaro iškart prisijungus. Reikia paleisti iš naujo."),
         ("nd-desc:Use texture rendering", "Sklandesnis vaizdas. Išjunkite, jei vaizde atsiranda klaidų."),
         ("nd-desc:Use D3D rendering", "Gali būti greičiau, bet kai kuriuose kompiuteriuose seanso langas lieka juodas."),
-        ("nd-desc:Clear", "Nustatė Fernhill IT. Be serverio čia galite nustatyti pavadinimą, logotipą, kontaktus ir spalvą."),
+        ("nd-desc:Clear", "Be serverio čia galite nustatyti pavadinimą, logotipą, kontaktus ir spalvą."),
         ("nd-set-general", "Bendra"),
         ("nd-set-general-lead", "Kalba, išvaizda, atnaujinimai ir jūsų pradedami seansai."),
         ("nd-set-security", "Sauga"),

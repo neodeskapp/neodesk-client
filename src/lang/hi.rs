@@ -1083,7 +1083,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Always use software rendering", "अगर जुड़ते ही सत्र विंडो बंद हो जाती है, तो इसे आज़माएं। इसके बाद रीस्टार्ट ज़रूरी है।"),
         ("nd-desc:Use texture rendering", "ज़्यादा स्मूद इमेज। अगर इमेज में गड़बड़ी दिखे, तो इसे बंद करें।"),
         ("nd-desc:Use D3D rendering", "तेज़ हो सकता है, लेकिन कुछ कंप्यूटरों पर सत्र काला रहता है।"),
-        ("nd-desc:Clear", "Fernhill IT द्वारा सेट। सर्वर के बिना आप यहां नाम, लोगो, संपर्क और रंग सेट कर सकते हैं।"),
+        ("nd-desc:Clear", "सर्वर के बिना आप यहां नाम, लोगो, संपर्क और रंग सेट कर सकते हैं।"),
         ("nd-set-general", "सामान्य"),
         ("nd-set-general-lead", "भाषा, दिखावट, अपडेट और आपके शुरू किए सत्र।"),
         ("nd-set-security", "सुरक्षा"),

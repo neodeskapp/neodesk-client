@@ -1083,7 +1083,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Always use software rendering", "Skúste to, ak sa okno relácie hneď po pripojení zatvorí. Vyžaduje reštart."),
         ("nd-desc:Use texture rendering", "Plynulejší obraz. Ak sa v obraze objavia chyby, vypnite to."),
         ("nd-desc:Use D3D rendering", "Môže byť rýchlejšie, ale na niektorých počítačoch zostane relácia čierna."),
-        ("nd-desc:Clear", "Spravuje Fernhill IT. Bez servera tu môžete nastaviť názov, logo, kontakt a farbu."),
+        ("nd-desc:Clear", "Bez servera tu môžete nastaviť názov, logo, kontakt a farbu."),
         ("nd-set-general", "Všeobecné"),
         ("nd-set-general-lead", "Jazyk, vzhľad, aktualizácie a relácie, ktoré spúšťate."),
         ("nd-set-security", "Zabezpečenie"),

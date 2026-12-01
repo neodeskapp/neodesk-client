@@ -1147,7 +1147,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Always use software rendering", "Izmēģiniet, ja sesijas logs aizveras uzreiz pēc savienošanās. Nepieciešama restartēšana."),
         ("nd-desc:Use texture rendering", "Vienmērīgāks attēls. Izslēdziet, ja attēlā redzamas kļūdas."),
         ("nd-desc:Use D3D rendering", "Var būt ātrāk, bet dažos datoros sesija paliek melna."),
-        ("nd-desc:Clear", "Iestatīja Fernhill IT. Bez servera šeit varat iestatīt nosaukumu, logotipu, kontaktus un krāsu."),
+        ("nd-desc:Clear", "Bez servera šeit varat iestatīt nosaukumu, logotipu, kontaktus un krāsu."),
         ("nd-set-general", "Vispārīgi"),
         ("nd-set-general-lead", "Valoda, izskats, atjauninājumi un jūsu sāktās sesijas."),
         ("nd-set-security", "Drošība"),

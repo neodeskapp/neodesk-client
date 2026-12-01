@@ -1083,7 +1083,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Always use software rendering", "جرّب هذا إذا أُغلقت نافذة الجلسة فور الاتصال. يتطلب إعادة التشغيل."),
         ("nd-desc:Use texture rendering", "صورة أكثر سلاسة. أوقف هذا الخيار إذا ظهرت أخطاء في الصورة."),
         ("nd-desc:Use D3D rendering", "قد يكون أسرع، لكن الجلسة تبقى سوداء على بعض أجهزة الكمبيوتر."),
-        ("nd-desc:Clear", "عيّن Fernhill IT هذه القيم. بدون خادم يمكنك تعيين الاسم والشعار وبيانات الاتصال واللون هنا."),
+        ("nd-desc:Clear", "بدون خادم يمكنك تعيين الاسم والشعار وبيانات الاتصال واللون هنا."),
         ("nd-set-general", "عام"),
         ("nd-set-general-lead", "اللغة والمظهر والتحديثات والجلسات التي تبدؤها."),
         ("nd-set-security", "الأمان"),
