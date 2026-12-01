@@ -3336,42 +3336,57 @@ void changeSocks5Proxy() async {
   });
 }
 
-void showPairWithCodeDialog() async {
+/// Pairs this computer with [server] using [code] and answers with the
+/// core's result (ok, status, message). A pairing that moved the computer
+/// to another server signs out of the old one's account.
+Future<Map<String, dynamic>> pairWithCode(String server, String code) async {
+  final oldApiServer = await bind.mainGetApiServer();
+  final res = await bind.mainPairWithCode(server: server, code: code);
+  Map<String, dynamic> result = {};
+  try {
+    result = jsonDecode(res);
+  } catch (_) {}
+  if (result['ok'] == true) {
+    final newApiServer = await bind.mainGetApiServer();
+    if (oldApiServer.isNotEmpty &&
+        oldApiServer != newApiServer &&
+        gFFI.userModel.isLogin) {
+      gFFI.userModel.logOut(apiServer: oldApiServer);
+    }
+  }
+  return result;
+}
+
+/// Pair with code. A code pairs once: after it worked the fields stay as
+/// they were and Close is the only button, so a second Pair can't fail
+/// with "The code is wrong or has expired".
+void showPairWithCodeDialog(
+    {OverlayDialogManager? dialogs,
+    Future<Map<String, dynamic>> Function(String server, String code) pair =
+        pairWithCode}) async {
   var serverController = TextEditingController();
   var codeController = TextEditingController();
   String message = '';
   bool isError = false;
   var isInProgress = false;
+  var paired = false;
 
-  gFFI.dialogManager.show((setState, close, context) {
+  (dialogs ?? gFFI.dialogManager).show((setState, close, context) {
     submit() async {
-      if (isInProgress) return;
+      if (isInProgress || paired) return;
       setState(() {
         message = '';
         isInProgress = true;
       });
-      final oldApiServer = await bind.mainGetApiServer();
-      final res = await bind.mainPairWithCode(
-          server: serverController.text.trim(),
-          code: codeController.text.trim());
-      Map<String, dynamic> result = {};
-      try {
-        result = jsonDecode(res);
-      } catch (_) {}
+      final result =
+          await pair(serverController.text.trim(), codeController.text.trim());
       final ok = result['ok'] == true;
       final status = (result['status'] ?? '').toString();
       final error = (result['message'] ?? '').toString();
-      if (ok) {
-        final newApiServer = await bind.mainGetApiServer();
-        if (oldApiServer.isNotEmpty &&
-            oldApiServer != newApiServer &&
-            gFFI.userModel.isLogin) {
-          gFFI.userModel.logOut(apiServer: oldApiServer);
-        }
-      }
       setState(() {
         isInProgress = false;
         isError = !ok;
+        paired = ok;
         if (ok && status == 'approved') {
           message = tr('nd-pair-approved');
         } else if (ok) {
@@ -3393,10 +3408,12 @@ void showPairWithCodeDialog() async {
               controller: serverController,
               decoration: InputDecoration(labelText: translate('Server')),
               autofocus: true,
+              enabled: !paired,
             ).workaroundFreezeLinuxMint(),
             TextField(
               controller: codeController,
               decoration: InputDecoration(labelText: translate('Code')),
+              enabled: !paired,
             ).workaroundFreezeLinuxMint().marginOnly(top: 8),
             if (message.isNotEmpty)
               Text(
@@ -3412,10 +3429,12 @@ void showPairWithCodeDialog() async {
         ),
       ),
       actions: [
-        dialogButton('Close', onPressed: close, isOutline: true),
-        dialogButton('nd-pair-button', onPressed: isInProgress ? null : submit),
+        dialogButton('Close', onPressed: close, isOutline: !paired),
+        if (!paired)
+          dialogButton('nd-pair-button',
+              onPressed: isInProgress ? null : submit),
       ],
-      onSubmit: submit,
+      onSubmit: paired ? close : submit,
       onCancel: close,
     );
   });
