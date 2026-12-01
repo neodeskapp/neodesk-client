@@ -1347,7 +1347,7 @@ pub fn update_from_dmg_as_root(dmg_path: &str, expected_version: &str) -> Result
             return Err(err);
         }
     };
-    if staged_version != expected_version {
+    if !crate::updater::release::bundle_version_matches(&staged_version, expected_version) {
         if let Err(err) = std::fs::remove_dir_all(&tmp_dir) {
             log::warn!(
                 "[root-update] Failed to remove temp dir {}: {}",
