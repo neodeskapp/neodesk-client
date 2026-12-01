@@ -150,12 +150,13 @@ void main() {
       });
     }
 
-    await guard('desk.fernhill.example', () async => calls.add('join'));
+    final done = guard('desk.fernhill.example', () async => calls.add('join'));
     await tester.pumpAndSettle();
     expect(find.text(_unlockText), findsOneWidget);
     expect(calls, ['guard:desk.fernhill.example']);
     await tester.tap(find.widgetWithText(NdButton, 'Unlock'));
     await tester.pumpAndSettle();
+    await done;
     expect(unlocked, 1);
     expect(calls, ['guard:desk.fernhill.example', 'join']);
 
