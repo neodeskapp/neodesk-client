@@ -1,7 +1,7 @@
 use super::release::{
-    newest_release, release_download_url, verified_package, version_of_tag, NewRelease,
-    UpdateChannel, MANIFEST_FILE, RELEASES_API_URL, RELEASE_PUBLIC_KEY, RELEASE_REPO,
-    SUMS_FILE, SUMS_SIGNATURE_FILE,
+    release_download_url, releases_page_url, verified_package, version_of_tag, NewRelease,
+    ReleaseSearch, UpdateChannel, MANIFEST_FILE, RELEASE_LIST_MAX_PAGES, RELEASE_PUBLIC_KEY,
+    RELEASE_REPO, SUMS_FILE, SUMS_SIGNATURE_FILE,
 };
 use crate::{
     hbbs_http::create_http_client_with_url as create_http_client_with_url_strict,
@@ -143,9 +143,20 @@ pub(super) fn release_tag_from_page_url(update_url: &str) -> ResultType<String> 
 /// The newest release on `channel` newer than the running build, from the
 /// GitHub release list.
 pub(super) fn fetch_newest_release(channel: UpdateChannel) -> ResultType<Option<NewRelease>> {
-    let client = create_http_client_with_url_strict(RELEASES_API_URL);
+    let mut search = ReleaseSearch::new(crate::VERSION, channel)?;
+    for page in 1..=RELEASE_LIST_MAX_PAGES {
+        if !search.page(&fetch_release_list_page(page)?)? {
+            break;
+        }
+    }
+    Ok(search.newest())
+}
+
+fn fetch_release_list_page(page: u32) -> ResultType<Vec<u8>> {
+    let url = releases_page_url(page);
+    let client = create_http_client_with_url_strict(&url);
     let mut response = client
-        .get(RELEASES_API_URL)
+        .get(&url)
         .header("Accept", "application/vnd.github+json")
         .header("User-Agent", "NeoDesk-Client-Updater")
         .timeout(UPDATE_SIDECAR_HTTP_REQUEST_TIMEOUT)
@@ -153,12 +164,7 @@ pub(super) fn fetch_newest_release(channel: UpdateChannel) -> ResultType<Option<
     if !response.status().is_success() {
         bail!("Failed to read the release list: {}", response.status());
     }
-    let bytes = read_limited_response_bytes(
-        &mut response,
-        RELEASE_LIST_MAX_BYTES,
-        "Release list",
-    )?;
-    newest_release(&bytes, crate::VERSION, channel)
+    read_limited_response_bytes(&mut response, RELEASE_LIST_MAX_BYTES, "Release list")
 }
 
 fn fetch_update_sidecar_bytes(url: &str) -> ResultType<Vec<u8>> {
