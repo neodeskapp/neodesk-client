@@ -273,12 +273,7 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
           ));
           break;
         case SettingsTabKey.network:
-          children.add(SettingsGroupPage(
-            title: tr('nd-set-server'),
-            lead: serverPageLead(
-                bind.mainGetOptionSync(key: 'neodesk-console')),
-            children: const [_Network()],
-          ));
+          children.add(const ServerGroupPage(child: _Network()));
           break;
         case SettingsTabKey.display:
           final showPrinter = isWindows &&
@@ -408,6 +403,33 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
 }
 
 //#region pages
+
+/// The Server page: its title and lead over [child]. The lead says an
+/// invite set the server up once a join did; it is read again when a join
+/// or a hand setup saves the server, also right after Join a server here.
+class ServerGroupPage extends StatelessWidget {
+  const ServerGroupPage(
+      {super.key, required this.child, this.readConsole = _console});
+
+  final Widget child;
+
+  /// The console of the last join (the option neodesk-console).
+  final String Function() readConsole;
+
+  static String _console() => bind.mainGetOptionSync(key: 'neodesk-console');
+
+  @override
+  Widget build(BuildContext context) {
+    return Obx(() {
+      serverSettingsSaved.value;
+      return SettingsGroupPage(
+        title: tr('nd-set-server'),
+        lead: serverPageLead(readConsole()),
+        children: [child],
+      );
+    });
+  }
+}
 
 /// Which part of today's General tab to show; the settings now live in
 /// General and Advanced.
@@ -1664,8 +1686,9 @@ class _NetworkState extends State<_Network> with AutomaticKeepAliveClientMixin {
   Widget serverSummary() {
     final hideServer =
         bind.mainGetBuildinOption(key: kOptionHideServerSetting) == 'Y';
-    // Read again once a server is set up by hand, also from the first start.
-    return Obx(() => _serverSummary(hideServer, handSetupSaved.value));
+    // Read again once a server is set up by hand, also from the first start,
+    // or joined from here.
+    return Obx(() => _serverSummary(hideServer, serverSettingsSaved.value));
   }
 
   /// The server options and the connect status, read as Home reads them.

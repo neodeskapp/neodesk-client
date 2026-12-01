@@ -128,9 +128,9 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   }
 }
 
-/// Counts the servers saved by hand, so pages that show the server read it
-/// again.
-final handSetupSaved = 0.obs;
+/// Counts the servers saved by hand or by a join from Settings, so pages
+/// that show the server read it again.
+final serverSettingsSaved = 0.obs;
 
 /// Set up by hand from the first start: Settings opens at Server in place of
 /// Home, with the hand setup over it. Back leads to Home once a server is
@@ -173,7 +173,7 @@ Future<void> showSetupByHand() async {
             ),
           );
           if (ok) {
-            handSetupSaved.value++;
+            serverSettingsSaved.value++;
             close();
             return const HandSetupErrors();
           }
@@ -307,6 +307,7 @@ class _JoinServerDialogState extends State<_JoinServerDialog> {
     final outcome = await joinOutcome(widget.service);
     if (!mounted) return;
     if (outcome.phase == OnboardingPhase.joined) {
+      serverSettingsSaved.value++;
       widget.close();
       return;
     }
