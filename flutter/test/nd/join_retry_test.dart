@@ -6,6 +6,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/companion/companion_setup.dart';
 import 'package:flutter_hbb/models/branding_model.dart';
+import 'package:flutter_hbb/onboarding/first_start_view.dart'
+    show onboardingErrorText;
 import 'package:flutter_hbb/onboarding/joining_view.dart';
 import 'package:flutter_hbb/onboarding/onboarding_flow.dart';
 import 'package:flutter_hbb/onboarding/onboarding_service.dart';
@@ -16,7 +18,7 @@ import 'harness.dart';
 
 /// What the core says for a code the server doesn't know, an expired or a
 /// used one (src/onboard/http.rs, nd-join-error-expired).
-const _coreExpired = 'This link has expired or was already used. '
+const _coreExpired = 'This link is wrong, was already used or has expired. '
     'Ask the person who sent it for a new one.';
 
 /// A failed join of the code 7KQ4-M2XD typed with the server address.
@@ -26,6 +28,12 @@ OnboardingState _failed(String link) => OnboardingState(
     errorKind: OnboardingError.expired,
     error: _coreExpired,
     link: link);
+
+/// Every text on the screen.
+List<String> _texts(WidgetTester tester) => tester
+    .widgetList<RichText>(find.byType(RichText))
+    .map((t) => t.text.toPlainText())
+    .toList();
 
 /// The text of the TextField under [key], or the [index]th TextField.
 String _field(WidgetTester tester, {Key? key, int index = 0}) {
@@ -105,4 +113,58 @@ void main() {
         _field(tester, key: const ValueKey('rcv-setup-invite')), '7KQ4-M2XD');
     expect(_field(tester, key: const ValueKey('rcv-setup-server')), fernServer);
   });
+
+  // The server answers the same for a code it doesn't know, a used and an
+  // expired one (invalid_or_expired), so no text the screens show for that
+  // answer may name only one of them: every text that says "expired" also
+  // says "wrong" and "used", on the first start, in the Companion, under
+  // the code field and in the core's sentence.
+  for (final (lang, words) in [
+    ('en', ['wrong', 'used', 'expired']),
+    ('de', ['falsch', 'benutzt', 'abgelaufen']),
+  ]) {
+    void namesAllThree(Iterable<String> texts) {
+      final about = texts.where((t) => t.contains(words.last)).toList();
+      expect(about, isNotEmpty);
+      for (final t in about) {
+        for (final w in words) {
+          expect(t, contains(w));
+        }
+      }
+    }
+
+    testWidgets('a wrong, used or expired code is named as all three ($lang)',
+        (tester) async {
+      final core = langTable(lang)['nd-join-error-expired']!;
+      final state = _failed('https://$fernServer/join/7KQ4-M2XD')
+          .copyWith(error: core);
+      await pumpScreen(
+          tester,
+          mainWindow(JoiningView(
+              state: state,
+              onDone: () {},
+              onTryAnother: () {},
+              onSetUpByHand: () {})),
+          size: mainSize,
+          lang: lang);
+      namesAllThree(_texts(tester));
+
+      await pumpScreen(
+          tester, CompanionSetup(
+              service: FakeOnboardingService(state), child: const SizedBox()),
+          size: const Size(440, 640),
+          lang: lang);
+      await tester.pump();
+      namesAllThree(_texts(tester));
+
+      namesAllThree([
+        onboardingErrorText(OnboardingError.expired, fernServer),
+        // Without the core's sentence the notice names the reason itself.
+        joinFailedNotice(const OnboardingState(
+            phase: OnboardingPhase.joinFailed,
+            server: fernServer,
+            errorKind: OnboardingError.expired)),
+      ]);
+    });
+  }
 }
