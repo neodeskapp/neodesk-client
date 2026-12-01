@@ -802,6 +802,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-server-hint", "Сервер ID. Дадайце порт, калі ён не 21116."),
         ("nd-hand-key", "Ключ"),
         ("nd-hand-key-hint", "Адкрыты ключ сервера. NeoDesk правярае па ім кожнае падключэнне."),
+        ("nd-hand-key-invalid", "Гэта не ключ сервера. Ключ мае 44 сімвалы і заканчваецца на =."),
         ("nd-hand-more", "Рэтранслятар і сервер API"),
         ("nd-hand-relay", "Рэтранслятар"),
         ("nd-hand-api", "Сервер API"),

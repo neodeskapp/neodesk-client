@@ -886,6 +886,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-server-hint", "ID سرور۔ اگر پورٹ 21116 نہیں ہے تو پورٹ بھی لکھیں۔"),
         ("nd-hand-key", "کلید"),
         ("nd-hand-key-hint", "سرور کی پبلک کلید۔ NeoDesk ہر کنکشن کو اسی سے جانچتا ہے۔"),
+        ("nd-hand-key-invalid", "یہ سرور کی کلید نہیں ہے۔ کلید 44 حروف کی ہوتی ہے اور = پر ختم ہوتی ہے۔"),
         ("nd-hand-more", "ریلے اور API سرور"),
         ("nd-hand-relay", "ریلے سرور"),
         ("nd-hand-api", "API سرور"),

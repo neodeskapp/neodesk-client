@@ -802,6 +802,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-server-hint", "Il server ID. Aggiungi la porta se non è 21116."),
         ("nd-hand-key", "Chiave"),
         ("nd-hand-key-hint", "La chiave pubblica del server. NeoDesk la usa per controllare ogni connessione."),
+        ("nd-hand-key-invalid", "Questa non è una chiave del server. Una chiave ha 44 caratteri e termina con =."),
         ("nd-hand-more", "Server relay e server API"),
         ("nd-hand-relay", "Server relay"),
         ("nd-hand-api", "Server API"),

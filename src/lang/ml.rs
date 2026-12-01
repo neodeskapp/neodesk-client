@@ -802,6 +802,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-server-hint", "ID സെർവർ. പോർട്ട് 21116 അല്ലെങ്കിൽ അതും ചേർക്കുക."),
         ("nd-hand-key", "കീ"),
         ("nd-hand-key-hint", "സെർവറിന്റെ പബ്ലിക് കീ. ഓരോ കണക്ഷനും NeoDesk ഇതുമായി ഒത്തുനോക്കുന്നു."),
+        ("nd-hand-key-invalid", "ഇത് സെർവർ കീ അല്ല. കീയിൽ 44 അക്ഷരങ്ങൾ ഉണ്ട്, അത് = ൽ അവസാനിക്കുന്നു."),
         ("nd-hand-more", "റിലേ, API സെർവർ"),
         ("nd-hand-relay", "റിലേ സെർവർ"),
         ("nd-hand-api", "API സെർവർ"),

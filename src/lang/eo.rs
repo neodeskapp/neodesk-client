@@ -802,6 +802,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-server-hint", "La identigila servilo. Aldonu la pordon, se ĝi ne estas 21116."),
         ("nd-hand-key", "Ŝlosilo"),
         ("nd-hand-key-hint", "La publika ŝlosilo de la servilo. NeoDesk kontrolas ĉiun konekton per ĝi."),
+        ("nd-hand-key-invalid", "Tio ne estas servila ŝlosilo. Ŝlosilo havas 44 signojn kaj finiĝas per =."),
         ("nd-hand-more", "Relajsa kaj API-servilo"),
         ("nd-hand-relay", "Relajsa servilo"),
         ("nd-hand-api", "API-servilo"),

@@ -802,6 +802,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-server-hint", "ID 服务器。端口不是 21116 时需加上端口。"),
         ("nd-hand-key", "密钥"),
         ("nd-hand-key-hint", "服务器的公钥。NeoDesk 会用它校验每个连接。"),
+        ("nd-hand-key-invalid", "这不是服务器密钥。密钥有 44 个字符，以 = 结尾。"),
         ("nd-hand-more", "中继服务器和 API 服务器"),
         ("nd-hand-relay", "中继服务器"),
         ("nd-hand-api", "API 服务器"),

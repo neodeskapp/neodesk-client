@@ -858,6 +858,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-server-hint", "Server ID. Tambahkan port jika bukan 21116."),
         ("nd-hand-key", "Kunci"),
         ("nd-hand-key-hint", "Kunci publik server. NeoDesk memeriksa setiap koneksi dengan kunci ini."),
+        ("nd-hand-key-invalid", "Itu bukan kunci server. Kunci terdiri dari 44 karakter dan diakhiri dengan =."),
         ("nd-hand-more", "Server relay dan API"),
         ("nd-hand-relay", "Server relay"),
         ("nd-hand-api", "Server API"),

@@ -802,6 +802,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-server-hint", "ID სერვერი. მიუთითეთ პორტი, თუ ის 21116 არ არის."),
         ("nd-hand-key", "გასაღები"),
         ("nd-hand-key-hint", "სერვერის საჯარო გასაღები. NeoDesk ყველა კავშირს ამ გასაღებით ამოწმებს."),
+        ("nd-hand-key-invalid", "ეს სერვერის გასაღები არ არის. გასაღებს 44 სიმბოლო აქვს და = ნიშნით მთავრდება."),
         ("nd-hand-more", "რეტრანსლატორი და API სერვერი"),
         ("nd-hand-relay", "რეტრანსლატორი"),
         ("nd-hand-api", "API სერვერი"),

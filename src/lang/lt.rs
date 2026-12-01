@@ -802,6 +802,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-server-hint", "ID serveris. Pridėkite prievadą, jei jis ne 21116."),
         ("nd-hand-key", "Raktas"),
         ("nd-hand-key-hint", "Viešasis serverio raktas. NeoDesk pagal jį tikrina kiekvieną ryšį."),
+        ("nd-hand-key-invalid", "Tai ne serverio raktas. Raktą sudaro 44 simboliai, jis baigiasi ženklu =."),
         ("nd-hand-more", "Perdavimo ir API serveris"),
         ("nd-hand-relay", "Perdavimo serveris"),
         ("nd-hand-api", "API serveris"),

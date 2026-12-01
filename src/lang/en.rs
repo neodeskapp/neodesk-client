@@ -301,6 +301,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-server-hint", "The ID server. Add the port if it isn't 21116."),
         ("nd-hand-key", "Key"),
         ("nd-hand-key-hint", "The server's public key. NeoDesk checks every connection against it."),
+        ("nd-hand-key-invalid", "That isn't a server key. A key has 44 characters and ends with =."),
         ("nd-hand-more", "Relay and API server"),
         ("nd-hand-relay", "Relay server"),
         ("nd-hand-api", "API server"),

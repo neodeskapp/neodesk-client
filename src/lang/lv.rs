@@ -866,6 +866,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-server-hint", "ID serveris. Pievienojiet portu, ja tas nav 21116."),
         ("nd-hand-key", "Atslēga"),
         ("nd-hand-key-hint", "Servera publiskā atslēga. NeoDesk ar to pārbauda katru savienojumu."),
+        ("nd-hand-key-invalid", "Tā nav servera atslēga. Atslēgā ir 44 rakstzīmes, un tā beidzas ar =."),
         ("nd-hand-more", "Releja un API serveris"),
         ("nd-hand-relay", "Releja serveris"),
         ("nd-hand-api", "API serveris"),

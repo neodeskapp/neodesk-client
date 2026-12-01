@@ -802,6 +802,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-server-hint", "ID சர்வர். போர்ட் 21116 இல்லையென்றால் அதையும் சேர்க்கவும்."),
         ("nd-hand-key", "விசை"),
         ("nd-hand-key-hint", "சர்வரின் பொது விசை. ஒவ்வொரு இணைப்பையும் NeoDesk இதைக் கொண்டு சரிபார்க்கிறது."),
+        ("nd-hand-key-invalid", "இது சர்வர் விசை அல்ல. விசையில் 44 எழுத்துகள் இருக்கும், அது = இல் முடியும்."),
         ("nd-hand-more", "ரிலே மற்றும் API சர்வர்"),
         ("nd-hand-relay", "ரிலே சர்வர்"),
         ("nd-hand-api", "API சர்வர்"),

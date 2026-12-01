@@ -866,6 +866,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-server-hint", "Serwer ID. Dodaj port, jeśli jest inny niż 21116."),
         ("nd-hand-key", "Klucz"),
         ("nd-hand-key-hint", "Klucz publiczny serwera. NeoDesk sprawdza z nim każde połączenie."),
+        ("nd-hand-key-invalid", "To nie jest klucz serwera. Klucz ma 44 znaki i kończy się znakiem =."),
         ("nd-hand-more", "Serwer pośredniczący i serwer API"),
         ("nd-hand-relay", "Serwer pośredniczący"),
         ("nd-hand-api", "Serwer API"),

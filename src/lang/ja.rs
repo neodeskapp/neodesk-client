@@ -866,6 +866,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-server-hint", "認証サーバーのアドレスです。ポートが 21116 以外の場合は、ポートも付けてください。"),
         ("nd-hand-key", "キー"),
         ("nd-hand-key-hint", "サーバーの公開キーです。NeoDesk はすべての接続をこのキーで確認します。"),
+        ("nd-hand-key-invalid", "これはサーバーのキーではありません。キーは 44 文字で、= で終わります。"),
         ("nd-hand-more", "中継サーバーと API サーバー"),
         ("nd-hand-relay", "中継サーバー"),
         ("nd-hand-api", "API サーバー"),
