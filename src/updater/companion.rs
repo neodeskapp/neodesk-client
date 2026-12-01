@@ -279,7 +279,11 @@ fn version_in_name(name: &str) -> Option<String> {
         .strip_prefix("NeoDesk-Companion-")
         .or_else(|| name.strip_prefix("NeoDesk-Support-"))?;
     let end = rest.rfind("-x64.").or_else(|| rest.rfind("-arm64."))?;
-    let version = &rest[..end];
+    // NeoDesk-Companion-0.0.15-macOS-arm64.dmg, -Linux-x64.tar.gz
+    let version = rest[..end]
+        .strip_suffix("-macOS")
+        .or_else(|| rest[..end].strip_suffix("-Linux"))
+        .unwrap_or(&rest[..end]);
     Version::parse(version)?;
     Some(version.to_owned())
 }

@@ -287,6 +287,9 @@ fn generic_package_names_carry_the_version() {
     assert_eq!(version_in_name("NeoDesk-Companion-0.0.15-x64.msi").as_deref(), Some("0.0.15"));
     assert_eq!(version_in_name("NeoDesk-Support-0.0.12-arm64.exe").as_deref(), Some("0.0.12"));
     assert_eq!(version_in_name("NeoDesk-Companion-1.0.0-rc.1-x64.exe").as_deref(), Some("1.0.0-rc.1"));
+    assert_eq!(version_in_name("NeoDesk-Companion-0.0.15-macOS-arm64.dmg").as_deref(), Some("0.0.15"));
+    assert_eq!(version_in_name("NeoDesk-Companion-1.0.0-rc.1-macOS-x64.tar.gz").as_deref(), Some("1.0.0-rc.1"));
+    assert_eq!(version_in_name("NeoDesk-Companion-0.0.15-Linux-x64.tar.gz").as_deref(), Some("0.0.15"));
     assert_eq!(version_in_name("NeoDesk-Companion-x64.exe"), None);
     assert_eq!(version_in_name("neodesk-1.6.0-x86_64.exe"), None);
 }
