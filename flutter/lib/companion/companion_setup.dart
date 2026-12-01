@@ -13,7 +13,7 @@ import 'package:flutter_hbb/common/widgets/nd/nd.dart';
 import 'package:flutter_hbb/models/branding_model.dart';
 import 'package:flutter_hbb/onboarding/docs_server.dart';
 import 'package:flutter_hbb/onboarding/first_start_view.dart'
-    show joinLinkFor, onboardingErrorText;
+    show joinLinkFor, onboardingErrorText, retryFieldsFor;
 import 'package:flutter_hbb/onboarding/joining_view.dart'
     show joinFailedNext, joinFailedNotice;
 import 'package:flutter_hbb/onboarding/onboarding_flow.dart'
@@ -108,8 +108,13 @@ class _CompanionSetupState extends State<CompanionSetup> {
     if (!onboardingShowsInPlaceOfHome(s, _open)) return widget.child;
     final Widget page;
     if (_retry || s.phase == OnboardingPhase.notSetUp) {
+      // Try another code keeps the code to change and its server.
+      final retry = _retry ? retryFieldsFor(s.link) : null;
       page = _SetupForm(
-          key: const ValueKey('rcv-setup-form'), service: widget.service);
+          key: const ValueKey('rcv-setup-form'),
+          service: widget.service,
+          initialCode: retry?.code,
+          initialServer: retry?.server);
     } else {
       page = _SetupJoin(
         key: const ValueKey('rcv-setup-join'),
@@ -146,16 +151,22 @@ TextStyle _leadStyle(BuildContext context) => context.ndText.body
 
 /// The invite: a link, or a code with the server's address under it.
 class _SetupForm extends StatefulWidget {
-  const _SetupForm({super.key, required this.service});
+  const _SetupForm(
+      {super.key, required this.service, this.initialCode, this.initialServer});
   final OnboardingService service;
+
+  /// What Try another code puts back: the code, selected so typing
+  /// replaces it, and its server.
+  final String? initialCode;
+  final String? initialServer;
 
   @override
   State<_SetupForm> createState() => _SetupFormState();
 }
 
 class _SetupFormState extends State<_SetupForm> {
-  final _input = TextEditingController();
-  final _server = TextEditingController();
+  late final _input = TextEditingController(text: widget.initialCode);
+  late final _server = TextEditingController(text: widget.initialServer);
   final _inputFocus = FocusNode();
   final _serverFocus = FocusNode();
   StreamSubscription<OnboardingState>? _sub;
@@ -188,6 +199,8 @@ class _SetupFormState extends State<_SetupForm> {
         }
       });
     });
+    _input.selection =
+        TextSelection(baseOffset: 0, extentOffset: _input.text.length);
     WidgetsBinding.instance
         .addPostFrameCallback((_) => _inputFocus.requestFocus());
   }
@@ -450,8 +463,10 @@ class _SetupJoin extends StatelessWidget {
           const SizedBox(height: 20),
           NdNotice(tone: NdTone.danger, text: joinFailedNotice(state)),
           const SizedBox(height: 20),
-          Text(joinFailedNext(state), style: lead),
-          const SizedBox(height: 24),
+          if (joinFailedNext(state) case final next?) ...[
+            Text(next, style: lead),
+            const SizedBox(height: 24),
+          ],
           if (tryAgain != null) ...[
             NdButton.primary(
                 key: const ValueKey('rcv-setup-try-again'),
