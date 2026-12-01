@@ -110,7 +110,11 @@ String formatID(String id) {
 }
 
 /// The ID without the spaces between its groups, also the no-break spaces
-/// of an ID copied from the app (formatNdId).
-String trimID(String id) {
-  return id.replaceAll(' ', '').replaceAll('\u00A0', '');
-}
+/// of an ID copied from the app (formatNdId), and without what comes along
+/// when an ID is pasted from a mail, a table or a right-to-left text: tabs,
+/// line breaks, other spaces, zero-width and direction marks. An ID never
+/// holds any of them.
+String trimID(String id) => id.replaceAll(_notInId, '');
+
+final _notInId =
+    RegExp(r'[\s\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]');

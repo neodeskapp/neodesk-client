@@ -189,6 +189,18 @@ pub fn version_of_tag(tag: &str) -> Option<String> {
     Some(version.to_owned())
 }
 
+/// Whether a macOS app bundle whose CFBundleShortVersionString is
+/// `bundle_version` is the build of release `release_version`. Bundle
+/// versions have no pre-release suffix (Flutter takes 1.6.0 from the
+/// pubspec), so the app of 1.6.0-rc.1 says 1.6.0.
+pub fn bundle_version_matches(bundle_version: &str, release_version: &str) -> bool {
+    let bundle_version = bundle_version.trim();
+    bundle_version == release_version
+        || release_version
+            .split_once('-')
+            .is_some_and(|(core, _)| bundle_version == core)
+}
+
 #[derive(Deserialize)]
 struct GithubRelease {
     tag_name: String,
@@ -479,6 +491,19 @@ mod tests {
         assert_eq!(UpdateChannel::from_option("other"), UpdateChannel::Stable);
         assert_eq!(UpdateChannel::from_option("beta"), UpdateChannel::Beta);
         assert_eq!(UpdateChannel::from_option(" beta "), UpdateChannel::Beta);
+    }
+
+    #[test]
+    fn a_release_candidates_app_says_its_version_without_the_suffix() {
+        // The app in desktop-v1.6.0-rc.1's dmg has CFBundleShortVersionString 1.6.0
+        assert!(bundle_version_matches("1.6.0", "1.6.0-rc.1"));
+        assert!(bundle_version_matches("1.6.0", "1.6.0"));
+        assert!(bundle_version_matches("1.6.0-rc.1", "1.6.0-rc.1"));
+        assert!(!bundle_version_matches("1.5.0", "1.6.0-rc.1"));
+        assert!(!bundle_version_matches("1.6.1", "1.6.0-rc.1"));
+        assert!(!bundle_version_matches("1.6.0", "1.6.1"));
+        assert!(!bundle_version_matches("1.6.0-rc.1", "1.6.0"));
+        assert!(!bundle_version_matches("", "1.6.0-rc.1"));
     }
 
     fn release(tag: &str, prerelease: bool, draft: bool) -> String {

@@ -19,6 +19,7 @@ import 'package:flutter_hbb/desktop/pages/server_page.dart'
     show
         CmFileList,
         CmWindowShaper,
+        cmBarActivity,
         cmBarAllowed,
         cmBarClient,
         cmBarPeople,
@@ -408,6 +409,39 @@ void main() {
         findsOneWidget);
     useLanguage('de');
     expect(cmBarText(['Mara']).sentence, 'Mara sieht und steuert deinen Computer');
+    useLanguage('en');
+  });
+
+  // The bar said "is viewing and controlling your computer" for any
+  // session, also a file transfer, a terminal or a tunnel alone, and with
+  // keyboard and mouse turned off
+  test('the bar says what the one person does on this computer', () {
+    useLanguage('en');
+    String say(List<Client> clients) =>
+        cmBarText(['Mara'], activity: cmBarActivity(clients)).sentence;
+    final screen = _client(1, 'Mara', '828416401');
+    final viewOnly = _client(1, 'Mara', '828416401')..keyboard = false;
+    final files = _client(2, 'Mara', '828416401', file: true);
+    final terminal = _client(3, 'Mara', '828416401')..isTerminal = true;
+    final camera = Client(4, true, false, true, 'Mara', '828416401', true, true, true);
+    final tunnel = _client(5, 'Mara', '828416401')..portForward = '22:localhost:22';
+    expect(say([screen]), 'Mara is viewing and controlling your computer');
+    expect(say([viewOnly]), 'Mara is viewing your screen');
+    expect(say([files]), 'Mara is accessing your files');
+    expect(say([terminal]), 'Mara is using a terminal on your computer');
+    expect(say([camera]), 'Mara is viewing your camera');
+    expect(say([tunnel]), 'Mara is connected to your computer through a TCP tunnel');
+    // The screen and the files of one person: the screen says it
+    expect(say([files, screen]), 'Mara is viewing and controlling your computer');
+    expect(say([files, viewOnly]), 'Mara is viewing your screen');
+    // A connection that ended or waits for Allow says nothing
+    final ended = _client(1, 'Mara', '828416401', disconnected: true);
+    expect(say([ended, files]), 'Mara is accessing your files');
+    final asking = _client(1, 'Mara', '828416401', authorized: false);
+    expect(say([asking, terminal]), 'Mara is using a terminal on your computer');
+    useLanguage('de');
+    expect(say([viewOnly]), 'Mara sieht deinen Bildschirm');
+    expect(say([files]), 'Mara greift auf deine Dateien zu');
     useLanguage('en');
   });
 
