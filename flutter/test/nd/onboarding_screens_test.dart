@@ -199,6 +199,32 @@ void main() {
     expect(find.text('Try again'), findsNothing);
   });
 
+  // A server that didn't answer, after a network hiccup or a mistyped
+  // address, leaves the invite as it was: the screen offers the same
+  // invite again and doesn't send the person for a new one.
+  testWidgets('a server that did not answer offers the same invite again',
+      (tester) async {
+    var triedAgain = 0;
+    await pumpScreen(
+        tester,
+        mainWindow(JoiningView(
+            state: const OnboardingState(
+                phase: OnboardingPhase.joinFailed,
+                server: fernServer,
+                errorKind: OnboardingError.unreachable,
+                link: 'https://$fernServer/join/2EQ9AJ3X'),
+            onDone: () {},
+            onTryAnother: () {},
+            onSetUpByHand: () {},
+            onTryAgain: () => triedAgain++)),
+        size: mainSize);
+    expect(find.textContaining('for a new one'), findsNothing);
+    expect(find.textContaining('The invite still works'), findsOneWidget);
+    await tester.tap(find.text('Try again'));
+    expect(triedAgain, 1);
+    expect(find.text('Try another code'), findsOneWidget);
+  });
+
   forBothThemes('joining failed', (tester, b) async {
     await pumpScreen(
         tester,

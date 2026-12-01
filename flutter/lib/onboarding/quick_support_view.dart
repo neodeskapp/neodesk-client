@@ -144,6 +144,10 @@ class _QuickSupportViewState extends State<QuickSupportView> {
     // The host of the link the session came from (the console's address in
     // the support link), never a name from the branding
     final host = (s.server ?? '').trim();
+    // The lock only for a link over HTTPS: a console on plain HTTP
+    // (?http=1, http://) gets none.
+    final link = (s.link ?? '').trim();
+    final secure = link.isNotEmpty && !InviteInput.parse(link).isPlainHttp;
     final lead = t.body.copyWith(fontSize: 15, height: 22 / 15, color: c.text);
     final title = t.titleMd.copyWith(fontSize: 26, height: 32 / 26);
 
@@ -432,7 +436,10 @@ class _QuickSupportViewState extends State<QuickSupportView> {
         children: [
           if (company.isNotEmpty || host.isNotEmpty) ...[
             QuickSupportHeader(
-                company: company, host: host, logo: widget.logo),
+                company: company,
+                host: host,
+                secure: secure,
+                logo: widget.logo),
             const SizedBox(height: 24),
           ],
           Expanded(
@@ -459,18 +466,25 @@ class _QuickSupportViewState extends State<QuickSupportView> {
 }
 
 /// The top of every quick support screen: the company's logo and name from
-/// the branding, and next to it the host of the link the session came from
-/// with a lock, so the person can see which server they are talking to
-/// whatever the branding says. Without a company the host stands alone as
-/// "Link from <host>".
+/// the branding, and next to it the host of the link the session came from,
+/// with a lock when the link is HTTPS, so the person can see which server
+/// they are talking to whatever the branding says. Without a company the
+/// host stands alone as "Link from <host>".
 class QuickSupportHeader extends StatelessWidget {
   const QuickSupportHeader(
-      {super.key, required this.company, required this.host, this.logo});
+      {super.key,
+      required this.company,
+      required this.host,
+      this.secure = false,
+      this.logo});
 
   final String company;
 
   /// The link's host; empty for none.
   final String host;
+
+  /// The link is HTTPS: the host gets the lock.
+  final bool secure;
   final Widget? logo;
 
   @override
@@ -483,8 +497,10 @@ class QuickSupportHeader extends StatelessWidget {
             label: tr('nd-qs-origin', [host]),
             excludeSemantics: true,
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(NdIcons.lock, size: 14, color: c.textMuted),
-              const SizedBox(width: 6),
+              if (secure) ...[
+                Icon(NdIcons.lock, size: 14, color: c.textMuted),
+                const SizedBox(width: 6),
+              ],
               Flexible(
                 child: Text(
                     company.isEmpty ? tr('nd-qs-origin', [host]) : host,

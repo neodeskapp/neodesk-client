@@ -2409,7 +2409,7 @@ connect(BuildContext context, String id,
       }
     } catch (_) {}
   }
-  id = id.replaceAll(' ', '');
+  id = trimID(id);
   final oldId = id;
   id = await bind.mainHandleRelayId(id: id);
   forceRelay = id != oldId || forceRelay;
@@ -3422,6 +3422,18 @@ importConfig(List<TextEditingController>? controllers, List<RxString>? errMsgs,
   }
 }
 
+/// Whether [key] can be a server's public key as the core reads it: empty
+/// (no key), or 32 bytes in standard base64, 44 characters ending in =.
+bool serverKeyLooksValid(String key) {
+  if (key.isEmpty) return true;
+  if (!RegExp(r'^[A-Za-z0-9+/]{43}=$').hasMatch(key)) return false;
+  try {
+    return base64.decode(key).length == 32;
+  } catch (_) {
+    return false;
+  }
+}
+
 Future<bool> setServerConfig(
   List<TextEditingController>? controllers,
   List<RxString>? errMsgs,
@@ -3481,6 +3493,18 @@ Future<bool> setServerConfig(
           '${translate("API Server")}: ${translate("invalid_http")}';
       return false;
     }
+  }
+  // key: one that can't be a key was saved as is, and every session this
+  // computer started then failed its handshake ("invalid public key from
+  // rendezvous server") with nothing to say why
+  if (!serverKeyLooksValid(config.key)) {
+    if (errMsgs != null && errMsgs.length > 3) {
+      errMsgs[3].value = translate('nd-hand-key-invalid');
+    } else if (errMsgs != null) {
+      // The mobile dialog has no place under its key field
+      showToast(translate('nd-hand-key-invalid'));
+    }
+    return false;
   }
   final oldApiServer = await bind.mainGetApiServer();
 

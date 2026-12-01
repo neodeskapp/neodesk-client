@@ -177,13 +177,7 @@ Future<void> showSetupByHand() async {
             close();
             return const HandSetupErrors();
           }
-          String? e(RxString r) => r.value.isEmpty ? null : r.value;
-          return HandSetupErrors(
-            idServer: e(errs[0]),
-            relayServer: e(errs[1]),
-            apiServer: e(errs[2]),
-            key: e(errs[3]),
-          );
+          return handSetupErrorsFrom([for (final r in errs) r.value]);
         },
       ));
 }

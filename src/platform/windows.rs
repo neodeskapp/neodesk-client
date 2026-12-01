@@ -1095,13 +1095,33 @@ async fn send_close_async(postfix: &str) -> ResultType<()> {
     Ok(())
 }
 
+/// SendSAS from System32's sas.dll, None where Windows has no sas.dll.
+fn sas_function() -> Option<unsafe extern "system" fn(BOOL)> {
+    let dll = CString::new("sas.dll").ok()?;
+    let name = CString::new("SendSAS").ok()?;
+    unsafe {
+        let module = LoadLibraryExA(dll.as_ptr(), std::ptr::null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if module.is_null() {
+            return None;
+        }
+        let function = GetProcAddress(module, name.as_ptr());
+        if function.is_null() {
+            return None;
+        }
+        Some(std::mem::transmute::<_, unsafe extern "system" fn(BOOL)>(function))
+    }
+}
+
 // https://docs.microsoft.com/en-us/windows/win32/api/sas/nf-sas-sendsas
 // https://www.cnblogs.com/doutu/p/4892726.html
 pub fn send_sas() {
-    #[link(name = "sas")]
-    extern "system" {
-        pub fn SendSAS(AsUser: BOOL);
-    }
+    // sas.dll comes with the desktop only: Windows Server Core has none,
+    // and a program that imports it doesn't start there at all (NeoDesk
+    // Headless). So it is looked up when Ctrl+Alt+Del is sent.
+    let Some(send) = sas_function() else {
+        log::warn!("SAS received, but this Windows has no sas.dll (Server Core)");
+        return;
+    };
     unsafe {
         log::info!("SAS received");
 
@@ -1148,7 +1168,7 @@ pub fn send_sas() {
         }
 
         // Send SAS
-        SendSAS(FALSE);
+        send(FALSE);
 
         // Restore original value if we changed it
         if let Some(original) = original_value {
@@ -2212,8 +2232,11 @@ fn get_before_uninstall(kill_self: bool) -> String {
 
 /// Removes this user's link entries that start the installed client, which
 /// the uninstall removes. They override the machine-wide ones, so a stock
-/// RustDesk's rustdesk:// would stay broken for this user otherwise.
-fn remove_own_user_uri_schemes() {
+/// RustDesk's rustdesk:// would stay broken for this user otherwise, and
+/// neodesk:// would keep starting the removed exe instead of another
+/// NeoDesk install. The MSI's removal runs it as the person who removes the
+/// app (`--release-user-uri-schemes`).
+pub fn remove_own_user_uri_schemes() {
     let (_, _, _, installed_exe) = get_install_info();
     let hcu = RegKey::predef(HKEY_CURRENT_USER);
     for scheme in [
@@ -2241,9 +2264,12 @@ fn remove_own_user_uri_schemes() {
 
 /// Register `neodesk://` for the current user. HKCU overrides HKCR, so a
 /// portable or already-installed client can open browser links without a
-/// new elevated install. `rustdesk://` is stock RustDesk's: only an
-/// installer takes it, and this user's entry that starts NeoDesk goes once
-/// stock RustDesk or another program has the scheme, so theirs works.
+/// new elevated install. The installed client whose install registered
+/// the computer's entry writes none and removes NeoDesk's own, which the
+/// uninstall can't reach (link_schemes.rs). `rustdesk://` is stock
+/// RustDesk's: only an installer takes it, and this user's entry that
+/// starts NeoDesk goes once stock RustDesk or another program has the
+/// scheme, so theirs works.
 pub fn ensure_user_uri_schemes() {
     let exe = match std::env::current_exe() {
         Ok(path) => path,
@@ -2258,7 +2284,33 @@ pub fn ensure_user_uri_schemes() {
     };
     let command = format!("\"{}\" \"%1\"", exe);
     let hcu = RegKey::predef(HKEY_CURRENT_USER);
-    register_user_uri_scheme(&hcu, hbb_common::config::URI_SCHEME, &command);
+    let scheme = hbb_common::config::URI_SCHEME;
+    let command_key = format!("Software\\Classes\\{scheme}\\shell\\open\\command");
+    let open_command = |root: &RegKey| {
+        root.open_subkey(&command_key)
+            .and_then(|key| key.get_value::<String, _>(""))
+            .ok()
+    };
+    let installed_exe = if is_installed() {
+        Some(get_install_info().3).filter(|installed| super::scheme_command_runs(&command, installed))
+    } else {
+        None
+    };
+    let machine = open_command(&RegKey::predef(HKEY_LOCAL_MACHINE));
+    let user = open_command(&hcu);
+    match link_schemes::user_scheme_entry(
+        installed_exe.as_deref(),
+        machine.as_deref(),
+        user.as_deref(),
+    ) {
+        link_schemes::UserSchemeEntry::Write => register_user_uri_scheme(&hcu, scheme, &command),
+        link_schemes::UserSchemeEntry::Remove => {
+            if let Err(err) = hcu.delete_subkey_all(format!("Software\\Classes\\{scheme}")) {
+                log::warn!("Failed to remove this user's {scheme} link entry: {err}");
+            }
+        }
+        link_schemes::UserSchemeEntry::Leave => {}
+    }
     let user_entry_is_ours = rustdesk_scheme_handler(&hcu)
         .map_or(false, |command| link_schemes::starts_neodesk(&command));
     if user_entry_is_ours && !may_claim_rustdesk_scheme() {
