@@ -10,6 +10,8 @@ import 'package:flutter_hbb/desktop/pages/settings/settings_index.dart';
 import 'package:flutter_hbb/desktop/pages/settings/settings_widgets.dart';
 import 'package:flutter_hbb/onboarding/onboarding_flow.dart';
 import 'package:flutter_hbb/onboarding/onboarding_service.dart';
+import 'package:flutter_hbb/onboarding/setup_by_hand.dart'
+    show addressErrorText;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
@@ -3196,8 +3198,9 @@ void changeSocks5Proxy() async {
         if (domainPort.contains('://')) {
           domainPort = domainPort.split('://')[1];
         }
-        proxyMsg = translate(await bind.mainTestIfValidServer(
-            server: domainPort, testWithProxy: false));
+        proxyMsg = addressErrorText(await bind.mainTestIfValidServer(
+                server: domainPort, testWithProxy: false)) ??
+            '';
         if (proxyMsg.isEmpty) {
           // ignore
         } else {

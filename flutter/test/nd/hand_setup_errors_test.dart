@@ -1,7 +1,8 @@
 // Set up by hand showed the system resolver's own words under an address it
 // couldn't find ("failed to lookup address information: Name or service not
-// known"), in English also in a German app. It now says in the app's
-// language that the address wasn't found and what to check.
+// known"), in English also in a German app, and so did the proxy dialog.
+// Both now say in the app's language that the address wasn't found and what
+// to check.
 
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
 import 'package:flutter_hbb/onboarding/docs_server.dart';
@@ -37,5 +38,12 @@ void main() {
 
   test('no errors, nothing shown', () {
     expect(handSetupErrorsFrom(['', '', '', '']).isEmpty, isTrue);
+  });
+
+  test('the proxy dialog says the same', () {
+    useLanguage('de');
+    expect(addressErrorText(_resolver),
+        'NeoDesk findet diese Adresse nicht. Prüfe die Schreibweise und den Port.');
+    expect(addressErrorText(''), isNull);
   });
 }
