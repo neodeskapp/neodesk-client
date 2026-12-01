@@ -1183,7 +1183,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-set-row-swap-left-and-right-mouse-button", "Sukeisti kairįjį ir dešinįjį pelės mygtukus"),
         ("nd-desc:nd-set-row-swap-left-and-right-mouse-button", "Pelei, nustatytai kairiarankiams."),
         ("nd-set-row-privacy-mode-method", "Privatumo režimo būdas"),
-        ("nd-desc:nd-set-row-privacy-mode-method", "Kaip šis kompiuteris užtamsina savo ekraną. Keiskite tik tada, jei neveikia."),
+        ("nd-desc:nd-set-row-privacy-mode-method", "Kaip šis kompiuteris užtamsina savo ekraną, kai to paprašo prie jo prisijungęs žmogus. Keiskite tik tada, jei neveikia."),
         ("nd-desc:nd-set-row-choose-the-shared-screen-again", "Dar kartą paklausia, kurį ekraną bendrinti."),
         ("nd-desc:nd-set-row-neodesk-printer", "Leidžia spausdinti iš kito kompiuterio jūsų spausdintuvu."),
         ("nd-desc:nd-set-row-print-jobs-from-other-computers", "Kas vyksta, kai kas nors spausdina į šį kompiuterį."),

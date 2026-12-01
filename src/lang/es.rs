@@ -1183,7 +1183,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-set-row-swap-left-and-right-mouse-button", "Intercambiar los botones izquierdo y derecho del ratón"),
         ("nd-desc:nd-set-row-swap-left-and-right-mouse-button", "Para un ratón configurado para zurdos."),
         ("nd-set-row-privacy-mode-method", "Método del modo privado"),
-        ("nd-desc:nd-set-row-privacy-mode-method", "Cómo pone este equipo su pantalla en negro. Cámbialo solo si no funciona."),
+        ("nd-desc:nd-set-row-privacy-mode-method", "Cómo pone este equipo su pantalla en negro cuando lo pide alguien conectado a él. Cámbialo solo si no funciona."),
         ("nd-desc:nd-set-row-choose-the-shared-screen-again", "Vuelve a preguntar qué pantalla compartir."),
         ("nd-desc:nd-set-row-neodesk-printer", "Te permite imprimir desde el otro equipo en tu impresora."),
         ("nd-desc:nd-set-row-print-jobs-from-other-computers", "Qué pasa cuando alguien imprime en este equipo."),

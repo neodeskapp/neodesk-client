@@ -1247,7 +1247,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-set-row-swap-left-and-right-mouse-button", "Tukar tombol kiri dan kanan mouse"),
         ("nd-desc:nd-set-row-swap-left-and-right-mouse-button", "Untuk mouse yang diatur untuk tangan kiri."),
         ("nd-set-row-privacy-mode-method", "Metode mode privasi"),
-        ("nd-desc:nd-set-row-privacy-mode-method", "Cara komputer ini menggelapkan layarnya. Ubah hanya jika tidak berfungsi."),
+        ("nd-desc:nd-set-row-privacy-mode-method", "Cara komputer ini menggelapkan layarnya saat diminta oleh seseorang yang terhubung ke komputer ini. Ubah hanya jika tidak berfungsi."),
         ("nd-desc:nd-set-row-choose-the-shared-screen-again", "Menanyakan lagi layar mana yang dibagikan."),
         ("nd-desc:nd-set-row-neodesk-printer", "Memungkinkan Anda mencetak dari komputer lain ke printer Anda."),
         ("nd-desc:nd-set-row-print-jobs-from-other-computers", "Apa yang terjadi saat seseorang mencetak ke komputer ini."),

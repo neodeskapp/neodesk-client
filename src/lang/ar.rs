@@ -1183,7 +1183,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-set-row-swap-left-and-right-mouse-button", "تبديل زرّي الماوس الأيسر والأيمن"),
         ("nd-desc:nd-set-row-swap-left-and-right-mouse-button", "لماوس مُعدّ لليد اليسرى."),
         ("nd-set-row-privacy-mode-method", "طريقة وضع الخصوصية"),
-        ("nd-desc:nd-set-row-privacy-mode-method", "كيف يُظلم هذا الكمبيوتر شاشته. لا تغيّرها إلا إذا لم تعمل."),
+        ("nd-desc:nd-set-row-privacy-mode-method", "كيف يُظلم هذا الكمبيوتر شاشته عندما يطلب ذلك شخص متصل به. لا تغيّرها إلا إذا لم تعمل."),
         ("nd-desc:nd-set-row-choose-the-shared-screen-again", "يسأل مرة أخرى عن الشاشة التي تريد مشاركتها."),
         ("nd-desc:nd-set-row-neodesk-printer", "يتيح لك الطباعة من الكمبيوتر الآخر على طابعتك."),
         ("nd-desc:nd-set-row-print-jobs-from-other-computers", "ما يحدث عندما يطبع أحد إلى هذا الكمبيوتر."),

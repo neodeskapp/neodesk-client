@@ -1183,7 +1183,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-set-row-swap-left-and-right-mouse-button", "Тінтуірдің сол және оң батырмаларын ауыстыру"),
         ("nd-desc:nd-set-row-swap-left-and-right-mouse-button", "Сол қолға бапталған тінтуір үшін."),
         ("nd-set-row-privacy-mode-method", "Құпиялылық модасының әдісі"),
-        ("nd-desc:nd-set-row-privacy-mode-method", "Бұл компьютер экранын қалай қараңғылайды. Жұмыс істемесе ғана өзгертіңіз."),
+        ("nd-desc:nd-set-row-privacy-mode-method", "Бұл компьютерге қосылған біреу сұрағанда, ол экранын қалай қараңғылайды. Жұмыс істемесе ғана өзгертіңіз."),
         ("nd-desc:nd-set-row-choose-the-shared-screen-again", "Қай экранды бөлісу керегін қайта сұрайды."),
         ("nd-desc:nd-set-row-neodesk-printer", "Басқа компьютерден өз принтеріңізге басып шығаруға мүмкіндік береді."),
         ("nd-desc:nd-set-row-print-jobs-from-other-computers", "Біреу осы компьютерге басып шығарғанда не болады."),

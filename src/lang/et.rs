@@ -1183,7 +1183,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-set-row-swap-left-and-right-mouse-button", "Vaheta vasak ja parem hiirenupp"),
         ("nd-desc:nd-set-row-swap-left-and-right-mouse-button", "Vasakukäelisele seadistatud hiire jaoks."),
         ("nd-set-row-privacy-mode-method", "Privaatsusrežiimi meetod"),
-        ("nd-desc:nd-set-row-privacy-mode-method", "Kuidas see arvuti oma ekraani pimendab. Muuda ainult siis, kui see ei tööta."),
+        ("nd-desc:nd-set-row-privacy-mode-method", "Kuidas see arvuti oma ekraani pimendab, kui sellega ühendatud inimene seda palub. Muuda ainult siis, kui see ei tööta."),
         ("nd-desc:nd-set-row-choose-the-shared-screen-again", "Küsib uuesti, millist ekraani jagada."),
         ("nd-desc:nd-set-row-neodesk-printer", "Saad teisest arvutist printida oma printerisse."),
         ("nd-desc:nd-set-row-print-jobs-from-other-computers", "Mis juhtub, kui keegi prindib sellesse arvutisse."),

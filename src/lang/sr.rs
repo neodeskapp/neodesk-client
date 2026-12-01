@@ -1247,7 +1247,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-set-row-swap-left-and-right-mouse-button", "Zameni levi i desni taster miša"),
         ("nd-desc:nd-set-row-swap-left-and-right-mouse-button", "Za miša podešenog za levu ruku."),
         ("nd-set-row-privacy-mode-method", "Način rada moda privatnosti"),
-        ("nd-desc:nd-set-row-privacy-mode-method", "Kako ovaj računar zatamnjuje svoj ekran. Promenite samo ako ne radi."),
+        ("nd-desc:nd-set-row-privacy-mode-method", "Kako ovaj računar zatamnjuje svoj ekran kada to zatraži neko ko je povezan s njim. Promenite samo ako ne radi."),
         ("nd-desc:nd-set-row-choose-the-shared-screen-again", "Ponovo pita koji ekran da se deli."),
         ("nd-desc:nd-set-row-neodesk-printer", "Omogućava da sa drugog računara štampate na svom štampaču."),
         ("nd-desc:nd-set-row-print-jobs-from-other-computers", "Šta se dešava kad neko štampa na ovaj računar."),

@@ -1183,7 +1183,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-set-row-swap-left-and-right-mouse-button", "Bal és jobb egérgomb felcserélése"),
         ("nd-desc:nd-set-row-swap-left-and-right-mouse-button", "Balkezes beállítású egérhez."),
         ("nd-set-row-privacy-mode-method", "Adatvédelmi mód típusa"),
-        ("nd-desc:nd-set-row-privacy-mode-method", "Hogyan sötétíti el a számítógép a képernyőjét. Csak akkor módosítsa, ha nem működik."),
+        ("nd-desc:nd-set-row-privacy-mode-method", "Hogyan sötétíti el a számítógép a képernyőjét, amikor valaki, aki kapcsolódik hozzá, ezt kéri. Csak akkor módosítsa, ha nem működik."),
         ("nd-desc:nd-set-row-choose-the-shared-screen-again", "Újra megkérdezi, melyik képernyőt ossza meg."),
         ("nd-desc:nd-set-row-neodesk-printer", "Így a másik számítógépről a saját nyomtatóján nyomtathat."),
         ("nd-desc:nd-set-row-print-jobs-from-other-computers", "Mi történjen, ha valaki erre a számítógépre nyomtat."),

@@ -1247,7 +1247,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-set-row-swap-left-and-right-mouse-button", "Sol ve sağ fare düğmelerini değiştir"),
         ("nd-desc:nd-set-row-swap-left-and-right-mouse-button", "Sol el kullanımı için ayarlanmış fareler için."),
         ("nd-set-row-privacy-mode-method", "Gizlilik modu yöntemi"),
-        ("nd-desc:nd-set-row-privacy-mode-method", "Bu bilgisayarın ekranını nasıl kararttığı. Yalnızca çalışmıyorsa değiştirin."),
+        ("nd-desc:nd-set-row-privacy-mode-method", "Bu bilgisayara bağlı biri istediğinde bilgisayarın ekranını nasıl kararttığı. Yalnızca çalışmıyorsa değiştirin."),
         ("nd-desc:nd-set-row-choose-the-shared-screen-again", "Hangi ekranın paylaşılacağını yeniden sorar."),
         ("nd-desc:nd-set-row-neodesk-printer", "Diğer bilgisayardan kendi yazıcınıza yazdırmanızı sağlar."),
         ("nd-desc:nd-set-row-print-jobs-from-other-computers", "Biri bu bilgisayara yazdırdığında ne olacağı."),

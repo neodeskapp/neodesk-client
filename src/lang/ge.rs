@@ -1183,7 +1183,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-set-row-swap-left-and-right-mouse-button", "მაუსის მარცხენა და მარჯვენა ღილაკების გაცვლა"),
         ("nd-desc:nd-set-row-swap-left-and-right-mouse-button", "მარცხენა ხელისთვის მორგებული მაუსისთვის."),
         ("nd-set-row-privacy-mode-method", "კონფიდენციალურობის რეჟიმის მეთოდი"),
-        ("nd-desc:nd-set-row-privacy-mode-method", "როგორ აბნელებს ეს კომპიუტერი ეკრანს. შეცვალეთ მხოლოდ მაშინ, თუ არ მუშაობს."),
+        ("nd-desc:nd-set-row-privacy-mode-method", "როგორ აბნელებს ეს კომპიუტერი ეკრანს, როცა ამას მასთან დაკავშირებული ვინმე ითხოვს. შეცვალეთ მხოლოდ მაშინ, თუ არ მუშაობს."),
         ("nd-desc:nd-set-row-choose-the-shared-screen-again", "ხელახლა იკითხავს, რომელი ეკრანი გაზიარდეს."),
         ("nd-desc:nd-set-row-neodesk-printer", "მეორე კომპიუტერიდან თქვენს პრინტერზე ბეჭდვის საშუალებას იძლევა."),
         ("nd-desc:nd-set-row-print-jobs-from-other-computers", "რა ხდება, როცა ვინმე ამ კომპიუტერზე ბეჭდავს."),
