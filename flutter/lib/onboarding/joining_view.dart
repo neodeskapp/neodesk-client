@@ -84,8 +84,11 @@ class JoiningView extends StatelessWidget {
         break;
       case OnboardingPhase.joinFailed:
         final kind = state.errorKind ?? OnboardingError.other;
-        final refused = kind == OnboardingError.refused;
-        final tryAgain = refused ? onTryAgain : null;
+        // The invite still works after a refusal or when the server didn't
+        // answer: the same one can be tried again.
+        final sameInviteWorks = kind == OnboardingError.refused ||
+            kind == OnboardingError.unreachable;
+        final tryAgain = sameInviteWorks ? onTryAgain : null;
         children.addAll([
           _title(tr('nd-join-failed-title'), t.title),
           const SizedBox(height: 12),
@@ -93,9 +96,10 @@ class JoiningView extends StatelessWidget {
           const SizedBox(height: 24),
           NdNotice(tone: NdTone.danger, text: joinFailedNotice(state)),
           const SizedBox(height: 24),
-          Text(joinFailedNext(state),
-              style: t.body.copyWith(fontSize: 15, height: 22 / 15)),
-          const SizedBox(height: 24),
+          if (joinFailedNext(state) case final next?) ...[
+            Text(next, style: t.body.copyWith(fontSize: 15, height: 22 / 15)),
+            const SizedBox(height: 24),
+          ],
           Wrap(spacing: 8, runSpacing: 8, children: [
             if (tryAgain != null)
               NdButton.primary(
@@ -200,11 +204,20 @@ String joinFailedNotice(OnboardingState state) {
   ]);
 }
 
-/// What to do after a failed join, under its notice.
-String joinFailedNext(OnboardingState state) =>
-    tr(state.errorKind == OnboardingError.refused
-        ? 'nd-join-failed-next-refused'
-        : 'nd-join-failed-next');
+/// What to do after a failed join, under its notice. Null when the notice
+/// says it already: the core's sentence for an unknown, expired or used
+/// code asks for a new invite, the one for too many tries says to wait.
+String? joinFailedNext(OnboardingState state) {
+  final saysWhatToDo = (state.error ?? '').trim().isNotEmpty &&
+      (state.errorKind == OnboardingError.expired ||
+          state.errorKind == OnboardingError.tooManyTries);
+  if (saysWhatToDo) return null;
+  return tr(switch (state.errorKind) {
+    OnboardingError.refused => 'nd-join-failed-next-refused',
+    OnboardingError.unreachable => 'nd-join-failed-next-unreachable',
+    _ => 'nd-join-failed-next',
+  });
+}
 
 /// The notice ends the sentence itself.
 String _withoutFinalStop(String text) =>

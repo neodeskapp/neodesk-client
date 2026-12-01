@@ -242,6 +242,18 @@ pub fn is_installed_daemon(prompt: bool) -> bool {
         // are not this app's: the install writes them for this bundle
         return renamed_bundle::plists_start(&[daemon_body.as_str(), agent_body.as_str()], &own_bundle);
     }
+    install_daemon(false)
+}
+
+/// Installs the background service with the app's install script, which
+/// asks for an administrator's password unless this runs as root. `wait`
+/// runs it here and answers whether the jobs start this app afterwards;
+/// otherwise it runs in the background and the answer is false.
+fn install_daemon(wait: bool) -> bool {
+    let daemon = format!("{}_service.plist", crate::get_full_name());
+    let agent = format!("{}_server.plist", crate::get_full_name());
+    let agent_plist_file = format!("/Library/LaunchAgents/{}", agent);
+    let daemon_plist_file = format!("/Library/LaunchDaemons/{}", daemon);
     // What the install removes as root: the bundle of the app's old name and
     // a bundle of an old name the jobs start (renamed_bundle.rs)
     let started = std::fs::read_to_string(&daemon_plist_file)
@@ -254,6 +266,11 @@ pub fn is_installed_daemon(prompt: bool) -> bool {
     );
     let cleanup = get_bundle_id()
         .map(|bundle_id| renamed_bundle::root_cleanup_script(&old_bundles, &bundle_id))
+        .unwrap_or_default();
+    // The person's settings folder, which the script copies to root's
+    let prefs_dir = hbb_common::config::Config::file()
+        .parent()
+        .map(|dir| dir.to_string_lossy().into_owned())
         .unwrap_or_default();
 
     let Some(install_script) = PRIVILEGES_SCRIPTS_DIR.get_file("install.scpt") else {
@@ -281,7 +298,7 @@ pub fn is_installed_daemon(prompt: bool) -> bool {
         return false;
     };
 
-    std::thread::spawn(move || {
+    let job = move || {
         match std::process::Command::new("osascript")
             .arg("-e")
             .arg(install_script_body)
@@ -289,6 +306,7 @@ pub fn is_installed_daemon(prompt: bool) -> bool {
             .arg(agent_plist_body)
             .arg(&get_active_username())
             .arg(&cleanup)
+            .arg(&prefs_dir)
             .status()
         {
             Err(e) => {
@@ -300,22 +318,54 @@ pub fn is_installed_daemon(prompt: bool) -> bool {
                 if installed {
                     log::info!("launch server");
                     // An agent of the old bundle still loaded under the same
-                    // label goes first
+                    // label goes first. Run as root (--install-service), the
+                    // agent goes to the signed-in person's session; at the
+                    // login window launchd loads it at the next sign-in.
                     let uid = unsafe { hbb_common::libc::getuid() };
                     let label = agent.trim_end_matches(".plist").to_owned();
-                    std::process::Command::new("launchctl")
-                        .args(&["bootout", &format!("gui/{uid}/{label}")])
-                        .status()
-                        .ok();
-                    std::process::Command::new("launchctl")
-                        .args(&["load", "-w", &agent_plist_file])
-                        .status()
-                        .ok();
+                    if uid == 0 {
+                        let console = get_active_userid();
+                        if !console.is_empty() && console != "0" {
+                            std::process::Command::new("launchctl")
+                                .args(&["bootout", &format!("gui/{console}/{label}")])
+                                .status()
+                                .ok();
+                            std::process::Command::new("launchctl")
+                                .args(&["bootstrap", &format!("gui/{console}"), &agent_plist_file])
+                                .status()
+                                .ok();
+                        }
+                    } else {
+                        std::process::Command::new("launchctl")
+                            .args(&["bootout", &format!("gui/{uid}/{label}")])
+                            .status()
+                            .ok();
+                        std::process::Command::new("launchctl")
+                            .args(&["load", "-w", &agent_plist_file])
+                            .status()
+                            .ok();
+                    }
                 }
             }
         }
-    });
+    };
+    if wait {
+        job();
+        return is_installed_daemon(false);
+    }
+    std::thread::spawn(job);
     false
+}
+
+/// `--install-service`: installs the background service (the LaunchDaemon
+/// and the LaunchAgent) and waits for it. Run as root, as an MDM's script
+/// does, macOS asks for no password; otherwise it asks for an
+/// administrator's. True when the jobs start this app afterwards.
+pub fn install_service_and_wait() -> bool {
+    if is_installed_daemon(false) {
+        return true;
+    }
+    install_daemon(true)
 }
 
 enum UpdateSource {
@@ -1280,6 +1330,43 @@ fn verify_update_app_identity(installed: &Path, candidate: &Path) -> ResultType<
 /// Performs a silent update from a DMG file without any osascript dialog.
 /// Must be called from a process running as root (e.g. the service binary).
 pub fn update_from_dmg_as_root(dmg_path: &str, expected_version: &str) -> ResultType<()> {
+    update_as_root(dmg_path, false, Some(expected_version))
+}
+
+/// The silent root update of an installed Companion from the package its
+/// server handed out: a generic release's dmg, or an embedded build's
+/// tar.gz with the .app (`tar_gz`). The signed manifest bound the package to
+/// its version already, by its SHA-256; the bundle's own version is
+/// Desktop's, so it isn't compared.
+pub fn update_companion_as_root(package_path: &str, tar_gz: bool) -> ResultType<()> {
+    update_as_root(package_path, tar_gz, None)
+}
+
+/// Unpacks an embedded Companion build's tar.gz into `target_dir` (root's
+/// own) and moves its `<app_name>.app` to the top of it, where the update
+/// takes the staged bundle from.
+fn extract_app_tar_gz_into(archive: &str, target_dir: &str, app_name: &str) -> ResultType<()> {
+    let unpacked = Path::new(target_dir).join("unpacked");
+    std::fs::create_dir(&unpacked)?;
+    let status = Command::new("/usr/bin/tar")
+        .arg("-xzf")
+        .arg(archive)
+        .arg("-C")
+        .arg(&unpacked)
+        .status()?;
+    if !status.success() {
+        bail!("[root-update] failed to unpack {}: {}", archive, status);
+    }
+    let Some(app) = crate::updater::companion::app_in_unpacked(&unpacked, app_name) else {
+        bail!("[root-update] {}.app is not in {}", app_name, archive);
+    };
+    std::fs::rename(&app, Path::new(target_dir).join(format!("{app_name}.app")))?;
+    std::fs::remove_dir_all(&unpacked).ok();
+    Ok(())
+}
+
+fn update_as_root(package_path: &str, tar_gz: bool, expected_version: Option<&str>) -> ResultType<()> {
+    let dmg_path = package_path;
     let app_name = crate::get_app_name();
     validate_install_app_name(&app_name)?;
     let app_bundle = format!("/Applications/{}.app", app_name);
@@ -1305,8 +1392,12 @@ pub fn update_from_dmg_as_root(dmg_path: &str, expected_version: &str) -> Result
     if !crate::updater::has_no_active_conns_ipc() {
         bail!("[root-update] Active session detected, deferring update.");
     }
-    // Extract DMG to temp dir
-    extract_dmg_into_existing_dir(dmg_path, &tmp_dir)?;
+    // Extract DMG (or a Companion build's tar.gz) to temp dir
+    if tar_gz {
+        extract_app_tar_gz_into(dmg_path, &tmp_dir, &app_name)?;
+    } else {
+        extract_dmg_into_existing_dir(dmg_path, &tmp_dir)?;
+    }
     let src_app = format!("{}/{}.app", tmp_dir, app_name);
     log::info!("[root-update] DMG extracted to {}", tmp_dir);
     validate_update_tree(Path::new(&src_app), None)?;
@@ -1347,7 +1438,9 @@ pub fn update_from_dmg_as_root(dmg_path: &str, expected_version: &str) -> Result
             return Err(err);
         }
     };
-    if staged_version != expected_version {
+    if expected_version
+        .is_some_and(|expected| !crate::updater::release::bundle_version_matches(&staged_version, expected))
+    {
         if let Err(err) = std::fs::remove_dir_all(&tmp_dir) {
             log::warn!(
                 "[root-update] Failed to remove temp dir {}: {}",
@@ -1711,7 +1804,7 @@ stop_daemon() {{
     return 1
 }}
 write_new_plists() {{
-    /Applications/{app_name}.app/Contents/MacOS/service --write-plists \
+    "{app_bundle}/Contents/MacOS/service" --write-plists \
         >"{tmp_dir}/write-plists.log" 2>&1 &
     write_pid=$!
     for _ in $(/usr/bin/seq 1 60); do
@@ -1817,7 +1910,7 @@ if [ -e "$staged_bundle" ] || [ -L "$staged_bundle" ]; then
     echo "[root-update] staged bundle path already exists, aborting" >> {tmp_dir}/rustdesk_root_update.log
     exit 1
 fi
-if ! ditto {src_app} "$staged_bundle" 2>/dev/null; then
+if ! ditto "{src_app}" "$staged_bundle" 2>/dev/null; then
     echo "[root-update] ditto failed, aborting update" >> {tmp_dir}/rustdesk_root_update.log
     rm -rf "$staged_bundle"
     exit 1
@@ -1831,35 +1924,35 @@ if [ ! -d "$staged_bundle/Contents/MacOS" ] || \
     rm -rf "$staged_bundle"
     exit 1
 fi
-if ! mv {app_bundle} {app_bundle}.bak; then
+if ! mv "{app_bundle}" "{app_bundle}.bak"; then
     echo "[root-update] backup mv failed, aborting" >> {tmp_dir}/rustdesk_root_update.log
     rm -rf "$staged_bundle"
     exit 1
 fi
 bundle_swapped=1
-if ! mv "$staged_bundle" {app_bundle}; then
+if ! mv "$staged_bundle" "{app_bundle}"; then
     echo "[root-update] replacement mv failed, restoring backup" >> {tmp_dir}/rustdesk_root_update.log
     exit 1
 fi
 # Install the entire bundle as root-owned.  The LaunchDaemon executes code
 # from this bundle, so no nested framework, helper, or resource may remain
 # user-writable.
-if ! chown -R root:wheel {app_bundle} || ! chmod -R go-w {app_bundle}; then
+if ! chown -R root:wheel "{app_bundle}" || ! chmod -R go-w "{app_bundle}"; then
     echo "[root-update] chown failed, restoring backup" >> {tmp_dir}/rustdesk_root_update.log
     exit 1
 fi
-xattr -r -d com.apple.quarantine {app_bundle} || true
+xattr -r -d com.apple.quarantine "{app_bundle}" || true
 # Keep root-executed files AND entire ancestor chain root-owned — prevent privilege escalation
-if ! chown root:wheel {app_bundle} || \
-   ! chmod 755 {app_bundle} || \
-   ! chown root:wheel {app_bundle}/Contents || \
-   ! chmod 755 {app_bundle}/Contents || \
-   ! chown root:wheel {app_bundle}/Contents/MacOS || \
-   ! chmod 755 {app_bundle}/Contents/MacOS || \
-   ! chown root:wheel {app_bundle}/Contents/MacOS/service || \
-   ! chmod 755 {app_bundle}/Contents/MacOS/service || \
-   ! chown root:wheel {app_bundle}/Contents/MacOS/{app_name} || \
-   ! chmod 755 {app_bundle}/Contents/MacOS/{app_name}; then
+if ! chown root:wheel "{app_bundle}" || \
+   ! chmod 755 "{app_bundle}" || \
+   ! chown root:wheel "{app_bundle}/Contents" || \
+   ! chmod 755 "{app_bundle}/Contents" || \
+   ! chown root:wheel "{app_bundle}/Contents/MacOS" || \
+   ! chmod 755 "{app_bundle}/Contents/MacOS" || \
+   ! chown root:wheel "{app_bundle}/Contents/MacOS/service" || \
+   ! chmod 755 "{app_bundle}/Contents/MacOS/service" || \
+   ! chown root:wheel "{app_bundle}/Contents/MacOS/{app_name}" || \
+   ! chmod 755 "{app_bundle}/Contents/MacOS/{app_name}"; then
     echo "[root-update] hardening failed, restoring backup" >> {tmp_dir}/rustdesk_root_update.log
     exit 1
 fi
@@ -2197,9 +2290,11 @@ pub fn retire_renamed_bundles() {
         .map(|exe| exe.starts_with(&own_bundle))
         .unwrap_or(false);
     let Some(bundle_id) = get_bundle_id() else {
+        log::info!("Old bundles stay: this app has no bundle id");
         return;
     };
     if !runs_installed {
+        log::info!("Old bundles stay: the app does not run from {own_bundle}");
         return;
     }
     let old_name = hbb_common::config::app_rename::old_app_name(&app_name);
@@ -2220,9 +2315,9 @@ pub fn retire_renamed_bundles() {
             log::info!("{bundle} runs the launchd jobs, the daemon install removes it");
             continue;
         }
-        if read_bundle_plist_value(path, "CFBundleIdentifier").ok().as_deref()
-            != Some(bundle_id.as_str())
-        {
+        let id = read_bundle_plist_value(path, "CFBundleIdentifier").ok();
+        if id.as_deref() != Some(bundle_id.as_str()) {
+            log::info!("{bundle} stays: its bundle id is {id:?}, not {bundle_id}");
             continue;
         }
         let pattern = format!("{bundle}/Contents/MacOS/");

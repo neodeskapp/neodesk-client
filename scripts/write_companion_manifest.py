@@ -52,6 +52,8 @@ def build_manifest(folder: Path, version: str, commit: str) -> dict:
     return {
         "schema_version": 1,
         "sku": SKU,
+        # The installed Companion's updater compares it with its own
+        "version": version,
         "generic": True,
         "source_commit": commit,
         "external_config": False,

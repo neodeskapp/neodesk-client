@@ -1,4 +1,5 @@
 ﻿mod artifact;
+pub(crate) mod companion;
 mod download;
 pub(crate) mod release;
 mod schedule;
@@ -167,6 +168,10 @@ fn start_auto_update_check() -> Sender<UpdateMsg> {
 /// signed in at the computer (schedule.rs), never later while it runs. A
 /// check the person asks for runs at any time.
 fn start_auto_update_check_(rx_msg: Receiver<UpdateMsg>) {
+    // The updater downloads into the temp folder of the account it runs
+    // as (SYSTEM), which the window's cleanup at its start never sees.
+    #[cfg(target_os = "windows")]
+    crate::platform::try_remove_temp_update_files();
     let mut schedule = Schedule::started(Instant::now());
     let mut last_manual_check: Option<Instant> = None;
     loop {
@@ -244,6 +249,15 @@ fn check_update(manually: bool) -> ResultType<()> {
     #[cfg(target_os = "macos")]
     if !manually {
         return Ok(());
+    }
+    // An installed Companion updates from the server it is paired with
+    // (companion.rs), Desktop from GitHub
+    #[cfg(target_os = "windows")]
+    if let Some(kind) = companion::companion_update_kind() {
+        if !(manually || auto_update_allowed()) {
+            return Ok(());
+        }
+        return companion::check_and_install(kind);
     }
     #[cfg(target_os = "windows")]
     let update_msi =
@@ -577,6 +591,34 @@ fn mac_console_user() -> String {
     }
 }
 
+/// A new folder for a root download that only root can use. mktemp, so a
+/// local user cannot pre-create a predictable path and permanently deny
+/// updates for a reused service PID.
+#[cfg(target_os = "macos")]
+fn private_download_dir() -> ResultType<String> {
+    let private_tmp_output = std::process::Command::new("/usr/bin/mktemp")
+        .args(["-d", "/tmp/.rustdeskdownload-XXXXXX"])
+        .output()?;
+    if !private_tmp_output.status.success() {
+        bail!(
+            "[root-update] Failed to create private download directory: {}",
+            String::from_utf8_lossy(&private_tmp_output.stderr).trim()
+        );
+    }
+    let private_tmp = String::from_utf8(private_tmp_output.stdout)
+        .map_err(|err| hbb_common::anyhow::anyhow!("[root-update] mktemp output error: {}", err))?
+        .trim()
+        .to_owned();
+    if private_tmp.is_empty() {
+        bail!("[root-update] mktemp returned an empty download directory");
+    }
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&private_tmp, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(private_tmp)
+}
+
 #[cfg(target_os = "macos")]
 pub fn check_update_as_root() -> ResultType<bool> {
     let _update_lock = acquire_mac_update_lock()?;
@@ -584,7 +626,8 @@ pub fn check_update_as_root() -> ResultType<bool> {
         log::info!("[root-update] Auto update is disabled, skipping.");
         return Ok(false);
     }
-    if !crate::common::is_neodesk_client_build() {
+    let companion = companion::companion_update_kind();
+    if companion.is_none() && !crate::common::is_neodesk_client_build() {
         log::info!("[root-update] Not the NeoDesk Desktop build, skipping its updates.");
         return Ok(false);
     }
@@ -622,6 +665,16 @@ pub fn check_update_as_root() -> ResultType<bool> {
             }
         }
     }
+    // An installed Companion updates from the server it is paired with
+    // (companion.rs), Desktop from GitHub
+    if let Some(kind) = companion {
+        let private_tmp = private_download_dir()?;
+        let result = companion::check_and_install_as_root(kind, Path::new(&private_tmp));
+        if let Err(err) = std::fs::remove_dir_all(&private_tmp) {
+            log::warn!("[root-update] Failed to remove temp dir {}: {}", private_tmp, err);
+        }
+        return result;
+    }
     if let Err(e) = do_check_software_update() {
         bail!("[root-update] Failed to check for software update: {}", e);
     }
@@ -643,28 +696,7 @@ pub fn check_update_as_root() -> ResultType<bool> {
         bail!("[root-update] URL failed allowlist check: {}", dmg_url);
     };
     drop(file_path_validated);
-    // Use mktemp so a local user cannot pre-create a predictable path and
-    // permanently deny updates for a reused service PID.
-    let private_tmp_output = std::process::Command::new("/usr/bin/mktemp")
-        .args(["-d", "/tmp/.rustdeskdownload-XXXXXX"])
-        .output()?;
-    if !private_tmp_output.status.success() {
-        bail!(
-            "[root-update] Failed to create private download directory: {}",
-            String::from_utf8_lossy(&private_tmp_output.stderr).trim()
-        );
-    }
-    let private_tmp = String::from_utf8(private_tmp_output.stdout)
-        .map_err(|err| hbb_common::anyhow::anyhow!("[root-update] mktemp output error: {}", err))?
-        .trim()
-        .to_owned();
-    if private_tmp.is_empty() {
-        bail!("[root-update] mktemp returned an empty download directory");
-    }
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&private_tmp, std::fs::Permissions::from_mode(0o700))?;
-    }
+    let private_tmp = private_download_dir()?;
     let file_path = Path::new(&private_tmp).join(&artifact.file_name);
     let tmp_path = file_path.to_string_lossy().to_string();
     if let Err(err) =

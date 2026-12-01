@@ -5,11 +5,14 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
+import 'package:flutter_hbb/desktop/pages/settings/pair_errors.dart';
 import 'package:flutter_hbb/desktop/pages/settings/server_status.dart';
 import 'package:flutter_hbb/desktop/pages/settings/settings_index.dart';
 import 'package:flutter_hbb/desktop/pages/settings/settings_widgets.dart';
 import 'package:flutter_hbb/onboarding/onboarding_flow.dart';
 import 'package:flutter_hbb/onboarding/onboarding_service.dart';
+import 'package:flutter_hbb/onboarding/setup_by_hand.dart'
+    show addressErrorText;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
@@ -273,12 +276,7 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
           ));
           break;
         case SettingsTabKey.network:
-          children.add(SettingsGroupPage(
-            title: tr('nd-set-server'),
-            lead: serverPageLead(
-                bind.mainGetOptionSync(key: 'neodesk-console')),
-            children: const [_Network()],
-          ));
+          children.add(const ServerGroupPage(child: _Network()));
           break;
         case SettingsTabKey.display:
           final showPrinter = isWindows &&
@@ -409,6 +407,33 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
 
 //#region pages
 
+/// The Server page: its title and lead over [child]. The lead says an
+/// invite set the server up once a join did; it is read again when a join
+/// or a hand setup saves the server, also right after Join a server here.
+class ServerGroupPage extends StatelessWidget {
+  const ServerGroupPage(
+      {super.key, required this.child, this.readConsole = _console});
+
+  final Widget child;
+
+  /// The console of the last join (the option neodesk-console).
+  final String Function() readConsole;
+
+  static String _console() => bind.mainGetOptionSync(key: 'neodesk-console');
+
+  @override
+  Widget build(BuildContext context) {
+    return Obx(() {
+      serverSettingsSaved.value;
+      return SettingsGroupPage(
+        title: tr('nd-set-server'),
+        lead: serverPageLead(readConsole()),
+        children: [child],
+      );
+    });
+  }
+}
+
 /// Which part of today's General tab to show; the settings now live in
 /// General and Advanced.
 enum _GeneralPart { general, recording, toolbar, thisComputer, network, drawing }
@@ -453,8 +478,15 @@ class _GeneralState extends State<_General> {
             _OptionCheckBox(context, 'nd-update-beta', kOptionUpdateChannel,
                 optGetter: () =>
                     bind.mainGetCommonSync(key: 'nd-update-channel') == 'beta',
-                optSetter: (key, beta) => bind.mainSetOption(
-                    key: key, value: beta ? 'beta' : 'stable')),
+                optSetter: (key, beta) async {
+                  await bind.mainSetOption(
+                      key: key, value: beta ? 'beta' : 'stable');
+                  // The notice of a release candidate goes with Beta
+                  final result = UpdateCheckResult.parse(
+                      await bind.mainGetCommon(key: 'nd-update-check'));
+                  stateGlobal.updateUrl.value =
+                      result.noticeUrl(stateGlobal.updateUrl.value);
+                }),
           if (updatable &&
               ((isWindows && bind.mainIsInstalled()) ||
                   (isMacOS &&
@@ -1663,8 +1695,9 @@ class _NetworkState extends State<_Network> with AutomaticKeepAliveClientMixin {
   Widget serverSummary() {
     final hideServer =
         bind.mainGetBuildinOption(key: kOptionHideServerSetting) == 'Y';
-    // Read again once a server is set up by hand, also from the first start.
-    return Obx(() => _serverSummary(hideServer, handSetupSaved.value));
+    // Read again once a server is set up by hand, also from the first start,
+    // or joined from here.
+    return Obx(() => _serverSummary(hideServer, serverSettingsSaved.value));
   }
 
   /// The server options and the connect status, read as Home reads them.
@@ -2019,7 +2052,7 @@ class _DisplayState extends State<_Display> {
       groupValue = bind.mainDefaultPrivacyModeImpl();
     }
     return _Card(
-      title: 'Privacy mode',
+      title: 'nd-set-row-privacy-mode-method',
       children: privacyModeImpls.map((impl) {
         final d = impl as List<dynamic>;
         return _Radio(context,
@@ -2669,7 +2702,8 @@ class _AboutState extends State<_About> {
     final result =
         UpdateCheckResult.parse(await bind.mainGetCommon(key: 'nd-update-check'));
     if (!mounted) return;
-    if (result.hasUpdate) stateGlobal.updateUrl.value = result.url!;
+    stateGlobal.updateUrl.value =
+        result.noticeUrl(stateGlobal.updateUrl.value);
     setState(() {
       _checking = false;
       _found = result.hasUpdate ? result : null;
@@ -3183,8 +3217,9 @@ void changeSocks5Proxy() async {
         if (domainPort.contains('://')) {
           domainPort = domainPort.split('://')[1];
         }
-        proxyMsg = translate(await bind.mainTestIfValidServer(
-            server: domainPort, testWithProxy: false));
+        proxyMsg = addressErrorText(await bind.mainTestIfValidServer(
+                server: domainPort, testWithProxy: false)) ??
+            '';
         if (proxyMsg.isEmpty) {
           // ignore
         } else {
@@ -3236,6 +3271,7 @@ void changeSocks5Proxy() async {
                   child: TextField(
                     decoration: InputDecoration(
                       errorText: proxyMsg.isNotEmpty ? proxyMsg : null,
+                      errorMaxLines: 3,
                       labelText: isMobile ? translate('Server') : null,
                       helperText:
                           isMobile ? translate("default_proxy_tip") : null,
@@ -3310,48 +3346,63 @@ void changeSocks5Proxy() async {
   });
 }
 
-void showPairWithCodeDialog() async {
+/// Pairs this computer with [server] using [code] and answers with the
+/// core's result (ok, status, message). A pairing that moved the computer
+/// to another server signs out of the old one's account.
+Future<Map<String, dynamic>> pairWithCode(String server, String code) async {
+  final oldApiServer = await bind.mainGetApiServer();
+  final res = await bind.mainPairWithCode(server: server, code: code);
+  Map<String, dynamic> result = {};
+  try {
+    result = jsonDecode(res);
+  } catch (_) {}
+  if (result['ok'] == true) {
+    final newApiServer = await bind.mainGetApiServer();
+    if (oldApiServer.isNotEmpty &&
+        oldApiServer != newApiServer &&
+        gFFI.userModel.isLogin) {
+      gFFI.userModel.logOut(apiServer: oldApiServer);
+    }
+  }
+  return result;
+}
+
+/// Pair with code. A code pairs once: after it worked the fields stay as
+/// they were and Close is the only button, so a second Pair can't fail
+/// with "The code is wrong or has expired".
+void showPairWithCodeDialog(
+    {OverlayDialogManager? dialogs,
+    Future<Map<String, dynamic>> Function(String server, String code) pair =
+        pairWithCode}) async {
   var serverController = TextEditingController();
   var codeController = TextEditingController();
   String message = '';
   bool isError = false;
   var isInProgress = false;
+  var paired = false;
 
-  gFFI.dialogManager.show((setState, close, context) {
+  (dialogs ?? gFFI.dialogManager).show((setState, close, context) {
     submit() async {
-      if (isInProgress) return;
+      if (isInProgress || paired) return;
       setState(() {
         message = '';
         isInProgress = true;
       });
-      final oldApiServer = await bind.mainGetApiServer();
-      final res = await bind.mainPairWithCode(
-          server: serverController.text.trim(),
-          code: codeController.text.trim());
-      Map<String, dynamic> result = {};
-      try {
-        result = jsonDecode(res);
-      } catch (_) {}
+      final result =
+          await pair(serverController.text.trim(), codeController.text.trim());
       final ok = result['ok'] == true;
       final status = (result['status'] ?? '').toString();
       final error = (result['message'] ?? '').toString();
-      if (ok) {
-        final newApiServer = await bind.mainGetApiServer();
-        if (oldApiServer.isNotEmpty &&
-            oldApiServer != newApiServer &&
-            gFFI.userModel.isLogin) {
-          gFFI.userModel.logOut(apiServer: oldApiServer);
-        }
-      }
       setState(() {
         isInProgress = false;
         isError = !ok;
+        paired = ok;
         if (ok && status == 'approved') {
           message = tr('nd-pair-approved');
         } else if (ok) {
           message = tr('nd-pair-waits');
         } else {
-          message = translate(error.isEmpty ? 'Failed' : error);
+          message = pairErrorText(error);
         }
       });
     }
@@ -3367,10 +3418,12 @@ void showPairWithCodeDialog() async {
               controller: serverController,
               decoration: InputDecoration(labelText: translate('Server')),
               autofocus: true,
+              enabled: !paired,
             ).workaroundFreezeLinuxMint(),
             TextField(
               controller: codeController,
               decoration: InputDecoration(labelText: translate('Code')),
+              enabled: !paired,
             ).workaroundFreezeLinuxMint().marginOnly(top: 8),
             if (message.isNotEmpty)
               Text(
@@ -3386,10 +3439,12 @@ void showPairWithCodeDialog() async {
         ),
       ),
       actions: [
-        dialogButton('Close', onPressed: close, isOutline: true),
-        dialogButton('nd-pair-button', onPressed: isInProgress ? null : submit),
+        dialogButton('Close', onPressed: close, isOutline: !paired),
+        if (!paired)
+          dialogButton('nd-pair-button',
+              onPressed: isInProgress ? null : submit),
       ],
-      onSubmit: submit,
+      onSubmit: paired ? close : submit,
       onCancel: close,
     );
   });

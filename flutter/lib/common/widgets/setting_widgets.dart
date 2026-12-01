@@ -219,7 +219,10 @@ List<(String, String)> otherDefaultSettings() {
   List<(String, String)> v = [
     ('View Mode', kOptionViewOnly),
     if ((isDesktop || isWebDesktop))
-      ('show_monitors_tip', kKeyShowMonitorsToolbar),
+      (
+        'nd-set-row-show-their-screens-in-the-toolbar',
+        kKeyShowMonitorsToolbar
+      ),
     if ((isDesktop || isWebDesktop))
       ('Collapse toolbar', kOptionCollapseToolbar),
     ('Show remote cursor', kOptionShowRemoteCursor),
@@ -234,7 +237,10 @@ List<(String, String)> otherDefaultSettings() {
     ('Privacy mode', kOptionPrivacyMode),
     ('True color (4:4:4)', kOptionI444),
     ('Reverse mouse wheel', kKeyReverseMouseWheel),
-    ('swap-left-right-mouse', kOptionSwapLeftRightMouse),
+    (
+      'nd-set-row-swap-left-and-right-mouse-button',
+      kOptionSwapLeftRightMouse
+    ),
     if (isDesktop)
       (
         'Show displays as individual windows',

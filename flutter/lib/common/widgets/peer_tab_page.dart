@@ -504,6 +504,7 @@ class _PeerTabPageState extends State<PeerTabPage>
             }
           }
           await bind.mainStoreFav(favs: favs);
+          bind.mainLoadFavPeers();
           model.setMultiSelectionMode(false);
           showToast(translate('Successful'));
         },

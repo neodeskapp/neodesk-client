@@ -12,6 +12,8 @@ case $1 in
 			systemctl stop neodesk >/dev/null 2>&1 || :
 			systemctl disable neodesk >/dev/null 2>&1 || :
 			rm -f /etc/systemd/system/neodesk.service /usr/lib/systemd/system/neodesk.service
+			systemctl daemon-reload >/dev/null 2>&1 || :
+			systemctl reset-failed neodesk >/dev/null 2>&1 || :
 		fi
         ;;
 esac

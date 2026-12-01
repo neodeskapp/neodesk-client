@@ -283,9 +283,7 @@ def _other_assets(product: str, asset_dir: Path, repo: str, tag: str) -> list[st
         name = path.name
         link = f"[{name}]({_url(repo, tag, name)})"
         if product == "desktop":
-            if name.startswith("generator-templates") or name.endswith("generator-manifest.json"):
-                other.append(f"- {link}: clean Generator templates")
-            elif name == "neodesk-desktop-manifest.json":
+            if name == "neodesk-desktop-manifest.json":
                 other.append(f"- {link}: desktop release manifest")
             elif name == "SHA256SUMS":
                 other.append(f"- {link}: checksums of every file in this release")

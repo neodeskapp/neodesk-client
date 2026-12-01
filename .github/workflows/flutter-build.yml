@@ -38,6 +38,21 @@ on:
           the version in Cargo.toml.
         type: string
         default: ""
+      companion-version:
+        description: >-
+          The generic Companion's own version (0.0.15), compiled in so its
+          updater compares it with the releases the server offers; empty
+          for every other build.
+        type: string
+        default: ""
+      signing-public-key:
+        description: >-
+          The console's custom-client signing key (base64) for an embedded
+          Companion: written into res/neodesk/custom-client-signing.pub, so
+          the build checks the config with it and the app checks the config
+          and its updates with it. Empty keeps the file in the source.
+        type: string
+        default: ""
 
 env:
   # Keep 1.75 on desktop Flutter/Windows (ABI / historical constraints from upstream).
@@ -61,6 +76,7 @@ env:
   NEODESK_SUPPORT_CONFIG_B64: "${{ inputs.support-config-b64 }}"
   NEODESK_GENERIC_SUPPORT: "${{ inputs.generic-support && '1' || '' }}"
   NEODESK_RELEASE_VERSION: ${{ inputs.version }}
+  NEODESK_COMPANION_VERSION: ${{ inputs.companion-version }}
   # The app's name: the MSI's product, folder and service, the macOS bundle
   # (<name>.app) and the name the signatures carry.
   APP_DISPLAY_NAME: ${{ (inputs.support-config-b64 != '' || inputs.generic-support) && 'NeoDesk Companion' || 'NeoDesk Desktop' }}
@@ -251,6 +267,14 @@ jobs:
         with:
           ref: ${{ inputs.source-ref || github.sha }}
           submodules: recursive
+
+      - name: Set the console's signing key
+        if: inputs.signing-public-key != ''
+        shell: bash
+        env:
+          SIGNING_PUBLIC_KEY: ${{ inputs.signing-public-key }}
+        run: |
+          "$(command -v python3 || command -v python)" scripts/set_custom_client_signing_key.py "$SIGNING_PUBLIC_KEY"
 
       - name: Validate desktop packaging contract
         run: python scripts/validate_desktop_packaging.py
@@ -607,64 +631,8 @@ jobs:
           azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
           azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
 
-      - name: Build pre-built MSI template
-        # Two things this works around: preprocess.py rewrites res/msi in place, so the
-        # tree is reset around this second variant; and it locates the app as
-        # <app-name>.exe inside the dist, so the dist copy is renamed to match.
-        #
-        # The placeholder is chosen to keep this template as close to the shipped msi as
-        # possible: eight characters like "RustDesk", and a valid 8.3 name, so WiX
-        # derives no short name for it. A longer placeholder would get one, and a patch
-        # cannot rewrite a truncated placeholder, leaving short names pointing at it.
-        #
-        # It still has to be unique, which is why "RustDesk" itself cannot be used:
-        # it also names payload that must never be renamed, such as librustdesk.dll
-        # and drivers\RustDeskPrinterDriver.
-        #
-        #
-        # Building the arm64 template on the native arm64 runner makes the ARM
-        # package available: the build agents are x64 and cannot run
-        # preprocess.py against an ARM exe.
-        if: env.UPLOAD_ARTIFACT == 'true'
-        run: |
-          git checkout -- res/msi
-          cp -r ./rustdesk ./rustdesk-msi-template
-          if (Test-Path ./rustdesk-msi-template/neodesk.exe) {
-            Move-Item -Force ./rustdesk-msi-template/neodesk.exe ./rustdesk-msi-template/RDAPPNAM.exe
-            Remove-Item -ErrorAction SilentlyContinue ./rustdesk-msi-template/rustdesk.exe
-          } else {
-            mv ./rustdesk-msi-template/rustdesk.exe ./rustdesk-msi-template/RDAPPNAM.exe
-          }
-          Set-Content -Path ./rustdesk-msi-template/custom.txt -Value 'placeholder' -NoNewline
-          $assets = './rustdesk-msi-template/data/flutter_assets/assets'
-          New-Item -ItemType Directory -Force -Path $assets | Out-Null
-          foreach ($a in 'icon.ico','icon.png','logo.png','logo_light.png','logo_dark.png') {
-            Set-Content -Path "$assets/$a" -Value 'placeholder' -NoNewline
-          }
-          pushd ./res/msi
-          python preprocess.py --arp --template --revision-version 0 -d ../../rustdesk-msi-template --app-name RDAPPNAM --exe-name RDAPPNAM.exe
-          $msiPlatform = if ('${{ matrix.job.arch }}' -eq 'aarch64') { 'ARM64' } else { 'x64' }
-          msbuild msi.sln -t:clean -p:Configuration=Release -p:Platform=$msiPlatform
-          # The template stays English: the server rewrites its texts in place.
-          msbuild msi.sln -p:Configuration=Release -p:Platform=$msiPlatform -p:Cultures=en-us /p:TargetVersion=Windows10
-          $msi = Get-ChildItem ./Package/bin/*/Release/en-us/Package.msi | Select-Object -First 1
-          popd
-          mkdir ./msi-template
-          mv $msi.FullName ./msi-template/neodesk-template-${{ matrix.job.arch }}.msi
-          Copy-Item ./msi-template/neodesk-template-${{ matrix.job.arch }}.msi ./msi-template/rustdesk-template-${{ matrix.job.arch }}.msi
-          git checkout -- res/msi
-          rm -r -fo ./rustdesk-msi-template
-
-      - name: Upload unsigned msi template
-        if: env.UPLOAD_ARTIFACT == 'true'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: rustdesk-unsigned-msi-template-${{ matrix.job.arch }}
-          path: ./msi-template
-
       # With signing on, every exe and msi this job ships has to carry a valid,
-      # timestamped signature by the publisher. The MSI template is left out: the console
-      # generator rewrites it, which would break any signature.
+      # timestamped signature by the publisher.
       - name: Check the signatures
         if: env.UPLOAD_ARTIFACT == 'true'
         shell: pwsh
@@ -710,6 +678,14 @@ jobs:
         with:
           ref: ${{ inputs.source-ref || github.sha }}
           submodules: recursive
+
+      - name: Set the console's signing key
+        if: inputs.signing-public-key != ''
+        shell: bash
+        env:
+          SIGNING_PUBLIC_KEY: ${{ inputs.signing-public-key }}
+        run: |
+          "$(command -v python3 || command -v python)" scripts/set_custom_client_signing_key.py "$SIGNING_PUBLIC_KEY"
 
       - name: Import the codesign cert
         if: env.MACOS_P12_BASE64 != null
@@ -980,6 +956,14 @@ jobs:
         with:
           ref: ${{ inputs.source-ref || github.sha }}
           submodules: recursive
+
+      - name: Set the console's signing key
+        if: inputs.signing-public-key != ''
+        shell: bash
+        env:
+          SIGNING_PUBLIC_KEY: ${{ inputs.signing-public-key }}
+        run: |
+          "$(command -v python3 || command -v python)" scripts/set_custom_client_signing_key.py "$SIGNING_PUBLIC_KEY"
 
       - name: Set Swap Space
         if: ${{ matrix.job.arch == 'x86_64' }}

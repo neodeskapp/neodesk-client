@@ -67,6 +67,18 @@ String? joinRequestFor(String typed, String server, String prefilled) {
   return joinTextFor(typed, server);
 }
 
+/// What Try another code puts back after the failed join of [link]: its
+/// code, to change, and the server it went to, written as the server field
+/// takes it (http:// only for a console on plain HTTP). Null for no link.
+({String code, String server})? retryFieldsFor(String? link) {
+  final input = InviteInput.parse(link ?? '');
+  if (input.kind != InviteKind.joinLink || input.host == null) return null;
+  return (
+    code: input.displayCode ?? '',
+    server: input.isPlainHttp ? 'http://${input.host}' : input.host!,
+  );
+}
+
 /// First start without a server: one task, paste the invite.
 class FirstStartView extends StatefulWidget {
   const FirstStartView({
@@ -74,11 +86,16 @@ class FirstStartView extends StatefulWidget {
     required this.service,
     required this.onSetUpByHand,
     this.initialText,
+    this.initialServer,
   });
 
   final OnboardingService service;
   final VoidCallback onSetUpByHand;
   final String? initialText;
+
+  /// The server field's text, for a bare code in [initialText]. With it the
+  /// code is selected and has the focus, so typing replaces it.
+  final String? initialServer;
 
   @override
   State<FirstStartView> createState() => _FirstStartViewState();
@@ -86,7 +103,7 @@ class FirstStartView extends StatefulWidget {
 
 class _FirstStartViewState extends State<FirstStartView> {
   late final _input = TextEditingController(text: widget.initialText);
-  final _server = TextEditingController();
+  late final _server = TextEditingController(text: widget.initialServer);
   final _inputFocus = FocusNode();
   final _serverFocus = FocusNode();
   StreamSubscription<OnboardingState>? _sub;
@@ -104,6 +121,12 @@ class _FirstStartViewState extends State<FirstStartView> {
   @override
   void initState() {
     super.initState();
+    if (widget.initialServer != null) {
+      _input.selection =
+          TextSelection(baseOffset: 0, extentOffset: _input.text.length);
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => _inputFocus.requestFocus());
+    }
     final s = widget.service.current;
     if (s.phase == OnboardingPhase.notSetUp && s.errorKind != null) {
       _error = s.errorKind;
@@ -169,10 +192,15 @@ class _FirstStartViewState extends State<FirstStartView> {
       setState(() => _docsServer = true);
       return;
     }
-    if (p.isPlainHttp && !insecureOk) {
+    // A bare code goes to the server typed next to it: that address says
+    // whether the join is plain HTTP.
+    final target = p.needsServer
+        ? InviteInput.parse(joinLinkFor(_server.text, p.displayCode ?? ''))
+        : p;
+    if (target.isPlainHttp && !insecureOk) {
       setState(() {
         _confirmInsecure = true;
-        _errorServer = p.host;
+        _errorServer = target.host;
       });
       return;
     }
@@ -245,7 +273,10 @@ class _FirstStartViewState extends State<FirstStartView> {
             large: true,
             hint: tr('nd-invite-server-hint'),
             error: _docsServer ? tr(docsExampleServerKey) : null,
-            onChanged: (_) => setState(() => _docsServer = false),
+            onChanged: (_) => setState(() {
+              _docsServer = false;
+              _confirmInsecure = false;
+            }),
             onSubmitted: (_) => _submit(),
           ),
         ],

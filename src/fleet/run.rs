@@ -396,6 +396,13 @@ fn from_outcome(outcome: process::Outcome) -> Done {
 /// A file in the temp folder that is deleted when it goes out of scope
 pub struct TempFile(pub PathBuf);
 
+#[cfg(test)]
+thread_local! {
+    /// The files this thread's tests made: tests on other threads make
+    /// their own in the same folder at the same time.
+    static CREATED: std::cell::RefCell<Vec<PathBuf>> = Default::default();
+}
+
 impl TempFile {
     pub fn create(extension: &str, contents: &[u8]) -> std::io::Result<Self> {
         let path = std::env::temp_dir().join(format!(
@@ -406,6 +413,8 @@ impl TempFile {
             .write(true)
             .create_new(true)
             .open(&path)?;
+        #[cfg(test)]
+        CREATED.with(|created| created.borrow_mut().push(path.clone()));
         let file_guard = Self(path);
         file.write_all(contents)?;
         file.sync_all()?;
@@ -1233,34 +1242,17 @@ mod tests {
 
     #[test]
     fn the_script_file_is_deleted_afterwards() {
-        let before: Vec<_> = temp_scripts();
+        CREATED.with(|created| created.borrow_mut().clear());
         let task = parse(&args(
             "script",
             if cfg!(windows) { "exit 0" } else { "true" },
         ))
         .unwrap();
         execute(&task);
-        let after: Vec<_> = temp_scripts();
-        assert!(
-            after.iter().all(|path| before.contains(path)),
-            "left behind: {after:?}"
-        );
-    }
-
-    fn temp_scripts() -> Vec<PathBuf> {
-        std::fs::read_dir(std::env::temp_dir())
-            .map(|entries| {
-                entries
-                    .flatten()
-                    .map(|entry| entry.path())
-                    .filter(|path| {
-                        let name = path.file_name().unwrap().to_string_lossy().to_string();
-                        name.starts_with("neodesk-fleet-")
-                            && (name.ends_with(".sh") || name.ends_with(".ps1"))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default()
+        let created = CREATED.with(|created| created.take());
+        assert_eq!(created.len(), 1, "{created:?}");
+        let left: Vec<_> = created.iter().filter(|path| path.exists()).collect();
+        assert!(left.is_empty(), "left behind: {left:?}");
     }
 
     #[test]

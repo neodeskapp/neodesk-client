@@ -100,7 +100,9 @@ for relative in PACKAGE_SCRIPTS:
 
 service = read("res/neodesk.service") if exists("res/neodesk.service") else ""
 require("res/neodesk.service", service, "ExecStart=/usr/bin/neodesk --service")
-require("res/neodesk.service", service, 'ExecStop=/usr/bin/pkill -f "neodesk --"')
+require("res/neodesk.service", service, 'ExecStop=/usr/bin/pkill -f "^([^ ]*/)?neodesk --"')
+# A crashed service comes back, as the Windows service and the macOS daemon do
+require("res/neodesk.service", service, "Restart=on-failure")
 
 postinst = read("res/DEBIAN/postinst")
 require("res/DEBIAN/postinst", postinst, "ln -f -s /usr/share/neodesk/neodesk /usr/bin/neodesk")
@@ -146,8 +148,48 @@ for relative in ("res/rpm-flutter.spec", "res/rpm-flutter-suse.spec"):
     spec = read(relative)
     require(relative, spec, "Name:       neodesk")
     require(relative, spec, "ln -sf /usr/share/neodesk/neodesk /usr/bin/neodesk")
-    require(relative, spec, "/etc/systemd/system/neodesk.service")
+    require(relative, spec, "/usr/lib/systemd/system/neodesk.service")
     require(relative, spec, "systemctl enable neodesk")
+
+# Every package puts the service's unit where packages keep theirs, and
+# tells systemd once it took the unit away again, so systemctl no longer
+# lists a unit whose file is gone.
+# The sciter packages (rpm.spec, rpm-suse.spec, PKGBUILD with
+# pacman_install) too, although CI builds none of them.
+UNIT_INSTALLERS = (
+    "res/DEBIAN/postinst",
+    "res/rpm-flutter.spec",
+    "res/rpm-flutter-suse.spec",
+    "res/rpm.spec",
+    "res/rpm-suse.spec",
+    "res/pacman_install",
+)
+for relative in UNIT_INSTALLERS:
+    require(relative, read(relative), "/usr/lib/systemd/system/neodesk.service")
+    for number, line in enumerate(read(relative).splitlines(), 1):
+        code = line.split("#", 1)[0]
+        if re.search(r"(^|\s)(cp|install)\s.*\s/etc/systemd/system/", code):
+            failures.append(f"{relative}:{number}: the unit goes to /usr/lib/systemd/system")
+for relative, section in (
+    ("res/DEBIAN/prerm", None),
+    ("res/rpm-flutter.spec", "%preun"),
+    ("res/rpm-flutter-suse.spec", "%preun"),
+    ("res/rpm.spec", "%preun"),
+    ("res/rpm-suse.spec", "%preun"),
+    ("res/pacman_install", "pre_remove()"),
+):
+    text = read(relative)
+    if section and section.endswith("()"):
+        # A function of a pacman install script, up to its closing brace
+        text = text.split(f"\n{section} {{\n", 1)[-1].split("\n}", 1)[0]
+    elif section:
+        text = re.split(r"^%\w+", text.split(f"\n{section}\n", 1)[-1], maxsplit=1, flags=re.M)[0]
+    removed = text.find("/usr/lib/systemd/system/neodesk.service")
+    if removed < 0 or "systemctl daemon-reload" not in text[removed:]:
+        failures.append(f"{relative}: run systemctl daemon-reload after removing the unit")
+    # A unit that failed on its way out stays listed until reset-failed
+    if "systemctl reset-failed neodesk" not in text[max(removed, 0):]:
+        failures.append(f"{relative}: run systemctl reset-failed neodesk after removing the unit")
 
 for relative in ("appimage/AppImageBuilder-x86_64.yml", "appimage/AppImageBuilder-aarch64.yml"):
     appimage = read(relative)
@@ -175,7 +217,9 @@ if "$(var.LegacyUriScheme)" in regs:
     failures.append("res/msi/Package/Components/Regs.wxs: registers rustdesk:// unconditionally")
 msi_components = read("res/msi/Package/Components/RustDesk.wxs")
 for needle in ('ExeCommand="--claim-rustdesk-scheme"', 'ExeCommand="--release-rustdesk-scheme"',
-               '<Custom Action="ClaimRustDeskScheme"', '<Custom Action="ReleaseRustDeskScheme"'):
+               '<Custom Action="ClaimRustDeskScheme"', '<Custom Action="ReleaseRustDeskScheme"',
+               # The person's own neodesk:// entry goes with the app (HKCU overrides HKCR)
+               'ExeCommand="--release-user-uri-schemes"', '<Custom Action="ReleaseUserUriSchemes"'):
     require("res/msi/Package/Components/RustDesk.wxs", msi_components, needle)
 # A pause (stop-service) keeps the service: the running service refuses
 # connections itself. So every install, repair and update creates and starts

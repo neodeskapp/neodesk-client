@@ -287,8 +287,15 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     } else if (isMacOS) {
       final isOutgoingOnly = bind.isOutgoingOnly();
       final help = tr('nd-help');
-      final link = translate('doc_mac_permission');
-      if (!(isOutgoingOnly || bind.mainIsCanScreenRecording(prompt: false))) {
+      final link = ndDocsUrl(kNdMacPermissionsDocs);
+      final missing = macPermissionToAsk(
+        outgoingOnly: isOutgoingOnly,
+        incomingOnly: bind.isIncomingOnly(),
+        screenRecording: () => bind.mainIsCanScreenRecording(prompt: false),
+        accessibility: () => bind.mainIsProcessTrusted(prompt: false),
+        inputMonitoring: () => bind.mainIsCanInputMonitoring(prompt: false),
+      );
+      if (missing == MacPermission.screenRecording) {
         return [
           notice(tr('nd-home-perm-screen'),
               action: tr('nd-home-open-system-settings'),
@@ -298,7 +305,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
             watchIsCanScreenRecording = true;
           })
         ];
-      } else if (!isOutgoingOnly && !bind.mainIsProcessTrusted(prompt: false)) {
+      } else if (missing == MacPermission.accessibility) {
         return [
           notice(tr('nd-home-perm-accessibility'),
               action: tr('nd-home-open-system-settings'),
@@ -308,9 +315,10 @@ class _DesktopHomePageState extends State<DesktopHomePage>
             watchIsProcessTrust = true;
           })
         ];
-      } else if (!bind.mainIsCanInputMonitoring(prompt: false)) {
+      } else if (missing == MacPermission.inputMonitoring) {
+        // Your own keyboard in sessions to other computers
         return [
-          notice(tr('nd-home-perm-input'),
+          notice(translate('config_input'),
               action: tr('nd-home-open-system-settings'),
               help: help,
               link: link, onAction: () {
@@ -338,8 +346,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           cards.add(notice(translate('selinux_tip'),
               tone: NdTone.info,
               help: tr('nd-help'),
-              link:
-                  'https://rustdesk.com/docs/en/client/linux/#permissions-issue',
+              link: ndDocsUrl(kNdSelinuxDocs),
               closeOption: keyShowSelinuxHelpTip));
         }
       }
@@ -943,4 +950,26 @@ DialogBuilder setPasswordDialogBuilder({
       onCancel: close,
     );
   };
+}
+
+/// A macOS permission Home asks for.
+enum MacPermission { screenRecording, accessibility, inputMonitoring }
+
+/// The macOS permission Home asks for next, or null when none is missing.
+/// Screen recording and accessibility let others see and use this Mac, so
+/// an outgoing-only app needs neither. Input monitoring is for your own
+/// keyboard in sessions to other computers, so the Companion, which only
+/// takes connections, never needs it. The checks run in this order and
+/// only as far as needed.
+MacPermission? macPermissionToAsk({
+  required bool outgoingOnly,
+  required bool incomingOnly,
+  required bool Function() screenRecording,
+  required bool Function() accessibility,
+  required bool Function() inputMonitoring,
+}) {
+  if (!outgoingOnly && !screenRecording()) return MacPermission.screenRecording;
+  if (!outgoingOnly && !accessibility()) return MacPermission.accessibility;
+  if (!incomingOnly && !inputMonitoring()) return MacPermission.inputMonitoring;
+  return null;
 }

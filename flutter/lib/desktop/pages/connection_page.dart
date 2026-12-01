@@ -139,7 +139,8 @@ class _ConnectionPageState extends State<ConnectionPage>
 
   final RxBool _idInputFocused = false.obs;
   final FocusNode _idFocusNode = FocusNode();
-  final TextEditingController _idEditingController = TextEditingController();
+  // Draws a typed ID in groups while its text stays digits only.
+  final TextEditingController _idEditingController = IDTextEditingController();
 
   String selectedConnectionType = 'Connect';
 
@@ -349,7 +350,7 @@ class _ConnectionPageState extends State<ConnectionPage>
                     VoidCallback onFieldSubmitted,
                   ) {
                     updateTextAndPreserveSelection(
-                        fieldTextEditingController, _idController.text);
+                        fieldTextEditingController, _idController.id);
                     // The hint goes while the field has focus, so the
                     // name comes from a label of its own.
                     return Obx(() => ndNamedField(

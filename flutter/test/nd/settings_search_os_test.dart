@@ -22,8 +22,9 @@ const _windowsOnly = [
   'Enable remote printer',
   'Enable blocking user input',
   'Enable privacy mode',
-  'nd-set-row-neodesk-printer',
-  'nd-set-row-print-jobs-from-other-computers',
+  'Outgoing Print Jobs',
+  'Incoming Print Jobs',
+  'nd-set-row-privacy-mode-method',
 ];
 
 void main() {
@@ -51,7 +52,7 @@ void main() {
   });
 
   test('the Wayland resets show only on Linux with Wayland', () {
-    const reset = 'nd-set-row-choose-the-shared-screen-again';
+    const reset = 'Clear Wayland screen selection';
     expect(_labels(const SettingsSystem(os: 'linux', wayland: true)),
         contains(reset));
     expect(_labels(const SettingsSystem(os: 'linux')), isNot(contains(reset)));

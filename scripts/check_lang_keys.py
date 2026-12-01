@@ -93,6 +93,7 @@ NOT_TEXT = {
     "nd-fleet-runs": "src/fleet/mod.rs LEDGER_OPTION",
     "nd-update-notice-closed": "desktop_home_page.dart local option",
     "nd-org-managed": "onboard/mod.rs OPTION_ORG_MANAGED / scam_warning.dart",
+    "nd-org-session-rules": "onboard/companion.rs SESSION_RULES_OPTION",
     "nd-scam-warning-session": "onboard/scam_guard.rs SESSION_SEEN, local option",
     "nd-scam-warning-password": "onboard/scam_guard.rs PASSWORD_SEEN, local option",
     # IPC message name (src/ipc.rs IPC_TICKETS_UNREAD).

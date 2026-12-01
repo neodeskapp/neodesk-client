@@ -553,7 +553,11 @@ class AboutView extends StatelessWidget {
                 NdFact(tr('nd-about-version'), facts.version),
                 NdFact(tr('nd-about-build'), facts.buildDate),
                 NdFact(tr('nd-fact-id'), formatGroupedId(facts.id), mono: true),
-                NdFact(tr('nd-about-fingerprint'), facts.fingerprint, mono: true),
+                // The core has a fingerprint only once a server confirmed
+                // this computer's key; before that the row stays out.
+                if (facts.fingerprint.isNotEmpty)
+                  NdFact(tr('nd-about-fingerprint'), facts.fingerprint,
+                      mono: true),
                 NdFact(tr('nd-about-licence'), '',
                     child: Row(children: [
                       Text('AGPL-3.0', style: t.body),

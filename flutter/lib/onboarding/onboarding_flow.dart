@@ -103,9 +103,14 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     if (_retry ||
         s.phase == OnboardingPhase.notSetUp ||
         !onboardingShowsInPlaceOfHome(s, true)) {
+      // Try another code keeps what was typed: the code to change and the
+      // server it went to.
+      final retry = _retry ? retryFieldsFor(s.link) : null;
       return FirstStartView(
         service: widget.service,
         onSetUpByHand: _setUpByHand,
+        initialText: retry?.code,
+        initialServer: retry?.server,
       );
     }
     return Obx(() {
@@ -113,7 +118,10 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       return JoiningView(
         state: s,
         logo: _logo(),
-        deviceId: gFFI.serverModel.serverId.text,
+        // Only the joined screen shows the ID.
+        deviceId: s.phase == OnboardingPhase.joined
+            ? gFFI.serverModel.serverId.text
+            : null,
         onDone: () {
           widget.service.dismissJoined();
           widget.onFinished();
@@ -128,9 +136,9 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   }
 }
 
-/// Counts the servers saved by hand, so pages that show the server read it
-/// again.
-final handSetupSaved = 0.obs;
+/// Counts the servers saved by hand or by a join from Settings, so pages
+/// that show the server read it again.
+final serverSettingsSaved = 0.obs;
 
 /// Set up by hand from the first start: Settings opens at Server in place of
 /// Home, with the hand setup over it. Back leads to Home once a server is
@@ -173,17 +181,11 @@ Future<void> showSetupByHand() async {
             ),
           );
           if (ok) {
-            handSetupSaved.value++;
+            serverSettingsSaved.value++;
             close();
             return const HandSetupErrors();
           }
-          String? e(RxString r) => r.value.isEmpty ? null : r.value;
-          return HandSetupErrors(
-            idServer: e(errs[0]),
-            relayServer: e(errs[1]),
-            apiServer: e(errs[2]),
-            key: e(errs[3]),
-          );
+          return handSetupErrorsFrom([for (final r in errs) r.value]);
         },
       ));
 }
@@ -307,6 +309,7 @@ class _JoinServerDialogState extends State<_JoinServerDialog> {
     final outcome = await joinOutcome(widget.service);
     if (!mounted) return;
     if (outcome.phase == OnboardingPhase.joined) {
+      serverSettingsSaved.value++;
       widget.close();
       return;
     }
@@ -370,7 +373,8 @@ class _JoinServerDialogState extends State<_JoinServerDialog> {
           ]),
         if (failed != null) ...[
           NdNotice(tone: NdTone.danger, text: joinFailedNotice(failed)),
-          Text(joinFailedNext(failed), style: t.body),
+          if (joinFailedNext(failed) case final next?)
+            Text(next, style: t.body),
         ],
       ],
       actions: [

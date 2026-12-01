@@ -83,6 +83,7 @@ class CompanionHome extends StatefulWidget {
     this.company = '',
     this.poweredBy,
     this.poweredByCompact,
+    this.notice,
   });
 
   final CompanionRouter router;
@@ -108,6 +109,9 @@ class CompanionHome extends StatefulWidget {
 
   /// The badge's one-line form, at the foot of the narrow window.
   final Widget? poweredByCompact;
+
+  /// A notice above every page (CompanionServiceNotice on macOS).
+  final Widget? notice;
 
   @override
   State<CompanionHome> createState() => _CompanionHomeState();
@@ -150,10 +154,10 @@ class _CompanionHomeState extends State<CompanionHome> {
   Widget build(BuildContext context) {
     final c = context.nd;
     final area = widget.router.area;
-    final Widget page;
+    final Widget pageAlone;
     switch (area) {
       case CompanionArea.help:
-        page = GetHelpView(
+        pageAlone = GetHelpView(
           key: const ValueKey('rcv-help'),
           service: widget.onboarding,
           company: widget.company,
@@ -161,18 +165,28 @@ class _CompanionHomeState extends State<CompanionHome> {
         );
         break;
       case CompanionArea.messages:
-        page = KeyedSubtree(
+        pageAlone = KeyedSubtree(
             key: const ValueKey('rcv-messages'),
             child: widget.messages(context));
         break;
       case CompanionArea.tickets:
-        page = TicketsView(
+        pageAlone = TicketsView(
           key: const ValueKey('rcv-tickets'),
           model: widget.tickets,
           actions: widget.ticketActions,
         );
         break;
     }
+    final notice = widget.notice;
+    final page = notice == null
+        ? pageAlone
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              notice,
+              Expanded(child: pageAlone),
+            ],
+          );
     if (!companionIsWide(context)) {
       final badge = widget.poweredByCompact;
       return ColoredBox(

@@ -125,6 +125,8 @@ class AbModel {
     if (!gFFI.userModel.isLogin) return;
     if (gFFI.userModel.networkError.isNotEmpty) return;
     if (_pulling) return;
+    // The account's token goes to its own server only (account_server.dart).
+    if (await gFFI.userModel.accountServer.check()) return;
     if (force == null && _pulledOnce) {
       return;
     }

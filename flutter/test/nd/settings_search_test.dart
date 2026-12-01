@@ -6,14 +6,36 @@
 
 import 'dart:io';
 
+import 'package:flutter_hbb/common.dart' show translate;
 import 'package:flutter_hbb/desktop/pages/settings/settings_index.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'harness.dart';
 
 String _securityPageCode() {
   final s = File('lib/desktop/pages/desktop_setting_page.dart')
       .readAsStringSync();
   return s.substring(
       s.indexOf('class _Safety extends'), s.indexOf('class _Network extends'));
+}
+
+/// The code of the Advanced page: the parts of _General it shows, the
+/// session defaults (_Display, with its rows from otherDefaultSettings),
+/// printing, branding and the Wayland card.
+String _advancedPageCode() {
+  final s = File('lib/desktop/pages/desktop_setting_page.dart')
+      .readAsStringSync();
+  String part(String from, String to) =>
+      s.substring(s.indexOf(from), s.indexOf(to));
+  final w = File('lib/common/widgets/setting_widgets.dart').readAsStringSync();
+  return [
+    part('class _General extends', 'enum _AccessMode'),
+    part('class _Display extends', 'class _Account extends'),
+    part('class _Printer extends', 'class _About extends'),
+    part('class WaylandCard extends', 'class _CountDownButton extends'),
+    w.substring(w.indexOf('otherDefaultSettings()'),
+        w.indexOf('class TrackpadSpeedWidget')),
+  ].join('\n');
 }
 
 /// The string literals of [code], comments left out.
@@ -69,6 +91,28 @@ void main() {
     ], isEmpty, reason: 'sections the page does not have');
   });
 
+  // The General page calls the theme row Appearance; the search knew it as
+  // Theme ("Farbgebung" in German), so searching for the name the page
+  // shows found nothing. Texts are compared here: the recordings folder has
+  // a key of its own in the index with the page's text.
+  test('search names the General page settings as the page does', () {
+    final s = File('lib/desktop/pages/desktop_setting_page.dart')
+        .readAsStringSync();
+    final names = _literals(s.substring(
+        s.indexOf('class _General extends'), s.indexOf('enum _AccessMode')));
+    // Account is a sign-in button with no name of its own on the page.
+    final general = kSettingsIndex
+        .where((e) => e.group == 'general' && e.section != 'nd-sec-account');
+    for (final lang in ['en', 'de']) {
+      useLanguage(lang);
+      final texts = {for (final n in names) translate(n)};
+      expect([
+        for (final e in general)
+          if (!texts.contains(translate(e.label))) translate(e.label),
+      ], isEmpty, reason: 'names the General page does not show in $lang');
+    }
+  });
+
   test('search finds every switch of the Security page there', () {
     final switches = RegExp(r'''_OptionCheckBox\(\s*context,\s*['"]([^'"]+)['"]''')
         .allMatches(code)
@@ -78,5 +122,22 @@ void main() {
       for (final s in switches)
         if (!indexed.contains(s)) s,
     ], isEmpty);
+  });
+
+  // The Advanced entries used the design's names for the privacy mode
+  // method, the Wayland rows and printing, which the page never shows, and
+  // one entry was for a Wayland button the page hides.
+  test('search names the Advanced settings as the page does', () {
+    final code = _advancedPageCode();
+    final names = _literals(code);
+    final advanced = kSettingsIndex.where((e) => e.group == 'advanced');
+    expect([
+      for (final e in advanced)
+        if (!names.contains(e.label)) e.label,
+    ], isEmpty, reason: 'names the Advanced page does not have');
+    expect([
+      for (final e in advanced)
+        if (!names.contains(e.section)) '${e.label} in ${e.section}',
+    ], isEmpty, reason: 'sections the Advanced page does not have');
   });
 }
