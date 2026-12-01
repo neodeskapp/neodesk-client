@@ -861,7 +861,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-not-installed", "NeoDesk nuk është i instaluar. Të tjerët mund të lidhen vetëm sa kohë që kjo dritare është e hapur."),
         ("nd-home-perm-screen", "Lejoni regjistrimin e ekranit që të tjerët ta shohin këtë ekran."),
         ("nd-home-perm-accessibility", "Lejoni aksesueshmërinë që të tjerët të përdorin mausin dhe tastierën."),
-        ("nd-home-perm-input", "Lejoni monitorimin e hyrjes që të tjerët të shkruajnë në këtë kompjuter."),
         ("nd-home-open-system-settings", "Hap cilësimet e sistemit"),
         ("nd-home-daemon", "Instaloni shërbimin në sfond që të tjerët të lidhen edhe kur nuk ka hyrë askush."),
         ("nd-login-screen-portable", "Ekrani i hyrjes së këtij kompjuteri funksionon në Wayland. Për ta arritur para se të hyjë dikush, instaloni paketën e NeoDesk: ky version portativ nuk mund ta shfaqë ekranin e hyrjes."),

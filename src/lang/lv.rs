@@ -925,7 +925,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-not-installed", "NeoDesk nav instalēts. Citi var izveidot savienojumu tikai tik ilgi, kamēr šis logs ir atvērts."),
         ("nd-home-perm-screen", "Atļaujiet ekrāna tveršanu, lai citi redzētu šo ekrānu."),
         ("nd-home-perm-accessibility", "Atļaujiet pieejamības piekļuvi, lai citi varētu lietot peli un tastatūru."),
-        ("nd-home-perm-input", "Atļaujiet ievades uzraudzību, lai citi varētu rakstīt šajā datorā."),
         ("nd-home-open-system-settings", "Atvērt sistēmas iestatījumus"),
         ("nd-home-daemon", "Instalējiet fona servisu, lai citi varētu izveidot savienojumu arī tad, kad neviens nav pierakstījies."),
         ("nd-login-screen-portable", "Šī datora pierakstīšanās ekrāns darbojas ar Wayland. Lai tam piekļūtu, pirms kāds pierakstās, instalējiet NeoDesk pakotni: šī portatīvā versija nevar rādīt pierakstīšanās ekrānu."),

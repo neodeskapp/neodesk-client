@@ -861,7 +861,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-not-installed", "NeoDeskiä ei ole asennettu. Muut voivat muodostaa yhteyden vain, kun tämä ikkuna on auki."),
         ("nd-home-perm-screen", "Salli näytön tallennus, jotta muut näkevät tämän näytön."),
         ("nd-home-perm-accessibility", "Salli käyttöapu, jotta muut voivat käyttää hiirtä ja näppäimistöä."),
-        ("nd-home-perm-input", "Salli syötteen valvonta, jotta muut voivat kirjoittaa tällä tietokoneella."),
         ("nd-home-open-system-settings", "Avaa Järjestelmäasetukset"),
         ("nd-home-daemon", "Asenna taustapalvelu, jotta muut voivat muodostaa yhteyden silloinkin, kun kukaan ei ole kirjautunut sisään."),
         ("nd-login-screen-portable", "Tämän tietokoneen kirjautumisnäyttö toimii Waylandilla. Jotta siihen saa yhteyden ennen kuin kukaan kirjautuu sisään, asenna NeoDesk-paketti: tämä siirrettävä versio ei pysty näyttämään kirjautumisnäyttöä."),

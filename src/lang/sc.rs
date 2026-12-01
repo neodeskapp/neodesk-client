@@ -861,7 +861,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-not-installed", "NeoDesk no est installadu. Sos àteros si podent connètere petzi cando custa ventana est aberta."),
         ("nd-home-perm-screen", "Permite sa registratzione de s'ischermu pro chi sos àteros potzant bìdere custu ischermu."),
         ("nd-home-perm-accessibility", "Permite s'atzessibilidade pro chi sos àteros potzant impreare su ratu e su tecladu."),
-        ("nd-home-perm-input", "Permite su monitoràgiu de s'insertada pro chi sos àteros potzant iscrìere in custu elaboradore."),
         ("nd-home-open-system-settings", "Aberi sas impostatziones de sistema"),
         ("nd-home-daemon", "Installa su servìtziu in s'isfundu pro chi sos àteros si potzant connètere fintzas cando nemos est intradu."),
         ("nd-login-screen-portable", "S'ischermada de atzessu de custu elaboradore funtzionat cun Wayland. Pro bi lòmpere in antis chi calicunu intret, installa su pachete de NeoDesk: custa versione portàtile non podet mustrare s'ischermada de atzessu."),

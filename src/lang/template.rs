@@ -918,7 +918,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-not-installed", ""),
         ("nd-home-perm-screen", ""),
         ("nd-home-perm-accessibility", ""),
-        ("nd-home-perm-input", ""),
         ("nd-home-open-system-settings", ""),
         ("nd-home-daemon", ""),
         ("nd-login-screen-portable", ""),
