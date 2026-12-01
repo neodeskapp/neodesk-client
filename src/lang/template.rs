@@ -857,6 +857,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-text", ""),
         ("nd-hand-server", ""),
         ("nd-hand-server-hint", ""),
+        ("nd-hand-address-unknown", ""),
         ("nd-hand-key", ""),
         ("nd-hand-key-hint", ""),
         ("nd-hand-more", ""),

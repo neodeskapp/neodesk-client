@@ -800,6 +800,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-text", "Sartu administratzaileak emandako zerbitzariaren datuak. Gonbidapen-esteka baduzu, ez duzu hau behar."),
         ("nd-hand-server", "Zerbitzariaren helbidea"),
         ("nd-hand-server-hint", "ID zerbitzaria. Gehitu ataka, 21116 ez bada."),
+        ("nd-hand-address-unknown", "NeoDesk-ek ez du helbide hau aurkitzen. Egiaztatu nola idatzita dagoen eta ataka."),
         ("nd-hand-key", "Gakoa"),
         ("nd-hand-key-hint", "Zerbitzariaren gako publikoa. NeoDesk-ek konexio guztiak egiaztatzen ditu harekin."),
         ("nd-hand-more", "Igorpen- eta API zerbitzaria"),

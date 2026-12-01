@@ -800,6 +800,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-text", "Adja meg a rendszergazdától kapott kiszolgálóadatokat. Meghívólinkkel erre nincs szükség."),
         ("nd-hand-server", "Kiszolgálócím"),
         ("nd-hand-server-hint", "Az ID-kiszolgáló. Adja meg a portot is, ha az nem 21116."),
+        ("nd-hand-address-unknown", "A NeoDesk nem találja ezt a címet. Ellenőrizze az írásmódot és a portot."),
         ("nd-hand-key", "Kulcs"),
         ("nd-hand-key-hint", "A kiszolgáló nyilvános kulcsa. A NeoDesk minden kapcsolatot ezzel ellenőriz."),
         ("nd-hand-more", "Továbbító- és API-kiszolgáló"),

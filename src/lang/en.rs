@@ -299,6 +299,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-text", "Enter the server details from your admin. With an invite link you don't need this."),
         ("nd-hand-server", "Server address"),
         ("nd-hand-server-hint", "The ID server. Add the port if it isn't 21116."),
+        ("nd-hand-address-unknown", "NeoDesk can't find this address. Check the spelling and the port."),
         ("nd-hand-key", "Key"),
         ("nd-hand-key-hint", "The server's public key. NeoDesk checks every connection against it."),
         ("nd-hand-more", "Relay and API server"),

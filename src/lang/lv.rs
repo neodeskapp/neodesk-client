@@ -864,6 +864,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-text", "Ievadiet servera datus, ko saņēmāt no administratora. Ja jums ir uzaicinājuma saite, tas nav vajadzīgs."),
         ("nd-hand-server", "Servera adrese"),
         ("nd-hand-server-hint", "ID serveris. Pievienojiet portu, ja tas nav 21116."),
+        ("nd-hand-address-unknown", "NeoDesk nevar atrast šo adresi. Pārbaudiet rakstību un portu."),
         ("nd-hand-key", "Atslēga"),
         ("nd-hand-key-hint", "Servera publiskā atslēga. NeoDesk ar to pārbauda katru savienojumu."),
         ("nd-hand-more", "Releja un API serveris"),

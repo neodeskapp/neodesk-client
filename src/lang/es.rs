@@ -800,6 +800,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-text", "Introduce los datos del servidor que te dio tu administrador. Con un enlace de invitación no necesitas esto."),
         ("nd-hand-server", "Dirección del servidor"),
         ("nd-hand-server-hint", "El servidor de IDs. Añade el puerto si no es 21116."),
+        ("nd-hand-address-unknown", "NeoDesk no encuentra esta dirección. Revisa cómo está escrita y el puerto."),
         ("nd-hand-key", "Clave"),
         ("nd-hand-key-hint", "La clave pública del servidor. NeoDesk comprueba cada conexión con ella."),
         ("nd-hand-more", "Servidor de retransmisión y servidor API"),

@@ -864,6 +864,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-text", "관리자에게 받은 서버 정보를 입력하세요. 초대 링크가 있으면 필요 없습니다."),
         ("nd-hand-server", "서버 주소"),
         ("nd-hand-server-hint", "ID 서버입니다. 포트가 21116이 아니면 포트도 함께 입력하세요."),
+        ("nd-hand-address-unknown", "NeoDesk가 이 주소를 찾을 수 없습니다. 철자와 포트를 확인하세요."),
         ("nd-hand-key", "키"),
         ("nd-hand-key-hint", "서버의 공개 키입니다. NeoDesk는 모든 연결을 이 키로 확인합니다."),
         ("nd-hand-more", "릴레이 및 API 서버"),

@@ -800,6 +800,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-text", "Nhập thông tin máy chủ do quản trị viên cung cấp. Nếu có liên kết mời thì bạn không cần bước này."),
         ("nd-hand-server", "Địa chỉ máy chủ"),
         ("nd-hand-server-hint", "Máy chủ ID. Thêm cổng nếu không phải 21116."),
+        ("nd-hand-address-unknown", "NeoDesk không tìm thấy địa chỉ này. Hãy kiểm tra cách viết và cổng."),
         ("nd-hand-key", "Khóa"),
         ("nd-hand-key-hint", "Khóa công khai của máy chủ. NeoDesk dùng nó để kiểm tra mọi kết nối."),
         ("nd-hand-more", "Máy chủ chuyển tiếp và API"),
