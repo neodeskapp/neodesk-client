@@ -491,10 +491,12 @@ impl RendezvousMediator {
                             .get_or_insert_with(Instant::now);
                         // Clear key_confirmed so the UI reflects the truth: this device is
                         // not currently registered. Covers the case where an online device
-                        // was deleted by an admin while running.
+                        // was deleted by an admin while running. An unconfirmed key already
+                        // keeps the online state from ready (get_online_state); the latency
+                        // stays, since the loop writes it again only when it changes, and
+                        // -1 would read "can't reach the server" after the approval.
                         Config::set_key_confirmed(false);
                         Config::set_host_key_confirmed(&self.host_prefix, false);
-                        Config::update_latency(&self.host, -1);
                         #[cfg(target_os = "android")]
                         notify_android_needs_deploy();
                     }
@@ -1369,6 +1371,66 @@ mod tests {
         assert!(!Config::get_host_key_confirmed("refused-key-test"));
         assert!(Config::get_option(crate::hbbs_http::enrollment::OPTION_STANDING)
             .contains("refused"));
+    }
+
+    /// A computer waiting for approval gets NOT_DEPLOYED, then OK once an
+    /// admin approved it. It is online from then on: the server answers, so
+    /// the latency the loop measured before still holds. The loop writes the
+    /// latency only when it changes (update_latency), so a -1 written for
+    /// NOT_DEPLOYED stayed, and Home said "Can't reach <server>" until the
+    /// next restart.
+    #[tokio::test]
+    async fn an_approved_computer_is_online_after_waiting_for_approval() {
+        use hbb_common::{
+            config::{self, Config},
+            rendezvous_proto::{register_pk_response, rendezvous_message, RegisterPkResponse},
+            udp::FramedSocket,
+        };
+        let mut socket = FramedSocket::new("127.0.0.1:0").await.unwrap();
+        let host = socket.local_addr().unwrap();
+        let target = host.into_target_addr().unwrap();
+        let mut mediator = RendezvousMediator {
+            addr: target.clone(),
+            host: host.to_string(),
+            host_prefix: "approval-test".to_owned(),
+            keep_alive: 0,
+        };
+        let answer = |result: register_pk_response::Result| RendezvousMessage {
+            union: Some(rendezvous_message::Union::RegisterPkResponse(RegisterPkResponse {
+                result: result.into(),
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        // The answer to the first register_peer measured the latency
+        Config::update_latency(&host.to_string(), 11_000);
+        let server = crate::server::new_for_test();
+        mediator
+            .handle_resp(
+                answer(register_pk_response::Result::NOT_DEPLOYED).union,
+                super::Sink::Framed(&mut socket, &target),
+                &server,
+                &mut || {},
+            )
+            .await
+            .unwrap();
+        assert!(config::get_online_state() <= 0, "waiting for approval is not ready");
+        mediator
+            .handle_resp(
+                answer(register_pk_response::Result::OK).union,
+                super::Sink::Framed(&mut socket, &target),
+                &server,
+                &mut || {},
+            )
+            .await
+            .unwrap();
+        assert!(Config::get_key_confirmed());
+        assert!(
+            config::get_online_state() > 0,
+            "approved and answering: online, got {}",
+            config::get_online_state()
+        );
+        super::NEEDS_DEPLOY.store(false, Ordering::SeqCst);
     }
 
     // The pools are statics and the tests run in parallel: the ones that count them take turns.
