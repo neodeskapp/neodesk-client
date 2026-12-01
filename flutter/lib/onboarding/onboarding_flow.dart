@@ -103,9 +103,14 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     if (_retry ||
         s.phase == OnboardingPhase.notSetUp ||
         !onboardingShowsInPlaceOfHome(s, true)) {
+      // Try another code keeps what was typed: the code to change and the
+      // server it went to.
+      final retry = _retry ? retryFieldsFor(s.link) : null;
       return FirstStartView(
         service: widget.service,
         onSetUpByHand: _setUpByHand,
+        initialText: retry?.code,
+        initialServer: retry?.server,
       );
     }
     return Obx(() {
@@ -113,7 +118,10 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       return JoiningView(
         state: s,
         logo: _logo(),
-        deviceId: gFFI.serverModel.serverId.text,
+        // Only the joined screen shows the ID.
+        deviceId: s.phase == OnboardingPhase.joined
+            ? gFFI.serverModel.serverId.text
+            : null,
         onDone: () {
           widget.service.dismissJoined();
           widget.onFinished();
@@ -370,7 +378,8 @@ class _JoinServerDialogState extends State<_JoinServerDialog> {
           ]),
         if (failed != null) ...[
           NdNotice(tone: NdTone.danger, text: joinFailedNotice(failed)),
-          Text(joinFailedNext(failed), style: t.body),
+          if (joinFailedNext(failed) case final next?)
+            Text(next, style: t.body),
         ],
       ],
       actions: [
