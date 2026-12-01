@@ -785,6 +785,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Use D3D rendering", "D3D rendering"),
         ("nd-join-failed-lead-refused", "The server didn't accept this computer."),
         ("nd-join-failed-next-refused", "When your admin has done that, try the same invite again. It still works."),
+        ("nd-join-failed-next-unreachable", "Check your internet connection and the server address, then try again. The invite still works."),
         ("nd-home-status-key-refused", "{} doesn't accept this computer's new key. Ask your admin to approve it or to delete the device in the console."),
         ("nd-home-status-no-service", "The NeoDesk service isn't running on this computer."),
         ("nd-home-start-service", "Start the service"),
