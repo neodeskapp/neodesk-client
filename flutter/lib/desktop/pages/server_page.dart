@@ -263,6 +263,27 @@ List<String> cmBarPeople(Iterable<Client> clients,
   return names;
 }
 
+/// What the one person on this computer does, for the bar's sentence: the
+/// most their running connections allow. A screen session with keyboard
+/// and mouse turned off only views; a file transfer, a terminal, the camera
+/// or a tunnel alone is no view of the screen at all.
+CmBarActivity cmBarActivity(Iterable<Client> clients) {
+  final types = <ClientType>{};
+  var control = false;
+  for (final c in clients.where(cmActive)) {
+    final type = c.type_();
+    types.add(type);
+    if (type == ClientType.remote && c.keyboard) control = true;
+  }
+  if (control) return CmBarActivity.control;
+  if (types.contains(ClientType.remote)) return CmBarActivity.view;
+  if (types.contains(ClientType.terminal)) return CmBarActivity.terminal;
+  if (types.contains(ClientType.file)) return CmBarActivity.files;
+  if (types.contains(ClientType.camera)) return CmBarActivity.camera;
+  if (types.contains(ClientType.portForward)) return CmBarActivity.tunnel;
+  return CmBarActivity.control;
+}
+
 /// The name on a connection's tab: the window's name for the caller
 /// (cmCaller, A271), never a name nobody confirmed where the window calls
 /// the caller unknown.
@@ -396,7 +417,8 @@ class ConnectionManagerState extends State<ConnectionManager>
           excluding: guard,
           child: CmSessionBar(
             brand: currentCmBrand(),
-            text: cmBarText(people, recorded: recorded),
+            text: cmBarText(people,
+                recorded: recorded, activity: cmBarActivity(clients)),
             onDrag: () => windowManager.startDragging(),
             onFiles: showFiles
                 ? () => setTab(tab == CmTab.files ? CmTab.access : CmTab.files)

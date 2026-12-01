@@ -192,10 +192,15 @@ class _FirstStartViewState extends State<FirstStartView> {
       setState(() => _docsServer = true);
       return;
     }
-    if (p.isPlainHttp && !insecureOk) {
+    // A bare code goes to the server typed next to it: that address says
+    // whether the join is plain HTTP.
+    final target = p.needsServer
+        ? InviteInput.parse(joinLinkFor(_server.text, p.displayCode ?? ''))
+        : p;
+    if (target.isPlainHttp && !insecureOk) {
       setState(() {
         _confirmInsecure = true;
-        _errorServer = p.host;
+        _errorServer = target.host;
       });
       return;
     }
@@ -268,7 +273,10 @@ class _FirstStartViewState extends State<FirstStartView> {
             large: true,
             hint: tr('nd-invite-server-hint'),
             error: _docsServer ? tr(docsExampleServerKey) : null,
-            onChanged: (_) => setState(() => _docsServer = false),
+            onChanged: (_) => setState(() {
+              _docsServer = false;
+              _confirmInsecure = false;
+            }),
             onSubmitted: (_) => _submit(),
           ),
         ],

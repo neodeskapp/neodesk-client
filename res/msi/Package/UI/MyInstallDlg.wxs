@@ -109,6 +109,7 @@ Patch dialog sequence:
             <ProgressText Action="RemoveFirewallRules" Message="!(loc.ProgressTextFirewallRemove)" />
             <ProgressText Action="RemoveFirewallRules.SetParam" Message="!(loc.ProgressTextFirewallRemove)" />
             <ProgressText Action="ReleaseRustDeskScheme" Message="!(loc.ProgressTextLinks)" />
+            <ProgressText Action="ReleaseUserUriSchemes" Message="!(loc.ProgressTextLinks)" />
             <ProgressText Action="ClaimRustDeskScheme" Message="!(loc.ProgressTextLinks)" />
             <ProgressText Action="AddFirewallRules" Message="!(loc.ProgressTextFirewallAdd)" />
             <ProgressText Action="AddFirewallRules.SetParam" Message="!(loc.ProgressTextFirewallAdd)" />

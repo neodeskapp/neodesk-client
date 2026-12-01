@@ -5,6 +5,7 @@ import 'package:bot_toast/bot_toast.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common/hbbs/hbbs.dart';
 import 'package:flutter_hbb/models/ab_model.dart';
+import 'package:flutter_hbb/models/account_server.dart';
 import 'package:get/get.dart';
 
 import '../common.dart';
@@ -41,6 +42,37 @@ class UserModel {
 
   WeakReference<FFI> parent;
 
+  /// The account's token goes to the API server it signed in on only
+  /// (account_server.dart).
+  late final accountServer = AccountServerGuard(
+    token: () => bind.mainGetLocalOption(key: 'access_token'),
+    readOption: (key) => bind.mainGetLocalOption(key: key),
+    writeOption: (key, value) =>
+        bind.mainSetLocalOption(key: key, value: value),
+    apiServer: () => bind.mainGetApiServer(),
+    signOut: _signOutAt,
+  );
+
+  /// Signs out at [apiServer], the server the account belongs to, without
+  /// the waiting dialog of logOut: the computer moved to another server.
+  Future<void> _signOutAt(String apiServer) async {
+    try {
+      final headers = getHttpHeaders();
+      headers['Content-Type'] = 'application/json';
+      await http
+          .post(Uri.parse('$apiServer/api/logout'),
+              body: jsonEncode({
+                'id': await bind.mainGetMyId(),
+                'uuid': await bind.mainGetUuid(),
+              }),
+              headers: headers)
+          .timeout(const Duration(seconds: 2));
+    } catch (e) {
+      debugPrint('request /api/logout of the old server failed: $e');
+    }
+    await reset(resetOther: true);
+  }
+
   UserModel(this.parent) {
     userName.listen((p0) {
       // When user name becomes empty, show login button
@@ -60,6 +92,7 @@ class UserModel {
       await updateOtherModels();
       return;
     }
+    if (await accountServer.check()) return;
     _updateLocalUserInfo();
     final url = await bind.mainGetApiServer();
     final body = {
@@ -139,6 +172,7 @@ class UserModel {
   Future<void> reset({bool resetOther = false}) async {
     await bind.mainSetLocalOption(key: 'access_token', value: '');
     await bind.mainSetLocalOption(key: 'user_info', value: '');
+    await bind.mainSetLocalOption(key: kAccountApiServerOption, value: '');
     if (resetOther) {
       await gFFI.abModel.reset();
       await gFFI.groupModel.reset();
@@ -163,6 +197,7 @@ class UserModel {
   // update ab and group status
   static Future<void> updateOtherModels() async {
     if (!gFFI.userModel.isLogin) return;
+    if (await gFFI.userModel.accountServer.check()) return;
     await Future.wait([
       gFFI.abModel.pullAb(force: ForcePullAb.listAndCurrent, quiet: false),
       gFFI.groupModel.pull()
@@ -234,6 +269,7 @@ class UserModel {
     if (isLogInDone && loginResponse.user != null) {
       _parseAndUpdateUser(loginResponse.user!);
     }
+    if (isLogInDone) unawaited(accountServer.remember());
 
     return loginResponse;
   }
