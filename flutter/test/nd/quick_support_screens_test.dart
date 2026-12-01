@@ -44,6 +44,7 @@ const _base = OnboardingState(
   supporterName: 'Mara Jensen',
   companyPhone: '+49 30 5550 1420',
   fileName: 'NeoDesk-QuickSupport-help.fernhill.example-R8TW3NPA.exe',
+  link: 'neodesk://support/help.fernhill.example/R8TW3NPA',
 );
 
 Widget _window(Widget child) => NdWindowFrame(
@@ -245,6 +246,35 @@ void main() {
     expect(find.byType(NdSpinner), findsNothing);
   });
 
+  // A server that doesn't answer is not always the person's internet: the
+  // server may be down. The screen said "No internet connection".
+  testWidgets('a server that does not answer is named, not the internet',
+      (tester) async {
+    for (final lang in checkedLanguages) {
+      await pumpScreen(
+          tester,
+          _qs(_base.copyWith(
+              phase: OnboardingPhase.supportConnecting,
+              errorKind: OnboardingError.unreachable)),
+          size: qsSize,
+          lang: lang);
+      expect(find.text(langTable(lang)['nd-qs-offline-title']!), findsOneWidget,
+          reason: lang);
+      expect(find.text(tr('nd-qs-offline-lead', [fernCompany])), findsOneWidget,
+          reason: lang);
+      expect(find.text(tr('nd-try-again')), findsOneWidget, reason: lang);
+    }
+    await pumpScreen(
+        tester,
+        _qs(_base.copyWith(
+            phase: OnboardingPhase.supportConnecting,
+            errorKind: OnboardingError.unreachable)),
+        size: qsSize);
+    expect(find.text("Can't reach the server"), findsOneWidget);
+    expect(find.textContaining('No internet'), findsNothing);
+    expect(find.textContaining('the server may be down'), findsOneWidget);
+  });
+
   testWidgets('a start without an error keeps the spinner', (tester) async {
     await pumpScreen(tester,
         _qs(_base.copyWith(phase: OnboardingPhase.supportConnecting)),
@@ -362,6 +392,33 @@ void main() {
         size: qsSize);
     expect(find.text('Mara Jensen wants to see your screen to help you'),
         findsOneWidget);
+  });
+
+  // The lock next to the server says the link is HTTPS. A console on
+  // plain HTTP showed it too.
+  testWidgets('the server gets the lock only for a link over HTTPS',
+      (tester) async {
+    Finder lock() => find.byIcon(NdIcons.lock);
+    await pumpScreen(tester, _qs(_base), size: qsSize);
+    expect(find.text(fernServer), findsOneWidget);
+    expect(lock(), findsOneWidget);
+    for (final link in [
+      'neodesk://support/192.168.1.5:5000/R8TW3NPA?http=1',
+      'http://192.168.1.5:5000/s/R8TW3NPA',
+    ]) {
+      await pumpScreen(
+          tester,
+          _qs(_base.copyWith(server: '192.168.1.5:5000', link: link)),
+          size: qsSize);
+      expect(find.text('192.168.1.5:5000'), findsOneWidget, reason: link);
+      expect(lock(), findsNothing, reason: link);
+    }
+    await pumpScreen(
+        tester,
+        _qs(_base.copyWith(
+            link: 'https://help.fernhill.example/s/R8TW3NPA')),
+        size: qsSize);
+    expect(lock(), findsOneWidget);
   });
 
   testWidgets('the end shows who helped, how long, and the files and messages',
