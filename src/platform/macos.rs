@@ -255,6 +255,11 @@ pub fn is_installed_daemon(prompt: bool) -> bool {
     let cleanup = get_bundle_id()
         .map(|bundle_id| renamed_bundle::root_cleanup_script(&old_bundles, &bundle_id))
         .unwrap_or_default();
+    // The person's settings folder, which the script copies to root's
+    let prefs_dir = hbb_common::config::Config::file()
+        .parent()
+        .map(|dir| dir.to_string_lossy().into_owned())
+        .unwrap_or_default();
 
     let Some(install_script) = PRIVILEGES_SCRIPTS_DIR.get_file("install.scpt") else {
         return false;
@@ -289,6 +294,7 @@ pub fn is_installed_daemon(prompt: bool) -> bool {
             .arg(agent_plist_body)
             .arg(&get_active_username())
             .arg(&cleanup)
+            .arg(&prefs_dir)
             .status()
         {
             Err(e) => {
