@@ -2197,9 +2197,11 @@ pub fn retire_renamed_bundles() {
         .map(|exe| exe.starts_with(&own_bundle))
         .unwrap_or(false);
     let Some(bundle_id) = get_bundle_id() else {
+        log::info!("Old bundles stay: this app has no bundle id");
         return;
     };
     if !runs_installed {
+        log::info!("Old bundles stay: the app does not run from {own_bundle}");
         return;
     }
     let old_name = hbb_common::config::app_rename::old_app_name(&app_name);
@@ -2220,9 +2222,9 @@ pub fn retire_renamed_bundles() {
             log::info!("{bundle} runs the launchd jobs, the daemon install removes it");
             continue;
         }
-        if read_bundle_plist_value(path, "CFBundleIdentifier").ok().as_deref()
-            != Some(bundle_id.as_str())
-        {
+        let id = read_bundle_plist_value(path, "CFBundleIdentifier").ok();
+        if id.as_deref() != Some(bundle_id.as_str()) {
+            log::info!("{bundle} stays: its bundle id is {id:?}, not {bundle_id}");
             continue;
         }
         let pattern = format!("{bundle}/Contents/MacOS/");
