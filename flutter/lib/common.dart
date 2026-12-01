@@ -3494,8 +3494,9 @@ Future<bool> setServerConfig(
       return false;
     }
   }
-  // key: a typo or half a copied key saved as is left the computer offline
-  // with nothing to say why
+  // key: one that can't be a key was saved as is, and every session this
+  // computer started then failed its handshake ("invalid public key from
+  // rendezvous server") with nothing to say why
   if (!serverKeyLooksValid(config.key)) {
     if (errMsgs != null && errMsgs.length > 3) {
       errMsgs[3].value = translate('nd-hand-key-invalid');

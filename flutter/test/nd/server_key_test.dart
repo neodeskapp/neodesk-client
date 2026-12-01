@@ -1,6 +1,7 @@
-// Set up by hand saved any text as the server's key: a typo or half a
-// copied key left the computer "Not connected" with nothing to say why.
-// Save now names a key that can't be one under the Key field.
+// Set up by hand saved any text as the server's key: with a typo or half a
+// copied key every session the computer started failed its handshake with
+// the server's signature, and nothing said why. Save now names a key that
+// can't be one under the Key field.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart' show serverKeyLooksValid, translate;
