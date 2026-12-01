@@ -575,7 +575,8 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                         }
                         Ok(Some(data)) => {
                             match data {
-                                Data::Login{id, is_file_transfer, is_view_camera, is_terminal, port_forward, peer_id, name, avatar, authorized, keyboard, clipboard, audio, file, file_transfer_enabled: _file_transfer_enabled, restart, recording, block_input, privacy_mode, from_switch, vouched, vouched_via, unattended, ask_always, scam_warning} => {
+                                Data::Login(login) => {
+                                    let ipc::CmLogin{id, is_file_transfer, is_view_camera, is_terminal, port_forward, peer_id, name, avatar, authorized, keyboard, clipboard, audio, file, file_transfer_enabled: _file_transfer_enabled, restart, recording, block_input, privacy_mode, from_switch, vouched, vouched_via, unattended, ask_always, scam_warning} = *login;
                                     log::debug!("conn_id: {}", id);
                                     // Unattended access (A279): the person hears who connected
                                     if let Some(company) = unattended.as_deref().filter(|_| authorized && vouched) {
@@ -926,28 +927,29 @@ pub async fn start_listen<T: InvokeUiCM>(
     let mut write_jobs: Vec<fs::TransferJob> = Vec::new();
     loop {
         match rx.recv().await {
-            Some(Data::Login {
-                id,
-                is_file_transfer,
-                is_view_camera,
-                is_terminal,
-                port_forward,
-                peer_id,
-                name,
-                avatar,
-                authorized,
-                keyboard,
-                clipboard,
-                audio,
-                file,
-                restart,
-                recording,
-                block_input,
-                privacy_mode,
-                from_switch,
-                vouched,
-                ..
-            }) => {
+            Some(Data::Login(login)) => {
+                let ipc::CmLogin {
+                    id,
+                    is_file_transfer,
+                    is_view_camera,
+                    is_terminal,
+                    port_forward,
+                    peer_id,
+                    name,
+                    avatar,
+                    authorized,
+                    keyboard,
+                    clipboard,
+                    audio,
+                    file,
+                    restart,
+                    recording,
+                    block_input,
+                    privacy_mode,
+                    from_switch,
+                    vouched,
+                    ..
+                } = *login;
                 current_id = id;
                 cm.add_connection(
                     id,

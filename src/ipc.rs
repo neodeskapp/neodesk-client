@@ -354,55 +354,61 @@ pub enum SwitchSidesUuidAction {
     Consume,
 }
 
+/// A caller who logged in, for the connection window. See [`Data::Login`].
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct CmLogin {
+    pub id: i32,
+    pub is_file_transfer: bool,
+    pub is_view_camera: bool,
+    pub is_terminal: bool,
+    pub peer_id: String,
+    pub name: String,
+    pub avatar: String,
+    pub authorized: bool,
+    pub port_forward: String,
+    pub keyboard: bool,
+    pub clipboard: bool,
+    pub audio: bool,
+    pub file: bool,
+    pub file_transfer_enabled: bool,
+    pub restart: bool,
+    pub recording: bool,
+    pub block_input: bool,
+    pub privacy_mode: bool,
+    pub from_switch: bool,
+    /// Quick support (A271): the server vouched that the caller is a
+    /// signed-in helper of the web console, and `name` is the helper's
+    /// name as the server gave it.
+    #[serde(default)]
+    pub vouched: bool,
+    /// How the server vouched for an unattended caller on the Companion
+    /// (A279): "console" for the browser viewer, "desktop" for a
+    /// signed-in app; empty otherwise.
+    #[serde(default)]
+    pub vouched_via: String,
+    /// The caller got in without Allow (unattended access, A279): the
+    /// company of the server's branding for the notification at the
+    /// start, empty when there is none. None for every other login.
+    #[serde(default)]
+    pub unattended: Option<String>,
+    /// The organization's policy asks the person for every session
+    /// (ask_always on the full client): the window offers Allow
+    /// whatever the approve mode.
+    #[serde(default)]
+    pub ask_always: bool,
+    /// The window may warn about scam calls for this session
+    /// (onboard/scam_guard.rs eligible); it shows the warning until the
+    /// person said they understood it.
+    #[serde(default)]
+    pub scam_warning: bool,
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(tag = "t", content = "c")]
 pub enum Data {
-    Login {
-        id: i32,
-        is_file_transfer: bool,
-        is_view_camera: bool,
-        is_terminal: bool,
-        peer_id: String,
-        name: String,
-        avatar: String,
-        authorized: bool,
-        port_forward: String,
-        keyboard: bool,
-        clipboard: bool,
-        audio: bool,
-        file: bool,
-        file_transfer_enabled: bool,
-        restart: bool,
-        recording: bool,
-        block_input: bool,
-        privacy_mode: bool,
-        from_switch: bool,
-        /// Quick support (A271): the server vouched that the caller is a
-        /// signed-in helper of the web console, and `name` is the helper's
-        /// name as the server gave it.
-        #[serde(default)]
-        vouched: bool,
-        /// How the server vouched for an unattended caller on the Companion
-        /// (A279): "console" for the browser viewer, "desktop" for a
-        /// signed-in app; empty otherwise.
-        #[serde(default)]
-        vouched_via: String,
-        /// The caller got in without Allow (unattended access, A279): the
-        /// company of the server's branding for the notification at the
-        /// start, empty when there is none. None for every other login.
-        #[serde(default)]
-        unattended: Option<String>,
-        /// The organization's policy asks the person for every session
-        /// (ask_always on the full client): the window offers Allow
-        /// whatever the approve mode.
-        #[serde(default)]
-        ask_always: bool,
-        /// The window may warn about scam calls for this session
-        /// (onboard/scam_guard.rs eligible); it shows the warning until the
-        /// person said they understood it.
-        #[serde(default)]
-        scam_warning: bool,
-    },
+    /// Boxed, so a login does not make every message as large as itself
+    /// (verify_ffi_enum_data_size). On the wire it is the same map of fields.
+    Login(Box<CmLogin>),
     ChatMessage {
         text: String,
     },
@@ -2767,6 +2773,19 @@ mod test {
     fn verify_ffi_enum_data_size() {
         println!("{}", std::mem::size_of::<Data>());
         assert!(std::mem::size_of::<Data>() <= 120);
+    }
+
+    #[test]
+    fn a_boxed_login_keeps_its_wire_form() {
+        // What a process from before the box sends: the fields as one map
+        let old = r#"{"t":"Login","c":{"id":7,"is_file_transfer":false,"is_view_camera":false,"is_terminal":false,"peer_id":"123456789","name":"Ana","avatar":"","authorized":true,"port_forward":"","keyboard":true,"clipboard":true,"audio":true,"file":true,"file_transfer_enabled":true,"restart":true,"recording":false,"block_input":false,"privacy_mode":false,"from_switch":false}}"#;
+        let Data::Login(login) = serde_json::from_str::<Data>(old).unwrap() else {
+            panic!("not a login");
+        };
+        assert_eq!((login.id, login.name.as_str(), login.vouched), (7, "Ana", false));
+        let sent: serde_json::Value = serde_json::to_value(Data::Login(login)).unwrap();
+        assert_eq!(sent["t"], "Login");
+        assert_eq!(sent["c"]["peer_id"], "123456789");
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]

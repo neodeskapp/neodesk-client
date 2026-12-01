@@ -2706,7 +2706,7 @@ impl Connection {
         if vouched || authorized {
             crate::onboard::note_request(self.inner.id(), &name, authorized);
         }
-        self.send_to_cm(ipc::Data::Login {
+        self.send_to_cm(ipc::Data::Login(Box::new(ipc::CmLogin {
             id: self.inner.id(),
             is_file_transfer: self.file_transfer.is_some(),
             is_view_camera: self.view_camera,
@@ -2731,7 +2731,7 @@ impl Connection {
             unattended,
             ask_always,
             scam_warning,
-        });
+        })));
     }
 
     #[inline]
