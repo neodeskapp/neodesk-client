@@ -3252,6 +3252,7 @@ void changeSocks5Proxy() async {
                   child: TextField(
                     decoration: InputDecoration(
                       errorText: proxyMsg.isNotEmpty ? proxyMsg : null,
+                      errorMaxLines: 3,
                       labelText: isMobile ? translate('Server') : null,
                       helperText:
                           isMobile ? translate("default_proxy_tip") : null,
