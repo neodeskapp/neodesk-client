@@ -864,6 +864,8 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
       if (hideStopService && !_serviceStop.value) return const Offstage();
       return _Card(title: 'nd-sec-connections-to-this-computer', children: [
         AllowConnectionsRow(
+          label: tr('nd-set-allow-connections'),
+          description: translateOrNull('nd-desc:nd-set-allow-connections'),
           on: !_serviceStop.value,
           locked: locked,
           onChanged: (v) async {

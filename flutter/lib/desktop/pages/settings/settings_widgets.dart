@@ -317,23 +317,28 @@ class SettingsLockNotice extends StatelessWidget {
 }
 
 /// Allow connections to this computer, on Security. Off while the page is
-/// locked, as every other control under the lock notice.
+/// locked, as every other control under the lock notice. The page names the
+/// row ([label], [description]), as it names its other settings.
 class AllowConnectionsRow extends StatelessWidget {
   const AllowConnectionsRow({
     super.key,
+    required this.label,
+    this.description,
     required this.on,
     required this.locked,
     required this.onChanged,
   });
 
+  final String label;
+  final String? description;
   final bool on;
   final bool locked;
   final ValueChanged<bool> onChanged;
 
   @override
   Widget build(BuildContext context) => SettingsRow(
-        label: tr('nd-set-allow-connections'),
-        description: translateOrNull('nd-desc:nd-set-allow-connections'),
+        label: label,
+        description: description,
         control: NdSwitch(value: on, onChanged: locked ? null : onChanged),
       );
 }

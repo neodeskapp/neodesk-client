@@ -72,7 +72,11 @@ void main() {
     for (final locked in [true, false]) {
       await pumpScreen(
           tester,
-          AllowConnectionsRow(on: true, locked: locked, onChanged: (_) {}),
+          AllowConnectionsRow(
+              label: 'Allow connections',
+              on: true,
+              locked: locked,
+              onChanged: (_) {}),
           size: const Size(800, 200));
       final sw = tester.widget<NdSwitch>(find.byType(NdSwitch));
       expect(sw.onChanged == null, locked, reason: 'locked: $locked');
