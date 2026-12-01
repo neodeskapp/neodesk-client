@@ -287,7 +287,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     } else if (isMacOS) {
       final isOutgoingOnly = bind.isOutgoingOnly();
       final help = tr('nd-help');
-      final link = translate('doc_mac_permission');
+      final link = ndDocsUrl(kNdMacPermissionsDocs);
       if (!(isOutgoingOnly || bind.mainIsCanScreenRecording(prompt: false))) {
         return [
           notice(tr('nd-home-perm-screen'),
@@ -338,8 +338,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           cards.add(notice(translate('selinux_tip'),
               tone: NdTone.info,
               help: tr('nd-help'),
-              link:
-                  'https://rustdesk.com/docs/en/client/linux/#permissions-issue',
+              link: ndDocsUrl(kNdSelinuxDocs),
               closeOption: keyShowSelinuxHelpTip));
         }
       }
