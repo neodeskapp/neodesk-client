@@ -233,7 +233,7 @@ pub fn core_main() -> Option<CoreMainAction> {
     // The renamed app's first start retires the bundle of its old name,
     // once the log is there for what it did
     #[cfg(target_os = "macos")]
-    if args.is_empty() && !crate::onboard::is_quick_support() {
+    if opens_the_window(&args) && !crate::onboard::is_quick_support() {
         std::thread::spawn(crate::platform::macos::retire_renamed_bundles);
     }
     if let Some(action) = crate::onboard::core_main_hook(&args) {
@@ -1044,9 +1044,25 @@ fn set_id_result_text(res: &str, translate: impl Fn(String) -> String) -> String
     }
 }
 
+/// Whether a start with `args` opens the app's window. A click on the app
+/// while its agent runs reaches the agent, which starts the window with one
+/// empty argument (handle_url_scheme("")).
+#[cfg(any(target_os = "macos", test))]
+fn opens_the_window(args: &[String]) -> bool {
+    args.iter().all(String::is_empty)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_start_through_the_agent_opens_the_window() {
+        assert!(opens_the_window(&args(&[])));
+        assert!(opens_the_window(&args(&[""])));
+        assert!(!opens_the_window(&args(&["--server"])));
+        assert!(!opens_the_window(&args(&["neodesk://settings"])));
+    }
 
     fn args(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| value.to_string()).collect()
