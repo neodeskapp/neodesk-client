@@ -17,11 +17,21 @@
 //!
 //! The package is downloaded, its size and SHA-256 checked against the
 //! manifest, and installed the way Desktop's updates are (`--update`, or the
-//! MSI). Only installed Companions on Windows update; a quick support run,
-//! macOS (no root service, neodeskapp/neodesk#280), Linux and the generator's
-//! download mode (neodeskapp/neodesk#279) don't.
+//! MSI). Installed Companions on Windows and macOS update; a quick support
+//! run, Linux and a Companion with a custom.txt (the generator's old download
+//! mode) don't.
+//!
+//! On macOS the root service (the LaunchDaemon the Companion's window or
+//! `--install-service` installs) updates the Companion, as it does Desktop.
+//! It doesn't see the heartbeat's answer, which the person's process gets,
+//! so it loads the newest manifest of its kind from the API address of its
+//! settings itself ([`root_update_base`]: `generic/latest/`, or the
+//! profile's `embedded/<profile>/`) and takes it only when it is newer. The
+//! same keys check it, so nothing the person can change gets past them. A
+//! generic release's dmg or an embedded build's tar.gz is installed the way
+//! Desktop's dmg is (`update_from_dmg_as_root`).
 
-#![cfg_attr(not(target_os = "windows"), allow(dead_code))]
+#![cfg_attr(not(any(target_os = "windows", target_os = "macos")), allow(dead_code))]
 
 use super::release::Version;
 use hbb_common::{
@@ -61,6 +71,8 @@ const EMBEDDED_SKU: &str = "neodesk-companion-embedded";
 
 /// Where the server keeps the files, below its client API.
 const UPDATE_PATH_PREFIX: &str = "/api/companion-update/";
+/// The tag that stands for the newest generic release in that path.
+const GENERIC_LATEST: &str = "latest";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -101,9 +113,10 @@ pub(crate) fn kind_for(
     None
 }
 
-/// The kind of this process's Companion; none outside Windows.
+/// The kind of this process's Companion; none outside Windows and macOS. A
+/// Companion on macOS is installed when it runs from /Applications.
 pub fn companion_update_kind() -> Option<Kind> {
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     {
         kind_for(
             crate::platform::is_installed(),
@@ -113,7 +126,7 @@ pub fn companion_update_kind() -> Option<Kind> {
             own_bundle().as_deref(),
         )
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
         None
     }
@@ -266,7 +279,11 @@ fn version_in_name(name: &str) -> Option<String> {
         .strip_prefix("NeoDesk-Companion-")
         .or_else(|| name.strip_prefix("NeoDesk-Support-"))?;
     let end = rest.rfind("-x64.").or_else(|| rest.rfind("-arm64."))?;
-    let version = &rest[..end];
+    // NeoDesk-Companion-0.0.15-macOS-arm64.dmg, -Linux-x64.tar.gz
+    let version = rest[..end]
+        .strip_suffix("-macOS")
+        .or_else(|| rest[..end].strip_suffix("-Linux"))
+        .unwrap_or(&rest[..end]);
     Version::parse(version)?;
     Some(version.to_owned())
 }
@@ -336,6 +353,28 @@ pub fn verified_package(
     arch: &str,
     format: &str,
 ) -> ResultType<Package> {
+    match verified_package_on("windows", kind, manifest, signature, key, running, bundle, arch, format)? {
+        Some(package) => Ok(package),
+        None => bail!("the update is not newer than {running}"),
+    }
+}
+
+/// [`verified_package`] for the package of `platform` ("windows" or
+/// "macos"). A checked manifest whose version is not higher than `running`
+/// is no update (None) instead of an error: the root service of a macOS
+/// Companion loads the newest manifest each time, without a hint of the
+/// server's.
+pub fn verified_package_on(
+    platform: &str,
+    kind: Kind,
+    manifest: &[u8],
+    signature: &[u8],
+    key: &[u8; 32],
+    running: &str,
+    bundle: Option<&str>,
+    arch: &str,
+    format: &str,
+) -> ResultType<Option<Package>> {
     verify_signature(manifest, signature, key)?;
     let parsed: Manifest = hbb_common::serde_json::from_slice(manifest)
         .map_err(|e| anyhow!("the manifest is not valid: {e}"))?;
@@ -362,8 +401,8 @@ pub fn verified_package(
     let asset = parsed
         .assets
         .iter()
-        .find(|a| a.platform == "windows" && normal_arch(&a.arch) == arch && a.format == format)
-        .ok_or_else(|| anyhow!("the update has no Windows {arch} {format} package"))?;
+        .find(|a| a.platform == platform && normal_arch(&a.arch) == arch && a.format == format)
+        .ok_or_else(|| anyhow!("the update has no {platform} {arch} {format} package"))?;
     if !is_plain_file_name(&asset.name)
         || asset.size == 0
         || asset.sha256.len() != 64
@@ -380,16 +419,64 @@ pub fn verified_package(
     let new = Version::parse(&version).ok_or_else(|| anyhow!("the update's version is not valid"))?;
     if let Some(current) = Version::parse(running) {
         if new <= current {
-            bail!("the update {version} is not newer than {running}");
+            return Ok(None);
         }
     }
-    Ok(Package {
+    Ok(Some(Package {
         name: asset.name.clone(),
         version,
         sha256: asset.sha256.to_ascii_lowercase(),
         size: asset.size,
         format: asset.format.clone(),
-    })
+    }))
+}
+
+/// Where the root service of a macOS Companion loads its update from, below
+/// the API: the newest generic release, or the newest build of the embedded
+/// profile. None for an embedded build without a profile that can be part
+/// of a path.
+#[cfg_attr(target_os = "windows", allow(dead_code))]
+pub(crate) fn root_update_base(kind: Kind, bundle: Option<&str>) -> Option<String> {
+    match kind {
+        Kind::Generic => Some(format!("{UPDATE_PATH_PREFIX}generic/{GENERIC_LATEST}/")),
+        Kind::Embedded => {
+            let bundle = bundle.map(str::trim).filter(|b| is_plain_file_name(b))?;
+            Some(format!("{UPDATE_PATH_PREFIX}embedded/{bundle}/"))
+        }
+    }
+}
+
+/// The format of a macOS Companion's package: a generic release's dmg, or
+/// the tar.gz with the .app of an embedded build ("portable").
+#[cfg_attr(target_os = "windows", allow(dead_code))]
+pub(crate) fn macos_format(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Generic => "dmg",
+        Kind::Embedded => "portable",
+    }
+}
+
+/// The .app in an unpacked embedded build: `<name>.app` in `root` or in its
+/// one folder (the build packs `macos-<arch>/<name>.app`), a folder and not
+/// a link. None when it isn't there.
+#[cfg_attr(target_os = "windows", allow(dead_code))]
+pub(crate) fn app_in_unpacked(root: &std::path::Path, app_name: &str) -> Option<std::path::PathBuf> {
+    let wanted = format!("{app_name}.app");
+    let is_real_dir = |p: &std::path::Path| std::fs::symlink_metadata(p).map_or(false, |m| m.is_dir());
+    let direct = root.join(&wanted);
+    if is_real_dir(&direct) {
+        return Some(direct);
+    }
+    let mut found = std::fs::read_dir(root)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|dir| is_real_dir(dir))
+        .map(|dir| dir.join(&wanted))
+        .filter(|app| is_real_dir(app));
+    let app = found.next()?;
+    // Two candidates: neither is taken
+    found.next().is_none().then_some(app)
 }
 
 /// Looks for an update of this Companion with the server's last hint and
@@ -542,6 +629,76 @@ fn find_program(root: &std::path::Path) -> Option<std::path::PathBuf> {
         }
     }
     None
+}
+
+/// The API address the root service loads updates from: the one of its
+/// settings, as the heartbeat has it. Empty without a server or for the
+/// public one.
+#[cfg(target_os = "macos")]
+fn root_api() -> String {
+    use hbb_common::config::Config;
+    let api = crate::common::get_api_server(
+        Config::get_option("api-server"),
+        Config::get_option("custom-rendezvous-server"),
+    );
+    if api.is_empty() || crate::is_public(&api) {
+        return String::new();
+    }
+    api.trim_end_matches('/').to_owned()
+}
+
+/// Looks for an update of this Companion as the macOS root service and
+/// installs it: the newest manifest of its kind from its server, checked as
+/// on Windows, the package downloaded into `dir` (a folder only root can
+/// write) and installed as root. False without a newer version.
+#[cfg(target_os = "macos")]
+pub(crate) fn check_and_install_as_root(kind: Kind, dir: &std::path::Path) -> ResultType<bool> {
+    use hbb_common::log;
+    let api = root_api();
+    if api.is_empty() {
+        log::info!("[root-update] The Companion has no server to update from.");
+        return Ok(false);
+    }
+    let Some(base) = root_update_base(kind, own_bundle().as_deref()) else {
+        bail!("the embedded Companion names no profile");
+    };
+    let Some(manifest) = super::artifact::fetch_update_file_if_there(&update_url(&api, &base, "manifest.json"))? else {
+        log::info!("[root-update] The server has no Companion update.");
+        return Ok(false);
+    };
+    let signature = super::artifact::fetch_update_file(&update_url(&api, &base, "manifest.sig"))?;
+    let Some(package) = verified_package_on(
+        "macos",
+        kind,
+        &manifest,
+        &signature,
+        &key_for(kind)?,
+        &running_version(kind),
+        own_bundle().as_deref(),
+        super::current_update_arch(),
+        macos_format(kind),
+    )?
+    else {
+        log::info!("[root-update] The Companion runs the newest version.");
+        return Ok(false);
+    };
+    log::info!("[root-update] Companion update {} found: {}", package.version, package.name);
+    let file_path = dir.join(&package.name);
+    super::download::ensure_verified_update_artifact(
+        &update_url(&api, &base, &package.name),
+        &file_path,
+        package.size,
+        &package.sha256,
+    )?;
+    if !super::has_no_active_conns_ipc() {
+        bail!("[root-update] a session started during the download; the update waits");
+    }
+    let path = file_path.to_string_lossy();
+    match kind {
+        Kind::Generic => crate::platform::update_companion_as_root(&path, false)?,
+        Kind::Embedded => crate::platform::update_companion_as_root(&path, true)?,
+    }
+    Ok(true)
 }
 
 #[cfg(test)]

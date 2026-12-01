@@ -25,6 +25,7 @@ import 'package:window_manager/window_manager.dart';
 import 'companion_home.dart';
 import 'companion_links.dart';
 import 'companion_session.dart';
+import 'companion_service_notice.dart';
 import 'companion_setup.dart';
 import 'tickets_model.dart';
 import 'tickets_view.dart';
@@ -236,6 +237,14 @@ class _CompanionWindowState extends State<CompanionWindow> with WindowListener {
           company: company,
           poweredBy: poweredByBadge(),
           poweredByCompact: poweredByBadge(form: NdPoweredByForm.compact),
+          notice: isMacOS && bind.mainIsInstalled()
+              ? CompanionServiceNotice(
+                  text: translate('nd-companion-daemon'),
+                  action: translate('Install'),
+                  installed: () => bind.mainIsInstalledDaemon(prompt: false),
+                  install: () => bind.mainIsInstalledDaemon(prompt: true),
+                )
+              : null,
           messages: (_) => _chat.page(
             showClose: false,
             screenshot: () async {

@@ -927,6 +927,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-perm-accessibility", "Włącz uprawnienie „Dostępność”, aby inni mogli używać myszy i klawiatury."),
         ("nd-home-open-system-settings", "Otwórz Ustawienia systemowe"),
         ("nd-home-daemon", "Zainstaluj usługę w tle, aby inni mogli się łączyć, gdy nikt nie jest zalogowany."),
+        ("nd-companion-daemon", "Zainstaluj usługę w tle, aby pomoc techniczna mogła się łączyć, gdy nikt nie jest zalogowany, a ta aplikacja aktualizowała się sama."),
         ("nd-login-screen-portable", "Ekran logowania tego komputera działa w Wayland. Aby mieć do niego dostęp, zanim ktoś się zaloguje, zainstaluj pakiet NeoDesk: ta wersja przenośna nie potrafi pokazać ekranu logowania."),
         ("nd-login-screen-no-drm", "Ekran logowania tego komputera działa w Wayland, a ta wersja NeoDesk nie potrafi go pokazać. Zainstaluj pakiet NeoDesk z neode.sk albo przełącz ekran logowania na X11."),
         ("nd-login-screen-off", "Dostęp do ekranu logowania tego komputera jest wyłączony. Inni mogą się połączyć, gdy ktoś się zaloguje."),

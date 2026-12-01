@@ -863,6 +863,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-perm-accessibility", "Lejoni aksesueshmërinë që të tjerët të përdorin mausin dhe tastierën."),
         ("nd-home-open-system-settings", "Hap cilësimet e sistemit"),
         ("nd-home-daemon", "Instaloni shërbimin në sfond që të tjerët të lidhen edhe kur nuk ka hyrë askush."),
+        ("nd-companion-daemon", "Instaloni shërbimin në sfond që mbështetja të lidhet edhe kur nuk ka hyrë askush dhe ky aplikacion të përditësohet vetë."),
         ("nd-login-screen-portable", "Ekrani i hyrjes së këtij kompjuteri funksionon në Wayland. Për ta arritur para se të hyjë dikush, instaloni paketën e NeoDesk: ky version portativ nuk mund ta shfaqë ekranin e hyrjes."),
         ("nd-login-screen-no-drm", "Ekrani i hyrjes së këtij kompjuteri funksionon në Wayland dhe ky version i NeoDesk nuk mund ta shfaqë. Instaloni paketën e NeoDesk nga neode.sk ose kaloni ekranin e hyrjes në X11."),
         ("nd-login-screen-off", "Qasja në ekranin e hyrjes së këtij kompjuteri është e çaktivizuar. Të tjerët mund të lidhen sapo dikush të ketë hyrë."),
