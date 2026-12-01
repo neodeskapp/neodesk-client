@@ -752,3 +752,9 @@ const kNeoDeskClientProduct = 'neodesk-desktop';
 
 /// The client's page on reaching a Linux computer at its login screen (Wayland and X11).
 const kNdLinuxLoginScreenDocs = 'getting-started/connect-a-client/linux-login-screen';
+
+/// The client's page on the macOS permissions Home asks for.
+const kNdMacPermissionsDocs = 'getting-started/connect-a-client/macos-permissions';
+
+/// The client's page on SELinux, for the card Home shows where it is on.
+const kNdSelinuxDocs = 'getting-started/connect-a-client/selinux';
