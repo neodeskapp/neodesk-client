@@ -147,6 +147,9 @@ class _PeersViewState extends State<_PeersView>
     windowManager.addListener(this);
     WidgetsBinding.instance.addObserver(this);
     super.initState();
+    // The rows of every list show a star for favourites (withFavourite),
+    // which reads the favourites list: load it now, not only with its tab.
+    if (widget.peerTabIndex != PeerTabIndex.fav) bind.mainLoadFavPeers();
   }
 
   @override
