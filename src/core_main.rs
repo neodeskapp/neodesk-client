@@ -386,6 +386,9 @@ pub fn core_main() -> Option<CoreMainAction> {
             } else if args[0] == "--release-rustdesk-scheme" {
                 hbb_common::allow_err!(platform::release_rustdesk_scheme_of_machine());
                 return None;
+            } else if args[0] == "--release-user-uri-schemes" {
+                platform::remove_own_user_uri_schemes();
+                return None;
             } else if args[0] == "--install-idd" {
                 #[cfg(windows)]
                 if crate::virtual_display_manager::is_virtual_display_supported() {
@@ -516,44 +519,41 @@ pub fn core_main() -> Option<CoreMainAction> {
             return None;
         } else if args[0] == "--password" {
             if is_cli_setting_change_disabled() {
-                println!("Changing settings is turned off for this app.");
-                return None;
+                cli_refuse("Changing settings is turned off for this app.");
             }
             if config::Config::is_disable_change_permanent_password() {
-                println!("Changing the permanent password is turned off.");
-                return None;
+                cli_refuse("Changing the permanent password is turned off.");
             }
-            if args.len() == 2 {
-                if crate::platform::is_installed() && is_root() {
-                    if let Some(warning) = cli_password_warning(&args[1]) {
-                        println!("{warning}");
-                    }
-                    if let Err(err) = crate::ipc::set_permanent_password(args[1].to_owned()) {
-                        println!("{err}");
-                    } else {
-                        println!("Done.");
-                    }
-                } else {
-                    println!("Installation and administrative privileges required!");
-                }
+            if args.len() != 2 {
+                cli_refuse("Add the password: --password <password>");
             }
+            if !(crate::platform::is_installed() && is_root()) {
+                cli_refuse(CLI_NEEDS_ADMIN);
+            }
+            if let Some(warning) = cli_password_warning(&args[1]) {
+                println!("{warning}");
+            }
+            if let Err(err) = crate::ipc::set_permanent_password(args[1].to_owned()) {
+                cli_refuse(&err.to_string());
+            }
+            println!("Done.");
             return None;
         } else if args[0] == "--set-unlock-pin" {
             if config::Config::is_disable_unlock_pin() {
-                println!("The unlock PIN is turned off.");
-                return None;
+                cli_refuse("The unlock PIN is turned off.");
             }
             #[cfg(feature = "flutter")]
-            if args.len() == 2 {
-                if crate::platform::is_installed() && is_root() {
-                    if let Err(err) = crate::ipc::set_unlock_pin(args[1].to_owned(), false) {
-                        println!("{err}");
-                    } else {
-                        println!("Done.");
-                    }
-                } else {
-                    println!("Installation and administrative privileges required!");
+            {
+                if args.len() != 2 {
+                    cli_refuse("Add the PIN: --set-unlock-pin <PIN>");
                 }
+                if !(crate::platform::is_installed() && is_root()) {
+                    cli_refuse(CLI_NEEDS_ADMIN);
+                }
+                if let Err(err) = crate::ipc::set_unlock_pin(args[1].to_owned(), false) {
+                    cli_refuse(&err.to_string());
+                }
+                println!("Done.");
             }
             return None;
         } else if args[0] == "--get-id" {
@@ -561,66 +561,70 @@ pub fn core_main() -> Option<CoreMainAction> {
             return None;
         } else if args[0] == "--set-id" {
             if is_cli_setting_change_disabled() {
-                println!("Changing settings is turned off for this app.");
-                return None;
+                cli_refuse("Changing settings is turned off for this app.");
             }
             if config::Config::is_disable_change_id() {
-                println!("Changing the ID is turned off.");
-                return None;
+                cli_refuse("Changing the ID is turned off.");
             }
-            if args.len() == 2 {
-                if crate::platform::is_installed() && is_root() {
-                    let old_id = crate::ipc::get_id();
-                    let res = crate::ui_interface::change_id_shared(args[1].to_owned(), old_id);
-                    println!("{}", set_id_result_text(&res, crate::lang::translate));
-                } else {
-                    println!("Installation and administrative privileges required!");
-                }
+            if args.len() != 2 {
+                cli_refuse("Add the new ID: --set-id <ID>");
             }
+            if !(crate::platform::is_installed() && is_root()) {
+                cli_refuse(CLI_NEEDS_ADMIN);
+            }
+            let old_id = crate::ipc::get_id();
+            let res = crate::ui_interface::change_id_shared(args[1].to_owned(), old_id);
+            let text = set_id_result_text(&res, crate::lang::translate);
+            if !res.is_empty() {
+                cli_refuse(&text);
+            }
+            println!("{text}");
             return None;
         } else if args[0] == "--config" {
-            if args.len() == 2 && !args[0].contains("host=") {
-                if crate::platform::is_installed() && is_root() {
-                    // encrypted string used in renaming exe.
-                    let name = if args[1].ends_with(".exe") {
-                        args[1].to_owned()
-                    } else {
-                        format!("{}.exe", args[1])
-                    };
-                    if let Ok(lic) = crate::custom_server::get_custom_server_from_string(&name) {
-                        if !lic.host.is_empty() {
-                            crate::ui_interface::set_option("key".into(), lic.key);
-                            crate::ui_interface::set_option(
-                                "custom-rendezvous-server".into(),
-                                lic.host,
-                            );
-                            crate::ui_interface::set_option("api-server".into(), lic.api);
-                            crate::ui_interface::set_option("relay-server".into(), lic.relay);
-                        }
-                    }
-                } else {
-                    println!("Installation and administrative privileges required!");
+            if args.len() != 2 {
+                cli_refuse("Add the configuration string: --config <string>");
+            }
+            if !(crate::platform::is_installed() && is_root()) {
+                cli_refuse(CLI_NEEDS_ADMIN);
+            }
+            // encrypted string used in renaming exe.
+            let name = if args[1].ends_with(".exe") {
+                args[1].to_owned()
+            } else {
+                format!("{}.exe", args[1])
+            };
+            match crate::custom_server::get_custom_server_from_string(&name) {
+                Ok(lic) if !lic.host.is_empty() => {
+                    crate::ui_interface::set_option("key".into(), lic.key);
+                    crate::ui_interface::set_option("custom-rendezvous-server".into(), lic.host);
+                    crate::ui_interface::set_option("api-server".into(), lic.api);
+                    crate::ui_interface::set_option("relay-server".into(), lic.relay);
+                    println!("Done.");
                 }
+                _ => cli_refuse("This is not a configuration string NeoDesk can read."),
             }
             return None;
         } else if args[0] == "--option" {
             if is_cli_setting_change_disabled() {
-                println!("Changing settings is turned off for this app.");
-                return None;
+                cli_refuse("Changing settings is turned off for this app.");
             }
-            if crate::platform::is_installed() && is_root() {
-                if args.len() == 2 {
-                    let options = crate::ipc::get_options();
-                    println!("{}", options.get(&args[1]).unwrap_or(&"".to_owned()));
-                } else if args.len() == 3 {
-                    #[cfg(all(target_os = "linux", feature = "drm"))]
-                    let drm_capture_was_on = crate::platform::linux::drm_login_screen_allowed();
-                    crate::ipc::set_option(&args[1], &args[2]);
-                    #[cfg(all(target_os = "linux", feature = "drm"))]
-                    crate::ipc::sync_drm_capture_to_service_blocking(drm_capture_was_on);
+            if !(crate::platform::is_installed() && is_root()) {
+                cli_refuse(CLI_NEEDS_ADMIN);
+            }
+            if args.len() == 2 {
+                let options = crate::ipc::get_options();
+                println!("{}", options.get(&args[1]).unwrap_or(&"".to_owned()));
+            } else if args.len() == 3 {
+                if let Some(refusal) = cli_option_refusal(&crate::ipc::get_options(), &args[1]) {
+                    cli_refuse(&refusal);
                 }
+                #[cfg(all(target_os = "linux", feature = "drm"))]
+                let drm_capture_was_on = crate::platform::linux::drm_login_screen_allowed();
+                crate::ipc::set_option(&args[1], &args[2]);
+                #[cfg(all(target_os = "linux", feature = "drm"))]
+                crate::ipc::sync_drm_capture_to_service_blocking(drm_capture_was_on);
             } else {
-                println!("Installation and administrative privileges required!");
+                cli_refuse("Add the option, and a value to set it: --option <name> [<value>]");
             }
             return None;
         } else if args[0] == "--assign" {
@@ -1008,6 +1012,27 @@ fn cli_password_warning(password: &str) -> Option<String> {
     ))
 }
 
+const CLI_NEEDS_ADMIN: &str = "Installation and administrative privileges required!";
+
+/// Ends a settings command that changed nothing: says why and exits with 1,
+/// so a deployment script sees that it failed.
+fn cli_refuse(message: &str) -> ! {
+    println!("{message}");
+    std::process::exit(1);
+}
+
+/// Why `--option <key> <value>` changes nothing, by the service's
+/// `options`: the server's strategy manages `key` (A267), and the service
+/// keeps the server's value whatever it is sent.
+fn cli_option_refusal(
+    options: &std::collections::HashMap<String, String>,
+    key: &str,
+) -> Option<String> {
+    crate::hbbs_http::sync::is_server_managed(options, key).then(|| {
+        format!("{key} is managed by the server of this computer and keeps the server's value.")
+    })
+}
+
 #[inline]
 fn is_cli_setting_change_disabled() -> bool {
     let option = config::keys::OPTION_ALLOW_COMMAND_LINE_SETTINGS_WHEN_SETTINGS_DISABLED;
@@ -1066,6 +1091,30 @@ mod tests {
 
     fn args(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| value.to_string()).collect()
+    }
+
+    /// `--option allow-auto-update N` on a computer whose server manages it
+    /// printed nothing and ended with 0, while the service kept the
+    /// server's value.
+    #[test]
+    fn option_says_when_the_server_manages_it() {
+        let options: std::collections::HashMap<String, String> = [
+            ("nd-server-managed", "allow-auto-update"),
+            ("allow-auto-update", "Y"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        .collect();
+        assert_eq!(
+            cli_option_refusal(&options, "allow-auto-update").as_deref(),
+            Some("allow-auto-update is managed by the server of this computer and keeps the server's value.")
+        );
+        assert_eq!(cli_option_refusal(&options, "update-channel"), None);
+        assert_eq!(cli_option_refusal(&options, "enable-keyboard"), None);
+        assert_eq!(
+            cli_option_refusal(&std::collections::HashMap::new(), "allow-auto-update"),
+            None
+        );
     }
 
     #[test]

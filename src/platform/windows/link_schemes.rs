@@ -39,9 +39,89 @@ pub fn may_claim_rustdesk_scheme(handlers: &[String], stock_installed: bool) -> 
             .all(|command| command.trim().is_empty() || starts_neodesk(command))
 }
 
+/// What a start of the client does with this user's neodesk:// entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UserSchemeEntry {
+    /// Point it at this program: a portable or setup file has no other.
+    Write,
+    /// Remove it: the computer's entry starts this installed client, and a
+    /// user entry would outlive the uninstall, which runs as SYSTEM and
+    /// can't reach it.
+    Remove,
+    /// Leave it as it is.
+    Leave,
+}
+
+/// `installed_exe` is the installed client's exe when this process is it,
+/// None for a portable or setup file; `machine` and `user` are the open
+/// commands of neodesk:// for the computer and for this user.
+pub fn user_scheme_entry(
+    installed_exe: Option<&str>,
+    machine: Option<&str>,
+    user: Option<&str>,
+) -> UserSchemeEntry {
+    let normal = |path: &str| path.trim().replace('/', "\\").to_lowercase();
+    match installed_exe {
+        Some(exe)
+            if !normal(exe).is_empty()
+                && machine.map_or(false, |m| normal(command_program(m)) == normal(exe)) =>
+        {
+            // Another program's entry stays; NeoDesk's own goes, also one a
+            // portable file left
+            if user.map_or(false, starts_neodesk) {
+                UserSchemeEntry::Remove
+            } else {
+                UserSchemeEntry::Leave
+            }
+        }
+        _ => UserSchemeEntry::Write,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const INSTALLED: &str = r"C:\Program Files\NeoDesk Desktop\neodesk.exe";
+
+    /// An MSI uninstall left this user's neodesk:// pointing at the removed
+    /// neodesk.exe, so links started nothing.
+    #[test]
+    fn the_installed_client_leaves_neodesk_links_to_the_computers_entry() {
+        let machine = Some(NEODESK);
+        assert_eq!(
+            user_scheme_entry(Some(INSTALLED), machine, Some(NEODESK)),
+            UserSchemeEntry::Remove
+        );
+        assert_eq!(
+            user_scheme_entry(Some(INSTALLED), machine, None),
+            UserSchemeEntry::Leave
+        );
+        // What a portable file wrote earlier goes too
+        let portable = r#""C:\Users\ann\AppData\Local\neodesk\neodesk.exe" "%1""#;
+        assert_eq!(
+            user_scheme_entry(Some(INSTALLED), machine, Some(portable)),
+            UserSchemeEntry::Remove
+        );
+        // Another program's entry stays
+        let other = r#""C:\Tools\other.exe" "%1""#;
+        assert_eq!(
+            user_scheme_entry(Some(INSTALLED), machine, Some(other)),
+            UserSchemeEntry::Leave
+        );
+    }
+
+    #[test]
+    fn a_portable_or_unregistered_client_writes_its_own_entry() {
+        assert_eq!(user_scheme_entry(None, Some(NEODESK), None), UserSchemeEntry::Write);
+        assert_eq!(user_scheme_entry(None, None, Some(NEODESK)), UserSchemeEntry::Write);
+        // Installed, but the computer's entry is missing or starts another exe
+        assert_eq!(user_scheme_entry(Some(INSTALLED), None, None), UserSchemeEntry::Write);
+        assert_eq!(
+            user_scheme_entry(Some(INSTALLED), Some(NEODESK_OLD), Some(NEODESK)),
+            UserSchemeEntry::Write
+        );
+    }
 
     const RUSTDESK: &str = r#""C:\Program Files\RustDesk\RustDesk.exe" "%1""#;
     const NEODESK: &str = r#""C:\Program Files\NeoDesk Desktop\neodesk.exe" "%1""#;

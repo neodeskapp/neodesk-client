@@ -47,8 +47,14 @@ fn validate_install_app_name(app_name: &str) -> ResultType<()> {
     // rejects them because pgrep interprets a leading hyphen as an option.
     let valid_first =
         first.is_ascii_alphanumeric() || first == b'_' || (cfg!(windows) && first == b'-');
+    // Single spaces between words, as in NeoDesk Desktop: the update
+    // scripts quote the name and the paths made from it.
+    let spaced_well = !app_name.ends_with(' ') && !app_name.contains("  ");
     if !valid_first
-        || !bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+        || !spaced_well
+        || !bytes.all(|byte| {
+            byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_' || byte == b' '
+        })
     {
         let valid_prefix = if cfg!(windows) {
             "a letter, number, underscore, or hyphen"
@@ -56,7 +62,7 @@ fn validate_install_app_name(app_name: &str) -> ResultType<()> {
             "a letter, number, or underscore"
         };
         hbb_common::bail!(
-            "Application name must start with {valid_prefix} and contain only letters, numbers, hyphens, and underscores."
+            "Application name must start with {valid_prefix} and contain only letters, numbers, hyphens, underscores, and single spaces."
         );
     }
     Ok(())
@@ -80,12 +86,16 @@ pub const RUNTIME_BROKER_EXE: &str = "RuntimeBroker_neodesk.exe";
 pub const VERIFIED_UPDATE_FILE_PREFIX: &str = "neodesk-verified-";
 pub const INSTALL_SCRIPT_PREFIX: &str = "neodesk_install_";
 
-/// True for an installer, a verified update copy or an install script this
-/// client left in the temp folder.
+/// True for an installer, a verified update copy, an install script or a
+/// partial download (.neodesk-<version>-....msi.<pid>.<n>.download, left by
+/// an updater that was ended mid-download) this client left in the temp
+/// folder.
 pub fn is_own_temp_update_file(name: &str) -> bool {
     let installer = format!("{}-", hbb_common::config::EXE_NAME);
+    let partial = format!(".{installer}");
     (name.starts_with(&installer) && (name.ends_with(".msi") || name.ends_with(".exe")))
         || (name.starts_with(INSTALL_SCRIPT_PREFIX) && name.ends_with(".bat"))
+        || (name.starts_with(&partial) && name.ends_with(".download"))
 }
 
 /// True when the open `command` of a link scheme starts `exe`, so the
@@ -281,10 +291,23 @@ mod tests {
             "1RustDesk",
             "_RustDesk",
             "Rust_Desk",
+            "Rust Desk",
+            "NeoDesk Desktop",
+            "NeoDesk Companion",
         ] {
             assert!(validate_install_app_name(app_name).is_ok(), "{app_name}");
         }
-        for app_name in ["", "Rust.Desk", "Rust Desk", "RüstDesk", "RustDesk;touch"] {
+        for app_name in [
+            "",
+            "Rust.Desk",
+            "RüstDesk",
+            "RustDesk;touch",
+            " RustDesk",
+            "RustDesk ",
+            "Rust  Desk",
+            "Rust\tDesk",
+            "Rust Desk\"; touch x",
+        ] {
             assert!(validate_install_app_name(app_name).is_err(), "{app_name}");
         }
 
@@ -305,6 +328,7 @@ mod tests {
             format!("{VERIFIED_UPDATE_FILE_PREFIX}1234-5678.msi"),
             format!("{INSTALL_SCRIPT_PREFIX}0a1b2c.bat"),
             format!("{name}-1.5.0-x86_64.exe"),
+            format!(".{name}-1.6.0-rc.1-windows-x86_64.msi.4321.987654321.download"),
         ] {
             assert!(is_own_temp_update_file(&own), "{own}");
         }
@@ -314,6 +338,8 @@ mod tests {
             "rustdesk-verified-1234-5678.exe",
             "rustdesk_install_0a1b2c.bat",
             "neodesk-notes.txt",
+            ".rustdesk-1.4.6-x86_64.exe.4321.1.download",
+            ".neodesk-notes.txt",
         ] {
             assert!(!is_own_temp_update_file(stock), "{stock}");
         }

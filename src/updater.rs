@@ -167,6 +167,10 @@ fn start_auto_update_check() -> Sender<UpdateMsg> {
 /// signed in at the computer (schedule.rs), never later while it runs. A
 /// check the person asks for runs at any time.
 fn start_auto_update_check_(rx_msg: Receiver<UpdateMsg>) {
+    // The updater downloads into the temp folder of the account it runs
+    // as (SYSTEM), which the window's cleanup at its start never sees.
+    #[cfg(target_os = "windows")]
+    crate::platform::try_remove_temp_update_files();
     let mut schedule = Schedule::started(Instant::now());
     let mut last_manual_check: Option<Instant> = None;
     loop {
