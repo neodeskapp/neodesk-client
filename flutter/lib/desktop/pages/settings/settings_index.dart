@@ -62,7 +62,7 @@ String settingsEntryDesc(SettingsIndexEntry e,
 
 const kSettingsIndex = <SettingsIndexEntry>[
   SettingsIndexEntry('general', 'nd-sec-language-and-look', 'Language', 'nd-desc:Language', 'select', false, 'System (English)', ['System (English)', 'every language the client has'], ''),
-  SettingsIndexEntry('general', 'nd-sec-language-and-look', 'Theme', 'nd-desc:Theme', 'seg', false, '2', ['Light', 'Dark', 'System'], ''),
+  SettingsIndexEntry('general', 'nd-sec-language-and-look', 'nd-set-appearance', 'nd-desc:Theme', 'seg', false, '2', ['Light', 'Dark', 'System'], ''),
   SettingsIndexEntry('general', 'nd-sec-account', 'nd-set-row-not-signed-in', 'nd-desc:nd-set-row-not-signed-in', 'button', false, 'Sign in', [], ''),
   SettingsIndexEntry('general', 'nd-sec-updates', 'Check for software update on startup', 'nd-desc:Check for software update on startup', 'switch', true, '', [], ''),
   SettingsIndexEntry('general', 'nd-sec-updates', 'nd-update-beta', 'nd-desc:nd-update-beta', 'switch', false, '', [], ''),
