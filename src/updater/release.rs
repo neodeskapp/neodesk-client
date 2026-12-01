@@ -21,8 +21,10 @@ use std::{cmp::Ordering, collections::HashMap};
 
 pub(crate) const RELEASE_REPO: &str = "neodeskapp/neodesk-client";
 pub(crate) const RELEASE_TAG_PREFIX: &str = "desktop-v";
-pub(crate) const RELEASES_API_URL: &str =
-    "https://api.github.com/repos/neodeskapp/neodesk-client/releases?per_page=30";
+/// Releases on one page of the GitHub API's release list.
+pub(crate) const RELEASES_PER_PAGE: usize = 30;
+/// Pages of the release list a check reads at most.
+pub(crate) const RELEASE_LIST_MAX_PAGES: u32 = 10;
 pub(crate) const SUMS_FILE: &str = "SHA256SUMS";
 pub(crate) const SUMS_SIGNATURE_FILE: &str = "SHA256SUMS.sig";
 pub(crate) const MANIFEST_FILE: &str = "neodesk-desktop-manifest.json";
@@ -216,48 +218,90 @@ pub fn release_download_url(tag: &str, file_name: &str) -> String {
     format!("https://github.com/{RELEASE_REPO}/releases/download/{tag}/{file_name}")
 }
 
+/// Page `page` (from 1) of the GitHub API's release list, newest first.
+pub fn releases_page_url(page: u32) -> String {
+    format!("https://api.github.com/repos/{RELEASE_REPO}/releases?per_page={RELEASES_PER_PAGE}&page={page}")
+}
+
 /// The newest desktop release in the GitHub API's release list that is newer
 /// than `running_version` and belongs to `channel`, or None when there is
 /// none. Drafts, other products' tags (support-v*) and tags that are not a
 /// version are skipped. A release GitHub marks as pre-release counts as one
 /// even when its version has no suffix.
+#[cfg(test)]
 pub fn newest_release(
     releases_json: &[u8],
     running_version: &str,
     channel: UpdateChannel,
 ) -> ResultType<Option<NewRelease>> {
-    let running = Version::parse(running_version)
-        .ok_or_else(|| anyhow!("the running version {running_version} is not a version"))?;
-    let releases: Vec<GithubRelease> =
-        serde_json::from_slice(releases_json).context("invalid release list")?;
-    let mut newest: Option<(Version, NewRelease)> = None;
-    for release in releases {
-        if release.draft {
-            continue;
-        }
-        let Some(version_text) = version_of_tag(&release.tag_name) else {
-            continue;
-        };
-        let Some(version) = Version::parse(&version_text) else {
-            continue;
-        };
-        if channel == UpdateChannel::Stable && (release.prerelease || version.is_prerelease()) {
-            continue;
-        }
-        if version <= running {
-            continue;
-        }
-        if newest.as_ref().map_or(true, |(best, _)| version > *best) {
-            newest = Some((
-                version,
-                NewRelease {
-                    tag: release.tag_name,
-                    version: version_text,
-                },
-            ));
-        }
+    let mut search = ReleaseSearch::new(running_version, channel)?;
+    search.page(releases_json)?;
+    Ok(search.newest())
+}
+
+/// [`newest_release`] over the release list page by page. The list is
+/// newest first, and Companion releases and release candidates push a
+/// stable release down it, so one page may not reach it.
+pub struct ReleaseSearch {
+    running: Version,
+    channel: UpdateChannel,
+    newest: Option<(Version, NewRelease)>,
+}
+
+impl ReleaseSearch {
+    pub fn new(running_version: &str, channel: UpdateChannel) -> ResultType<Self> {
+        let running = Version::parse(running_version)
+            .ok_or_else(|| anyhow!("the running version {running_version} is not a version"))?;
+        Ok(ReleaseSearch {
+            running,
+            channel,
+            newest: None,
+        })
     }
-    Ok(newest.map(|(_, release)| release))
+
+    /// Takes the next page of the list and returns whether the page after
+    /// it is needed: the page is full and none of its desktop releases on
+    /// the channel is as old as the running build yet.
+    pub fn page(&mut self, releases_json: &[u8]) -> ResultType<bool> {
+        let releases: Vec<GithubRelease> =
+            serde_json::from_slice(releases_json).context("invalid release list")?;
+        let full = releases.len() >= RELEASES_PER_PAGE;
+        let mut reached_running = false;
+        for release in releases {
+            if release.draft {
+                continue;
+            }
+            let Some(version_text) = version_of_tag(&release.tag_name) else {
+                continue;
+            };
+            let Some(version) = Version::parse(&version_text) else {
+                continue;
+            };
+            if self.channel == UpdateChannel::Stable
+                && (release.prerelease || version.is_prerelease())
+            {
+                continue;
+            }
+            if version <= self.running {
+                reached_running = true;
+                continue;
+            }
+            if self.newest.as_ref().map_or(true, |(best, _)| version > *best) {
+                self.newest = Some((
+                    version,
+                    NewRelease {
+                        tag: release.tag_name,
+                        version: version_text,
+                    },
+                ));
+            }
+        }
+        Ok(full && !reached_running)
+    }
+
+    pub fn newest(self) -> Option<NewRelease> {
+        self.newest.map(|(_, release)| release)
+    }
 }
 
 /// Checks `signature` (base64, as SHA256SUMS.sig holds it) over `sums` with
@@ -508,6 +552,39 @@ mod tests {
         );
         assert!(newest_release(b"{}", "1.5.0", UpdateChannel::Beta).is_err());
         assert!(newest_release(&releases, "dev", UpdateChannel::Beta).is_err());
+    }
+
+    #[test]
+    fn a_stable_release_further_down_the_list_is_found() {
+        // A full first page of release candidates and Companion releases
+        // after desktop-v1.6.0, which is on the second page.
+        let mut first = Vec::new();
+        for n in 1..=RELEASES_PER_PAGE / 2 {
+            first.push(release(&format!("desktop-v1.7.0-rc.{n}"), true, false));
+            first.push(release(&format!("companion-v0.1.{n}"), false, false));
+        }
+        let first = list(&first);
+        let second = list(&[
+            release("desktop-v1.6.0", false, false),
+            release("desktop-v1.6.0-rc.3", true, false),
+            release("desktop-v1.5.0", false, false),
+        ]);
+        let mut search = ReleaseSearch::new("1.5.0", UpdateChannel::Stable).unwrap();
+        assert!(search.page(&first).unwrap(), "stopped after the first page");
+        assert!(!search.page(&second).unwrap(), "read on past 1.5.0");
+        assert_eq!(search.newest().unwrap().tag, "desktop-v1.6.0");
+        // Beta finds the newest candidate on the first page and stops there
+        // once the page reaches the running build.
+        let mut search = ReleaseSearch::new("1.7.0-rc.14", UpdateChannel::Beta).unwrap();
+        assert!(!search.page(&first).unwrap());
+        assert_eq!(search.newest().unwrap().tag, "desktop-v1.7.0-rc.15");
+        // A short page is the end of the list.
+        let mut search = ReleaseSearch::new("1.4.0", UpdateChannel::Stable).unwrap();
+        assert!(!search.page(&list(&[release("companion-v0.1.1", false, false)])).unwrap());
+        assert_eq!(
+            releases_page_url(2),
+            "https://api.github.com/repos/neodeskapp/neodesk-client/releases?per_page=30&page=2"
+        );
     }
 
     struct Fixture {
