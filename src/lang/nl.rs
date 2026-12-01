@@ -1211,7 +1211,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-install-failed", "Installatie mislukt: {}."),
         ("nd-join-failed-lead-refused", "De server heeft deze computer niet geaccepteerd."),
         ("nd-join-failed-next-refused", "Als uw beheerder dat heeft gedaan, probeer dan dezelfde uitnodiging opnieuw. Die werkt nog steeds."),
-        ("nd-join-failed-next-unreachable", "Controleer je internetverbinding en het serveradres en probeer het opnieuw. De uitnodiging werkt nog."),
+        ("nd-join-failed-next-unreachable", "Controleer ook het serveradres. De uitnodiging werkt nog."),
         ("nd-home-status-key-refused", "De nieuwe sleutel van deze computer wordt niet geaccepteerd door {}. Vraag uw beheerder om die goed te keuren of het apparaat in de console te verwijderen."),
         ("nd-home-status-no-service", "De NeoDesk-service draait niet op deze computer."),
         ("nd-home-start-service", "Service starten"),

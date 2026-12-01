@@ -1211,7 +1211,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-install-failed", "Inštalácia zlyhala: {}."),
         ("nd-join-failed-lead-refused", "Server tento počítač neprijal."),
         ("nd-join-failed-next-refused", "Keď to správca urobí, skúste rovnakú pozvánku znova. Stále platí."),
-        ("nd-join-failed-next-unreachable", "Skontrolujte pripojenie na internet a adresu servera a skúste to znova. Pozvánka stále platí."),
+        ("nd-join-failed-next-unreachable", "Skontrolujte aj adresu servera. Pozvánka stále platí."),
         ("nd-home-status-key-refused", "Server {} neprijíma nový kľúč tohto počítača. Požiadajte správcu, aby ho schválil alebo aby v konzole vymazal toto zariadenie."),
         ("nd-home-status-no-service", "Služba NeoDesk na tomto počítači nebeží."),
         ("nd-home-start-service", "Spustiť službu"),
