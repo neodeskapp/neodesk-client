@@ -29,6 +29,7 @@ mod join;
 mod link;
 pub mod companion;
 pub(crate) mod companion_policy;
+pub(crate) mod session_policy;
 pub mod scam_guard;
 mod support;
 pub(crate) mod unattended;
@@ -650,6 +651,26 @@ fn files_open() -> bool {
 /// otherwise. The connection asks before it gives a permission.
 pub fn quick_support_allows(option: &str) -> bool {
     !in_support_session() || GRANTS.lock().unwrap().allow(option)
+}
+
+/// Whether the organization's policy leaves the feature of the client
+/// option `option` (`enable-file-transfer` and the rest) to the computer
+/// in a session that starts now; false when it switched the feature off
+/// ([`session_policy`]).
+pub fn org_policy_allows(option: &str) -> bool {
+    companion::session_rules().allows(option)
+}
+
+/// Whether the organization's policy lets the connection manager's switch
+/// `name` ("file", "clipboard", "audio", "recording") turn its feature on.
+pub fn org_policy_allows_switch(name: &str) -> bool {
+    companion::session_rules().allows_switch(name)
+}
+
+/// Whether the organization's allowed IP ranges let a connection from
+/// `ip` sign in; true when it has none.
+pub fn org_policy_allows_ip(ip: std::net::IpAddr) -> bool {
+    companion::session_rules().allows_ip(ip)
 }
 
 /// Keeps a file transfer the supporter started, for the session bar. Called

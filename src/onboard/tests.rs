@@ -2259,3 +2259,44 @@ fn quick_support_keeps_its_own_config_folder_when_the_config_loads_again() {
     assert_eq!(hard["conn-type"], "incoming");
     assert_eq!(hard["disable-installation"], "Y");
 }
+
+/// The session rules of the device policy: features switched off are off
+/// whatever else says, on and missing leave them to the computer, printing
+/// is its own switch, and the allowed IP ranges let in only their
+/// addresses; values of the wrong kind close rather than open.
+#[test]
+fn session_rules_come_from_the_policys_features_and_ip_ranges() {
+    use super::companion::session_rules_of;
+    let ip = |text: &str| text.parse::<std::net::IpAddr>().unwrap();
+    let rules = session_rules_of(&json!({
+        "device_id": "123456789",
+        "org_id": "org-1",
+        "policies": {
+            "features": {"allow_file_transfer": false, "allow_clipboard": true, "allow_printing": false},
+            "network": {"block_direct_p2p": true, "ip_allowlist": ["10.0.1.0/24", "2001:db8::/32"]},
+            "security": {"allow_uninstall": true}
+        },
+        "shell": {}
+    }));
+    assert_eq!(rules.off, vec!["enable-file-transfer", "enable-remote-printer"]);
+    assert!(rules.allows("enable-clipboard"));
+    assert!(rules.allows("enable-audio"));
+    assert!(!rules.allows_switch("file"));
+    assert!(rules.allows_switch("clipboard"));
+    assert!(rules.allows_ip(ip("10.0.1.9")));
+    assert!(rules.allows_ip(ip("::ffff:10.0.1.9")));
+    assert!(!rules.allows_ip(ip("10.0.2.9")));
+    assert!(rules.allows_ip(ip("2001:db8::1")));
+
+    let none = session_rules_of(&json!({"policies": {"security": {"allow_uninstall": true}}}));
+    assert!(none.is_empty());
+    assert!(none.allows("enable-file-transfer"));
+    assert!(none.allows_ip(ip("203.0.113.1")));
+
+    let broken = session_rules_of(&json!({"policies": {
+        "features": {"allow_audio": "no"},
+        "network": {"ip_allowlist": "10.0.0.0/8"}
+    }}));
+    assert_eq!(broken.off, vec!["enable-audio"]);
+    assert!(!broken.allows_ip(ip("10.0.0.1")));
+}
