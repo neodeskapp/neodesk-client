@@ -694,9 +694,13 @@ pub fn test_nat_type() {
 
 #[tokio::main(flavor = "current_thread")]
 async fn test_nat_type_() -> ResultType<bool> {
+    let server1 = Config::get_rendezvous_server();
+    // No server yet (first start): nothing to test against, and not an error
+    if server1.is_empty() {
+        return Ok(false);
+    }
     log::info!("Testing nat ...");
     let start = std::time::Instant::now();
-    let server1 = Config::get_rendezvous_server();
     let server2 = crate::increase_port(&server1, -1);
     let mut msg_out = RendezvousMessage::new();
     let serial = Config::get_serial();
@@ -3389,6 +3393,17 @@ mod tests {
     use std::collections::HashSet;
 
     use hbb_common::rendezvous_proto::control_permissions::Permission;
+
+    /// Without a server (first start) the NAT test waits for one instead
+    /// of logging "test nat: invalid socket address" again and again.
+    #[test]
+    fn the_nat_test_waits_for_a_server() {
+        if !Config::get_rendezvous_server().is_empty() {
+            eprintln!("skipped: this test run has a server set");
+            return;
+        }
+        assert!(matches!(super::test_nat_type_(), Ok(false)));
+    }
 
     #[test]
     fn an_id_server_without_api_server_uses_the_neodesk_api_port() {
