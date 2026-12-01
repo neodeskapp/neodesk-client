@@ -2212,8 +2212,11 @@ fn get_before_uninstall(kill_self: bool) -> String {
 
 /// Removes this user's link entries that start the installed client, which
 /// the uninstall removes. They override the machine-wide ones, so a stock
-/// RustDesk's rustdesk:// would stay broken for this user otherwise.
-fn remove_own_user_uri_schemes() {
+/// RustDesk's rustdesk:// would stay broken for this user otherwise, and
+/// neodesk:// would keep starting the removed exe instead of another
+/// NeoDesk install. The MSI's removal runs it as the person who removes the
+/// app (`--release-user-uri-schemes`).
+pub fn remove_own_user_uri_schemes() {
     let (_, _, _, installed_exe) = get_install_info();
     let hcu = RegKey::predef(HKEY_CURRENT_USER);
     for scheme in [

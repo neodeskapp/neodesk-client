@@ -385,6 +385,9 @@ pub fn core_main() -> Option<CoreMainAction> {
             } else if args[0] == "--release-rustdesk-scheme" {
                 hbb_common::allow_err!(platform::release_rustdesk_scheme_of_machine());
                 return None;
+            } else if args[0] == "--release-user-uri-schemes" {
+                platform::remove_own_user_uri_schemes();
+                return None;
             } else if args[0] == "--install-idd" {
                 #[cfg(windows)]
                 if crate::virtual_display_manager::is_virtual_display_supported() {
