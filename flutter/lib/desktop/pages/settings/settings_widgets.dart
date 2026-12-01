@@ -316,6 +316,32 @@ class SettingsLockNotice extends StatelessWidget {
   }
 }
 
+/// The Server group's buttons under the addresses: Join a server, Set up by
+/// hand, Pair with code and, with a key, Copy key. While the page is locked
+/// (an installed computer before Unlock) the three that change the server
+/// are off, as the Connection settings under the lock are.
+List<Widget> serverSummaryActions({
+  required bool locked,
+  required bool hasKey,
+  required VoidCallback onJoin,
+  required VoidCallback onSetUpByHand,
+  required VoidCallback onPair,
+  required VoidCallback onCopyKey,
+}) =>
+    [
+      NdButton(label: tr('nd-join-a-server'), onPressed: locked ? null : onJoin),
+      NdButton(
+          label: tr('nd-set-up-by-hand'),
+          onPressed: locked ? null : onSetUpByHand),
+      NdButton(label: tr('nd-set-pair-code'), onPressed: locked ? null : onPair),
+      if (hasKey)
+        NdButton(
+          label: tr('nd-set-copy-key'),
+          kind: NdButtonKind.ghost,
+          onPressed: onCopyKey,
+        ),
+    ];
+
 /// The top of the Server group: status, how it was set up, the addresses
 /// and key, and the ways to change them.
 class ServerSummary extends StatelessWidget {
