@@ -1183,7 +1183,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-set-row-swap-left-and-right-mouse-button", "Поменять местами левую и правую кнопки мыши"),
         ("nd-desc:nd-set-row-swap-left-and-right-mouse-button", "Для мыши, настроенной под левую руку."),
         ("nd-set-row-privacy-mode-method", "Способ режима конфиденциальности"),
-        ("nd-desc:nd-set-row-privacy-mode-method", "Как этот компьютер затемняет свой экран. Меняйте, только если затемнение не работает."),
+        ("nd-desc:nd-set-row-privacy-mode-method", "Как этот компьютер затемняет свой экран, когда об этом просит тот, кто к нему подключён. Меняйте, только если затемнение не работает."),
         ("nd-desc:nd-set-row-choose-the-shared-screen-again", "Снова спрашивает, какой экран показывать."),
         ("nd-desc:nd-set-row-neodesk-printer", "Позволяет печатать с другого компьютера на вашем принтере."),
         ("nd-desc:nd-set-row-print-jobs-from-other-computers", "Что происходит, когда кто-то печатает на этот компьютер."),

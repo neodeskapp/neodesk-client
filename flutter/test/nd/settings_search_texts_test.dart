@@ -28,4 +28,13 @@ void main() {
     }
     expect(named, isEmpty);
   });
+
+  for (final (lang, connected) in [('en', 'connected'), ('de', 'verbunden')]) {
+    test('Privacy mode method says it is for someone connected to this '
+        'computer ($lang)', () {
+      final entry = kSettingsIndex
+          .firstWhere((e) => e.label == 'nd-set-row-privacy-mode-method');
+      expect(langTable(lang)[entry.desc], contains(connected));
+    });
+  }
 }

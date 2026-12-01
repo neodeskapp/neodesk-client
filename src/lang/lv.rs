@@ -1247,7 +1247,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-set-row-swap-left-and-right-mouse-button", "Apmainīt peles kreiso un labo pogu"),
         ("nd-desc:nd-set-row-swap-left-and-right-mouse-button", "Pelei, kas iestatīta kreisajai rokai."),
         ("nd-set-row-privacy-mode-method", "Privātuma režīma metode"),
-        ("nd-desc:nd-set-row-privacy-mode-method", "Kā šis dators aptumšo savu ekrānu. Mainiet tikai tad, ja tas nedarbojas."),
+        ("nd-desc:nd-set-row-privacy-mode-method", "Kā šis dators aptumšo savu ekrānu, kad to lūdz kāds, kas ir ar to savienots. Mainiet tikai tad, ja tas nedarbojas."),
         ("nd-desc:nd-set-row-choose-the-shared-screen-again", "Vēlreiz jautā, kuru ekrānu kopīgot."),
         ("nd-desc:nd-set-row-neodesk-printer", "Ļauj drukāt no otra datora uz jūsu printera."),
         ("nd-desc:nd-set-row-print-jobs-from-other-computers", "Kas notiek, kad kāds drukā uz šo datoru."),

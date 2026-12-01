@@ -1247,7 +1247,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-set-row-swap-left-and-right-mouse-button", "Intercanvia els botons esquerre i dret del ratolí"),
         ("nd-desc:nd-set-row-swap-left-and-right-mouse-button", "Per a un ratolí configurat per a la mà esquerra."),
         ("nd-set-row-privacy-mode-method", "Mètode del mode privat"),
-        ("nd-desc:nd-set-row-privacy-mode-method", "Com posa aquest ordinador la pantalla en negre. Canvieu-lo només si no funciona."),
+        ("nd-desc:nd-set-row-privacy-mode-method", "Com posa aquest ordinador la pantalla en negre quan ho demana algú connectat a ell. Canvieu-lo només si no funciona."),
         ("nd-desc:nd-set-row-choose-the-shared-screen-again", "Torna a preguntar quina pantalla cal compartir."),
         ("nd-desc:nd-set-row-neodesk-printer", "Us permet imprimir des de l'altre ordinador a la vostra impressora."),
         ("nd-desc:nd-set-row-print-jobs-from-other-computers", "Què passa quan algú imprimeix en aquest ordinador."),

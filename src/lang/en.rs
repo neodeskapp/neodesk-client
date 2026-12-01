@@ -683,7 +683,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-set-row-swap-left-and-right-mouse-button", "Swap left and right mouse button"),
         ("nd-desc:nd-set-row-swap-left-and-right-mouse-button", "For a mouse set up for the left hand."),
         ("nd-set-row-privacy-mode-method", "Privacy mode method"),
-        ("nd-desc:nd-set-row-privacy-mode-method", "How this computer blacks out its screen. Change it only if it doesn't work."),
+        ("nd-desc:nd-set-row-privacy-mode-method", "How this computer blacks out its screen when someone connected to it asks it to. Change it only if it doesn't work."),
         ("nd-desc:nd-set-row-choose-the-shared-screen-again", "Asks again which screen to share."),
         ("nd-desc:nd-set-row-neodesk-printer", "Lets you print from the other computer on your printer."),
         ("nd-desc:nd-set-row-print-jobs-from-other-computers", "What happens when someone prints to this computer."),

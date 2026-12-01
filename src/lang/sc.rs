@@ -1183,7 +1183,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-set-row-swap-left-and-right-mouse-button", "Cuncàmbia su butone de manca e de destra de su ratu"),
         ("nd-desc:nd-set-row-swap-left-and-right-mouse-button", "Pro unu ratu impostadu pro sa manu manca."),
         ("nd-set-row-privacy-mode-method", "Manera de sa modalidade de riservadesa"),
-        ("nd-desc:nd-set-row-privacy-mode-method", "Comente custu elaboradore faghet nieddu s'ischermu suo. Càmbia·la petzi si non funtzionat."),
+        ("nd-desc:nd-set-row-privacy-mode-method", "Comente custu elaboradore faghet nieddu s'ischermu suo cando lu pedit calicunu connètidu a issu. Càmbia·la petzi si non funtzionat."),
         ("nd-desc:nd-set-row-choose-the-shared-screen-again", "Torrat a preguntare cale ischermu cumpartzire."),
         ("nd-desc:nd-set-row-neodesk-printer", "Ti permitit de imprentare dae s'àteru elaboradore cun s'imprentadora tua."),
         ("nd-desc:nd-set-row-print-jobs-from-other-computers", "Su chi sutzedit cando calicunu imprentat in custu elaboradore."),

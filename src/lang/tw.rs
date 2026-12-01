@@ -1183,7 +1183,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-set-row-swap-left-and-right-mouse-button", "交換滑鼠左右鍵"),
         ("nd-desc:nd-set-row-swap-left-and-right-mouse-button", "適用於設定給左手使用的滑鼠。"),
         ("nd-set-row-privacy-mode-method", "隱私模式的方式"),
-        ("nd-desc:nd-set-row-privacy-mode-method", "這台電腦讓螢幕變黑的方式。只有在無法運作時才更改。"),
+        ("nd-desc:nd-set-row-privacy-mode-method", "當連線到這台電腦的人要求時，這台電腦讓螢幕變黑的方式。只有在無法運作時才更改。"),
         ("nd-desc:nd-set-row-choose-the-shared-screen-again", "再次詢問要分享哪個螢幕。"),
         ("nd-desc:nd-set-row-neodesk-printer", "讓您從對方的電腦列印到您的印表機。"),
         ("nd-desc:nd-set-row-print-jobs-from-other-computers", "有人列印到這台電腦時要怎麼處理。"),
