@@ -861,7 +861,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-not-installed", "尚未安裝 NeoDesk。只有在這個視窗開啟時，其他人才能連線。"),
         ("nd-home-perm-screen", "允許「螢幕錄製」，其他人才能看到這個螢幕。"),
         ("nd-home-perm-accessibility", "允許「輔助使用」，其他人才能使用滑鼠和鍵盤。"),
-        ("nd-home-perm-input", "允許「輸入監控」，其他人才能在這台電腦上打字。"),
         ("nd-home-open-system-settings", "開啟系統設定"),
         ("nd-home-daemon", "安裝背景服務，讓其他人在沒有人登入時也能連線。"),
         ("nd-login-screen-portable", "這台電腦的登入畫面使用 Wayland。若要在有人登入前連線，安裝 NeoDesk 套件：這個免安裝版本無法顯示登入畫面。"),

@@ -861,7 +861,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-not-installed", "NeoDesk לא מותקן. אחרים יכולים להתחבר רק כל עוד החלון הזה פתוח."),
         ("nd-home-perm-screen", "תן הרשאת הקלטת מסך כדי שאחרים יוכלו לראות את המסך הזה."),
         ("nd-home-perm-accessibility", "תן הרשאת נגישות כדי שאחרים יוכלו להשתמש בעכבר ובמקלדת."),
-        ("nd-home-perm-input", "תן הרשאת מעקב קלט כדי שאחרים יוכלו להקליד במחשב הזה."),
         ("nd-home-open-system-settings", "פתח את הגדרות המערכת"),
         ("nd-home-daemon", "התקן את שירות הרקע כדי שאחרים יוכלו להתחבר גם כשאף אחד לא נכנס למערכת."),
         ("nd-login-screen-portable", "מסך הכניסה של המחשב הזה פועל על Wayland. כדי להגיע אליו לפני שמישהו נכנס, התקן את חבילת NeoDesk: הגרסה הניידת הזו לא יכולה להציג את מסך הכניסה."),

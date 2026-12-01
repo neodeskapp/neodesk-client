@@ -861,7 +861,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-not-installed", "NeoDesk ez dago instalatuta. Besteak leiho hau irekita dagoen bitartean bakarrik konekta daitezke."),
         ("nd-home-perm-screen", "Baimendu pantaila-grabazioa, besteek pantaila hau ikus dezaten."),
         ("nd-home-perm-accessibility", "Baimendu irisgarritasuna, besteek sagua eta teklatua erabil ditzaten."),
-        ("nd-home-perm-input", "Baimendu sarrera-monitorizazioa, besteek ordenagailu honetan idatz dezaten."),
         ("nd-home-open-system-settings", "Ireki sistemaren ezarpenak"),
         ("nd-home-daemon", "Instalatu atzeko planoko zerbitzua, inork saioa hasita ez duenean ere besteak konekta daitezen."),
         ("nd-login-screen-portable", "Ordenagailu honen saio-hasierako pantaila Wayland-en dabil. Inork saioa hasi aurretik atzitzeko, instalatu NeoDesk paketea: bertsio eramangarri honek ezin du saio-hasierako pantaila erakutsi."),

@@ -861,7 +861,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-not-installed", "NeoDesk no está instalado. Otros solo pueden conectarse mientras esta ventana esté abierta."),
         ("nd-home-perm-screen", "Permite la grabación de pantalla para que otros puedan ver esta pantalla."),
         ("nd-home-perm-accessibility", "Permite la accesibilidad para que otros puedan usar el ratón y el teclado."),
-        ("nd-home-perm-input", "Permite la monitorización de entrada para que otros puedan escribir en este equipo."),
         ("nd-home-open-system-settings", "Abrir Ajustes del Sistema"),
         ("nd-home-daemon", "Instala el servicio en segundo plano para que otros puedan conectarse cuando nadie haya iniciado sesión."),
         ("nd-login-screen-portable", "La pantalla de inicio de sesión de este equipo funciona con Wayland. Para acceder a ella antes de que alguien inicie sesión, instala el paquete de NeoDesk: esta versión portátil no puede mostrar la pantalla de inicio de sesión."),
