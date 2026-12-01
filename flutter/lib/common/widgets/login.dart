@@ -192,6 +192,34 @@ String oidcStateMessageKey(String op, String stateMsg) {
   return stateMsg;
 }
 
+/// The sign-in errors of the NeoDesk server's client API (/api/login), as
+/// it words them, with the app's text for each. Any other error is shown
+/// as the server sent it.
+const kSignInServerErrors = {
+  'Invalid credentials': 'nd-sign-in-error-wrong-password',
+  'Invalid verification code': 'nd-sign-in-error-wrong-code',
+  'Invalid or expired TFA session': 'nd-sign-in-error-code-expired',
+  'Too many login attempts. Please try again later.':
+      'nd-sign-in-error-too-many',
+  'This account is disabled': 'nd-sign-in-error-disabled',
+  'This account uses single sign-on. Please log in with your identity provider.':
+      'nd-sign-in-error-use-browser',
+  'Password sign-in is turned off on this server. Sign in with single sign-on or a passkey in the web console (Sign in with NeoDesk in the desktop app).':
+      'nd-sign-in-error-use-browser',
+  'This account signs in with a passkey or security key. Sign in through the web console instead (Sign in with NeoDesk in the desktop app).':
+      'nd-sign-in-error-use-browser',
+  'Two-factor sign-in is required for this account. Sign in to the web console once to set it up.':
+      'nd-sign-in-error-console-first',
+  'This account must choose a new password. Sign in to the web console once to set it.':
+      'nd-sign-in-error-console-first',
+  'The directory server took too long to answer': 'nd-sign-in-error-directory',
+};
+
+/// The text the sign-in dialog shows for the server's error [cause], in
+/// the app's language.
+String signInErrorText(String cause) =>
+    translate(kSignInServerErrors[cause.trim()] ?? cause);
+
 /// "Sign in with NeoDesk": the full-width primary button of the sign-in
 /// through the web console, with the NeoDesk app icon (the mark on its dark
 /// tile, lead/brand/app-icon.svg unchanged). The tile keeps the mark
@@ -1010,7 +1038,7 @@ Future<bool?> _openLoginDialog() async {
                 type: HttpType.kAuthReqTypeAccount));
             await handleLoginResponse(resp, true, close);
           } on RequestException catch (err) {
-            passwordMsg = translate(err.cause);
+            passwordMsg = signInErrorText(err.cause);
           } catch (err) {
             debugPrint('sign in: $err');
             passwordMsg = translate('nd-sign-in-error-failed');
@@ -1171,7 +1199,7 @@ Future<bool?> verificationCodeDialog(
             break;
         }
       } on RequestException catch (err) {
-        errorText = translate(err.cause);
+        errorText = signInErrorText(err.cause);
       } catch (err) {
         debugPrint('sign in with code: $err');
         errorText = translate('nd-sign-in-error-failed');
