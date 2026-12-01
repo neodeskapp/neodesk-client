@@ -43,6 +43,7 @@ class OnboardingFlow extends StatefulWidget {
     required this.service,
     required this.onFinished,
     this.onSetUpByHand = openServerSetup,
+    this.guardJoin = guardServerChange,
   });
 
   final OnboardingService service;
@@ -52,6 +53,9 @@ class OnboardingFlow extends StatefulWidget {
 
   /// Where Set up by hand leads: the Server settings.
   final VoidCallback onSetUpByHand;
+
+  /// What a join from Try another code goes through first.
+  final JoinGuard guardJoin;
 
   @override
   State<OnboardingFlow> createState() => _OnboardingFlowState();
@@ -113,6 +117,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         onSetUpByHand: _setUpByHand,
         initialText: retry?.code,
         initialServer: retry?.server,
+        guardJoin: _retry ? widget.guardJoin : null,
       );
     }
     return Obx(() {
@@ -144,13 +149,19 @@ final serverSettingsSaved = 0.obs;
 
 /// Set up by hand from the first start: Settings opens at Server in place of
 /// Home, with the hand setup over it. Back leads to Home once a server is
-/// set. Without the Server settings only the hand setup opens.
-void openServerSetup() {
+/// set. Without the Server settings only the hand setup opens. On an
+/// installed computer that has a server (Set up by hand after a failed
+/// join) the Server page opens without it: it changes the server only after
+/// Unlock.
+void openServerSetup(
+    {Future<JoinLinkFacts> Function() facts = JoinLinkFacts.read}) async {
   if (!DesktopSettingPage.tabKeys.contains(SettingsTabKey.network)) {
     showSetupByHand();
     return;
   }
+  final locked = (await facts()).serverLocked;
   DesktopSettingPage.switch2page(SettingsTabKey.network);
+  if (locked) return;
   WidgetsBinding.instance.addPostFrameCallback((_) => showSetupByHand());
 }
 
@@ -420,15 +431,17 @@ class JoinLinkFacts {
             .idServer,
       );
 
+  /// Whether the Server page keeps the server locked until Unlock: an
+  /// installed computer that has a server.
+  bool get serverLocked => installed && ServerSummary.isSet(currentServer);
+
   /// Whether a join link to [linkHost] needs Unlock first: on an installed
   /// computer that has a server, joining another one changes the server,
   /// which the Server page keeps locked until Unlock. The first setup, a
   /// link to the server the computer is on and a computer that runs without
   /// installing ask nothing more.
   bool needsUnlock(String linkHost) =>
-      installed &&
-      ServerSummary.isSet(currentServer) &&
-      !isSameServer(currentServer, linkHost);
+      serverLocked && !isSameServer(currentServer, linkHost);
 }
 
 /// A neodesk://join link opens a question naming the server before the
@@ -500,6 +513,19 @@ Future<void> _askBeforeJoining(
     Future<void> Function(void Function() onUnlock) unlock) async {
   await _showWindowForLink();
   final host = input.host ?? '';
+  if (!await _joinQuestion(host, facts, plainHttp: input.isPlainHttp)) return;
+  if (facts.needsUnlock(host)) {
+    await unlock(() => handle(link));
+  } else {
+    handle(link);
+  }
+}
+
+/// The question before a join to [host]: what joining means, or, on an
+/// installed computer that has another server, that it needs Unlock. True
+/// for Join (Unlock).
+Future<bool> _joinQuestion(String host, JoinLinkFacts facts,
+    {bool plainHttp = false}) async {
   final locked = facts.needsUnlock(host);
   final ok = await showNdDialog<bool>((close, _) {
     final t = globalKey.currentContext!.ndText;
@@ -514,7 +540,7 @@ Future<void> _askBeforeJoining(
                 ? tr('nd-join-link-unlock', [facts.currentServer, host])
                 : tr('nd-join-link-text', [host]),
             style: t.body),
-        if (input.isPlainHttp)
+        if (plainHttp)
           NdNotice(
               tone: NdTone.warning, text: tr('nd-invite-insecure', [host])),
       ],
@@ -523,15 +549,23 @@ Future<void> _askBeforeJoining(
         NdButton.primary(
             label: locked
                 ? tr('nd-set-unlock')
-                : (input.isPlainHttp ? tr('nd-continue-anyway') : tr('nd-join')),
+                : (plainHttp ? tr('nd-continue-anyway') : tr('nd-join')),
             onPressed: () => close(true)),
       ],
     );
   });
-  if (ok != true) return;
-  if (locked) {
-    await unlock(() => handle(link));
-  } else {
-    handle(link);
-  }
+  return ok == true;
+}
+
+/// Runs [join] to [host] from Try another code after a failed join: at
+/// once, or, on an installed computer that has another server, after the
+/// question and Unlock a join link asks for.
+Future<void> guardServerChange(String host, Future<void> Function() join,
+    {Future<JoinLinkFacts> Function() facts = JoinLinkFacts.read,
+    Future<void> Function(void Function() onUnlock) unlock =
+        unlockSettings}) async {
+  final f = await facts();
+  if (!f.needsUnlock(host)) return join();
+  if (!await _joinQuestion(host, f)) return;
+  await unlock(() => join());
 }

@@ -3,13 +3,17 @@
 // the app's question, without the Unlock the Server page asks for to change
 // it. Now the question asks for Unlock first in that case. A link to the
 // server the computer is on, a computer without a server and a client that
-// runs without installing ask as before.
+// runs without installing ask as before. Try another code after a failed
+// join goes through the same question, in Desktop and in the Companion.
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart' show globalKey;
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
+import 'package:flutter_hbb/companion/companion_setup.dart';
+import 'package:flutter_hbb/models/branding_model.dart';
 import 'package:flutter_hbb/onboarding/onboarding_flow.dart';
+import 'package:flutter_hbb/onboarding/onboarding_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 
@@ -129,6 +133,85 @@ void main() {
       await r.done;
       expect(r.joined, [_link]);
       expect(r.unlockAsked, isEmpty);
+    });
+  }
+
+  testWidgets('a change of server from Try another code waits for Unlock',
+      (tester) async {
+    await _app(tester);
+    final calls = <String>[];
+    var unlocked = 0;
+    Future<void> guard(String host, Future<void> Function() join) {
+      calls.add('guard:$host');
+      return guardServerChange(host, join,
+          facts: () async => onServer, unlock: (onUnlock) async {
+        unlocked++;
+        onUnlock();
+      });
+    }
+
+    await guard('desk.fernhill.example', () async => calls.add('join'));
+    await tester.pumpAndSettle();
+    expect(find.text(_unlockText), findsOneWidget);
+    expect(calls, ['guard:desk.fernhill.example']);
+    await tester.tap(find.widgetWithText(NdButton, 'Unlock'));
+    await tester.pumpAndSettle();
+    expect(unlocked, 1);
+    expect(calls, ['guard:desk.fernhill.example', 'join']);
+
+    // The server it is on: no question.
+    calls.clear();
+    await guard('10.0.0.5', () async => calls.add('join'));
+    await tester.pumpAndSettle();
+    expect(find.text(_unlockText), findsNothing);
+    expect(calls, ['guard:10.0.0.5', 'join']);
+  });
+
+  for (final companion in [false, true]) {
+    testWidgets(
+        'Try another code ${companion ? 'in the Companion ' : ''}'
+        'joins through the guard', (tester) async {
+      useLanguage('en');
+      BrandingModel.readOption = (_) => '';
+      await loadNdFonts();
+      final svc = FakeOnboardingService(const OnboardingState(
+          phase: OnboardingPhase.joinFailed,
+          server: 'desk.fernhill.example',
+          errorKind: OnboardingError.expired,
+          link: 'https://desk.fernhill.example/join/7KQ4-M2XD'));
+      final guarded = <String>[];
+      Future<void> guard(String host, Future<void> Function() join) async =>
+          guarded.add(host);
+      await pumpScreen(
+          tester,
+          companion
+              ? CompanionSetup(
+                  service: svc, guardJoin: guard, child: const SizedBox())
+              : mainWindow(OnboardingFlow(
+                  service: svc,
+                  onFinished: () {},
+                  onSetUpByHand: () {},
+                  guardJoin: guard)),
+          size: companion ? const Size(440, 640) : mainSize);
+      await tester.pump();
+      await tester.tap(companion
+          ? find.byKey(const ValueKey('rcv-setup-try-another'))
+          : find.text('Try another code'));
+      await tester.pump();
+      await tester.pump();
+      final server = companion
+          ? find.descendant(
+              of: find.byKey(const ValueKey('rcv-setup-server')),
+              matching: find.byType(TextField))
+          : find.byType(TextField).at(1);
+      await tester.enterText(server, 'desk2.example.com');
+      await tester.pump();
+      await tester.tap(companion
+          ? find.byKey(const ValueKey('rcv-setup-continue'))
+          : find.widgetWithText(NdButton, 'Continue'));
+      await tester.pump();
+      expect(guarded, ['desk2.example.com']);
+      expect(svc.calls.where((c) => c.startsWith('redeemJoin')), isEmpty);
     });
   }
 }
