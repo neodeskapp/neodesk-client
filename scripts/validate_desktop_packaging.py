@@ -100,7 +100,9 @@ for relative in PACKAGE_SCRIPTS:
 
 service = read("res/neodesk.service") if exists("res/neodesk.service") else ""
 require("res/neodesk.service", service, "ExecStart=/usr/bin/neodesk --service")
-require("res/neodesk.service", service, 'ExecStop=/usr/bin/pkill -f "neodesk --"')
+require("res/neodesk.service", service, 'ExecStop=/usr/bin/pkill -f "^([^ ]*/)?neodesk --"')
+# A crashed service comes back, as the Windows service and the macOS daemon do
+require("res/neodesk.service", service, "Restart=on-failure")
 
 postinst = read("res/DEBIAN/postinst")
 require("res/DEBIAN/postinst", postinst, "ln -f -s /usr/share/neodesk/neodesk /usr/bin/neodesk")
@@ -175,7 +177,9 @@ if "$(var.LegacyUriScheme)" in regs:
     failures.append("res/msi/Package/Components/Regs.wxs: registers rustdesk:// unconditionally")
 msi_components = read("res/msi/Package/Components/RustDesk.wxs")
 for needle in ('ExeCommand="--claim-rustdesk-scheme"', 'ExeCommand="--release-rustdesk-scheme"',
-               '<Custom Action="ClaimRustDeskScheme"', '<Custom Action="ReleaseRustDeskScheme"'):
+               '<Custom Action="ClaimRustDeskScheme"', '<Custom Action="ReleaseRustDeskScheme"',
+               # The person's own neodesk:// entry goes with the app (HKCU overrides HKCR)
+               'ExeCommand="--release-user-uri-schemes"', '<Custom Action="ReleaseUserUriSchemes"'):
     require("res/msi/Package/Components/RustDesk.wxs", msi_components, needle)
 # A pause (stop-service) keeps the service: the running service refuses
 # connections itself. So every install, repair and update creates and starts

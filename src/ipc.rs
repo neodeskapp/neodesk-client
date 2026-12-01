@@ -1515,7 +1515,7 @@ async fn handle(data: Data, stream: &mut Connection) {
                 crate::server::Connection::is_permission_enabled_locally(
                     config::keys::OPTION_ENABLE_FILE_TRANSFER,
                 )
-            });
+            }) && crate::onboard::org_policy_allows(config::keys::OPTION_ENABLE_FILE_TRANSFER);
             allow_err!(
                 stream
                     .send(&Data::FileTransferEnabledState(Some(enabled)))

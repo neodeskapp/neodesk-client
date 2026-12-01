@@ -30,6 +30,34 @@ class HandSetupErrors {
       idServer == null && key == null && relayServer == null && apiServer == null;
 }
 
+/// What to show for an address the core checked ([raw], the core's
+/// mainTestIfValidServer answer): nothing when it's fine, the docs' example
+/// server notice as it is, and for the system resolver's own words (in
+/// English whatever the app's language) that the address wasn't found.
+String? addressErrorText(String raw) {
+  if (raw.isEmpty) return null;
+  if (raw == tr(docsExampleServerKey)) return raw;
+  return tr('nd-hand-address-unknown');
+}
+
+/// The errors of Save from what setServerConfig left for the server, relay,
+/// API and key fields ([raw], empty for none). Its server and relay errors
+/// are the system resolver's words ("failed to lookup address information:
+/// Name or service not known", "invalid port value"), in English whatever
+/// the app's language; the dialog says in its own words that the address
+/// wasn't found.
+HandSetupErrors handSetupErrorsFrom(List<String> raw) {
+  String? at(int i) => i < raw.length && raw[i].isNotEmpty ? raw[i] : null;
+  String? address(int i) => addressErrorText(at(i) ?? '');
+
+  return HandSetupErrors(
+    idServer: address(0),
+    relayServer: address(1),
+    apiServer: at(2),
+    key: at(3),
+  );
+}
+
 /// Set up by hand: the server address and key from an administrator.
 /// Replaces the old ID/Relay Server dialog.
 class SetupByHandDialog extends StatefulWidget {

@@ -80,9 +80,15 @@ const ID_WHITELIST_FAILURE_DECAY_MINUTES: i32 = 10;
 
 /// A connection not authorized within this long of starting is closed, however alive it
 /// keeps itself: a wrong password, a pending 2FA, an accept prompt or an admin-terminal
-/// credential prompt still unanswered. The controller reconnects on its own and the prompt
-/// comes back. A connection that says nothing at all goes at the 30 s idle timeout already.
+/// credential prompt still unanswered. The controller is told the connection timed out (a
+/// close reason, not a reset socket it would show as a network error); a controller still
+/// waiting for the accept prompt then asks again on its own and the prompt comes back. A
+/// connection that says nothing at all goes at the 30 s idle timeout already.
+#[cfg(not(test))]
 const LOGIN_GRACE: Duration = Duration::from_secs(180);
+/// Short in tests, so a test connection reaches it before the idle timeout.
+#[cfg(test)]
+const LOGIN_GRACE: Duration = Duration::from_secs(2);
 /// Connections between accept and authorization, across every transport: the resource bound.
 /// At this many a further arrival is refused and the oldest is told to go, one at a time.
 const MAX_UNAUTHORIZED_CONNS: usize = 64;
@@ -821,6 +827,8 @@ impl Connection {
                     break;
                 }
                 _ = login_deadline(conn.authorized, started) => {
+                    // "Timeout" reads "The connection timed out" on the controller
+                    conn.send_close_reason_no_retry("Timeout").await;
                     conn.on_close("Timeout", true).await;
                     break;
                 }
@@ -891,6 +899,11 @@ impl Connection {
                                 // The server turned this permission off for the session; the
                                 // connection manager's switch flips back.
                                 log::info!("Permission {} stays off: the server turned it off for this session", name);
+                                conn.send_to_cm(ipc::Data::SwitchPermission { name, enabled: false });
+                                continue;
+                            }
+                            if enabled && Self::org_policy_blocks_switch(&name) {
+                                log::info!("Permission {} stays off: the organization's policy turned it off", name);
                                 conn.send_to_cm(ipc::Data::SwitchPermission { name, enabled: false });
                                 continue;
                             }
@@ -1551,6 +1564,16 @@ impl Connection {
                 AlarmAuditType::IpWhitelist, //"ip whitelist",
                 json!({ "ip":addr.ip() }),
             );
+            return false;
+        }
+        // The organization's allowed IP ranges (NeoDesk), with the same
+        // message, which the RustDesk apps show in their language
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        if !crate::onboard::org_policy_allows_ip(addr.ip()) {
+            log::info!("#{} Refused {}: not in the organization's allowed IP ranges", self.inner.id, addr.ip());
+            self.send_login_error("Your ip is blocked by the peer")
+                .await;
+            self.post_alarm_audit(AlarmAuditType::IpWhitelist, json!({ "ip": addr.ip() }));
             return false;
         }
         true
@@ -3057,6 +3080,18 @@ impl Connection {
         )
     }
 
+    /// Whether the organization's policy keeps the connection manager's
+    /// switch `name` from turning its feature on.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    fn org_policy_blocks_switch(name: &str) -> bool {
+        !crate::onboard::org_policy_allows_switch(name)
+    }
+
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    fn org_policy_blocks_switch(_name: &str) -> bool {
+        false
+    }
+
     fn permission(
         enable_prefix_option: &str,
         control_permissions: &Option<ControlPermissions>,
@@ -3064,6 +3099,13 @@ impl Connection {
         use hbb_common::rendezvous_proto::control_permissions::Permission;
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         if !crate::onboard::quick_support_allows(enable_prefix_option) {
+            return false;
+        }
+        // The organization's policy switched the feature off (NeoDesk):
+        // off wins over the server's account features and the computer's
+        // own setting
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        if !crate::onboard::org_policy_allows(enable_prefix_option) {
             return false;
         }
         if let Some(control_permissions) = control_permissions {
@@ -7922,6 +7964,36 @@ mod test {
             );
         }
         assert_eq!(unauthorized_count(), 0, "no handshake outlives the test");
+    }
+
+    /// An accept prompt nobody answers ends at the login deadline. The controller hears why:
+    /// a close reason it shows as "The connection timed out". Before, the socket only closed
+    /// and the controller showed "Connection reset by peer (os error 104)" and offered the
+    /// relay, while the request vanished on this computer.
+    #[tokio::test]
+    async fn test_login_deadline_tells_the_controller_it_timed_out() {
+        let _serial = UNAUTHORIZED_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let server = crate::server::new_for_test();
+        let (served, mut controller, _) = stalled_incoming().await;
+        let addr: SocketAddr = "192.0.2.77:1".parse().unwrap();
+        let connection = tokio::spawn(async move {
+            crate::server::create_tcp_connection(server, served, addr, false, Default::default())
+                .await
+        });
+        let mut reasons = Vec::new();
+        // The deadline is 2 s in tests; read until the connection goes
+        while let Some(Ok(bytes)) = controller.next_timeout(10_000).await {
+            if let Ok(msg) = Message::parse_from_bytes(&bytes) {
+                if let Some(message::Union::Misc(misc)) = msg.union {
+                    if let Some(misc::Union::CloseReason(reason)) = misc.union {
+                        reasons.push(reason);
+                    }
+                }
+            }
+        }
+        assert_eq!(reasons, vec!["Timeout".to_owned()]);
+        let _ = hbb_common::timeout(3000, connection).await;
+        assert_eq!(unauthorized_count(), 0);
     }
 
     #[tokio::test]

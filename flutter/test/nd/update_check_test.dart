@@ -76,6 +76,23 @@ void main() {
       expect(r.actionLabel(canInstall: false), 'Download 1.5.0-rc.9');
     });
 
+    test('a check that finds nothing takes the home notice away', () {
+      // On Beta the notice offered rc.9; back on Stable the check finds
+      // nothing, and Update must not install the release candidate.
+      const rc10 =
+          'https://github.com/neodeskapp/neodesk-client/releases/tag/desktop-v1.5.0-rc.10';
+      expect(UpdateCheckResult.parse('').noticeUrl(_url), '');
+      expect(
+          UpdateCheckResult.parse('{"version":"1.5.0-rc.10","url":"$rc10"}')
+              .noticeUrl(_url),
+          rc10);
+      expect(UpdateCheckResult.parse('{"version":"1.5.0-rc.9","url":"$_url"}')
+          .noticeUrl(''), _url);
+      // A failed check knows nothing new: the notice stays.
+      expect(UpdateCheckResult.parse('error:offline').noticeUrl(_url), _url);
+      expect(UpdateCheckResult.parse('error:offline').noticeUrl(''), '');
+    });
+
     test('an empty answer is the latest version, with no button', () {
       final r = UpdateCheckResult.parse('');
       expect(r.hasUpdate, isFalse);
