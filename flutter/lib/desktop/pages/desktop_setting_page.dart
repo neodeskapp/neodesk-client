@@ -1733,7 +1733,10 @@ class _NetworkState extends State<_Network> with AutomaticKeepAliveClientMixin {
                   ? const []
                   : serverSummaryActions(
                       locked: locked,
-                      hasKey: config.key.isNotEmpty,
+                      // What the summary shows: once a join, pairing or hand
+                      // setup sets a server, the next reading locks the
+                      // buttons.
+                      config: config,
                       onJoin: () => showJoinServerDialog(
                           OnboardingService.instance,
                           currentServer: config.idServer,
