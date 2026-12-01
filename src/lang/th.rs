@@ -802,6 +802,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-server-hint", "เซิร์ฟเวอร์ ID ใส่พอร์ตด้วยถ้าไม่ใช่ 21116"),
         ("nd-hand-key", "คีย์"),
         ("nd-hand-key-hint", "คีย์สาธารณะของเซิร์ฟเวอร์ NeoDesk ใช้คีย์นี้ตรวจสอบทุกการเชื่อมต่อ"),
+        ("nd-hand-key-invalid", "นี่ไม่ใช่คีย์ของเซิร์ฟเวอร์ คีย์มี 44 ตัวอักษรและลงท้ายด้วย ="),
         ("nd-hand-more", "เซิร์ฟเวอร์ Relay และ API"),
         ("nd-hand-relay", "เซิร์ฟเวอร์ Relay"),
         ("nd-hand-api", "เซิร์ฟเวอร์ API"),

@@ -802,6 +802,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-server-hint", "Ο διακομιστής ID. Προσθέστε τη θύρα αν δεν είναι η 21116."),
         ("nd-hand-key", "Κλειδί"),
         ("nd-hand-key-hint", "Το δημόσιο κλειδί του διακομιστή. Το NeoDesk ελέγχει κάθε σύνδεση με αυτό."),
+        ("nd-hand-key-invalid", "Αυτό δεν είναι κλειδί διακομιστή. Ένα κλειδί έχει 44 χαρακτήρες και τελειώνει σε =."),
         ("nd-hand-more", "Διακομιστής αναμετάδοσης και API"),
         ("nd-hand-relay", "Διακομιστής αναμετάδοσης"),
         ("nd-hand-api", "Διακομιστής API"),

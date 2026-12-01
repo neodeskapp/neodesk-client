@@ -802,6 +802,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-server-hint", "ID-servern. Lägg till porten om den inte är 21116."),
         ("nd-hand-key", "Nyckel"),
         ("nd-hand-key-hint", "Serverns publika nyckel. NeoDesk kontrollerar varje anslutning mot den."),
+        ("nd-hand-key-invalid", "Det är inte en servernyckel. En nyckel har 44 tecken och slutar med =."),
         ("nd-hand-more", "Relä- och API-server"),
         ("nd-hand-relay", "Reläserver"),
         ("nd-hand-api", "API-server"),

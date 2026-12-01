@@ -866,6 +866,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-server-hint", "ID sunucusu. Port 21116 değilse portu da ekleyin."),
         ("nd-hand-key", "Anahtar"),
         ("nd-hand-key-hint", "Sunucunun genel anahtarı. NeoDesk her bağlantıyı bu anahtarla doğrular."),
+        ("nd-hand-key-invalid", "Bu bir sunucu anahtarı değil. Anahtar 44 karakterdir ve = ile biter."),
         ("nd-hand-more", "Aktarma ve API sunucusu"),
         ("nd-hand-relay", "Aktarma sunucusu"),
         ("nd-hand-api", "API sunucusu"),

@@ -802,6 +802,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-server-hint", "ID-server. Lisa port, kui see pole 21116."),
         ("nd-hand-key", "Võti"),
         ("nd-hand-key-hint", "Serveri avalik võti. NeoDesk kontrollib selle järgi iga ühendust."),
+        ("nd-hand-key-invalid", "See ei ole serveri võti. Võtmes on 44 märki ja see lõpeb märgiga =."),
         ("nd-hand-more", "Relee- ja API-server"),
         ("nd-hand-relay", "Releeserver"),
         ("nd-hand-api", "API-server"),

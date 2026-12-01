@@ -802,6 +802,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-server-hint", "خادم المعرّفات. أضف المنفذ إذا لم يكن 21116."),
         ("nd-hand-key", "المفتاح"),
         ("nd-hand-key-hint", "المفتاح العام للخادم. يتحقق NeoDesk من كل اتصال بواسطته."),
+        ("nd-hand-key-invalid", "هذا ليس مفتاح خادم. يتكون المفتاح من 44 حرفًا وينتهي بـ =."),
         ("nd-hand-more", "الخادم الوسيط وخادم API"),
         ("nd-hand-relay", "الخادم الوسيط"),
         ("nd-hand-api", "خادم API"),

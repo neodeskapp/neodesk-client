@@ -866,6 +866,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-server-hint", "ID 서버입니다. 포트가 21116이 아니면 포트도 함께 입력하세요."),
         ("nd-hand-key", "키"),
         ("nd-hand-key-hint", "서버의 공개 키입니다. NeoDesk는 모든 연결을 이 키로 확인합니다."),
+        ("nd-hand-key-invalid", "서버 키가 아닙니다. 키는 44자이며 =로 끝납니다."),
         ("nd-hand-more", "릴레이 및 API 서버"),
         ("nd-hand-relay", "릴레이 서버"),
         ("nd-hand-api", "API 서버"),

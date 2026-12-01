@@ -802,6 +802,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-server-hint", "Máy chủ ID. Thêm cổng nếu không phải 21116."),
         ("nd-hand-key", "Khóa"),
         ("nd-hand-key-hint", "Khóa công khai của máy chủ. NeoDesk dùng nó để kiểm tra mọi kết nối."),
+        ("nd-hand-key-invalid", "Đây không phải khóa máy chủ. Khóa có 44 ký tự và kết thúc bằng =."),
         ("nd-hand-more", "Máy chủ chuyển tiếp và API"),
         ("nd-hand-relay", "Máy chủ chuyển tiếp"),
         ("nd-hand-api", "Máy chủ API"),

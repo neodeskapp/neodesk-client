@@ -802,6 +802,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-server-hint", "De ID-server. Voeg de poort toe als die niet 21116 is."),
         ("nd-hand-key", "Sleutel"),
         ("nd-hand-key-hint", "De openbare sleutel van de server. NeoDesk controleert elke verbinding daarmee."),
+        ("nd-hand-key-invalid", "Dat is geen serversleutel. Een sleutel heeft 44 tekens en eindigt op =."),
         ("nd-hand-more", "Relay- en API-server"),
         ("nd-hand-relay", "Relay-server"),
         ("nd-hand-api", "API-server"),

@@ -802,6 +802,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-server-hint", "Serveri i ID-ve. Shtoni portin nëse nuk është 21116."),
         ("nd-hand-key", "Çelësi"),
         ("nd-hand-key-hint", "Çelësi publik i serverit. NeoDesk kontrollon çdo lidhje me të."),
+        ("nd-hand-key-invalid", "Ky nuk është çelës serveri. Një çelës ka 44 karaktere dhe mbaron me =."),
         ("nd-hand-more", "Serveri rele dhe API"),
         ("nd-hand-relay", "Serveri rele"),
         ("nd-hand-api", "Serveri API"),

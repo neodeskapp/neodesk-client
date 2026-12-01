@@ -866,6 +866,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-server-hint", "ID સર્વર. જો પોર્ટ 21116 ન હોય તો પોર્ટ ઉમેરો."),
         ("nd-hand-key", "કી"),
         ("nd-hand-key-hint", "સર્વરની પબ્લિક કી. NeoDesk દરેક કનેક્શનને તેની સાથે ચકાસે છે."),
+        ("nd-hand-key-invalid", "આ સર્વરની કી નથી. કીમાં 44 અક્ષરો હોય છે અને તે = થી પૂરી થાય છે."),
         ("nd-hand-more", "રિલે અને API સર્વર"),
         ("nd-hand-relay", "રિલે સર્વર"),
         ("nd-hand-api", "API સર્વર"),

@@ -802,6 +802,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-server-hint", "ID-palvelin. Lisää portti, jos se ei ole 21116."),
         ("nd-hand-key", "Avain"),
         ("nd-hand-key-hint", "Palvelimen julkinen avain. NeoDesk tarkistaa jokaisen yhteyden sitä vasten."),
+        ("nd-hand-key-invalid", "Tämä ei ole palvelimen avain. Avaimessa on 44 merkkiä, ja se päättyy merkkiin =."),
         ("nd-hand-more", "Välitys- ja API-palvelin"),
         ("nd-hand-relay", "Välityspalvelin"),
         ("nd-hand-api", "API-palvelin"),

@@ -802,6 +802,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-server-hint", "שרת ה-ID. הוסף את הפורט אם הוא לא 21116."),
         ("nd-hand-key", "מפתח"),
         ("nd-hand-key-hint", "המפתח הציבורי של השרת. NeoDesk בודק מולו כל חיבור."),
+        ("nd-hand-key-invalid", "זה לא מפתח שרת. מפתח הוא באורך 44 תווים ומסתיים ב-=."),
         ("nd-hand-more", "שרת ממסר ושרת API"),
         ("nd-hand-relay", "שרת ממסר"),
         ("nd-hand-api", "שרת API"),

@@ -802,6 +802,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-server-hint", "ID zerbitzaria. Gehitu ataka, 21116 ez bada."),
         ("nd-hand-key", "Gakoa"),
         ("nd-hand-key-hint", "Zerbitzariaren gako publikoa. NeoDesk-ek konexio guztiak egiaztatzen ditu harekin."),
+        ("nd-hand-key-invalid", "Hori ez da zerbitzari-gako bat. Gako batek 44 karaktere ditu eta = ikurrarekin amaitzen da."),
         ("nd-hand-more", "Igorpen- eta API zerbitzaria"),
         ("nd-hand-relay", "Igorpen-zerbitzaria"),
         ("nd-hand-api", "API zerbitzaria"),

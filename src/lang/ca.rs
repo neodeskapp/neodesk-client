@@ -866,6 +866,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-server-hint", "El servidor d'ID. Afegiu-hi el port si no és el 21116."),
         ("nd-hand-key", "Clau"),
         ("nd-hand-key-hint", "La clau pública del servidor. NeoDesk hi comprova cada connexió."),
+        ("nd-hand-key-invalid", "Això no és una clau de servidor. Una clau té 44 caràcters i acaba en =."),
         ("nd-hand-more", "Servidor repetidor i d'API"),
         ("nd-hand-relay", "Servidor repetidor"),
         ("nd-hand-api", "Servidor d'API"),

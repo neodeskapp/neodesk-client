@@ -802,6 +802,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-server-hint", "ID server. Ak port nie je 21116, pridajte ho."),
         ("nd-hand-key", "Kľúč"),
         ("nd-hand-key-hint", "Verejný kľúč servera. NeoDesk podľa neho overuje každé pripojenie."),
+        ("nd-hand-key-invalid", "Toto nie je kľúč servera. Kľúč má 44 znakov a končí znakom =."),
         ("nd-hand-more", "Prepojovací a API server"),
         ("nd-hand-relay", "Prepojovací server"),
         ("nd-hand-api", "API server"),

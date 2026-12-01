@@ -802,6 +802,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-server-hint", "Az ID-kiszolgáló. Adja meg a portot is, ha az nem 21116."),
         ("nd-hand-key", "Kulcs"),
         ("nd-hand-key-hint", "A kiszolgáló nyilvános kulcsa. A NeoDesk minden kapcsolatot ezzel ellenőriz."),
+        ("nd-hand-key-invalid", "Ez nem kiszolgálókulcs. A kulcs 44 karakter hosszú, és = jelre végződik."),
         ("nd-hand-more", "Továbbító- és API-kiszolgáló"),
         ("nd-hand-relay", "Továbbító-kiszolgáló"),
         ("nd-hand-api", "API-kiszolgáló"),
