@@ -60,8 +60,8 @@ Getting help: ask on the [NeoDesk Discord](https://discord.gg/nwERSawufr) or in
   lock screen through NeoDesk's service.
 - **Your account and address book:** sign in with your account on the server
   to get your address book and the contacts your organization shares.
-- **Pause connections:** on Windows and Linux, **Stop accepting connections**
-  in the tray pauses all connections and keeps NeoDesk installed.
+- **Pause connections:** **Stop accepting connections** in the tray (the menu
+  bar on macOS) pauses all connections and keeps NeoDesk installed.
   **Accept connections** turns them back on.
 - **Made for your console:** the client sends the server its hardware and
   system information for the device's page, and takes the logo and colors
