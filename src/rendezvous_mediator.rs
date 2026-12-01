@@ -201,6 +201,15 @@ pub(crate) fn reset_needs_deploy_notification() {
     NOTIFIED_NEEDS_DEPLOY.store(false, Ordering::SeqCst);
 }
 
+/// Whether the log should say now that no server is set, `no_server`
+/// telling whether that is so: once when it starts, not on every look
+/// while no server is set (first start, before an invite or pairing).
+fn says_no_server(said: &mut bool, no_server: bool) -> bool {
+    let say = no_server && !*said;
+    *said = no_server;
+    say
+}
+
 #[derive(Clone)]
 pub struct RendezvousMediator {
     addr: TargetAddr<'static>,
@@ -248,6 +257,8 @@ impl RendezvousMediator {
         }
         scrap::codec::test_av1();
         register_now();
+        // Whether the log already says that no server is set
+        let mut said_no_server = false;
         loop {
             let timeout = Arc::new(RwLock::new(CONNECT_TIMEOUT));
             let conn_start_time = Instant::now();
@@ -263,12 +274,15 @@ impl RendezvousMediator {
                 let servers = Config::get_rendezvous_servers();
                 if servers.is_empty() {
                     Config::reset_online();
-                    log::error!(
-                        "No rendezvous server is configured; the device cannot be visible by ID"
-                    );
+                    if says_no_server(&mut said_no_server, true) {
+                        log::info!(
+                            "No rendezvous server is configured yet; the device can't be reached by ID until an invite, a pairing code or the settings give it one"
+                        );
+                    }
                     sleep(5.).await;
                     continue;
                 }
+                says_no_server(&mut said_no_server, false);
                 SHOULD_EXIT.store(false, Ordering::SeqCst);
                 MANUAL_RESTARTED.store(false, Ordering::SeqCst);
                 for host in servers.clone() {
@@ -1275,6 +1289,20 @@ fn id_change(discovery: &PeerDiscovery, my_id: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    /// A computer without a server yet logged an error every 5 seconds
+    /// until it got one; the log says it once, and again only after a
+    /// server came and went.
+    #[test]
+    fn no_server_is_logged_once() {
+        let mut said = false;
+        let looks = [true, true, true, false, false, true, true];
+        let logged: Vec<bool> = looks
+            .iter()
+            .map(|no_server| super::says_no_server(&mut said, *no_server))
+            .collect();
+        assert_eq!(logged, [true, false, false, false, false, true, false]);
+    }
+
     /// What this computer sends to signal for a relay never carries a caller
     /// secret (A279): only signal hands one out, to the controller.
     #[test]
