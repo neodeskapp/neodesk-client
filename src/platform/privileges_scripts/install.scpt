@@ -1,15 +1,16 @@
-on run {daemon_file, agent_file, user, cleanup}
+on run {daemon_file, agent_file, user, cleanup, prefs_dir}
 
-  set prefs_dir to "/Users/" & user & "/Library/Preferences/sk.neode.RustDesk/"
-  set prefs_toml to quoted form of (prefs_dir & "RustDesk.toml")
-  set prefs2_toml to quoted form of (prefs_dir & "RustDesk2.toml")
-  set root_prefs_dir to quoted form of "/var/root/Library/Preferences/sk.neode.RustDesk/"
+  -- prefs_dir: the person's settings folder as the app names it
+  -- (sk.neode.NeoDesk-Desktop); root's has the same name
+  set prefs_toml to quoted form of (prefs_dir & "/RustDesk.toml")
+  set prefs2_toml to quoted form of (prefs_dir & "/RustDesk2.toml")
+  set root_prefs_dir to quoted form of ("/var/root/Library/Preferences/" & (do shell script "basename " & quoted form of prefs_dir) & "/")
 
   set sh1 to "echo " & quoted form of daemon_file & " > /Library/LaunchDaemons/sk.neode.neodesk_service.plist && chown root:wheel /Library/LaunchDaemons/sk.neode.neodesk_service.plist;"
 
   set sh2 to "echo " & quoted form of agent_file & " > /Library/LaunchAgents/sk.neode.neodesk_server.plist && chown root:wheel /Library/LaunchAgents/sk.neode.neodesk_server.plist;"
 
-  set sh3 to "cp -rf " & prefs_toml & " " & root_prefs_dir & ";"
+  set sh3 to "mkdir -p " & root_prefs_dir & " && cp -rf " & prefs_toml & " " & root_prefs_dir & ";"
 
   set sh4 to "cp -rf " & prefs2_toml & " " & root_prefs_dir & ";"
 
