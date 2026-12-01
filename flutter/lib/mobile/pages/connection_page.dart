@@ -44,7 +44,8 @@ class _ConnectionPageState extends State<ConnectionPage> {
   final RxBool _idEmpty = true.obs;
 
   final FocusNode _idFocusNode = FocusNode();
-  final TextEditingController _idEditingController = TextEditingController();
+  // Draws a typed ID in groups while its text stays digits only.
+  final TextEditingController _idEditingController = IDTextEditingController();
 
   final AllPeersLoader _allPeersLoader = AllPeersLoader();
 
@@ -221,7 +222,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
                         FocusNode fieldFocusNode,
                         VoidCallback onFieldSubmitted) {
                       updateTextAndPreserveSelection(
-                          fieldTextEditingController, _idController.text);
+                          fieldTextEditingController, _idController.id);
                       return AutoSizeTextField(
                         controller: fieldTextEditingController,
                         focusNode: fieldFocusNode,

@@ -7,29 +7,83 @@ class IDTextEditingController extends TextEditingController {
   String get id => trimID(value.text);
 
   set id(String newID) => text = formatID(newID);
+
+  /// A numeric ID typed into the field stays digits only (see
+  /// [IDTextInputFormatter]); the field shows it in groups of three by
+  /// spacing out the last digit of each group as wide as a space.
+  @override
+  TextSpan buildTextSpan(
+      {required BuildContext context,
+      TextStyle? style,
+      required bool withComposing}) {
+    final ends = idGroupEnds(text);
+    if (ends.isEmpty) {
+      return super.buildTextSpan(
+          context: context, style: style, withComposing: withComposing);
+    }
+    final space = (TextPainter(
+            text: TextSpan(text: ' ', style: style),
+            textDirection: TextDirection.ltr)
+          ..layout())
+        .width;
+    final children = <TextSpan>[];
+    var from = 0;
+    for (final end in ends) {
+      children
+        ..add(TextSpan(text: text.substring(from, end - 1)))
+        ..add(TextSpan(
+            text: text.substring(end - 1, end),
+            style: TextStyle(letterSpacing: space)));
+      from = end;
+    }
+    children.add(TextSpan(text: text.substring(from)));
+    return TextSpan(style: style, children: children);
+  }
 }
 
+/// Where the groups of a numeric ID typed as digits end, as offsets into
+/// [text]: 231254877 gives [3, 6]. Empty for a short ID, an ID with
+/// letters, or a text that has its own spaces.
+List<int> idGroupEnds(String text) {
+  var digits = text;
+  if (digits.endsWith(r'\r') || digits.endsWith(r'/r')) {
+    digits = digits.substring(0, digits.length - 2);
+  }
+  if (digits.length <= 3 || !RegExp(r'^[0-9]+$').hasMatch(digits)) return [];
+  final first = digits.length % 3 != 0 ? digits.length % 3 : 3;
+  return [for (var i = first; i < digits.length; i += 3) i];
+}
+
+bool _isNumericId(String id) {
+  if (id.endsWith(r'\r') || id.endsWith(r'/r')) {
+    id = id.substring(0, id.length - 2);
+  }
+  return id.isNotEmpty && RegExp(r'^[0-9]+$').hasMatch(id);
+}
+
+/// Keeps a numeric ID as digits: separators that come with a pasted ID go,
+/// and nothing is put in. The field draws the groups
+/// ([IDTextEditingController.buildTextSpan]). Changing the text on every
+/// key lost keys on Linux: a key typed before the field's change reached
+/// the engine went into the engine's older text, and the change then
+/// overwrote it.
 class IDTextInputFormatter extends TextInputFormatter {
   @override
   TextEditingValue formatEditUpdate(
       TextEditingValue oldValue, TextEditingValue newValue) {
-    if (newValue.text.isEmpty) {
-      return newValue.copyWith(text: '');
-    } else if (newValue.text.compareTo(oldValue.text) == 0) {
-      return newValue;
-    } else {
-      int selectionIndexFromTheRight =
-          newValue.text.length - newValue.selection.extentOffset;
-      String newID = formatID(newValue.text);
-      return TextEditingValue(
-        text: newID,
-        selection: TextSelection.collapsed(
-          offset: newID.length - selectionIndexFromTheRight,
-        ),
-        // https://github.com/flutter/flutter/issues/78066#issuecomment-797869906
-        composing: newValue.composing,
-      );
-    }
+    final text = newValue.text;
+    final digits = trimID(text);
+    // Typed digits, or an ID with letters: as it is.
+    if (digits == text || !_isNumericId(digits)) return newValue;
+    int at(int offset) => offset < 0
+        ? offset
+        : trimID(text.substring(0, offset.clamp(0, text.length))).length;
+    return TextEditingValue(
+      text: digits,
+      selection: TextSelection(
+          baseOffset: at(newValue.selection.baseOffset),
+          extentOffset: at(newValue.selection.extentOffset)),
+    );
   }
 }
 

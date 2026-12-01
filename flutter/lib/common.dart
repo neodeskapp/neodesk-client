@@ -2405,7 +2405,8 @@ connect(BuildContext context, String id,
       }
       if (Get.isRegistered<TextEditingController>()) {
         final fieldTextEditingController = Get.find<TextEditingController>();
-        fieldTextEditingController.text = formatID(id);
+        // The field shows the groups itself (IDTextEditingController).
+        fieldTextEditingController.text = trimID(id);
       }
     } catch (_) {}
   }
