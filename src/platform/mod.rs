@@ -47,8 +47,14 @@ fn validate_install_app_name(app_name: &str) -> ResultType<()> {
     // rejects them because pgrep interprets a leading hyphen as an option.
     let valid_first =
         first.is_ascii_alphanumeric() || first == b'_' || (cfg!(windows) && first == b'-');
+    // Single spaces between words, as in NeoDesk Desktop: the update
+    // scripts quote the name and the paths made from it.
+    let spaced_well = !app_name.ends_with(' ') && !app_name.contains("  ");
     if !valid_first
-        || !bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+        || !spaced_well
+        || !bytes.all(|byte| {
+            byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_' || byte == b' '
+        })
     {
         let valid_prefix = if cfg!(windows) {
             "a letter, number, underscore, or hyphen"
@@ -56,7 +62,7 @@ fn validate_install_app_name(app_name: &str) -> ResultType<()> {
             "a letter, number, or underscore"
         };
         hbb_common::bail!(
-            "Application name must start with {valid_prefix} and contain only letters, numbers, hyphens, and underscores."
+            "Application name must start with {valid_prefix} and contain only letters, numbers, hyphens, underscores, and single spaces."
         );
     }
     Ok(())
@@ -281,10 +287,23 @@ mod tests {
             "1RustDesk",
             "_RustDesk",
             "Rust_Desk",
+            "Rust Desk",
+            "NeoDesk Desktop",
+            "NeoDesk Companion",
         ] {
             assert!(validate_install_app_name(app_name).is_ok(), "{app_name}");
         }
-        for app_name in ["", "Rust.Desk", "Rust Desk", "RüstDesk", "RustDesk;touch"] {
+        for app_name in [
+            "",
+            "Rust.Desk",
+            "RüstDesk",
+            "RustDesk;touch",
+            " RustDesk",
+            "RustDesk ",
+            "Rust  Desk",
+            "Rust\tDesk",
+            "Rust Desk\"; touch x",
+        ] {
             assert!(validate_install_app_name(app_name).is_err(), "{app_name}");
         }
 
