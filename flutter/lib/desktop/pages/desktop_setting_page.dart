@@ -453,8 +453,15 @@ class _GeneralState extends State<_General> {
             _OptionCheckBox(context, 'nd-update-beta', kOptionUpdateChannel,
                 optGetter: () =>
                     bind.mainGetCommonSync(key: 'nd-update-channel') == 'beta',
-                optSetter: (key, beta) => bind.mainSetOption(
-                    key: key, value: beta ? 'beta' : 'stable')),
+                optSetter: (key, beta) async {
+                  await bind.mainSetOption(
+                      key: key, value: beta ? 'beta' : 'stable');
+                  // The notice of a release candidate goes with Beta
+                  final result = UpdateCheckResult.parse(
+                      await bind.mainGetCommon(key: 'nd-update-check'));
+                  stateGlobal.updateUrl.value =
+                      result.noticeUrl(stateGlobal.updateUrl.value);
+                }),
           if (updatable &&
               ((isWindows && bind.mainIsInstalled()) ||
                   (isMacOS &&
@@ -2682,7 +2689,8 @@ class _AboutState extends State<_About> {
     final result =
         UpdateCheckResult.parse(await bind.mainGetCommon(key: 'nd-update-check'));
     if (!mounted) return;
-    if (result.hasUpdate) stateGlobal.updateUrl.value = result.url!;
+    stateGlobal.updateUrl.value =
+        result.noticeUrl(stateGlobal.updateUrl.value);
     setState(() {
       _checking = false;
       _found = result.hasUpdate ? result : null;
