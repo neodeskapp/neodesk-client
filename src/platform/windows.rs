@@ -2241,9 +2241,12 @@ fn remove_own_user_uri_schemes() {
 
 /// Register `neodesk://` for the current user. HKCU overrides HKCR, so a
 /// portable or already-installed client can open browser links without a
-/// new elevated install. `rustdesk://` is stock RustDesk's: only an
-/// installer takes it, and this user's entry that starts NeoDesk goes once
-/// stock RustDesk or another program has the scheme, so theirs works.
+/// new elevated install. The installed client whose install registered
+/// the computer's entry writes none and removes NeoDesk's own, which the
+/// uninstall can't reach (link_schemes.rs). `rustdesk://` is stock
+/// RustDesk's: only an installer takes it, and this user's entry that
+/// starts NeoDesk goes once stock RustDesk or another program has the
+/// scheme, so theirs works.
 pub fn ensure_user_uri_schemes() {
     let exe = match std::env::current_exe() {
         Ok(path) => path,
@@ -2258,7 +2261,33 @@ pub fn ensure_user_uri_schemes() {
     };
     let command = format!("\"{}\" \"%1\"", exe);
     let hcu = RegKey::predef(HKEY_CURRENT_USER);
-    register_user_uri_scheme(&hcu, hbb_common::config::URI_SCHEME, &command);
+    let scheme = hbb_common::config::URI_SCHEME;
+    let command_key = format!("Software\\Classes\\{scheme}\\shell\\open\\command");
+    let open_command = |root: &RegKey| {
+        root.open_subkey(&command_key)
+            .and_then(|key| key.get_value::<String, _>(""))
+            .ok()
+    };
+    let installed_exe = if is_installed() {
+        Some(get_install_info().3).filter(|installed| super::scheme_command_runs(&command, installed))
+    } else {
+        None
+    };
+    let machine = open_command(&RegKey::predef(HKEY_LOCAL_MACHINE));
+    let user = open_command(&hcu);
+    match link_schemes::user_scheme_entry(
+        installed_exe.as_deref(),
+        machine.as_deref(),
+        user.as_deref(),
+    ) {
+        link_schemes::UserSchemeEntry::Write => register_user_uri_scheme(&hcu, scheme, &command),
+        link_schemes::UserSchemeEntry::Remove => {
+            if let Err(err) = hcu.delete_subkey_all(format!("Software\\Classes\\{scheme}")) {
+                log::warn!("Failed to remove this user's {scheme} link entry: {err}");
+            }
+        }
+        link_schemes::UserSchemeEntry::Leave => {}
+    }
     let user_entry_is_ours = rustdesk_scheme_handler(&hcu)
         .map_or(false, |command| link_schemes::starts_neodesk(&command));
     if user_entry_is_ours && !may_claim_rustdesk_scheme() {
