@@ -2719,6 +2719,12 @@ pub fn is_generic_support_client() -> bool {
     matches!(GENERIC_SUPPORT_BUILD.map(str::trim), Some("1" | "true" | "yes"))
 }
 
+/// Whether this binary has a signed Companion configuration compiled in (an
+/// embedded build of the console's generator).
+pub fn has_embedded_support_config() -> bool {
+    EMBEDDED_SUPPORT_CONFIG_B64.is_some_and(|config| !config.trim().is_empty())
+}
+
 /// Loads the signed Companion configuration compiled into this binary.
 ///
 /// The payload is intentionally supplied only at build time. A non-empty

@@ -295,6 +295,10 @@ async fn start_hbbs_sync_async() {
                 let modified_at = LocalConfig::get_option("strategy_timestamp").parse::<i64>().unwrap_or(0);
                 v["modified_at"] = json!(modified_at);
                 crate::hbbs_http::neodesk::merge_device_identity(&mut v);
+                // An installed Companion's kind, version and profile, for its
+                // update (updater/companion.rs)
+                #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                crate::updater::companion::add_heartbeat_fields(&mut v);
                 // What this device did with the password the console set;
                 // the server counts it only inside the sealed envelope
                 if let Some(report) = crate::nd_device_password::report() {
@@ -440,6 +444,15 @@ async fn start_hbbs_sync_async() {
                                 crate::nd_device_password::handle_push(&push);
                             }
                         }
+                        // Where an installed Companion's update is; only a
+                        // sealed answer says whether there is one
+                        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                        if secure_response {
+                            crate::updater::companion::note_heartbeat_answer(
+                                telemetry_base,
+                                sealed_only.get("companion_update"),
+                            );
+                        }
                         if let Some(commands) = sealed_only.remove("telemetry_commands") {
                             if let Ok(commands) = serde_json::from_value::<Vec<Value>>(commands) {
                                 telemetry_results.extend(telemetry::process_commands(&commands));
@@ -470,6 +483,7 @@ const SEALED_ONLY: &[&str] = &[
     "tickets_unread",
     "access_policy",
     "device_password",
+    "companion_update",
 ];
 
 /// A heartbeat answer as the sync loop reads it.
@@ -1033,6 +1047,22 @@ mod tests {
             Ok(json!({"modified_at": 4, "strategy": strategy})),
         );
         assert_eq!(answer.sealed_only.get("strategy"), Some(&strategy));
+    }
+
+    /// A Companion's update counts only from the sealed answer: a plain
+    /// one could send it to another server's files.
+    #[test]
+    fn a_companion_update_counts_only_from_inside_the_envelope() {
+        let update = json!({"kind": "generic", "version": "0.0.15", "base": "/api/companion-update/generic/companion-v0.0.15/"});
+        let answer = read(json!({"companion_update": update}), Err("no envelope".to_owned()));
+        assert_eq!(answer.fields.get("companion_update"), None);
+        assert_eq!(answer.sealed_only.get("companion_update"), None);
+        let answer = read(
+            json!({"neodesk_envelope": {"version": 1}, "companion_update": {"kind": "generic"}}),
+            Ok(json!({"companion_update": update})),
+        );
+        assert_eq!(answer.sealed_only.get("companion_update"), Some(&update));
+        assert!(answer.sealed);
     }
 
     /// The Companion's badge counts tickets_unread only from the sealed

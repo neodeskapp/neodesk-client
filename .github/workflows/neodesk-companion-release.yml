@@ -29,6 +29,11 @@ on:
         required: false
         default: true
         type: boolean
+      version:
+        description: "An artifact-only run's version (0.0.20), for update tests; empty is the next after the highest tag"
+        required: false
+        default: ""
+        type: string
   push:
     tags:
       - "companion-v*"
@@ -53,11 +58,22 @@ jobs:
       - name: Tag, version and title
         id: meta
         shell: bash
+        env:
+          VERSION_INPUT: ${{ inputs.version }}
+          PUBLISH_RELEASE: ${{ inputs.publish_release }}
         run: |
           set -euo pipefail
           python3 scripts/test_next_companion_tag.py
+          python3 scripts/test_write_companion_manifest.py
+          python3 scripts/test_set_custom_client_signing_key.py
           if [[ "${GITHUB_REF_TYPE}" == tag && "${GITHUB_REF_NAME}" == companion-v* ]]; then
             tag="${GITHUB_REF_NAME}"
+          elif [[ -n "${VERSION_INPUT}" ]]; then
+            if [[ "${PUBLISH_RELEASE}" == true ]]; then
+              echo "::error::a version of its own is for artifact-only runs (publish_release=false)"
+              exit 1
+            fi
+            tag="companion-v${VERSION_INPUT}"
           else
             tag="$(git tag -l 'companion-v*' 'support-v*' | python3 scripts/next_companion_tag.py)"
           fi
@@ -82,7 +98,9 @@ jobs:
       source-ref: ${{ inputs.source_ref || github.sha }}
       generic-support: true
       # No version: the app and its MSI carry the one in Cargo.toml, which
-      # MSI updates compare. The Companion's own number is in the file names.
+      # MSI updates compare. The Companion's own number is in the file names
+      # and compiled in for its updater.
+      companion-version: ${{ needs.prepare.outputs.version }}
     secrets: inherit
 
   package:

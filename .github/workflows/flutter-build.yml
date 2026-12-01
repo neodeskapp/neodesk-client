@@ -38,6 +38,21 @@ on:
           the version in Cargo.toml.
         type: string
         default: ""
+      companion-version:
+        description: >-
+          The generic Companion's own version (0.0.15), compiled in so its
+          updater compares it with the releases the server offers; empty
+          for every other build.
+        type: string
+        default: ""
+      signing-public-key:
+        description: >-
+          The console's custom-client signing key (base64) for an embedded
+          Companion: written into res/neodesk/custom-client-signing.pub, so
+          the build checks the config with it and the app checks the config
+          and its updates with it. Empty keeps the file in the source.
+        type: string
+        default: ""
 
 env:
   # Keep 1.75 on desktop Flutter/Windows (ABI / historical constraints from upstream).
@@ -61,6 +76,7 @@ env:
   NEODESK_SUPPORT_CONFIG_B64: "${{ inputs.support-config-b64 }}"
   NEODESK_GENERIC_SUPPORT: "${{ inputs.generic-support && '1' || '' }}"
   NEODESK_RELEASE_VERSION: ${{ inputs.version }}
+  NEODESK_COMPANION_VERSION: ${{ inputs.companion-version }}
   # The app's name: the MSI's product, folder and service, the macOS bundle
   # (<name>.app) and the name the signatures carry.
   APP_DISPLAY_NAME: ${{ (inputs.support-config-b64 != '' || inputs.generic-support) && 'NeoDesk Companion' || 'NeoDesk Desktop' }}
@@ -251,6 +267,14 @@ jobs:
         with:
           ref: ${{ inputs.source-ref || github.sha }}
           submodules: recursive
+
+      - name: Set the console's signing key
+        if: inputs.signing-public-key != ''
+        shell: bash
+        env:
+          SIGNING_PUBLIC_KEY: ${{ inputs.signing-public-key }}
+        run: |
+          "$(command -v python3 || command -v python)" scripts/set_custom_client_signing_key.py "$SIGNING_PUBLIC_KEY"
 
       - name: Validate desktop packaging contract
         run: python scripts/validate_desktop_packaging.py
@@ -711,6 +735,14 @@ jobs:
           ref: ${{ inputs.source-ref || github.sha }}
           submodules: recursive
 
+      - name: Set the console's signing key
+        if: inputs.signing-public-key != ''
+        shell: bash
+        env:
+          SIGNING_PUBLIC_KEY: ${{ inputs.signing-public-key }}
+        run: |
+          "$(command -v python3 || command -v python)" scripts/set_custom_client_signing_key.py "$SIGNING_PUBLIC_KEY"
+
       - name: Import the codesign cert
         if: env.MACOS_P12_BASE64 != null
         uses: apple-actions/import-codesign-certs@253ddeeac23f2bdad1646faac5c8c2832e800071 # v1
@@ -980,6 +1012,14 @@ jobs:
         with:
           ref: ${{ inputs.source-ref || github.sha }}
           submodules: recursive
+
+      - name: Set the console's signing key
+        if: inputs.signing-public-key != ''
+        shell: bash
+        env:
+          SIGNING_PUBLIC_KEY: ${{ inputs.signing-public-key }}
+        run: |
+          "$(command -v python3 || command -v python)" scripts/set_custom_client_signing_key.py "$SIGNING_PUBLIC_KEY"
 
       - name: Set Swap Space
         if: ${{ matrix.job.arch == 'x86_64' }}
