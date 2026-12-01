@@ -895,15 +895,14 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
     return Obx(() {
       if (hideStopService && !_serviceStop.value) return const Offstage();
       return _Card(title: 'nd-sec-connections-to-this-computer', children: [
-        SettingsRow(
+        AllowConnectionsRow(
           label: tr('nd-set-allow-connections'),
           description: translateOrNull('nd-desc:nd-set-allow-connections'),
-          control: NdSwitch(
-            value: !_serviceStop.value,
-            onChanged: (v) async {
-              await start_service(v);
-            },
-          ),
+          on: !_serviceStop.value,
+          locked: locked,
+          onChanged: (v) async {
+            await start_service(v);
+          },
         ),
       ]);
     });
@@ -1678,11 +1677,11 @@ class _NetworkState extends State<_Network> with AutomaticKeepAliveClientMixin {
   Widget build(BuildContext context) {
     super.build(context);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      serverSummary(),
       _lock(locked, 'Unlock Network Settings', () {
         locked = false;
         setState(() => {});
       }),
+      serverSummary(),
       preventMouseKeyBuilder(
         block: locked,
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -1732,34 +1731,25 @@ class _NetworkState extends State<_Network> with AutomaticKeepAliveClientMixin {
               keyText: config.key,
               actions: hideServer
                   ? const []
-                  : [
-                      NdButton(
-                        label: tr('nd-join-a-server'),
-                        onPressed: () => showJoinServerDialog(
-                            OnboardingService.instance,
-                            currentServer: config.idServer,
-                            knownConsole: (options['neodesk-console'] ?? '')
-                                .toString()),
-                      ),
-                      NdButton(
-                        label: tr('nd-set-up-by-hand'),
-                        onPressed: () async {
-                          await showSetupByHand();
-                          if (mounted) setState(() {});
-                        },
-                      ),
-                      NdButton(
-                        label: tr('nd-set-pair-code'),
-                        onPressed: showPairWithCodeDialog,
-                      ),
-                      if (config.key.isNotEmpty)
-                        NdButton(
-                          label: tr('nd-set-copy-key'),
-                          kind: NdButtonKind.ghost,
-                          onPressed: () => Clipboard.setData(
-                              ClipboardData(text: config.key)),
-                        ),
-                    ],
+                  : serverSummaryActions(
+                      locked: locked,
+                      // What the summary shows: once a join, pairing or hand
+                      // setup sets a server, the next reading locks the
+                      // buttons.
+                      config: config,
+                      onJoin: () => showJoinServerDialog(
+                          OnboardingService.instance,
+                          currentServer: config.idServer,
+                          knownConsole:
+                              (options['neodesk-console'] ?? '').toString()),
+                      onSetUpByHand: () async {
+                        await showSetupByHand();
+                        if (mounted) setState(() {});
+                      },
+                      onPair: showPairWithCodeDialog,
+                      onCopyKey: () =>
+                          Clipboard.setData(ClipboardData(text: config.key)),
+                    ),
             );
       },
     );

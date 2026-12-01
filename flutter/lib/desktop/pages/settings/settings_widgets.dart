@@ -3,7 +3,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_hbb/common.dart' show translate;
+import 'package:flutter_hbb/common.dart' show ServerConfig, translate;
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
 
 class SettingsNavItem<T> {
@@ -316,6 +316,64 @@ class SettingsLockNotice extends StatelessWidget {
   }
 }
 
+/// Allow connections to this computer, on Security. Off while the page is
+/// locked, as every other control under the lock notice. The page names the
+/// row ([label], [description]), as it names its other settings.
+class AllowConnectionsRow extends StatelessWidget {
+  const AllowConnectionsRow({
+    super.key,
+    required this.label,
+    this.description,
+    required this.on,
+    required this.locked,
+    required this.onChanged,
+  });
+
+  final String label;
+  final String? description;
+  final bool on;
+  final bool locked;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) => SettingsRow(
+        label: label,
+        description: description,
+        control: NdSwitch(value: on, onChanged: locked ? null : onChanged),
+      );
+}
+
+/// The Server group's buttons under the addresses: Join a server, Set up by
+/// hand, Pair with code and, with a key, Copy key, for the [config] the
+/// summary shows. While the page is locked (an installed computer before
+/// Unlock) and the computer has a server, the three that change the server
+/// are off, as the Connection settings under the lock are. Without a server
+/// ("No server yet") they work without Unlock: the first setup, such as
+/// pairing a fresh Companion as the console's pairing page says, needs no
+/// administrator.
+List<Widget> serverSummaryActions({
+  required bool locked,
+  required ServerConfig config,
+  required VoidCallback onJoin,
+  required VoidCallback onSetUpByHand,
+  required VoidCallback onPair,
+  required VoidCallback onCopyKey,
+}) {
+  final off = locked && ServerSummary.isSet(config.idServer);
+  return [
+    NdButton(label: tr('nd-join-a-server'), onPressed: off ? null : onJoin),
+    NdButton(
+        label: tr('nd-set-up-by-hand'), onPressed: off ? null : onSetUpByHand),
+    NdButton(label: tr('nd-set-pair-code'), onPressed: off ? null : onPair),
+    if (config.key.isNotEmpty)
+      NdButton(
+        label: tr('nd-set-copy-key'),
+        kind: NdButtonKind.ghost,
+        onPressed: onCopyKey,
+      ),
+  ];
+}
+
 /// The top of the Server group: status, how it was set up, the addresses
 /// and key, and the ways to change them.
 class ServerSummary extends StatelessWidget {
@@ -343,6 +401,11 @@ class ServerSummary extends StatelessWidget {
   static String shortKey(String key) =>
       key.length > 18 ? '${key.substring(0, 8)}…${key.substring(key.length - 6)}' : key;
 
+  /// Whether the computer has a server: an ID server set, by hand, a join,
+  /// a pairing, the installer or a custom config. Without one the summary
+  /// says "No server yet".
+  static bool isSet(String server) => server.isNotEmpty;
+
   @override
   Widget build(BuildContext context) {
     final t = context.ndText;
@@ -354,10 +417,10 @@ class ServerSummary extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           NdStatus(
-            kind: server.isEmpty
+            kind: !isSet(server)
                 ? NdStatusKind.offline
                 : (connected ? NdStatusKind.good : NdStatusKind.bad),
-            text: server.isEmpty
+            text: !isSet(server)
                 ? tr('nd-set-no-server')
                 : (connected
                     ? tr('nd-set-connected-to', [server])
