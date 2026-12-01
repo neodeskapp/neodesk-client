@@ -148,8 +148,31 @@ for relative in ("res/rpm-flutter.spec", "res/rpm-flutter-suse.spec"):
     spec = read(relative)
     require(relative, spec, "Name:       neodesk")
     require(relative, spec, "ln -sf /usr/share/neodesk/neodesk /usr/bin/neodesk")
-    require(relative, spec, "/etc/systemd/system/neodesk.service")
+    require(relative, spec, "/usr/lib/systemd/system/neodesk.service")
     require(relative, spec, "systemctl enable neodesk")
+
+# Every package puts the service's unit where packages keep theirs, and
+# tells systemd once it took the unit away again, so systemctl no longer
+# lists a unit whose file is gone.
+for relative in ("res/DEBIAN/postinst", "res/rpm-flutter.spec", "res/rpm-flutter-suse.spec"):
+    for number, line in enumerate(read(relative).splitlines(), 1):
+        code = line.split("#", 1)[0]
+        if re.search(r"(^|\s)(cp|install)\s.*\s/etc/systemd/system/", code):
+            failures.append(f"{relative}:{number}: the unit goes to /usr/lib/systemd/system")
+for relative, section in (
+    ("res/DEBIAN/prerm", None),
+    ("res/rpm-flutter.spec", "%preun"),
+    ("res/rpm-flutter-suse.spec", "%preun"),
+):
+    text = read(relative)
+    if section:
+        text = re.split(r"^%\w+", text.split(f"\n{section}\n", 1)[-1], maxsplit=1, flags=re.M)[0]
+    removed = text.find("/usr/lib/systemd/system/neodesk.service")
+    if removed < 0 or "systemctl daemon-reload" not in text[removed:]:
+        failures.append(f"{relative}: run systemctl daemon-reload after removing the unit")
+    # A unit that failed on its way out stays listed until reset-failed
+    if "systemctl reset-failed neodesk" not in text[max(removed, 0):]:
+        failures.append(f"{relative}: run systemctl reset-failed neodesk after removing the unit")
 
 for relative in ("appimage/AppImageBuilder-x86_64.yml", "appimage/AppImageBuilder-aarch64.yml"):
     appimage = read(relative)

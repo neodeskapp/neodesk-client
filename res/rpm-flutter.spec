@@ -71,7 +71,14 @@ case "$1" in
 esac
 
 %post
-cp /usr/share/neodesk/files/neodesk.service /etc/systemd/system/neodesk.service
+# Where packages keep their units. The copy older packages left in /etc
+# would override it, and its enable link would point at nothing.
+if [ -f /etc/systemd/system/neodesk.service ]; then
+  systemctl disable neodesk >/dev/null 2>&1 || :
+  rm -f /etc/systemd/system/neodesk.service
+fi
+mkdir -p /usr/lib/systemd/system
+cp /usr/share/neodesk/files/neodesk.service /usr/lib/systemd/system/neodesk.service
 cp /usr/share/neodesk/files/neodesk.desktop /usr/share/applications/
 cp /usr/share/neodesk/files/neodesk-link.desktop /usr/share/applications/
 ln -sf /usr/share/neodesk/neodesk /usr/bin/neodesk
@@ -87,7 +94,9 @@ case "$1" in
     # for uninstall
     systemctl stop neodesk >/dev/null 2>&1 || :
     systemctl disable neodesk >/dev/null 2>&1 || :
-    rm /etc/systemd/system/neodesk.service || true
+    rm -f /usr/lib/systemd/system/neodesk.service /etc/systemd/system/neodesk.service
+    systemctl daemon-reload >/dev/null 2>&1 || :
+    systemctl reset-failed neodesk >/dev/null 2>&1 || :
   ;;
   1)
     # for upgrade
