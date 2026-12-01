@@ -44,6 +44,7 @@ const _base = OnboardingState(
   supporterName: 'Mara Jensen',
   companyPhone: '+49 30 5550 1420',
   fileName: 'NeoDesk-QuickSupport-help.fernhill.example-R8TW3NPA.exe',
+  link: 'neodesk://support/help.fernhill.example/R8TW3NPA',
 );
 
 Widget _window(Widget child) => NdWindowFrame(
@@ -362,6 +363,33 @@ void main() {
         size: qsSize);
     expect(find.text('Mara Jensen wants to see your screen to help you'),
         findsOneWidget);
+  });
+
+  // The lock next to the server says the link is HTTPS. A console on
+  // plain HTTP showed it too.
+  testWidgets('the server gets the lock only for a link over HTTPS',
+      (tester) async {
+    Finder lock() => find.byIcon(NdIcons.lock);
+    await pumpScreen(tester, _qs(_base), size: qsSize);
+    expect(find.text(fernServer), findsOneWidget);
+    expect(lock(), findsOneWidget);
+    for (final link in [
+      'neodesk://support/192.168.1.5:5000/R8TW3NPA?http=1',
+      'http://192.168.1.5:5000/s/R8TW3NPA',
+    ]) {
+      await pumpScreen(
+          tester,
+          _qs(_base.copyWith(server: '192.168.1.5:5000', link: link)),
+          size: qsSize);
+      expect(find.text('192.168.1.5:5000'), findsOneWidget, reason: link);
+      expect(lock(), findsNothing, reason: link);
+    }
+    await pumpScreen(
+        tester,
+        _qs(_base.copyWith(
+            link: 'https://help.fernhill.example/s/R8TW3NPA')),
+        size: qsSize);
+    expect(lock(), findsOneWidget);
   });
 
   testWidgets('the end shows who helped, how long, and the files and messages',
