@@ -80,9 +80,14 @@ const ID_WHITELIST_FAILURE_DECAY_MINUTES: i32 = 10;
 
 /// A connection not authorized within this long of starting is closed, however alive it
 /// keeps itself: a wrong password, a pending 2FA, an accept prompt or an admin-terminal
-/// credential prompt still unanswered. The controller reconnects on its own and the prompt
-/// comes back. A connection that says nothing at all goes at the 30 s idle timeout already.
+/// credential prompt still unanswered. The controller is told the connection timed out
+/// (a close reason, so it doesn't read a reset socket as a network fault) and can connect
+/// again. A connection that says nothing at all goes at the 30 s idle timeout already.
+#[cfg(not(test))]
 const LOGIN_GRACE: Duration = Duration::from_secs(180);
+/// Short in tests, so a test connection reaches it before the idle timeout.
+#[cfg(test)]
+const LOGIN_GRACE: Duration = Duration::from_secs(2);
 /// Connections between accept and authorization, across every transport: the resource bound.
 /// At this many a further arrival is refused and the oldest is told to go, one at a time.
 const MAX_UNAUTHORIZED_CONNS: usize = 64;
@@ -821,6 +826,8 @@ impl Connection {
                     break;
                 }
                 _ = login_deadline(conn.authorized, started) => {
+                    // "Timeout" reads "The connection timed out" on the controller
+                    conn.send_close_reason_no_retry("Timeout").await;
                     conn.on_close("Timeout", true).await;
                     break;
                 }
@@ -7956,6 +7963,36 @@ mod test {
             );
         }
         assert_eq!(unauthorized_count(), 0, "no handshake outlives the test");
+    }
+
+    /// An accept prompt nobody answers ends at the login deadline. The controller hears why:
+    /// a close reason it shows as "The connection timed out". Before, the socket only closed
+    /// and the controller showed "Connection reset by peer (os error 104)" and offered the
+    /// relay, while the request vanished on this computer.
+    #[tokio::test]
+    async fn test_login_deadline_tells_the_controller_it_timed_out() {
+        let _serial = UNAUTHORIZED_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let server = crate::server::new_for_test();
+        let (served, mut controller, _) = stalled_incoming().await;
+        let addr: SocketAddr = "192.0.2.77:1".parse().unwrap();
+        let connection = tokio::spawn(async move {
+            crate::server::create_tcp_connection(server, served, addr, false, Default::default())
+                .await
+        });
+        let mut reasons = Vec::new();
+        // The deadline is 2 s in tests; read until the connection goes
+        while let Some(Ok(bytes)) = controller.next_timeout(10_000).await {
+            if let Ok(msg) = Message::parse_from_bytes(&bytes) {
+                if let Some(message::Union::Misc(misc)) = msg.union {
+                    if let Some(misc::Union::CloseReason(reason)) = misc.union {
+                        reasons.push(reason);
+                    }
+                }
+            }
+        }
+        assert_eq!(reasons, vec!["Timeout".to_owned()]);
+        let _ = hbb_common::timeout(3000, connection).await;
+        assert_eq!(unauthorized_count(), 0);
     }
 
     #[tokio::test]
