@@ -1,6 +1,6 @@
 # NeoDesk `custom.txt` signing
 
-Used by NeoDesk Desktop and the console's Companion generator.
+Used by NeoDesk Desktop and the Companions the console builds in embedded mode.
 
 ## Files
 
@@ -8,7 +8,6 @@ Used by NeoDesk Desktop and the console's Companion generator.
 |------|---------|
 | `custom-client-signing.pub` | NaCl/Ed25519 public key embedded in the client (`read_custom_client`) |
 | `custom-client-signing.seed` | **Private** 32-byte seed (base64). Create it with the script; don't publish it |
-| `custom-client-signing.seed.example` | Lab/RFC test seed matching the committed `.pub`; **replace it before production** |
 
 ## Generate keys
 
@@ -18,7 +17,7 @@ python scripts/generate_custom_client_signing_key.py
 
 Requires `pynacl`. After generation, rebuild the client so `include_str!` picks up the new `.pub`.
 
-**Production:** don't ship the example seed. Generate a fresh pair, embed the new `.pub` in NeoDesk Desktop releases, and store the `.seed` only on the NeoDesk console Generator module (`data/modules/neodesk-companion-generator/`, `neodesk-support-generator/` before NeoDesk 3.7).
+Nobody holds the seed of the committed `.pub`, so the official builds take no `custom.txt`. A Companion with an organization's settings is built by that organization's console in embedded mode: the console compiles its own public key in (`scripts/set_custom_client_signing_key.py`) and signs the settings with its own seed (`NEODESK_CUSTOM_CLIENT_SIGNING_SEED`, or the seed file it makes on first use).
 
 ## `custom.txt` formats
 
@@ -53,17 +52,3 @@ python scripts/sign_custom_client_config.py examples/neodesk-companion.example.j
 ```
 
 Runtime branding: `GET /api/branding` (both SKUs). Its `mode` (`neodesk` or `custom`) and `powered_by` decide on the "Powered by NeoDesk" badge in the home window, the support session screens and About; a server without these fields gets the badge whenever its branding is its own (`src/hbbs_http/branding_answer.rs`, `poweredByBadgeShown` in `flutter/lib/models/branding_model.dart`). Joining the server: `POST /api/devices/register` (`device_type=neodesk-desktop` + `product_sku` / `conn_mode`).
-
-### Generator templates (CI)
-
-[`.github/workflows/neodesk-desktop-release.yml`](../../.github/workflows/neodesk-desktop-release.yml) publishes clean NeoDesk Desktop packages + `generator-templates-<version>.tar.gz`.
-
-```bash
-python scripts/pack_generator_templates.py --dist-root ./dist --out ./generator-templates --version 1.5.0 --archive
-```
-
-The NeoDesk console installs the archive from a NeoDesk Desktop release or accepts a
-local upload. It verifies the archive checksum, manifest schema, platform
-completeness, binary paths and injection markers before replacing an existing
-module. Production builds require `NEODESK_CUSTOM_CLIENT_SIGNING_SEED` or
-`data/custom-client-signing.seed`; the seed is never part of a release.

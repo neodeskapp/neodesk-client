@@ -197,13 +197,6 @@ jobs:
           path: dist-raw
           merge-multiple: false
 
-      - name: Download MSI templates
-        uses: actions/download-artifact@v4
-        with:
-          pattern: rustdesk-unsigned-msi-template-*
-          path: dist-raw/msi-template-arts
-          merge-multiple: true
-
       - name: Download macOS unsigned
         uses: actions/download-artifact@v4
         with:
@@ -257,34 +250,6 @@ jobs:
           fi
           python3 scripts/check_linux_runpath.py "${packages[@]}"
 
-      - name: Pack generator templates (clean binaries only)
-        shell: bash
-        env:
-          PUBLISH: ${{ needs.prepare.outputs.publish }}
-        run: |
-          set -euo pipefail
-          python3 scripts/test_generator_contract.py
-          # Templates are clean trees for the console Generator — not a Companion build.
-          # The Companion's custom.txt is applied by the panel, never in this workflow.
-          # Artifact-only runs check the templates but do not keep the archive.
-          if [ "${PUBLISH}" = "true" ]; then
-            pack_args=(--archive)
-          else
-            pack_args=(--allow-missing)
-          fi
-          python3 scripts/pack_generator_templates.py \
-            --dist-root dist \
-            --out dist/generator-templates \
-            --version "${VERSION}" \
-            "${pack_args[@]}"
-          python3 scripts/validate_generator_templates.py --root dist/generator-templates \
-            $([ "${PUBLISH}" = "true" ] || echo --allow-missing)
-          if [ "${PUBLISH}" = "true" ]; then
-            cp dist/generator-templates-*.tar.gz dist/clean/
-            cp dist/generator-templates-*.tar.gz.sha256 dist/clean/
-            cp dist/generator-templates/manifest.json dist/clean/neodesk-${VERSION}-generator-manifest.json
-          fi
-
       - name: Write clean desktop manifest
         if: needs.prepare.outputs.publish == 'true'
         shell: bash
@@ -315,15 +280,6 @@ jobs:
           Path("dist/clean/neodesk-desktop-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
           print(json.dumps(manifest, indent=2))
           PY
-
-      - name: Add MSI templates to the release assets
-        if: needs.prepare.outputs.publish == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ -d dist/msi-template ]; then
-            cp -a dist/msi-template/. dist/clean/
-          fi
 
       - name: Write SHA256SUMS
         shell: bash

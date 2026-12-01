@@ -8,14 +8,12 @@
 # <raw dir> holds the build artifacts as the release workflow downloads them:
 #   rustdesk-unsigned-windows-<arch>/   Windows build folder (neodesk.exe, DLLs)
 #   windows-installers/                 neodesk-<version>-<arch>.exe and .msi
-#   msi-template-arts/                  MSI templates for the console generator
 #   neodesk-unsigned-macos-<arch>/   neodesk-<version>-<arch>.dmg, -app.zip, -app.tar.gz
 #   linux-debs/                         neodesk-<version>-<arch>.deb
 #   linux-rpms/                         rpmbuild output, -suse.rpm for openSUSE
 #
 # "collect" fills <dist dir> with:
-#   <os>-<arch>/    unpacked builds, read by pack_generator_templates.py
-#   msi-template/   neodesk-template-<arch>.msi
+#   <os>-<arch>/    unpacked builds
 #   clean/          the packages:
 #     neodesk-<version>-windows-<arch>.exe            runs without install, can install itself
 #     neodesk-<version>-windows-<arch>.msi            installer
@@ -75,16 +73,6 @@ collect() {
     done
   done
 
-  if [ -d "${raw}/msi-template-arts" ]; then
-    mkdir -p "${dist}/msi-template"
-    for arch in ${ARCHES}; do
-      file="$(first "${raw}/msi-template-arts" -type f -name "*-template-${arch}.msi")"
-      if [ -n "${file}" ]; then
-        cp "${file}" "${dist}/msi-template/neodesk-template-${arch}.msi"
-      fi
-    done
-  fi
-
   for arch in ${ARCHES}; do
     src="$(first "${raw}" -maxdepth 2 -type d -name "neodesk-unsigned-macos-${arch}")"
     [ -n "${src}" ] || continue
@@ -140,7 +128,7 @@ collect() {
 
   # Never publish Companion bake-ins from CI, under the old or the new name.
   local bad
-  bad="$(find "${dist}/clean" "${dist}/msi-template" \
+  bad="$(find "${dist}/clean" \
     \( -iname '*neodesk-support*' -o -iname '*neodesk-companion*' -o -iname '*incoming-only*' -o -name 'custom.txt' \) 2>/dev/null || true)"
   if [ -n "${bad}" ]; then
     echo "Refusing to publish Companion / bake-in artifacts from CI:" >&2
