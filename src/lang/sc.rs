@@ -1211,6 +1211,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-install-failed", "Installatzione fallida: {}."),
         ("nd-join-failed-lead-refused", "Su serbidore no at atzetadu custu elaboradore."),
         ("nd-join-failed-next-refused", "Cando s'amministradore tuo l'at fatu, torra a proare su matessi cumbidu. Funtzionat galu."),
+        ("nd-join-failed-next-unreachable", "Controlla sa connessione a internet e s'indiritzu de su serbidore, posca torra a proare. S'invitu est galu bàlidu."),
         ("nd-home-status-key-refused", "{} non atzetat sa crae noa de custu elaboradore. Pedi a s'amministradore tuo de l'aprovare o de iscantzellare su dispositivu in sa console."),
         ("nd-home-status-no-service", "Su servìtziu de NeoDesk no est in funtzione in custu elaboradore."),
         ("nd-home-start-service", "Allughe su servìtziu"),

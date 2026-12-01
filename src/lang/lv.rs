@@ -1275,6 +1275,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-install-failed", "Instalēšana neizdevās: {}."),
         ("nd-join-failed-lead-refused", "Serveris nepieņēma šo datoru."),
         ("nd-join-failed-next-refused", "Kad administrators to būs izdarījis, mēģiniet to pašu uzaicinājumu vēlreiz. Tas joprojām darbojas."),
+        ("nd-join-failed-next-unreachable", "Pārbaudiet interneta savienojumu un servera adresi, tad mēģiniet vēlreiz. Ielūgums joprojām ir derīgs."),
         ("nd-home-status-key-refused", "Serveris {} nepieņem šī datora jauno atslēgu. Palūdziet administratoram to apstiprināt vai izdzēst ierīci konsolē."),
         ("nd-home-status-no-service", "NeoDesk serviss šajā datorā nedarbojas."),
         ("nd-home-start-service", "Startēt servisu"),

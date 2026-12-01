@@ -1269,6 +1269,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-install-failed", ""),
         ("nd-join-failed-lead-refused", ""),
         ("nd-join-failed-next-refused", ""),
+        ("nd-join-failed-next-unreachable", ""),
         ("nd-home-status-key-refused", ""),
         ("nd-home-status-no-service", ""),
         ("nd-home-start-service", ""),
