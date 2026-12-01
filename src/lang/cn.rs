@@ -800,6 +800,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-text", "输入管理员提供的服务器信息。使用邀请链接则无需填写。"),
         ("nd-hand-server", "服务器地址"),
         ("nd-hand-server-hint", "ID 服务器。端口不是 21116 时需加上端口。"),
+        ("nd-hand-address-unknown", "NeoDesk 找不到这个地址。请检查拼写和端口。"),
         ("nd-hand-key", "密钥"),
         ("nd-hand-key-hint", "服务器的公钥。NeoDesk 会用它校验每个连接。"),
         ("nd-hand-key-invalid", "这不是服务器密钥。密钥有 44 个字符，以 = 结尾。"),

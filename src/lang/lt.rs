@@ -800,6 +800,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-text", "Įveskite serverio duomenis, kuriuos gavote iš administratoriaus. Jei turite kvietimo nuorodą, to nereikia."),
         ("nd-hand-server", "Serverio adresas"),
         ("nd-hand-server-hint", "ID serveris. Pridėkite prievadą, jei jis ne 21116."),
+        ("nd-hand-address-unknown", "NeoDesk neranda šio adreso. Patikrinkite, kaip jis parašytas, ir prievadą."),
         ("nd-hand-key", "Raktas"),
         ("nd-hand-key-hint", "Viešasis serverio raktas. NeoDesk pagal jį tikrina kiekvieną ryšį."),
         ("nd-hand-key-invalid", "Tai ne serverio raktas. Raktą sudaro 44 simboliai, jis baigiasi ženklu =."),

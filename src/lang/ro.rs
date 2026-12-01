@@ -800,6 +800,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-text", "Introdu datele serverului primite de la administratorul tău. Cu un link de invitație nu ai nevoie de asta."),
         ("nd-hand-server", "Adresa serverului"),
         ("nd-hand-server-hint", "Serverul de ID. Adaugă portul dacă nu este 21116."),
+        ("nd-hand-address-unknown", "NeoDesk nu găsește această adresă. Verifică ortografia și portul."),
         ("nd-hand-key", "Cheie"),
         ("nd-hand-key-hint", "Cheia publică a serverului. NeoDesk verifică fiecare conexiune cu ea."),
         ("nd-hand-key-invalid", "Aceasta nu este o cheie de server. O cheie are 44 de caractere și se termină cu =."),

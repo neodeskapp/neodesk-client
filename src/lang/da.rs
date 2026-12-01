@@ -864,6 +864,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-text", "Indtast serveroplysningerne fra din administrator. Med et invitationslink behøver du ikke det her."),
         ("nd-hand-server", "Serveradresse"),
         ("nd-hand-server-hint", "ID-serveren. Tilføj porten, hvis den ikke er 21116."),
+        ("nd-hand-address-unknown", "NeoDesk kan ikke finde denne adresse. Tjek stavningen og porten."),
         ("nd-hand-key", "Nøgle"),
         ("nd-hand-key-hint", "Serverens offentlige nøgle. NeoDesk tjekker hver forbindelse mod den."),
         ("nd-hand-key-invalid", "Det er ikke en servernøgle. En nøgle har 44 tegn og slutter med =."),

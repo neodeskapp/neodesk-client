@@ -800,6 +800,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-hand-text", "Vnesite podatke o strežniku, ki ste jih dobili od skrbnika. S povezavo s povabilom tega ne potrebujete."),
         ("nd-hand-server", "Naslov strežnika"),
         ("nd-hand-server-hint", "ID strežnik. Dodajte vrata, če niso 21116."),
+        ("nd-hand-address-unknown", "NeoDesk ne najde tega naslova. Preverite črkovanje in vrata."),
         ("nd-hand-key", "Ključ"),
         ("nd-hand-key-hint", "Javni ključ strežnika. NeoDesk z njim preveri vsako povezavo."),
         ("nd-hand-key-invalid", "To ni ključ strežnika. Ključ ima 44 znakov in se konča z =."),
