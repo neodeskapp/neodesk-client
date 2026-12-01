@@ -96,6 +96,7 @@ case "$1" in
     systemctl disable neodesk >/dev/null 2>&1 || :
     rm -f /usr/lib/systemd/system/neodesk.service /etc/systemd/system/neodesk.service
     systemctl daemon-reload >/dev/null 2>&1 || :
+    systemctl reset-failed neodesk >/dev/null 2>&1 || :
   ;;
   1)
     # for upgrade
