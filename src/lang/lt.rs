@@ -863,6 +863,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-perm-accessibility", "Įjunkite „Accessibility“ (pritaikymas neįgaliesiems), kad kiti galėtų naudoti pelę ir klaviatūrą."),
         ("nd-home-open-system-settings", "Atidaryti sistemos nustatymus"),
         ("nd-home-daemon", "Įdiekite foninę paslaugą, kad kiti galėtų jungtis, net kai niekas nėra prisijungęs."),
+        ("nd-companion-daemon", "Įdiekite foninę paslaugą, kad pagalba galėtų jungtis, net kai niekas nėra prisijungęs, ir kad ši programa atsinaujintų pati."),
         ("nd-login-screen-portable", "Šio kompiuterio prisijungimo ekranas veikia su Wayland. Kad jį pasiektumėte, kol dar niekas neprisijungė, įdiekite NeoDesk paketą: ši nešiojamoji versija negali rodyti prisijungimo ekrano."),
         ("nd-login-screen-no-drm", "Šio kompiuterio prisijungimo ekranas veikia su Wayland, o ši NeoDesk versija negali jo rodyti. Įdiekite NeoDesk paketą iš neode.sk arba perjunkite prisijungimo ekraną į X11."),
         ("nd-login-screen-off", "Prieiga prie šio kompiuterio prisijungimo ekrano išjungta. Kiti galės jungtis, kai kas nors prisijungs."),

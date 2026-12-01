@@ -863,6 +863,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-perm-accessibility", "Baimendu irisgarritasuna, besteek sagua eta teklatua erabil ditzaten."),
         ("nd-home-open-system-settings", "Ireki sistemaren ezarpenak"),
         ("nd-home-daemon", "Instalatu atzeko planoko zerbitzua, inork saioa hasita ez duenean ere besteak konekta daitezen."),
+        ("nd-companion-daemon", "Instalatu atzeko planoko zerbitzua, inork saioa hasita ez duenean ere laguntza konekta dadin eta aplikazio hau bere kabuz egunera dadin."),
         ("nd-login-screen-portable", "Ordenagailu honen saio-hasierako pantaila Wayland-en dabil. Inork saioa hasi aurretik atzitzeko, instalatu NeoDesk paketea: bertsio eramangarri honek ezin du saio-hasierako pantaila erakutsi."),
         ("nd-login-screen-no-drm", "Ordenagailu honen saio-hasierako pantaila Wayland-en dabil, eta NeoDesk-en konpilazio honek ezin du erakutsi. Instalatu NeoDesk paketea neode.sk webgunetik, edo aldatu saio-hasierako pantaila X11-ra."),
         ("nd-login-screen-off", "Ordenagailu honen saio-hasierako pantailarako sarbidea desgaituta dago. Besteak norbaitek saioa hasi ondoren konekta daitezke."),

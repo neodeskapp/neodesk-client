@@ -863,6 +863,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-perm-accessibility", "Povoľte prístupnosť, aby ostatní mohli používať myš a klávesnicu."),
         ("nd-home-open-system-settings", "Otvoriť Systémové nastavenia"),
         ("nd-home-daemon", "Nainštalujte službu na pozadí, aby sa ostatní mohli pripojiť, aj keď nie je nikto prihlásený."),
+        ("nd-companion-daemon", "Nainštalujte službu na pozadí, aby sa podpora mohla pripojiť, aj keď nie je nikto prihlásený, a aby sa táto aplikácia aktualizovala sama."),
         ("nd-login-screen-portable", "Prihlasovacia obrazovka tohto počítača beží na Wayland. Ak sa k nej chcete dostať skôr, ako sa niekto prihlási, nainštalujte balík NeoDesk: táto prenosná verzia prihlasovaciu obrazovku zobraziť nedokáže."),
         ("nd-login-screen-no-drm", "Prihlasovacia obrazovka tohto počítača beží na Wayland a táto zostava NeoDesk ju nedokáže zobraziť. Nainštalujte balík NeoDesk z neode.sk alebo prepnite prihlasovaciu obrazovku na X11."),
         ("nd-login-screen-off", "Prístup k prihlasovacej obrazovke tohto počítača je vypnutý. Ostatní sa môžu pripojiť, keď sa niekto prihlási."),

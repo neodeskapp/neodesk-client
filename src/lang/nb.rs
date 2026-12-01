@@ -927,6 +927,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-perm-accessibility", "Tillat tilgjengelighet, så andre kan bruke musen og tastaturet."),
         ("nd-home-open-system-settings", "Åpne Systeminnstillinger"),
         ("nd-home-daemon", "Installer bakgrunnstjenesten, så andre kan koble til når ingen er logget inn."),
+        ("nd-companion-daemon", "Installer bakgrunnstjenesten, så kundestøtte kan koble til når ingen er logget inn, og så denne appen oppdaterer seg selv."),
         ("nd-login-screen-portable", "Innloggingsskjermen på denne datamaskinen kjører på Wayland. For å nå den før noen logger inn, installer NeoDesk-pakken: denne bærbare versjonen kan ikke vise innloggingsskjermen."),
         ("nd-login-screen-no-drm", "Innloggingsskjermen på denne datamaskinen kjører på Wayland, og denne NeoDesk-versjonen kan ikke vise den. Installer NeoDesk-pakken fra neode.sk, eller bytt innloggingsskjermen til X11."),
         ("nd-login-screen-off", "Tilgang til innloggingsskjermen på denne datamaskinen er slått av. Andre kan koble til når noen har logget inn."),

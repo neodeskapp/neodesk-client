@@ -863,6 +863,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-perm-accessibility", "Permite la accesibilidad para que otros puedan usar el ratón y el teclado."),
         ("nd-home-open-system-settings", "Abrir Ajustes del Sistema"),
         ("nd-home-daemon", "Instala el servicio en segundo plano para que otros puedan conectarse cuando nadie haya iniciado sesión."),
+        ("nd-companion-daemon", "Instala el servicio en segundo plano para que el soporte pueda conectarse cuando nadie haya iniciado sesión y esta aplicación se actualice sola."),
         ("nd-login-screen-portable", "La pantalla de inicio de sesión de este equipo funciona con Wayland. Para acceder a ella antes de que alguien inicie sesión, instala el paquete de NeoDesk: esta versión portátil no puede mostrar la pantalla de inicio de sesión."),
         ("nd-login-screen-no-drm", "La pantalla de inicio de sesión de este equipo funciona con Wayland y esta versión de NeoDesk no puede mostrarla. Instala el paquete de NeoDesk desde neode.sk o cambia la pantalla de inicio de sesión a X11."),
         ("nd-login-screen-off", "El acceso a la pantalla de inicio de sesión de este equipo está desactivado. Otros pueden conectarse cuando alguien haya iniciado sesión."),

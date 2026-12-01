@@ -863,6 +863,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-perm-accessibility", "允許「輔助使用」，其他人才能使用滑鼠和鍵盤。"),
         ("nd-home-open-system-settings", "開啟系統設定"),
         ("nd-home-daemon", "安裝背景服務，讓其他人在沒有人登入時也能連線。"),
+        ("nd-companion-daemon", "安裝背景服務，讓支援人員在沒有人登入時也能連線，並讓此應用程式自動更新。"),
         ("nd-login-screen-portable", "這台電腦的登入畫面使用 Wayland。若要在有人登入前連線，安裝 NeoDesk 套件：這個免安裝版本無法顯示登入畫面。"),
         ("nd-login-screen-no-drm", "這台電腦的登入畫面使用 Wayland，而這個 NeoDesk 版本無法顯示它。從 neode.sk 安裝 NeoDesk 套件，或將登入畫面切換為 X11。"),
         ("nd-login-screen-off", "已關閉對這台電腦登入畫面的存取。有人登入後，其他人就能連線。"),
