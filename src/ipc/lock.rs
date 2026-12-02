@@ -16,7 +16,8 @@ pub(crate) struct Peer {
     /// installed service on Windows (LocalSystem). Elsewhere the person's
     /// own processes keep the settings, and the window keeps them locked.
     holds_lock: bool,
-    /// LocalSystem, or an elevated administrator.
+    /// LocalSystem, or an elevated administrator (not a token restricted
+    /// with the Administrators group for deny only).
     privileged: bool,
 }
 
@@ -56,7 +57,7 @@ impl Peer {
         let privileged = holds_lock
             && pid.map_or(false, |pid| {
                 crate::platform::windows::is_process_running_as_system(pid).unwrap_or(false)
-                    || crate::platform::windows::is_elevated(Some(pid)).unwrap_or(false)
+                    || crate::platform::windows::is_process_administrator(pid)
             });
         Self {
             pid,
