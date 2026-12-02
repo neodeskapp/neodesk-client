@@ -49,7 +49,8 @@ const OPTION_BRANDING_SYNCED_API: &str = "branding-synced-api";
 const OPTION_BRANDING_MODE: &str = "branding-mode";
 const OPTION_BRANDING_POWERED_BY: &str = "branding-powered-by";
 const BRANDING_SOURCE_SERVER: &str = "server";
-const BRANDING_LOGO_MAX_BYTES: usize = 512 * 1024;
+/// The server's limit for the logo, 512 kB (512,000 bytes).
+const BRANDING_LOGO_MAX_BYTES: usize = 512_000;
 const BRANDING_POLL_INTERVAL: Duration = Duration::from_secs(60);
 const TELEMETRY_KEY_POLL_INTERVAL: Duration = Duration::from_secs(3600);
 const OPTION_ENROLLMENT_STATUS: &str = "neodesk-enrollment-status";
@@ -1217,6 +1218,12 @@ pub fn is_branding_managed_by_server() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The logo limit is the server's 512 kB, 512,000 bytes.
+    #[test]
+    fn the_logo_limit_is_the_servers() {
+        assert_eq!(BRANDING_LOGO_MAX_BYTES, 512_000);
+    }
 
     #[test]
     fn the_telemetry_key_holds_only_for_its_server_and_an_hour() {

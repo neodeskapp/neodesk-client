@@ -15,7 +15,7 @@ pub const DEFAULT_TIMEOUT: u64 = 300;
 pub const MIN_TIMEOUT: u64 = 10;
 pub const MAX_TIMEOUT: u64 = 3600;
 /// The largest script the client takes
-const MAX_SCRIPT: usize = 256 * 1024;
+const MAX_SCRIPT: usize = 256_000;
 /// The largest file file_deploy and install download
 const MAX_DOWNLOAD: u64 = 2 * 1024 * 1024 * 1024;
 

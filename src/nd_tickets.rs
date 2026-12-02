@@ -24,10 +24,11 @@ use std::{
 /// The routes of the computer's tickets.
 pub const BASE: &str = "/api/tickets/nd";
 
-/// The largest request: 25 MB of files as base64, and the text.
-pub const MAX_BODY: u64 = 36 << 20;
+/// The largest request: 25 MB of files as base64, and the text, under the
+/// server's body limit (decimal: 35,000,000 bytes).
+pub const MAX_BODY: u64 = 35_000_000;
 /// The largest answer: a file of the ticket.
-const MAX_ANSWER: u64 = 50 << 20;
+const MAX_ANSWER: u64 = 50_000_000;
 const TIMEOUT: Duration = Duration::from_secs(300);
 
 /// Whether the window may send `method` to `path`: the list and a new
@@ -342,6 +343,14 @@ pub mod window {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A request fits the server's body limit (35 MiB, 36,700,160 bytes)
+    /// and still carries 25 MB of files as base64.
+    #[test]
+    fn a_request_fits_the_servers_body_limit() {
+        assert!(MAX_BODY <= 35 * 1024 * 1024, "{MAX_BODY} is over the server's limit");
+        assert!(MAX_BODY >= 25_000_000 * 4 / 3, "{MAX_BODY} can't carry 25 MB as base64");
+    }
 
     #[test]
     fn only_the_computers_ticket_routes_go_through() {

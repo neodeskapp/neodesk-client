@@ -19,7 +19,7 @@ use super::branding_answer::BrandingIconPayload;
 
 pub const ICON_MIME: &str = "image/png";
 /// Decoded size, the server's limit as well.
-pub const ICON_MAX_BYTES: usize = 512 * 1024;
+pub const ICON_MAX_BYTES: usize = 512_000;
 /// Width and height; keeps a small file from decoding into a huge bitmap.
 pub const ICON_MAX_SIDE: u32 = 2048;
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
@@ -97,6 +97,12 @@ pub fn tray_image(icon: &DynamicImage, width: u32, height: u32) -> RgbaImage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The icon limit is the server's 512 kB, 512,000 bytes.
+    #[test]
+    fn the_icon_limit_is_the_servers() {
+        assert_eq!(ICON_MAX_BYTES, 512_000);
+    }
 
     fn png(width: u32, height: u32) -> Vec<u8> {
         let image = RgbaImage::from_pixel(width, height, image::Rgba([0x3a, 0xa3, 0x5c, 0xff]));
