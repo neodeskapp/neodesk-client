@@ -375,7 +375,7 @@ pub async fn unattended_caller(check: &CallerCheck) -> Option<Unattended> {
 
 /// What the home window says under Get help, as the state's
 /// `unattended`: null for no line, `{"schedule": null}` for any time,
-/// `{"schedule": {"days": [...], "start": "8:00", "end": "18:00"}}` in the
+/// `{"schedule": {"days": [...], "start": "08:00", "end": "18:00"}}` in the
 /// computer's own time.
 pub fn home_line_json(policy: &Policy, now: i64, local_offset: i32) -> Value {
     let (Some(org), Some(access)) = (&policy.org, &policy.access) else {
@@ -398,9 +398,10 @@ pub fn home_line_json(policy: &Policy, now: i64, local_offset: i32) -> Value {
     }
 }
 
-/// Minutes after midnight as "8:00".
+/// Minutes after midnight as 24-hour "HH:MM" ("08:00"); the Flutter side
+/// shows it in the system's clock.
 fn clock(minutes: u32) -> String {
-    format!("{}:{:02}", minutes / 60, minutes % 60)
+    format!("{:02}:{:02}", minutes / 60, minutes % 60)
 }
 
 /// The notification at the start of an unattended session, in the app's
@@ -535,9 +536,9 @@ mod tests {
         let policy = Policy { org: org("attended"), access: Some(Some(office.clone())) };
         assert_eq!(
             home_line_json(&policy, now, 3600),
-            json!({"schedule": {"days": ["mon", "tue", "wed", "thu", "fri"], "start": "8:00", "end": "18:00", "allDay": false}})
+            json!({"schedule": {"days": ["mon", "tue", "wed", "thu", "fri"], "start": "08:00", "end": "18:00", "allDay": false}})
         );
-        assert_eq!(home_line_json(&policy, now, 0)["schedule"]["start"], "7:00");
+        assert_eq!(home_line_json(&policy, now, 0)["schedule"]["start"], "07:00");
         assert_eq!(home_line_json(&Policy { org: org("ask_always"), ..policy.clone() }, now, 3600), Value::Null);
         assert_eq!(home_line_json(&Policy { org: None, ..policy.clone() }, now, 3600), Value::Null);
         assert_eq!(home_line_json(&Policy { access: None, ..policy.clone() }, now, 3600), Value::Null);

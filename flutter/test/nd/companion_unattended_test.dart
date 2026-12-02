@@ -3,6 +3,7 @@
 // the words the owner chose; no line when they can't.
 
 import 'package:flutter/material.dart';
+import 'package:flutter_hbb/common/nd_format.dart';
 import 'package:flutter_hbb/onboarding/onboarding_service.dart';
 import 'package:flutter_hbb/companion/get_help_view.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,7 +12,7 @@ import 'harness.dart';
 
 const _office = UnattendedAccess(
     schedule: UnattendedSchedule(
-        days: ['mon', 'tue', 'wed', 'thu', 'fri'], start: '8:00', end: '18:00'));
+        days: ['mon', 'tue', 'wed', 'thu', 'fri'], start: '08:00', end: '18:00'));
 
 Future<FakeOnboardingService> _pump(WidgetTester tester, UnattendedAccess? access,
     {String lang = 'en'}) async {
@@ -33,10 +34,14 @@ String? _line(WidgetTester tester) {
 }
 
 void main() {
+  // The times follow the system's formats; most tests take a 24-hour region.
+  setUp(() => NdFormat.debugFormats = const NdFormats('en_GB'));
+  tearDown(() => NdFormat.debugFormats = null);
+
   testWidgets('with a schedule the line names the days and times', (tester) async {
     await _pump(tester, _office);
     expect(_line(tester),
-        "Your support team can connect to this computer without asking you, Mon to Fri 8:00 to 18:00.");
+        "Your support team can connect to this computer without asking you, Mon to Fri 08:00 to 18:00.");
   });
 
   testWidgets('without a schedule the line has no time part', (tester) async {
@@ -71,13 +76,24 @@ void main() {
     service.emit(service.current.copyWith(unattended: _office));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
     await tester.pump();
-    expect(_line(tester), contains('Mon to Fri 8:00 to 18:00'));
+    expect(_line(tester), contains('Mon to Fri 08:00 to 18:00'));
   });
 
   testWidgets('the line in German', (tester) async {
+    NdFormat.debugFormats = const NdFormats('de');
     await _pump(tester, _office, lang: 'de');
     expect(_line(tester),
-        'Dein Support-Team kann sich ohne Nachfrage mit diesem Computer verbinden, Mo bis Fr 8:00 bis 18:00.');
+        'Dein Support-Team kann sich ohne Nachfrage mit diesem Computer verbinden, Mo bis Fr 08:00 bis 18:00.');
+  });
+
+  testWidgets('on a system with the 12-hour clock the times read so',
+      (tester) async {
+    NdFormat.debugFormats = const NdFormats('en_US');
+    await _pump(tester, _office);
+    expect(_line(tester), contains('Mon to Fri 8:00 AM to 6:00 PM'));
+    NdFormat.debugFormats = const NdFormats('en_US', alwaysUse24h: true);
+    await _pump(tester, _office);
+    expect(_line(tester), contains('Mon to Fri 08:00 to 18:00'));
   });
 
   test('days read as a range only for three or more days in a row', () {
@@ -91,12 +107,12 @@ void main() {
     expect(
         unattendedLineText(const UnattendedAccess(
             schedule: UnattendedSchedule(
-                days: ['sat', 'sun'], start: '0:00', end: '0:00', allDay: true))),
+                days: ['sat', 'sun'], start: '00:00', end: '00:00', allDay: true))),
         "Your support team can connect to this computer without asking you, Sat, Sun.");
     expect(
         unattendedLineText(const UnattendedAccess(
             schedule:
-                UnattendedSchedule(days: ['fri'], start: '22:00', end: '6:00'))),
-        "Your support team can connect to this computer without asking you, Fri 22:00 to 6:00.");
+                UnattendedSchedule(days: ['fri'], start: '22:00', end: '06:00'))),
+        "Your support team can connect to this computer without asking you, Fri 22:00 to 06:00.");
   });
 }

@@ -16,6 +16,7 @@ import 'package:flutter_hbb/onboarding/first_start_view.dart'
     show onboardingErrorText;
 import 'package:flutter_hbb/onboarding/docs_server.dart';
 import 'package:flutter_hbb/onboarding/onboarding_service.dart';
+import 'package:flutter_hbb/common/nd_format.dart';
 
 import 'companion_home.dart' show companionPagePadding;
 
@@ -54,7 +55,10 @@ String unattendedLineText(UnattendedAccess access) {
   final days = unattendedDaysText(schedule.days);
   final when = schedule.allDay
       ? days
-      : '$days ${tr('nd-rcv-range', [schedule.start, schedule.end])}';
+      : '$days ${tr('nd-rcv-range', [
+              NdFormat.wallClock(schedule.start),
+              NdFormat.wallClock(schedule.end)
+            ])}';
   return tr('nd-rcv-unattended-when', [when]);
 }
 

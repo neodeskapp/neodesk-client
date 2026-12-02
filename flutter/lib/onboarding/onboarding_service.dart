@@ -224,7 +224,8 @@ class UnattendedSchedule {
   /// 'mon' to 'sun', Monday first: the days the window starts on.
   final List<String> days;
 
-  /// '8:00' and '18:00'; an end before the start runs over midnight.
+  /// 24-hour '08:00' and '18:00'; an end before the start runs over
+  /// midnight. The screens show them through NdFormat.wallClock.
   final String start;
   final String end;
 
