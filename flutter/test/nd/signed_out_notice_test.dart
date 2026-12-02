@@ -104,18 +104,22 @@ void main() {
         tester,
         size: const Size(640, 300),
         brightness: b,
-        Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              ConnectHeader(
-                field: const NdField(large: true, mono: true),
-                onConnect: () {},
-                moreWays: const [],
-              ),
-              ConnectSignedOutNotice(show: true, signOut: s, onSignIn: () {}),
-            ],
+        Builder(
+          builder: (context) => Container(
+            color: context.nd.bg,
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ConnectHeader(
+                  field: const NdField(large: true, mono: true),
+                  onConnect: () {},
+                  moreWays: const [],
+                ),
+                ConnectSignedOutNotice(
+                    show: true, signOut: s, onSignIn: () {}),
+              ],
+            ),
           ),
         ),
       );
