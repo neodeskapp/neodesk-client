@@ -74,7 +74,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Wrong Password", "Väärä salasana"),
         ("nd-password-changed-title", "Salasana vaihtui"),
         ("nd-password-changed-text", "Toisen tietokoneen salasana vaihtui, kun yhteys oli poikki. Anna uusi salasana, niin yhteys muodostetaan uudelleen."),
-        ("nd-remote-paused", "Toinen tietokone on tauolla eikä hyväksy yhteyksiä juuri nyt. Pyydä sen käyttäjää valitsemaan NeoDeskissä Hyväksy yhteydet."),
+        ("nd-remote-paused", "Toinen tietokone on tauolla eikä hyväksy yhteyksiä juuri nyt. Pyydä sen käyttäjää valitsemaan NeoDeskissä Ota yhteyksiä vastaan."),
         ("Do you want to enter again?", "Haluatko yrittää uudelleen?"),
         ("Connection Error", "Yhteysvirhe"),
         ("nd-report-abuse", "Ilmoita väärinkäytöstä"),
@@ -1269,9 +1269,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-installed-unknown", "NeoDesk on asennettu tälle tietokoneelle, mutta sen versiota ei voi lukea. Tämä tiedosto ei muuta mitään."),
         ("nd-open-installed", "Avaa NeoDesk"),
         ("nd-tray-status-paused", "Tauolla. Yhteyksiä ei hyväksytä"),
-        ("nd-tray-accept", "Hyväksy yhteydet"),
+        ("nd-tray-accept", "Ota yhteyksiä vastaan"),
         ("nd-home-status-paused", "Tauolla. Tämä tietokone ei hyväksy yhteyksiä juuri nyt."),
-        ("nd-home-accept", "Hyväksy yhteydet"),
+        ("nd-home-accept", "Ota yhteyksiä vastaan"),
         ("nd-devices-no-service", "NeoDesk-palvelu ei ole käynnissä tällä tietokoneella, joten tietokoneiden luetteloa ei voi ladata. Käynnistä palvelu ja napsauta sitten Yritä uudelleen."),
         ("nd-devices-envelope-rejected", "Palvelin ei hyväksynyt tämän tietokoneen allekirjoitettua pyyntöä tietokoneiden luettelosta. Olet yhä kirjautuneena sisään. Napsauta hetken kuluttua Yritä uudelleen."),
         ("nd-chat-title", "Keskustele tuen kanssa"),
@@ -1590,5 +1590,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-title", "Yhdistä tukitiimiisi"),
         ("nd-rcv-setup-lead", "Liitä kutsulinkki tai koodi, jonka sait tukitiimiltäsi. Sen jälkeen he voivat auttaa sinua tällä tietokoneella."),
         ("nd-rcv-setup-done-lead", "{} voi auttaa sinua tällä tietokoneella, kun tarvitset apua. Tässä ikkunassa voit kirjoittaa heille tai ilmoittaa ongelmasta."),
+        ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "Tämän tietokoneen organisaatio vaatii, että tietokoneen käyttäjä sallii jokaisen istunnon. Yhdistä ilman salasanaa ja odota, että hän hyväksyy sen."),
     ].iter().cloned().collect();
 }

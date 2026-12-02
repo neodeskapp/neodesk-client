@@ -1205,7 +1205,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-install-title", "Instalace NeoDesk"),
         ("nd-install-lead-join", "Po instalaci se tento počítač připojí k {} na adrese {}. NeoDesk se pak bude spouštět s Windows."),
         ("nd-install-lead", "NeoDesk se pak bude spouštět s Windows, takže se ostatní mohou k tomuto počítači připojit, když to povolíte."),
-        ("nd-install", "Nainstalovat"),
+        ("nd-install", "Instalovat"),
         ("nd-install-hint", "Windows si před instalací vyžádá povolení."),
         ("nd-install-options", "Možnosti"),
         ("nd-install-in", "Nainstalovat do"),
@@ -1253,7 +1253,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-install-step-copying-percent", "Kopírování NeoDesk do tohoto počítače ({} %)"),
         ("nd-install-step-service", "Nastavení služby, která se spouští s Windows"),
         ("nd-install-step-starting", "Spouštění NeoDesk"),
-        ("nd-install-cancelled", "Povolení od Windows nebylo uděleno, takže se nic nenainstalovalo. Klikněte na Nainstalovat a když se Windows zeptá, zvolte Ano."),
+        ("nd-install-cancelled", "Povolení od Windows nebylo uděleno, takže se nic nenainstalovalo. Klikněte na Instalovat a když se Windows zeptá, zvolte Ano."),
         ("nd-install-lead-join-server", "Po instalaci se tento počítač připojí k {}. NeoDesk se pak bude spouštět s Windows."),
         ("nd-update-title", "Aktualizace NeoDesk"),
         ("nd-update-lead", "Na tomto počítači je nainstalovaný NeoDesk {}. Tento soubor ho aktualizuje na {}. Počítač si ponechá své ID, klíč, heslo i nastavení."),
@@ -1401,7 +1401,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-qs-keep-title", "Ponechat podporu {} na tomto počítači?"),
         ("nd-qs-keep-title-nocompany", "Ponechat tuto podporu na tomto počítači?"),
         ("nd-qs-keep-lead", "Aplikace pak zůstane na tomto počítači, takže můžete kdykoli získat pomoc nebo napsat zprávu bez nového odkazu."),
-        ("nd-qs-keep-install", "Nainstalovat"),
+        ("nd-qs-keep-install", "Instalovat"),
         ("nd-qs-keep-no", "Ne, děkuji"),
         ("nd-home-support-setup-title", "Spojení s vaším týmem podpory"),
         ("nd-home-support-setup-lead", "Zadejte adresu serveru, kterou vám dal váš tým podpory. NeoDesk nastaví zbytek."),
@@ -1590,5 +1590,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-title", "Připojte se ke svému týmu podpory"),
         ("nd-rcv-setup-lead", "Vložte odkaz s pozvánkou nebo kód, který vám dal váš tým podpory. Potom vám bude moci na tomto počítači pomáhat."),
         ("nd-rcv-setup-done-lead", "{} vám může na tomto počítači pomoci, kdykoli budete potřebovat. V tomto okně jim můžete napsat nebo nahlásit problém."),
+        ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "Organizace tohoto počítače vyžaduje, aby člověk u počítače povolil každou relaci. Připojte se bez hesla a počkejte, až ji přijme."),
     ].iter().cloned().collect();
 }
