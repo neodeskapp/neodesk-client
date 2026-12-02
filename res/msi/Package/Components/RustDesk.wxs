@@ -41,6 +41,13 @@
 		<Property Id="TOKEN" Secure="yes" Hidden="yes" />
 		<Property Id="GROUP" Secure="yes" />
 		<Property Id="WriteInstallConfig" Hidden="yes" Value="0" />
+		<!-- Only the Companion's MSI makes the Companion: its install-time
+		     file says companion=Y. Desktop's MSI writes the file without it,
+		     so SERVER= presets the server and Desktop stays Desktop. A
+		     private property, which the command line doesn't set. -->
+<?if $(var.Companion) = yes ?>
+		<Property Id="NdCompanionMsi" Value="1" />
+<?endif?>
 
 		<CustomAction Id="LaunchApp" ExeCommand="" Return="asyncNoWait" FileRef="App.exe" />
 		<!-- rustdesk:// is stock RustDesk's: the client takes it only on a computer
