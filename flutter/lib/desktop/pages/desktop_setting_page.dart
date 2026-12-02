@@ -1631,31 +1631,47 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
       unlockPin.value = bind.mainGetUnlockPin();
     }
 
-    onChanged(bool? checked) async {
-      changeUnlockPinDialog(unlockPin.value, update);
-    }
+    return Obx(() => UnlockPinSwitch(
+          pinSet: unlockPin.isNotEmpty,
+          enabled: enabled,
+          onChanged: () => changeUnlockPinDialog(unlockPin.value, update),
+        )).marginOnly(left: _kCheckBoxLeftMargin);
+  }
+}
 
-    final isOptFixed = isOptionFixed(kOptionWhitelist);
+/// Unlock with PIN on Security. It depends on the page's lock only: the
+/// PIN is no option a custom build fixes (a build turns it off with
+/// disable-unlock-pin, which hides the row).
+class UnlockPinSwitch extends StatelessWidget {
+  final bool pinSet;
+  final bool enabled;
+  final VoidCallback onChanged;
+
+  const UnlockPinSwitch(
+      {Key? key,
+      required this.pinSet,
+      required this.enabled,
+      required this.onChanged})
+      : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
     return GestureDetector(
-      child: Obx(() => Row(
-            children: [
-              Checkbox(
-                      value: unlockPin.isNotEmpty,
-                      onChanged: enabled && !isOptFixed ? onChanged : null)
-                  .marginOnly(right: 5),
-              Expanded(
-                  child: Text(
-                translate('Unlock with PIN'),
-                style: TextStyle(color: disabledTextColor(context, enabled)),
-              ))
-            ],
-          )),
-      onTap: enabled
-          ? () {
-              onChanged(!unlockPin.isNotEmpty);
-            }
-          : null,
-    ).marginOnly(left: _kCheckBoxLeftMargin);
+      child: Row(
+        children: [
+          Checkbox(
+                  value: pinSet,
+                  onChanged: enabled ? (_) => onChanged() : null)
+              .marginOnly(right: 5),
+          Expanded(
+              child: Text(
+            translate('Unlock with PIN'),
+            style: TextStyle(color: disabledTextColor(context, enabled)),
+          ))
+        ],
+      ),
+      onTap: enabled ? onChanged : null,
+    );
   }
 }
 
