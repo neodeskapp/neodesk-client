@@ -218,16 +218,17 @@ void main() {
       }
     });
 
-    testWidgets('a file transfer warns about the files, not the screen',
-        (tester) async {
+    forBothThemes('a file transfer warns about the files, not the screen',
+        (tester, b) async {
       await pumpScreen(
           tester, _request(scamWarning: true, sessionType: ClientType.file),
-          size: _cmSize);
+          size: _cmSize, brightness: b);
       final files = tr('nd-scam-text-files');
       expect(files, contains('see and change your files'));
       expect(files, isNot(contains('screen')));
       expect(find.text(files), findsOneWidget);
       expect(find.text(tr('nd-scam-text')), findsNothing);
+      await shot(tester, 'cm-scam-warning-files', b);
     });
 
     testWidgets('a desktop session keeps the screen text', (tester) async {
