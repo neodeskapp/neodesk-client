@@ -16,8 +16,10 @@ pub const FIRST_TRY_DELAY: Duration = Duration::from_secs(30);
 /// How long after a start or a sign-in the update may still be installed.
 pub const WINDOW: Duration = Duration::from_secs(10 * 60);
 
-/// Wait between tries inside a window, after a failed check or while a
-/// session is open.
+/// Wait between tries inside a window while a session is open, and after
+/// the first failed check. Each further failed check doubles the wait, so a
+/// release list that can't be read (GitHub limits anonymous reads per
+/// address) isn't asked again every minute.
 pub const RETRY_DELAY: Duration = Duration::from_secs(60);
 
 /// How often the caller looks at who is signed in.
@@ -29,9 +31,11 @@ pub enum Outcome {
     /// Nothing more to do until the next start or sign-in: the update is
     /// off, there is no newer release, or the update was started.
     Done,
-    /// Try again later in this window: the check failed or a session is
-    /// open.
+    /// Try again in [`RETRY_DELAY`] in this window: a session is open.
     Retry,
+    /// The check failed: try again later in this window, waiting twice as
+    /// long as after the failure before.
+    Failed,
 }
 
 #[derive(Debug)]
@@ -43,6 +47,8 @@ pub struct Schedule {
     /// Who was signed in at the last look: Some("") when nobody, None
     /// before the first look.
     last_user: Option<String>,
+    /// Failed checks in a row in the open window.
+    failures: u32,
 }
 
 impl Schedule {
@@ -53,6 +59,7 @@ impl Schedule {
             next_try: None,
             window_ends: None,
             last_user: None,
+            failures: 0,
         };
         schedule.open_window(now);
         schedule
@@ -61,6 +68,7 @@ impl Schedule {
     fn open_window(&mut self, now: Instant) {
         self.next_try = Some(now + FIRST_TRY_DELAY);
         self.window_ends = Some(now + FIRST_TRY_DELAY + WINDOW);
+        self.failures = 0;
     }
 
     /// Records who is signed in at the computer now (`user`, empty for
@@ -84,9 +92,17 @@ impl Schedule {
 
     /// Records the outcome of the try made at `now`.
     pub fn tried(&mut self, now: Instant, outcome: Outcome) {
-        let retry_at = now + RETRY_DELAY;
-        self.next_try = match (outcome, self.window_ends) {
-            (Outcome::Retry, Some(ends)) if retry_at <= ends => Some(retry_at),
+        let delay = match outcome {
+            Outcome::Done => None,
+            Outcome::Retry => Some(RETRY_DELAY),
+            Outcome::Failed => {
+                let delay = RETRY_DELAY * 2u32.saturating_pow(self.failures.min(16));
+                self.failures += 1;
+                Some(delay)
+            }
+        };
+        self.next_try = match (delay, self.window_ends) {
+            (Some(delay), Some(ends)) if now + delay <= ends => Some(now + delay),
             _ => None,
         };
         if self.next_try.is_none() {
@@ -150,6 +166,38 @@ mod tests {
         assert!(now <= t0 + FIRST_TRY_DELAY + WINDOW + RETRY_DELAY);
         assert_eq!(tries as u64, WINDOW.as_secs() / RETRY_DELAY.as_secs() + 1);
         assert!(!s.due(t0 + secs(86_400)));
+    }
+
+    #[test]
+    fn failed_checks_wait_longer_each_time() {
+        let t0 = Instant::now();
+        let mut s = Schedule::started(t0);
+        let mut now = t0 + FIRST_TRY_DELAY;
+        let mut tries = vec![];
+        while s.due(now) && tries.len() < 1000 {
+            tries.push((now - t0).as_secs());
+            s.tried(now, Outcome::Failed);
+            match s.next_try {
+                Some(at) => now = at,
+                None => break,
+            }
+        }
+        // 1, 2 and 4 minutes after the failures before, then the window ends
+        assert_eq!(tries, vec![30, 90, 210, 450]);
+        // A session that is open retries every minute and doesn't count as
+        // a failure
+        let mut s = Schedule::started(t0);
+        s.tried(t0 + secs(30), Outcome::Failed);
+        s.tried(t0 + secs(90), Outcome::Failed);
+        s.tried(t0 + secs(210), Outcome::Retry);
+        assert_eq!(s.next_try, Some(t0 + secs(270)));
+        s.tried(t0 + secs(270), Outcome::Failed);
+        assert_eq!(s.next_try, Some(t0 + secs(270 + 240)));
+        // A new window starts from one minute again
+        s.saw_user(t0 + secs(300), "anna");
+        s.saw_user(t0 + secs(3600), "ben");
+        s.tried(t0 + secs(3630), Outcome::Failed);
+        assert_eq!(s.next_try, Some(t0 + secs(3690)));
     }
 
     #[test]
