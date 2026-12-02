@@ -811,7 +811,7 @@ class _GeneralState extends State<_General> {
       List<String> keys = langsMap.keys.toList();
       List<String> values = langsMap.values.toList();
       keys.insert(0, defaultOptionLang);
-      values.insert(0, translate('Default'));
+      values.insert(0, systemLanguageLabel(localeName, langsMap));
       String currentKey = bind.mainGetLocalOption(key: kCommConfKeyLang);
       if (!keys.contains(currentKey)) {
         currentKey = defaultOptionLang;
@@ -1101,6 +1101,7 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
             fakeValue: fakeValue,
             optGetter: () => _hidingShownOn(kOptionEnablePrivacyMode),
             optSetter: _setHiding),
+      if (!isWeb) privacyModeMethod(enabled),
       _OptionCheckBox(context, 'Enable remote configuration modification',
           kOptionAllowRemoteConfigModification,
           enabled: enabled, fakeValue: fakeValue),
@@ -1111,6 +1112,45 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
           enabled: enabled,
           fakeValue: fakeValue),
     ]);
+  }
+
+  /// How this computer blacks out its screen when someone connected to it
+  /// asks for privacy mode, beside "Black out your screen". Only where the
+  /// computer has more than one way.
+  Widget privacyModeMethod(bool enabled) {
+    late final List<dynamic> impls;
+    try {
+      impls = jsonDecode(bind.mainSupportedPrivacyModeImpls());
+    } catch (e) {
+      debugPrint('failed to parse supported privacy mode impls, err=$e');
+      return Offstage();
+    }
+    if (impls.length < 2) return Offstage();
+
+    const key = 'privacy-mode-impl-key';
+    var current = bind.mainGetOptionSync(key: key);
+    if (current.isEmpty) current = bind.mainDefaultPrivacyModeImpl();
+    const label = 'nd-set-row-privacy-mode-method';
+    return SettingsRow(
+      label: translate(label),
+      description: translateOrNull('nd-desc:$label'),
+      enabled: enabled,
+      control: NdSelect<String>(
+        width: 240,
+        options: [
+          for (final impl in impls)
+            NdOption((impl as List<dynamic>)[0] as String,
+                translate(impl[1] as String)),
+        ],
+        value: current,
+        onChanged: enabled && !isOptionFixed(key)
+            ? (value) async {
+                await bind.mainSetOption(key: key, value: value);
+                setState(() {});
+              }
+            : null,
+      ),
+    );
   }
 
   Widget password(BuildContext context) {
@@ -1585,7 +1625,6 @@ class _DisplayState extends State<_Display> {
       imageQuality(context),
       codec(context),
       if (isDesktop) trackpadSpeed(context),
-      if (!isWeb) privacyModeImpl(context),
       other(context),
     ]);
   }
@@ -1771,42 +1810,6 @@ class _DisplayState extends State<_Display> {
           onChanged: isOptFixed ? null : onChanged),
       ...hwRadios,
     ]);
-  }
-
-  Widget privacyModeImpl(BuildContext context) {
-    final supportedPrivacyModeImpls = bind.mainSupportedPrivacyModeImpls();
-    late final List<dynamic> privacyModeImpls;
-    try {
-      privacyModeImpls = jsonDecode(supportedPrivacyModeImpls);
-    } catch (e) {
-      debugPrint('failed to parse supported privacy mode impls, err=$e');
-      return Offstage();
-    }
-    if (privacyModeImpls.length < 2) {
-      return Offstage();
-    }
-
-    final key = 'privacy-mode-impl-key';
-    onChanged(String value) async {
-      await bind.mainSetOption(key: key, value: value);
-      setState(() {});
-    }
-
-    String groupValue = bind.mainGetOptionSync(key: key);
-    if (groupValue.isEmpty) {
-      groupValue = bind.mainDefaultPrivacyModeImpl();
-    }
-    return _Card(
-      title: 'nd-set-row-privacy-mode-method',
-      children: privacyModeImpls.map((impl) {
-        final d = impl as List<dynamic>;
-        return _Radio(context,
-            value: d[0] as String,
-            groupValue: groupValue,
-            label: d[1] as String,
-            onChanged: onChanged);
-      }).toList(),
-    );
   }
 
   Widget otherRow(String label, String key) {
