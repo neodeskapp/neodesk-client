@@ -1361,15 +1361,42 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
 
   Widget unlockPin() {
     final pin = bind.mainGetUnlockPin();
-    final isOptFixed = isOptionFixed(kOptionWhitelist);
-    return _buttonRow(
-      'Unlock with PIN',
-      pin.isEmpty ? 'Set PIN' : 'Change',
-      !locked && !isOptFixed
-          ? () => changeUnlockPinDialog(pin, () {
-                if (mounted) setState(() {});
-              })
-          : null,
+    return UnlockPinRow(
+      pinSet: pin.isNotEmpty,
+      enabled: !locked,
+      onChanged: () => changeUnlockPinDialog(pin, () {
+        if (mounted) setState(() {});
+      }),
+    );
+  }
+}
+
+/// Unlock with PIN on Security: Set PIN, or Change once a PIN is set. It
+/// depends on the page's lock only: the PIN is no option a custom build
+/// fixes (a build turns it off with disable-unlock-pin, which hides the
+/// row).
+class UnlockPinRow extends StatelessWidget {
+  final bool pinSet;
+  final bool enabled;
+  final VoidCallback onChanged;
+
+  const UnlockPinRow(
+      {Key? key,
+      required this.pinSet,
+      required this.enabled,
+      required this.onChanged})
+      : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return SettingsRow(
+      label: translate('Unlock with PIN'),
+      description: translateOrNull('nd-desc:Unlock with PIN'),
+      control: NdButton(
+        label: translate(pinSet ? 'Change' : 'Set PIN'),
+        size: NdButtonSize.sm,
+        onPressed: enabled ? onChanged : null,
+      ),
     );
   }
 }
@@ -2777,18 +2804,22 @@ Widget _lock(
 ) {
   return Offstage(
     offstage: !locked,
-    child: SettingsLockNotice(onUnlock: () async {
-      final unlockPin = bind.mainGetUnlockPin();
-      if (unlockPin.isEmpty || isUnlockPinDisabled()) {
-        bool checked = await callMainCheckSuperUserPermission();
-        if (checked) {
-          onUnlock();
-        }
-      } else {
-        checkUnlockPinDialog(unlockPin, onUnlock);
-      }
-    }),
+    child: SettingsLockNotice(onUnlock: () => unlockSettings(onUnlock)),
   );
+}
+
+/// The Unlock of the locked settings pages: administrator rights, or the
+/// unlock PIN when one is set. Calls [onUnlock] once it worked.
+Future<void> unlockSettings(void Function() onUnlock) async {
+  final unlockPin = bind.mainGetUnlockPin();
+  if (unlockPin.isEmpty || isUnlockPinDisabled()) {
+    bool checked = await callMainCheckSuperUserPermission();
+    if (checked) {
+      onUnlock();
+    }
+  } else {
+    checkUnlockPinDialog(unlockPin, onUnlock);
+  }
 }
 
 class _CountDownButton extends StatefulWidget {

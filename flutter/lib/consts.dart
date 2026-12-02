@@ -277,6 +277,10 @@ const String kKeyReverseMouseWheel = "reverse_mouse_wheel";
 
 const String kMsgboxTextWaitingForImage = 'Connected, waiting for image...';
 
+/// The title of the box that says the other side ended the session
+/// (client.rs close_reason_msgbox).
+const String kMsgboxTitleSessionEnded = 'nd-session-ended';
+
 // the executable name of the portable version
 const String kEnvPortableExecutable = "RUSTDESK_APPNAME";
 

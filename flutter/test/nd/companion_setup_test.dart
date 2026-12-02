@@ -46,6 +46,8 @@ Widget companionSetupScreen(OnboardingService service,
         service: service,
         logo: fernLogo(),
         onJoined: onJoined,
+        // A Companion without a server: Try another code joins at once.
+        guardJoin: (host, join) => join(),
         child: const Center(child: Text('home', key: _home)),
       ),
     );

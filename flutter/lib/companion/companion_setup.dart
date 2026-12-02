@@ -13,11 +13,11 @@ import 'package:flutter_hbb/common/widgets/nd/nd.dart';
 import 'package:flutter_hbb/models/branding_model.dart';
 import 'package:flutter_hbb/onboarding/docs_server.dart';
 import 'package:flutter_hbb/onboarding/first_start_view.dart'
-    show joinLinkFor, onboardingErrorText, retryFieldsFor;
+    show JoinGuard, joinLinkFor, onboardingErrorText, retryFieldsFor;
 import 'package:flutter_hbb/onboarding/joining_view.dart'
     show joinFailedNext, joinFailedNotice;
 import 'package:flutter_hbb/onboarding/onboarding_flow.dart'
-    show onboardingShowsInPlaceOfHome;
+    show guardServerChange, onboardingShowsInPlaceOfHome;
 import 'package:flutter_hbb/onboarding/onboarding_service.dart';
 
 /// The widest the setup's column gets; the window is narrower by default.
@@ -32,9 +32,13 @@ class CompanionSetup extends StatefulWidget {
     required this.child,
     this.logo,
     this.onJoined,
+    this.guardJoin = guardServerChange,
   });
 
   final OnboardingService service;
+
+  /// What a join from Try another code goes through first.
+  final JoinGuard guardJoin;
 
   /// The window once the Companion has a server: its home and sessions.
   final Widget child;
@@ -114,7 +118,8 @@ class _CompanionSetupState extends State<CompanionSetup> {
           key: const ValueKey('rcv-setup-form'),
           service: widget.service,
           initialCode: retry?.code,
-          initialServer: retry?.server);
+          initialServer: retry?.server,
+          guardJoin: _retry ? widget.guardJoin : null);
     } else {
       page = _SetupJoin(
         key: const ValueKey('rcv-setup-join'),
@@ -152,8 +157,15 @@ TextStyle _leadStyle(BuildContext context) => context.ndText.body
 /// The invite: a link, or a code with the server's address under it.
 class _SetupForm extends StatefulWidget {
   const _SetupForm(
-      {super.key, required this.service, this.initialCode, this.initialServer});
+      {super.key,
+      required this.service,
+      this.initialCode,
+      this.initialServer,
+      this.guardJoin});
   final OnboardingService service;
+
+  /// Runs a join through what has to come first; null joins at once.
+  final JoinGuard? guardJoin;
 
   /// What Try another code puts back: the code, selected so typing
   /// replaces it, and its server.
@@ -256,20 +268,34 @@ class _SetupFormState extends State<_SetupForm> {
       });
       return;
     }
-    setState(() {
-      _busy = true;
-      _error = null;
-      _confirmInsecure = false;
-    });
-    if (p.kind == InviteKind.supportLink) {
-      await widget.service.redeemSupport(_input.text.trim());
-    } else if (p.needsServer) {
-      await widget.service
-          .redeemJoin(joinLinkFor(_server.text, p.displayCode ?? ''));
-    } else {
-      await widget.service.redeemJoin(_input.text.trim());
+    Future<void> go() async {
+      if (!mounted) return;
+      setState(() {
+        _busy = true;
+        _error = null;
+        _confirmInsecure = false;
+      });
+      if (p.kind == InviteKind.supportLink) {
+        await widget.service.redeemSupport(_input.text.trim());
+      } else if (p.needsServer) {
+        await widget.service
+            .redeemJoin(joinLinkFor(_server.text, p.displayCode ?? ''));
+      } else {
+        await widget.service.redeemJoin(_input.text.trim());
+      }
+      if (mounted) setState(() => _busy = false);
     }
-    if (mounted) setState(() => _busy = false);
+
+    final guard = widget.guardJoin;
+    if (guard != null && p.kind != InviteKind.supportLink) {
+      final host = p.needsServer
+          ? InviteInput.parse(joinLinkFor(_server.text, p.displayCode ?? ''))
+              .host
+          : p.host;
+      await guard(host ?? '', go);
+    } else {
+      await go();
+    }
   }
 
   @override
