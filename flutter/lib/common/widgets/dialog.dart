@@ -2876,11 +2876,13 @@ class TrustedDevice {
     platform = json['platform'];
   }
 
-  /// The time until the trust runs out (90 days): "89 days 23 hr".
-  String daysRemaining() {
+  /// The whole days until the trust runs out (90 days), for the column
+  /// "Days remaining": "89", "0" once it ran out.
+  String daysRemaining({DateTime? now}) {
     final expiry = time + 90 * 24 * 60 * 60 * 1000;
-    final remaining = expiry - DateTime.now().millisecondsSinceEpoch;
-    return NdFormat.duration(Duration(milliseconds: remaining));
+    final remaining = expiry - (now ?? DateTime.now()).millisecondsSinceEpoch;
+    final days = remaining <= 0 ? 0 : Duration(milliseconds: remaining).inDays;
+    return NdFormat.number(days);
   }
 
   static Future<List<TrustedDevice>> get() async {
