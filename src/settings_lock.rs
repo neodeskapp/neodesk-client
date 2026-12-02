@@ -1,0 +1,413 @@
+//! The lock of the settings that the Security and Server pages keep under
+//! Unlock and the settings commands change only with administrator rights
+//! (neodeskapp/neodesk#439). The window, the tray and the command line
+//! keep them locked for the person, and the installed service on Windows
+//! holds the lock as well: it takes a change to a locked setting only from
+//! LocalSystem, an elevated administrator, or a process of the client that
+//! was unlocked. A process is unlocked by an elevated process of the client
+//! (Unlock with administrator rights) or by the unlock PIN, which the
+//! service checks itself and never hands out.
+//!
+//! The rules here have no IPC of their own, so the tests reach them alone.
+
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+/// The options of the Security and Server pages, and those no page shows
+/// that only an administrator sets (the command line, the MSI). Changing
+/// one needs the rights of Unlock.
+pub const LOCKED_OPTIONS: &[&str] = &[
+    // Security: Permissions
+    "access-mode",
+    "enable-keyboard",
+    "enable-remote-printer",
+    "enable-clipboard",
+    "enable-file-transfer",
+    "enable-audio",
+    "enable-camera",
+    "enable-terminal",
+    "enable-tunnel",
+    "enable-remote-restart",
+    "enable-record-session",
+    "enable-block-input",
+    "enable-privacy-mode",
+    "privacy-mode-impl-key",
+    "allow-remote-config-modification",
+    "telemetry-activity-enabled",
+    // Security: Password
+    "approve-mode",
+    "verification-method",
+    "temporary-password-length",
+    "allow-numeric-one-time-password",
+    // Security: 2FA, the Telegram bot, trusted devices
+    "2fa",
+    "bot",
+    "enable-trusted-devices",
+    // Security: Security
+    "enable-lan-discovery",
+    "direct-server",
+    "direct-access-port",
+    "whitelist",
+    "id-whitelist",
+    "allow-auto-disconnect",
+    "auto-disconnect-timeout",
+    "keep-awake-during-incoming-sessions",
+    "allow-only-conn-window-open",
+    // Server: Connection
+    "allow-websocket",
+    "disable-udp",
+    "allow-insecure-tls-fallback",
+    // On no page: what an administrator, the MSI or the server sets
+    "allow-logon-screen-password",
+    "allow-deep-link-password",
+    "allow-deep-link-server-settings",
+    "allow-hostname-as-id",
+    "allow-https-21114",
+    "use-raw-tcp-for-api",
+    "ice-servers",
+    "register-device",
+    "terminal-persistent",
+    "enable-perm-change-in-accept-window",
+    "allow-scope-violation-close",
+    "allow-scope-violation-alarm",
+    "one-way-clipboard-redirection",
+    "one-way-file-transfer",
+    "nd-org-approval",
+    "preset-address-book-name",
+    "preset-address-book-tag",
+    "preset-address-book-alias",
+    "preset-address-book-password",
+    "preset-address-book-note",
+    "preset-device-username",
+    "preset-device-name",
+    "preset-device-group-name",
+    "preset-note",
+    "preset-user-name",
+    "preset-strategy-name",
+];
+
+/// The options of the server the computer is on. The first setup is open
+/// to everyone, and so is a change that keeps the computer on the server
+/// it has (another port, a new key, a join to the same console): the rule
+/// of the Server page and of `--join` (onboard/join_rights.rs). Moving the
+/// computer to another server needs the rights of Unlock.
+pub const SERVER_OPTIONS: &[&str] = &[
+    "custom-rendezvous-server",
+    "relay-server",
+    "api-server",
+    "key",
+    "neodesk-console",
+];
+
+/// The names of [`crate::ipc::Data::Config`] writes that change a locked
+/// setting: Change ID, the permanent password and its salt, the unlock PIN
+/// and 2FA.
+pub const LOCKED_CONFIG: &[&str] = &["id", "permanent-password", "salt", "unlock-pin", "2fa"];
+
+pub fn is_locked_config(name: &str) -> bool {
+    LOCKED_CONFIG.contains(&name)
+}
+
+/// Puts the locked options in `sent` back as the service has them in
+/// `current`, for a process that may not change them, and answers the ones
+/// it put back. The server options stay as sent where the change keeps the
+/// computer on its server ([`server_change_is_open`]).
+pub fn keep_locked_options(
+    sent: &mut HashMap<String, String>,
+    current: &HashMap<String, String>,
+) -> Vec<String> {
+    let mut kept = Vec::new();
+    let mut keep = |key: &str, sent: &mut HashMap<String, String>| {
+        if sent.get(key) == current.get(key) {
+            return;
+        }
+        match current.get(key) {
+            Some(value) => {
+                sent.insert(key.to_owned(), value.clone());
+            }
+            None => {
+                sent.remove(key);
+            }
+        }
+        kept.push(key.to_owned());
+    };
+    for key in LOCKED_OPTIONS {
+        keep(key, sent);
+    }
+    if !server_change_is_open(sent, current) {
+        for key in SERVER_OPTIONS {
+            keep(key, sent);
+        }
+    }
+    kept
+}
+
+/// Whether the server options in `sent` keep the computer on the server it
+/// has in `current`: it has none yet (the first setup), or the ID server
+/// stays on the same host and the relay and API servers, where set, are on
+/// that host as well.
+pub fn server_change_is_open(
+    sent: &HashMap<String, String>,
+    current: &HashMap<String, String>,
+) -> bool {
+    let get = |options: &HashMap<String, String>, key: &str| {
+        options
+            .get(key)
+            .map(|v| v.trim().to_owned())
+            .unwrap_or_default()
+    };
+    let current_server = get(current, "custom-rendezvous-server");
+    if current_server.is_empty() {
+        return true;
+    }
+    let host = host_of(&current_server);
+    if host_of(&get(sent, "custom-rendezvous-server")) != host {
+        return false;
+    }
+    ["relay-server", "api-server"].iter().all(|key| {
+        let value = get(sent, key);
+        value.is_empty() || value == get(current, key) || host_of(&value) == host
+    })
+}
+
+/// The host of a server address, as the Server page and `--join` compare
+/// them; empty for an empty address.
+fn host_of(address: &str) -> String {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    return crate::onboard::join_rights::server_host(address);
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    return address.trim().to_lowercase();
+}
+
+/// Wrong PINs in a row before the service takes no PIN for a while.
+const PIN_TRIES: u32 = 5;
+/// How long the service takes no PIN after [`PIN_TRIES`] wrong ones.
+const PIN_PAUSE: Duration = Duration::from_secs(30);
+
+/// The service's check of the unlock PIN, which slows down guessing: after
+/// five wrong PINs in a row it takes none for 30 seconds.
+#[derive(Default)]
+pub struct PinCheck {
+    wrong: u32,
+    paused_until: Option<Instant>,
+}
+
+impl PinCheck {
+    /// Whether `given` is the unlock PIN `pin` (empty when none is set).
+    pub fn check(&mut self, pin: &str, given: &str, now: Instant) -> bool {
+        if self.paused_until.map_or(false, |until| now < until) {
+            return false;
+        }
+        self.paused_until = None;
+        let given = given.trim();
+        if !pin.is_empty() && !given.is_empty() && same(pin, given) {
+            self.wrong = 0;
+            return true;
+        }
+        self.wrong += 1;
+        if self.wrong >= PIN_TRIES {
+            self.wrong = 0;
+            self.paused_until = Some(now + PIN_PAUSE);
+        }
+        false
+    }
+}
+
+/// Compares in a time that does not depend on where the two differ.
+fn same(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    let mut diff = a.len() ^ b.len();
+    for i in 0..a.len().max(b.len()) {
+        diff |= (a.get(i).copied().unwrap_or(0) ^ b.get(i).copied().unwrap_or(0)) as usize;
+    }
+    diff == 0
+}
+
+/// The processes of the client that were unlocked, each with a handle `H`
+/// that tells whether it still runs. On Windows the handle is the process
+/// itself, which also keeps its ID from going to another process while the
+/// service holds it.
+pub struct Unlocked<H> {
+    processes: Vec<(u32, H)>,
+}
+
+impl<H> Default for Unlocked<H> {
+    fn default() -> Self {
+        Self {
+            processes: Vec::new(),
+        }
+    }
+}
+
+impl<H> Unlocked<H> {
+    pub fn add(&mut self, pid: u32, process: H) {
+        if !self.processes.iter().any(|(id, _)| *id == pid) {
+            self.processes.push((pid, process));
+        }
+    }
+
+    /// Whether the process `pid` was unlocked and still runs. Forgets the
+    /// processes that ended.
+    pub fn holds(&mut self, pid: u32, runs: impl Fn(&H) -> bool) -> bool {
+        self.processes.retain(|(_, process)| runs(process));
+        self.processes.iter().any(|(id, _)| *id == pid)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn options(pairs: &[(&str, &str)]) -> HashMap<String, String> {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn a_locked_option_keeps_the_services_value() {
+        let current = options(&[
+            ("enable-keyboard", "N"),
+            ("approve-mode", "click"),
+            ("theme", "dark"),
+        ]);
+        let mut sent = options(&[
+            ("enable-keyboard", "Y"),
+            ("whitelist", "0.0.0.0/0"),
+            ("theme", "light"),
+            ("enable-check-update", "N"),
+        ]);
+        let kept = keep_locked_options(&mut sent, &current);
+        assert_eq!(sent.get("enable-keyboard").map(String::as_str), Some("N"));
+        assert_eq!(sent.get("approve-mode").map(String::as_str), Some("click"));
+        assert_eq!(sent.get("whitelist"), None, "a new allow list was taken");
+        // What the other pages change goes through
+        assert_eq!(sent.get("theme").map(String::as_str), Some("light"));
+        assert_eq!(
+            sent.get("enable-check-update").map(String::as_str),
+            Some("N")
+        );
+        for key in ["enable-keyboard", "approve-mode", "whitelist"] {
+            assert!(kept.contains(&key.to_owned()), "{key} not named: {kept:?}");
+        }
+        assert_eq!(kept.len(), 3, "{kept:?}");
+    }
+
+    #[test]
+    fn options_sent_as_they_are_change_nothing() {
+        let current = options(&[
+            ("enable-keyboard", "N"),
+            ("custom-rendezvous-server", "a.example"),
+        ]);
+        let mut sent = current.clone();
+        assert!(keep_locked_options(&mut sent, &current).is_empty());
+        assert_eq!(sent, current);
+    }
+
+    #[test]
+    fn another_server_stays_locked() {
+        let current = options(&[
+            ("custom-rendezvous-server", "desk.example.com"),
+            ("relay-server", "desk.example.com"),
+            ("api-server", "https://desk.example.com"),
+            ("key", "K"),
+        ]);
+        let mut sent = current.clone();
+        sent.insert("custom-rendezvous-server".into(), "evil.example".into());
+        sent.insert("key".into(), "E".into());
+        let kept = keep_locked_options(&mut sent, &current);
+        assert_eq!(sent, current, "the server moved: {kept:?}");
+
+        // Only the relay or the API server on another host is a move too
+        for key in ["relay-server", "api-server"] {
+            let mut sent = current.clone();
+            sent.insert(key.into(), "https://evil.example:21117".into());
+            keep_locked_options(&mut sent, &current);
+            assert_eq!(sent, current, "{key} moved");
+        }
+
+        // So is taking the server away
+        let mut sent = current.clone();
+        sent.remove("custom-rendezvous-server");
+        keep_locked_options(&mut sent, &current);
+        assert_eq!(sent, current);
+    }
+
+    #[test]
+    fn the_first_setup_and_the_same_server_stay_open() {
+        // No server yet: the first setup, step by step as the dialog sets it
+        let mut current = HashMap::new();
+        for (key, value) in [
+            ("custom-rendezvous-server", "desk.example.com"),
+            ("relay-server", "desk.example.com"),
+            ("api-server", "https://desk.example.com:3375"),
+            ("key", "K"),
+        ] {
+            let mut sent = current.clone();
+            sent.insert(key.to_owned(), value.to_owned());
+            assert!(keep_locked_options(&mut sent, &current).is_empty(), "{key}");
+            current = sent;
+        }
+        // The same server on another port, with a new key and console
+        let mut sent = current.clone();
+        sent.insert(
+            "custom-rendezvous-server".into(),
+            "DESK.example.com:21116".into(),
+        );
+        sent.insert("api-server".into(), "https://desk.example.com".into());
+        sent.insert("key".into(), "K2".into());
+        sent.insert(
+            "neodesk-console".into(),
+            "https://console.example.com".into(),
+        );
+        let wanted = sent.clone();
+        assert!(keep_locked_options(&mut sent, &current).is_empty());
+        assert_eq!(sent, wanted);
+    }
+
+    #[test]
+    fn the_locked_config_writes() {
+        for name in ["id", "permanent-password", "salt", "unlock-pin", "2fa"] {
+            assert!(is_locked_config(name), "{name}");
+        }
+        for name in [
+            "temporary-password",
+            "voice-call-input",
+            "neodesk-joined-device-token",
+        ] {
+            assert!(!is_locked_config(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_pin_check_slows_down_guessing() {
+        let now = Instant::now();
+        let mut check = PinCheck::default();
+        assert!(check.check("4321", "4321", now));
+        assert!(check.check("4321", " 4321 ", now), "pasted blanks");
+        assert!(!check.check("4321", "432", now));
+        assert!(!check.check("4321", "43210", now));
+        assert!(!check.check("", "", now), "no PIN set");
+        assert!(!check.check("4321", "0000", now));
+        // The fifth wrong PIN in a row pauses the check, for the right one too
+        assert!(!check.check("4321", "1111", now));
+        assert!(!check.check("4321", "4321", now));
+        assert!(!check.check("4321", "4321", now + Duration::from_secs(29)));
+        assert!(check.check("4321", "4321", now + Duration::from_secs(31)));
+    }
+
+    #[test]
+    fn an_unlocked_process_stays_unlocked_while_it_runs() {
+        let mut unlocked = Unlocked::default();
+        unlocked.add(10, true);
+        unlocked.add(11, false);
+        assert!(unlocked.holds(10, |runs| *runs));
+        assert!(!unlocked.holds(11, |runs| *runs), "a process that ended");
+        assert!(
+            !unlocked.holds(12, |runs| *runs),
+            "a process never unlocked"
+        );
+        assert!(!unlocked.holds(10, |_| false), "the process ended");
+    }
+}

@@ -26,7 +26,7 @@ mod grants;
 mod http;
 pub(crate) mod install_file;
 mod join;
-mod join_rights;
+pub(crate) mod join_rights;
 mod link;
 pub mod companion;
 pub(crate) mod companion_policy;

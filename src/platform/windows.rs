@@ -2943,14 +2943,13 @@ pub fn run_uac(exe: &str, arg: &str) -> ResultType<bool> {
     }
 }
 
+/// Unlock with administrator rights: an elevated process of the client
+/// tells the service that this window may change the locked settings
+/// (neodeskapp/neodesk#439). True once the service took it.
 pub fn check_super_user_permission() -> ResultType<bool> {
-    run_uac(
-        std::env::current_exe()?
-            .to_string_lossy()
-            .to_string()
-            .as_str(),
-        "--version",
-    )
+    let exe = std::env::current_exe()?;
+    let arguments = format!("--unlock-settings {}", std::process::id());
+    Ok(installer_shell::run_elevated_and_wait(&exe, &arguments, false)? == 0)
 }
 
 pub fn elevate(arg: &str) -> ResultType<bool> {
@@ -3514,6 +3513,77 @@ pub fn is_user_token_admin(user_token: HANDLE) -> ResultType<bool> {
         }
 
         Ok(is_admin)
+    }
+}
+
+/// Whether the process `pid` runs with the rights of an administrator: an
+/// elevated token in which the Administrators group is enabled. A token
+/// that `runas /trustlevel` or another restriction made keeps its
+/// elevation but has the group for deny only (neodeskapp/neodesk#439).
+pub fn is_process_administrator(pid: DWORD) -> bool {
+    use hbb_common::platform::windows::RAIIHandle;
+    use winapi::um::winnt::{SE_GROUP_ENABLED, SE_GROUP_USE_FOR_DENY_ONLY};
+    if !is_elevated(Some(pid)).unwrap_or(false) {
+        return false;
+    }
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+        if handle == NULL {
+            return false;
+        }
+        let _handle = RAIIHandle(handle);
+        let mut token: HANDLE = mem::zeroed();
+        if OpenProcessToken(handle, TOKEN_QUERY, &mut token) == FALSE {
+            return false;
+        }
+        let _token = RAIIHandle(token);
+        let mut size: DWORD = 0;
+        GetTokenInformation(token, TokenGroups, std::ptr::null_mut(), 0, &mut size);
+        if size == 0 {
+            return false;
+        }
+        let mut buffer = vec![0u8; size as usize];
+        if GetTokenInformation(
+            token,
+            TokenGroups,
+            buffer.as_mut_ptr() as *mut _,
+            size,
+            &mut size,
+        ) == FALSE
+        {
+            return false;
+        }
+        let groups = buffer.as_ptr() as *const TOKEN_GROUPS;
+        let groups =
+            std::slice::from_raw_parts((*groups).Groups.as_ptr(), (*groups).GroupCount as usize);
+        let mut nt_authority = SID_IDENTIFIER_AUTHORITY {
+            Value: SECURITY_NT_AUTHORITY,
+        };
+        let mut administrators: PSID = std::ptr::null_mut();
+        if AllocateAndInitializeSid(
+            &mut nt_authority,
+            2,
+            SECURITY_BUILTIN_DOMAIN_RID,
+            DOMAIN_ALIAS_RID_ADMINS,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            &mut administrators,
+        ) == FALSE
+            || administrators.is_null()
+        {
+            return false;
+        }
+        let enabled = groups.iter().any(|group| {
+            EqualSid(administrators, group.Sid) == TRUE
+                && group.Attributes & SE_GROUP_ENABLED != 0
+                && group.Attributes & SE_GROUP_USE_FOR_DENY_ONLY == 0
+        });
+        FreeSid(administrators);
+        enabled
     }
 }
 

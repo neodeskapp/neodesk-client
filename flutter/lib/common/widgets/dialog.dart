@@ -2711,9 +2711,11 @@ void CommonConfirmDialog(OverlayDialogManager dialogManager, String content,
   });
 }
 
-void changeUnlockPinDialog(String oldPin, Function() callback) {
-  final pinController = TextEditingController(text: oldPin);
-  final confirmController = TextEditingController(text: oldPin);
+/// Set PIN on Security. The service keeps the PIN and never hands it out,
+/// so the fields start empty; leaving them empty removes the PIN.
+void changeUnlockPinDialog(Function() callback) {
+  final pinController = TextEditingController();
+  final confirmController = TextEditingController();
   String? pinErrorText;
   String? confirmationErrorText;
   final maxLength = bind.mainMaxEncryptLen();
@@ -2771,13 +2773,14 @@ void changeUnlockPinDialog(String oldPin, Function() callback) {
   });
 }
 
-void checkUnlockPinDialog(String correctPin, Function() passCallback) {
+/// Unlock with the unlock PIN, which the service checks.
+void checkUnlockPinDialog(Function() passCallback) {
   final controller = TextEditingController();
   String? errorText;
   gFFI.dialogManager.show((setState, close, context) {
     submit() async {
       final pin = controller.text.trim();
-      if (correctPin != pin) {
+      if (!bind.mainUnlockWithPin(pin: pin)) {
         setState(() {
           errorText = translate('Wrong PIN');
         });
