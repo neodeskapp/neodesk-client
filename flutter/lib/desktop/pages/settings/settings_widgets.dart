@@ -132,6 +132,25 @@ String serverPageLead(String console) {
   return '$lead$gap${tr('nd-set-server-lead-invite')}';
 }
 
+/// The language code the app speaks without a language of its own, for the
+/// system's [locale] ("de_DE", "de-DE", "zh-Hans-TW"): what resolve_lang in
+/// src/lang.rs picks for an empty saved language.
+String systemLanguageCode(String locale) {
+  final l = locale.toLowerCase();
+  if (l.startsWith('zh')) return l.contains('tw') ? 'zh-tw' : 'zh-cn';
+  return l.split('-').first.split('_').first;
+}
+
+/// The Language select's first entry: "System (<language>)", the language
+/// the app speaks for the system's [locale]. [langs] maps codes to the
+/// names main_get_langs gives ("Deutsch (de)"). A language the app has no
+/// texts for (or hides, as CJK on Linux ARM) is English, as the app shows it.
+String systemLanguageLabel(String locale, Map<String, String> langs) {
+  final name = langs[systemLanguageCode(locale)] ?? langs['en'] ?? 'English';
+  final plain = name.replaceFirst(RegExp(r' \([a-z-]+\)$'), '');
+  return '${tr('nd-set-system')} ($plain)';
+}
+
 /// A group page: title, one sentence, then the sections. 32 / 56 padding,
 /// at most 680 wide.
 class SettingsGroupPage extends StatelessWidget {
