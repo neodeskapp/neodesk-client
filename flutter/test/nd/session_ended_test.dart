@@ -38,5 +38,7 @@ void main() {
     expect(find.byIcon(NdIcons.info), findsOneWidget);
     expect(find.byIcon(NdIcons.cancel), findsNothing);
     await shot(tester, 'session-ended', b);
+    // The dialog asks for focus on a zero timer at each build.
+    await tester.pump(Duration.zero);
   });
 }
