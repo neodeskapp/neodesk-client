@@ -15,6 +15,7 @@ import '../consts.dart';
 import 'model.dart';
 import 'platform_model.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd_icons.dart';
+import 'package:flutter_hbb/common/nd_format.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd_window.dart' show tr;
 
 enum SortBy {
@@ -1802,10 +1803,11 @@ class JobProgress {
       handledFileCount = fileCount;
       finishedSize = totalSize;
     }
-    final filesStr = tr('nd-file-job-count', [handledFileCount, fileCount]);
-    final sizeStr = totalSize > 0 ? readableFileSize(totalSize.toDouble()) : "";
+    final filesStr = tr('nd-file-job-count',
+        [NdFormat.number(handledFileCount), NdFormat.number(fileCount)]);
+    final sizeStr = totalSize > 0 ? NdFormat.bytes(totalSize) : "";
     final sizePercentStr = totalSize > 0 && finishedSize > 0
-        ? "${readableFileSize(finishedSize.toDouble())} / ${readableFileSize(totalSize.toDouble())}"
+        ? "${NdFormat.bytes(finishedSize)} / ${NdFormat.bytes(totalSize)}"
         : "";
     if (type == JobType.deleteFile) {
       return display();

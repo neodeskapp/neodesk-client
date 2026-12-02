@@ -453,15 +453,6 @@ List<Locale> supportedLocales = const [
   Locale('hr'),
 ];
 
-String formatDurationToTime(Duration duration) {
-  var totalTime = duration.inSeconds;
-  final secs = totalTime % 60;
-  totalTime = (totalTime - secs) ~/ 60;
-  final mins = totalTime % 60;
-  totalTime = (totalTime - mins) ~/ 60;
-  return "${totalTime.toString().padLeft(2, "0")}:${mins.toString().padLeft(2, "0")}:${secs.toString().padLeft(2, "0")}";
-}
-
 closeConnection({String? id}) {
   if (isAndroid || isIOS) {
     () async {
@@ -1232,22 +1223,6 @@ Color str2color2(String str, {List<int> existing = const []}) {
     }
   }
   return result;
-}
-
-const K = 1024;
-const M = K * K;
-const G = M * K;
-
-String readableFileSize(double size) {
-  if (size < K) {
-    return "${size.toStringAsFixed(2)} B";
-  } else if (size < M) {
-    return "${(size / K).toStringAsFixed(2)} KB";
-  } else if (size < G) {
-    return "${(size / M).toStringAsFixed(2)} MB";
-  } else {
-    return "${(size / G).toStringAsFixed(2)} GB";
-  }
 }
 
 /// Flutter can't not catch PointerMoveEvent when size is 1

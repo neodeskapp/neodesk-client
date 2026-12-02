@@ -28,6 +28,7 @@ import '../../models/platform_model.dart';
 import '../widgets/popup_menu.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd_icons.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd_pressable.dart';
+import 'package:flutter_hbb/common/nd_format.dart';
 
 /// status of location bar
 enum LocationStatus {
@@ -300,7 +301,7 @@ class _FileManagerPageState extends State<FileManagerPage>
                                               if (item.recvJobRes)
                                                 TextSpan(
                                                   text:
-                                                      ' ${readableFileSize(item.speed)}/s',
+                                                      ' ${NdFormat.byteRate(item.speed)}',
                                                   style: TextStyle(
                                                     fontSize: 12,
                                                     fontWeight: FontWeight.w300,
@@ -1084,11 +1085,10 @@ class _FileManagerViewState extends State<FileManagerView> {
             : entries;
         // Keep rows lazy so large directories only build visible list items.
         final rows = filteredEntries.map((entry) {
-          final sizeStr =
-              entry.isFile ? readableFileSize(entry.size.toDouble()) : "";
+          final sizeStr = entry.isFile ? NdFormat.bytes(entry.size) : "";
           final lastModifiedStr = entry.isDrive
               ? " "
-              : "${entry.lastModified().toString().replaceAll(".000", "")}   ";
+              : "${NdFormat.dateTime(entry.lastModified())}   ";
           var secondaryPosition = RelativeRect.fromLTRB(0, 0, 0, 0);
           onTap() {
             final items = selectedItems;

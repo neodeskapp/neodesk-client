@@ -12,6 +12,7 @@ import '../../common/theme/nd_theme.dart';
 import '../../common/widgets/dialog.dart';
 import '../../consts.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd_icons.dart';
+import 'package:flutter_hbb/common/nd_format.dart';
 
 class FileManagerPage extends StatefulWidget {
   FileManagerPage(
@@ -597,7 +598,7 @@ class _FileManagerPageState extends State<FileManagerPage> {
           return BottomSheetBody(
             leading: CircularProgressIndicator(),
             title: translate("Waiting"),
-            text: "${readableFileSize(activeJob.speed)}/s",
+            text: NdFormat.byteRate(activeJob.speed),
             onCanceled: () {
               model.jobController.cancelJob(activeJob.id);
               jobTable.clear();
@@ -695,7 +696,7 @@ class _FileManagerViewState extends State<FileManagerView> {
             }
 
             final sizeStr = entries[index].isFile
-                ? readableFileSize(entries[index].size.toDouble())
+                ? NdFormat.bytes(entries[index].size)
                 : "";
 
             final showCheckBox = () {
