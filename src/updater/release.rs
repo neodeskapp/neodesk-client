@@ -28,6 +28,11 @@ pub(crate) const RELEASE_LIST_MAX_PAGES: u32 = 10;
 pub(crate) const SUMS_FILE: &str = "SHA256SUMS";
 pub(crate) const SUMS_SIGNATURE_FILE: &str = "SHA256SUMS.sig";
 pub(crate) const MANIFEST_FILE: &str = "neodesk-desktop-manifest.json";
+/// The newest Stable and the newest Beta desktop release, in the form of the
+/// GitHub API's release list. The release workflow puts it on the latest
+/// release, where a check reads it without the API's limit of 60 requests
+/// an hour per address (neodeskapp/neodesk#442).
+pub(crate) const RELEASE_LIST_FILE: &str = "neodesk-desktop-releases.json";
 
 /// Config option with the update channel: "beta", "stable", or empty for the
 /// default, Stable. A server may set it through its strategy
@@ -230,6 +235,12 @@ pub fn release_download_url(tag: &str, file_name: &str) -> String {
     format!("https://github.com/{RELEASE_REPO}/releases/download/{tag}/{file_name}")
 }
 
+/// [`RELEASE_LIST_FILE`] on the latest release. GitHub serves release
+/// downloads without the API's rate limit.
+pub fn release_list_file_url() -> String {
+    format!("https://github.com/{RELEASE_REPO}/releases/latest/download/{RELEASE_LIST_FILE}")
+}
+
 /// Page `page` (from 1) of the GitHub API's release list, newest first.
 pub fn releases_page_url(page: u32) -> String {
     format!("https://api.github.com/repos/{RELEASE_REPO}/releases?per_page={RELEASES_PER_PAGE}&page={page}")
@@ -314,6 +325,38 @@ impl ReleaseSearch {
     pub fn newest(self) -> Option<NewRelease> {
         self.newest.map(|(_, release)| release)
     }
+}
+
+/// The newest release on `channel` newer than `running_version`, from the
+/// release list file when `list_file` gives one that reads, else from the
+/// API's list, page by page through `api_page`. The file only says which
+/// release to look at: what gets installed is still checked against the
+/// release's signed SHA256SUMS.
+pub fn find_newest_release(
+    running_version: &str,
+    channel: UpdateChannel,
+    list_file: impl FnOnce() -> ResultType<Vec<u8>>,
+    mut api_page: impl FnMut(u32) -> ResultType<Vec<u8>>,
+) -> ResultType<Option<NewRelease>> {
+    match list_file() {
+        Ok(list) => {
+            let mut search = ReleaseSearch::new(running_version, channel)?;
+            match search.page(&list) {
+                Ok(_) => return Ok(search.newest()),
+                Err(err) => hbb_common::log::warn!(
+                    "The release list file doesn't read, asking GitHub's API: {err}"
+                ),
+            }
+        }
+        Err(err) => hbb_common::log::info!("No release list file, asking GitHub's API: {err}"),
+    }
+    let mut search = ReleaseSearch::new(running_version, channel)?;
+    for page in 1..=RELEASE_LIST_MAX_PAGES {
+        if !search.page(&api_page(page)?)? {
+            break;
+        }
+    }
+    Ok(search.newest())
 }
 
 /// Checks `signature` (base64, as SHA256SUMS.sig holds it) over `sums` with
@@ -512,6 +555,58 @@ mod tests {
 
     fn list(releases: &[String]) -> Vec<u8> {
         format!("[{}]", releases.join(",")).into_bytes()
+    }
+
+    /// The list file as the release workflow writes it
+    /// (scripts/write_desktop_release_list.py).
+    fn list_file() -> Vec<u8> {
+        br#"[{"tag_name":"desktop-v1.6.0-rc.1","prerelease":true,"draft":false},{"tag_name":"desktop-v1.5.0","prerelease":false,"draft":false}]"#.to_vec()
+    }
+
+    #[test]
+    fn the_release_list_file_spares_the_api() {
+        for (channel, tag) in [
+            (UpdateChannel::Stable, "desktop-v1.5.0"),
+            (UpdateChannel::Beta, "desktop-v1.6.0-rc.1"),
+        ] {
+            let found = find_newest_release("1.4.0", channel, || Ok(list_file()), |page| {
+                panic!("asked the API for page {page}")
+            })
+            .unwrap();
+            assert_eq!(found.map(|r| r.tag).as_deref(), Some(tag));
+        }
+        // Nothing newer in the file is no update, without asking the API
+        let found = find_newest_release("1.5.0", UpdateChannel::Stable, || Ok(list_file()), |page| {
+            panic!("asked the API for page {page}")
+        })
+        .unwrap();
+        assert_eq!(found, None);
+    }
+
+    #[test]
+    fn without_the_release_list_file_the_api_answers() {
+        let api = list(&[release("desktop-v1.5.1", false, false)]);
+        for file in [
+            Err(anyhow!("404 Not Found")),
+            Ok(b"<html>not a list</html>".to_vec()),
+        ] {
+            let mut pages = Vec::new();
+            let found = find_newest_release("1.5.0", UpdateChannel::Stable, || file, |page| {
+                pages.push(page);
+                Ok(api.clone())
+            })
+            .unwrap();
+            assert_eq!(found.map(|r| r.tag).as_deref(), Some("desktop-v1.5.1"));
+            assert_eq!(pages, vec![1u32]);
+        }
+    }
+
+    #[test]
+    fn the_release_list_file_is_on_the_latest_release() {
+        assert_eq!(
+            release_list_file_url(),
+            "https://github.com/neodeskapp/neodesk-client/releases/latest/download/neodesk-desktop-releases.json"
+        );
     }
 
     #[test]

@@ -1,7 +1,7 @@
 use super::release::{
-    release_download_url, releases_page_url, verified_package, version_of_tag, NewRelease,
-    ReleaseSearch, UpdateChannel, MANIFEST_FILE, RELEASE_LIST_MAX_PAGES, RELEASE_PUBLIC_KEY,
-    RELEASE_REPO, SUMS_FILE, SUMS_SIGNATURE_FILE,
+    find_newest_release, release_download_url, release_list_file_url, releases_page_url,
+    verified_package, version_of_tag, NewRelease, UpdateChannel, MANIFEST_FILE,
+    RELEASE_PUBLIC_KEY, RELEASE_REPO, SUMS_FILE, SUMS_SIGNATURE_FILE,
 };
 use crate::{
     hbbs_http::create_http_client_with_url as create_http_client_with_url_strict,
@@ -141,15 +141,14 @@ pub(super) fn release_tag_from_page_url(update_url: &str) -> ResultType<String> 
 }
 
 /// The newest release on `channel` newer than the running build, from the
-/// GitHub release list.
+/// release list file on the latest release, or else GitHub's release list.
 pub(super) fn fetch_newest_release(channel: UpdateChannel) -> ResultType<Option<NewRelease>> {
-    let mut search = ReleaseSearch::new(crate::VERSION, channel)?;
-    for page in 1..=RELEASE_LIST_MAX_PAGES {
-        if !search.page(&fetch_release_list_page(page)?)? {
-            break;
-        }
-    }
-    Ok(search.newest())
+    find_newest_release(
+        crate::VERSION,
+        channel,
+        || fetch_update_sidecar_bytes(&release_list_file_url()),
+        fetch_release_list_page,
+    )
 }
 
 fn fetch_release_list_page(page: u32) -> ResultType<Vec<u8>> {
