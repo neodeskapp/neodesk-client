@@ -4135,9 +4135,22 @@ pub fn check_if_retry(msgtype: &str, title: &str, text: &str, retry_for_relay: b
                 && !text.to_lowercase().contains("not allowed")))
 }
 
+/// The message box type and title for the close reason the controlled side
+/// sent. A person who ended the session there, at the computer or from the
+/// web console, ended it on purpose: the box says the session ended. Every
+/// other reason is a connection error.
+pub fn close_reason_msgbox(reason: &str) -> (&'static str, &'static str) {
+    match reason {
+        "Closed manually by the peer" | "Closed manually by web console" => {
+            ("info-nocancel", "nd-session-ended")
+        }
+        _ => ("error", "Connection Error"),
+    }
+}
+
 #[cfg(test)]
 mod retry_tests {
-    use super::check_if_retry;
+    use super::{check_if_retry, close_reason_msgbox};
 
     #[test]
     fn incoming_only_error_is_not_retryable() {
@@ -4147,6 +4160,20 @@ mod retry_tests {
             "Incoming only mode",
             false,
         ));
+    }
+
+    /// The controlled side ending the session is no error (#415 of
+    /// neodeskapp/neodesk), and the box offers no reconnect.
+    #[test]
+    fn a_session_ended_on_the_other_side_is_no_error() {
+        for reason in ["Closed manually by the peer", "Closed manually by web console"] {
+            let (msgtype, title) = close_reason_msgbox(reason);
+            assert_eq!((msgtype, title), ("info-nocancel", "nd-session-ended"));
+            assert!(!check_if_retry(msgtype, title, reason, true));
+        }
+        for reason in ["Timeout", "Connection failed due to inactivity", "Connection not allowed"] {
+            assert_eq!(close_reason_msgbox(reason), ("error", "Connection Error"));
+        }
     }
 }
 
