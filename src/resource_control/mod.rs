@@ -20,6 +20,8 @@ use std::{collections::BTreeMap, sync::Mutex};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub mod linux;
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod windows;
 
@@ -122,7 +124,11 @@ impl Backend for NoBackend {
 }
 
 pub const NOT_ON_THIS_SYSTEM: &str = "NeoDesk can't enforce this rule on this system";
+#[cfg(not(target_os = "linux"))]
 pub const NOT_INSTALLED: &str = "Only the installed NeoDesk service can enforce this rule";
+/// On Linux the app of a signed-in person runs as that person, not root
+#[cfg(target_os = "linux")]
+pub const NOT_INSTALLED: &str = "On Linux only NeoDesk Headless can enforce this rule yet";
 
 /// compliant for a rule that limits nothing, else unsupported with `why`.
 pub fn nothing_to_do_or(limits: bool, why: &str) -> Outcome {
@@ -281,7 +287,29 @@ fn run_with(policy: &Policy, elevated: bool) -> Value {
         }
         outcomes
     };
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    let outcomes = {
+        let mut backend = linux::UdevBackend::new(linux::Local);
+        let mut outcomes = apply(policy, elevated, &mut backend);
+        if elevated {
+            if let Err(err) = backend.finish() {
+                hbb_common::log::warn!("resource control: {err}");
+                let usb = backend.usb.as_ref().map_or(false, |r| r.limits());
+                let optical = backend.optical.as_ref().map_or(false, |r| r.limits());
+                for (kind, limits) in [("usb", usb), ("optical", optical)] {
+                    if let Some(outcome) = outcomes.get_mut(kind) {
+                        if outcome.state == COMPLIANT {
+                            *outcome = linux::failed(limits, &err);
+                        }
+                    } else {
+                        outcomes.insert(kind.to_owned(), linux::failed(limits, &err));
+                    }
+                }
+            }
+        }
+        outcomes
+    };
+    #[cfg(target_os = "macos")]
     let outcomes = apply(policy, elevated, &mut NoBackend);
     report_body(policy, &outcomes)
 }
