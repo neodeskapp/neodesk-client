@@ -972,6 +972,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-set-up", "Nastavi"),
         ("nd-join-link-title", "Se želite pridružiti strežniku {}?"),
         ("nd-join-link-text", "Ta računalnik se pridruži strežniku {}. Ljudje, ki ga upravljajo, vam lahko nato pomagajo na tem računalniku."),
+        ("nd-join-link-unlock", "Ta računalnik je na strežniku {}. Za pridružitev strežniku {} namesto njega potrebujete skrbniške pravice ali svoj PIN."),
         ("nd-tb-keyboard", "Tipkovnica"),
         ("nd-tb-files", "Datoteke"),
         ("nd-tb-full-screen", "Celozaslonski način"),
