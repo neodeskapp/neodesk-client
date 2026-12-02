@@ -981,7 +981,7 @@ fn holds_device_secrets() -> bool {
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-fn is_root() -> bool {
+pub(crate) fn is_root() -> bool {
     #[cfg(windows)]
     {
         return crate::platform::is_elevated(None).unwrap_or_default()
