@@ -351,11 +351,33 @@ jobs:
           }
           Write-Output "ID: $id"
           if ($id -notmatch '^\d{6,}$') { Show-Logs; throw 'the service did not answer --get-id' }
-          $r = Invoke-Bounded 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$script`"", '-Uninstall') 120
-          Write-Output $r.Out
-          if ($r.Code -ne 0) { throw "install.ps1 -Uninstall exit code $($r.Code)" }
+          $data = Join-Path $env:ProgramData 'NeoDesk Headless'
+          function Get-Id {
+            $until = (Get-Date).AddSeconds(60)
+            while ((Get-Date) -lt $until) {
+              $got = (Invoke-Bounded $exe @('--get-id') 30).Out.Trim()
+              if ($got -match '^\d{6,}$') { return $got }
+              Start-Sleep -Seconds 3
+            }
+            Show-Logs
+            throw 'the service did not answer --get-id'
+          }
+          function Invoke-Script([string[]]$more) {
+            $r = Invoke-Bounded 'powershell.exe' (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$script`"") + $more) 120
+            Write-Output $r.Out
+            if ($r.Code -ne 0) { Show-Logs; throw "install.ps1 $more exit code $($r.Code)" }
+          }
+          # -KeepData keeps the ID for a reinstall
+          Invoke-Script @('-Uninstall', '-KeepData')
+          if (-not (Test-Path $data)) { throw "-KeepData removed $data" }
+          Invoke-Script @()
+          $again = Get-Id
+          if ($again -ne $id) { throw "the reinstall after -KeepData has the ID $again, not $id" }
+          # A plain -Uninstall removes the program and the data with the ID
+          Invoke-Script @('-Uninstall')
           if (Get-Service -Name 'NeoDesk Headless' -ErrorAction SilentlyContinue) { throw 'the service is still there' }
           if (Test-Path $exe) { throw 'the program is still there' }
+          if (Test-Path $data) { throw "$data is still there after -Uninstall" }
 
       - name: Upload the zip
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
