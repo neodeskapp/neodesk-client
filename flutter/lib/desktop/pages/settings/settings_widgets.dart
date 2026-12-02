@@ -294,6 +294,80 @@ class SettingsRow extends StatelessWidget {
   }
 }
 
+/// A number field with Apply at the end of a settings row (the direct
+/// access port, the inactivity timeout). Apply is on once the text differs
+/// from [value] and hands the text to [onApply].
+class SettingsApplyField extends StatefulWidget {
+  const SettingsApplyField({
+    super.key,
+    required this.value,
+    required this.placeholder,
+    required this.semanticLabel,
+    required this.onApply,
+    this.enabled = true,
+    this.inputFormatters,
+  });
+
+  final String value;
+  final String placeholder;
+  final String semanticLabel;
+  final Future<void> Function(String text) onApply;
+  final bool enabled;
+  final List<TextInputFormatter>? inputFormatters;
+
+  @override
+  State<SettingsApplyField> createState() => _SettingsApplyFieldState();
+}
+
+class _SettingsApplyFieldState extends State<SettingsApplyField> {
+  late final TextEditingController _controller =
+      TextEditingController(text: widget.value);
+  late String _applied = widget.value;
+
+  @override
+  void didUpdateWidget(covariant SettingsApplyField old) {
+    super.didUpdateWidget(old);
+    if (old.value != widget.value && _controller.text == _applied) {
+      _controller.text = widget.value;
+      _applied = widget.value;
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final changed = _controller.text != _applied;
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      NdField(
+        width: 95,
+        controller: _controller,
+        enabled: widget.enabled,
+        placeholder: widget.placeholder,
+        semanticLabel: widget.semanticLabel,
+        inputFormatters: widget.inputFormatters,
+        onChanged: (_) => setState(() {}),
+      ),
+      const SizedBox(width: 8),
+      NdButton(
+        label: translate('Apply'),
+        size: NdButtonSize.sm,
+        onPressed: widget.enabled && changed
+            ? () async {
+                final text = _controller.text;
+                await widget.onApply(text);
+                if (mounted) setState(() => _applied = text);
+              }
+            : null,
+      ),
+    ]);
+  }
+}
+
 /// The lock notice above Security and the Server connection settings.
 class SettingsLockNotice extends StatelessWidget {
   const SettingsLockNotice({super.key, required this.onUnlock});
