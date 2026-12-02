@@ -39,6 +39,8 @@ void main() {
         findsOneWidget);
     expect(find.text('Wrong password'), findsNothing);
     await shot(tester, 'password-changed', b);
+    // The dialog asks for focus on a zero timer at each build.
+    await tester.pump(Duration.zero);
   });
 
   testWidgets('in German', (tester) async {
@@ -48,5 +50,6 @@ void main() {
     expect(find.text('Passwort geändert'), findsOneWidget);
     expect(translationLog.english, isEmpty);
     expect(translationLog.missing, isEmpty);
+    await tester.pump(Duration.zero);
   });
 }
