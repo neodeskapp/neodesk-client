@@ -743,6 +743,28 @@ class SettingsSearchHit {
   final VoidCallback? onTap;
 }
 
+/// The right side of Settings: the [pages], or the search [results] over
+/// them while [searching]. It fills the room it gets, so a short list of
+/// results starts at the top as a page does instead of in the middle.
+class SettingsContent extends StatelessWidget {
+  const SettingsContent(
+      {super.key,
+      required this.searching,
+      required this.pages,
+      required this.results});
+  final bool searching;
+  final Widget pages;
+  final Widget results;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(fit: StackFit.expand, children: [
+      Offstage(offstage: searching, child: pages),
+      if (searching) results,
+    ]);
+  }
+}
+
 class SettingsSearchResults extends StatelessWidget {
   const SettingsSearchResults({super.key, required this.query, required this.hits});
   final String query;
