@@ -784,5 +784,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-scam-text", "Ninguém de um banco, da Microsoft ou da polícia pede acesso remoto. Se alguém lhe telefonou e pediu para instalar esta aplicação ou para o deixar ligar-se, desligue. Quem se ligar vê o seu ecrã e controla o seu dispositivo."),
         ("nd-scam-allow", "Compreendo, permitir"),
         ("nd-scam-understood", "Compreendo"),
+        ("nd-scam-text-files", "Ninguém de um banco, da Microsoft ou da polícia pede acesso remoto. Se alguém lhe telefonou e pediu para instalar esta aplicação ou para o deixar ligar-se, desligue. Quem se ligar vê e altera os seus ficheiros."),
+        ("nd-scam-text-camera", "Ninguém de um banco, da Microsoft ou da polícia pede acesso remoto. Se alguém lhe telefonou e pediu para instalar esta aplicação ou para o deixar ligar-se, desligue. Quem se ligar vê o que a sua câmara mostra."),
+        ("nd-scam-text-terminal", "Ninguém de um banco, da Microsoft ou da polícia pede acesso remoto. Se alguém lhe telefonou e pediu para instalar esta aplicação ou para o deixar ligar-se, desligue. Quem se ligar pode executar comandos no seu dispositivo."),
+        ("nd-scam-text-port-forward", "Ninguém de um banco, da Microsoft ou da polícia pede acesso remoto. Se alguém lhe telefonou e pediu para instalar esta aplicação ou para o deixar ligar-se, desligue. Quem se ligar chega aos programas do seu dispositivo e da sua rede."),
     ].iter().cloned().collect();
 }
