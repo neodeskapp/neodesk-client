@@ -42,7 +42,6 @@ import '../../common/widgets/login.dart';
 
 const double _kCardLeftMargin = 15;
 const double _kContentHMargin = 15;
-const double _kContentHSubMargin = _kContentHMargin + 33;
 const double _kCheckBoxLeftMargin = 10;
 const double _kContentFontSize = 15;
 const String _kSettingPageControllerTag = 'settingPageController';
@@ -908,244 +907,211 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
     });
   }
 
-  Widget tfa() {
-    bool enabled = !locked;
-    // Simple temp wrapper for PR check
-    tmpWrapper() {
-      RxBool has2fa = bind.mainHasValid2FaSync().obs;
-      RxBool hasBot = bind.mainHasValidBotSync().obs;
-      update() async {
-        has2fa.value = bind.mainHasValid2FaSync();
-        setState(() {});
-      }
-
-      onChanged(bool? checked) async {
-        if (checked == false) {
-          CommonConfirmDialog(
-              gFFI.dialogManager, translate('cancel-2fa-confirm-tip'), () {
-            change2fa(callback: update);
-          });
-        } else {
-          change2fa(callback: update);
-        }
-      }
-
-      final tfa = GestureDetector(
-        child: InkWell(
-          child: Obx(() => Row(
-                children: [
-                  Checkbox(
-                          value: has2fa.value,
-                          onChanged: enabled ? onChanged : null)
-                      .marginOnly(right: 5),
-                  Expanded(
-                      child: Text(
-                    translate('enable-2fa-title'),
-                    style:
-                        TextStyle(color: disabledTextColor(context, enabled)),
-                  ))
-                ],
-              )),
-        ),
-        onTap: () {
-          onChanged(!has2fa.value);
-        },
-      ).marginOnly(left: _kCheckBoxLeftMargin);
-      if (!has2fa.value) {
-        return tfa;
-      }
-      updateBot() async {
-        hasBot.value = bind.mainHasValidBotSync();
-        setState(() {});
-      }
-
-      onChangedBot(bool? checked) async {
-        if (checked == false) {
-          CommonConfirmDialog(
-              gFFI.dialogManager, translate('cancel-bot-confirm-tip'), () {
-            changeBot(callback: updateBot);
-          });
-        } else {
-          changeBot(callback: updateBot);
-        }
-      }
-
-      final bot = GestureDetector(
-        child: Tooltip(
-          waitDuration: Duration(milliseconds: 300),
-          message: translate("enable-bot-tip"),
-          child: InkWell(
-              child: Obx(() => Row(
-                    children: [
-                      Checkbox(
-                              value: hasBot.value,
-                              onChanged: enabled ? onChangedBot : null)
-                          .marginOnly(right: 5),
-                      Expanded(
-                          child: Text(
-                        translate('Telegram bot'),
-                        style: TextStyle(
-                            color: disabledTextColor(context, enabled)),
-                      ))
-                    ],
-                  ))),
-        ),
-        onTap: () {
-          onChangedBot(!hasBot.value);
-        },
-      ).marginOnly(left: _kCheckBoxLeftMargin + 30);
-
-      final trust = Row(
-        children: [
-          Flexible(
-            child: Tooltip(
-              waitDuration: Duration(milliseconds: 300),
-              message: translate("enable-trusted-devices-tip"),
-              child: _OptionCheckBox(context, "Enable trusted devices",
-                  kOptionEnableTrustedDevices,
-                  enabled: !locked, update: (v) {
-                setState(() {});
-              }),
-            ),
-          ),
-          if (mainGetBoolOptionSync(kOptionEnableTrustedDevices))
-            ElevatedButton(
-                onPressed: locked
-                    ? null
-                    : () {
-                        manageTrustedDeviceDialog();
-                      },
-                child: Text(translate('Manage trusted devices')))
-        ],
-      ).marginOnly(left: 30);
-
-      return Column(
-        children: [tfa, bot, trust],
+  /// A row with a switch for something the option [key] does not hold
+  /// directly (2FA, the Telegram bot, RDP sharing).
+  Widget _switchRow(String label, bool value, ValueChanged<bool>? onChanged,
+          {String? description}) =>
+      SettingsRow(
+        label: translate(label),
+        description: description ?? translateOrNull('nd-desc:$label'),
+        control: NdSwitch(value: value, onChanged: onChanged),
       );
+
+  /// A row whose control opens a dialog: the allowed IPs and IDs, the
+  /// unlock PIN, the permanent password.
+  Widget _buttonRow(String label, String button, VoidCallback? onPressed,
+          {String? description, Widget? leading}) =>
+      SettingsRow(
+        label: translate(label),
+        description: description ?? translateOrNull('nd-desc:$label'),
+        control: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (leading != null) ...[leading, const SizedBox(width: 12)],
+          NdButton(
+              label: translate(button),
+              size: NdButtonSize.sm,
+              onPressed: onPressed),
+        ]),
+      );
+
+  Widget tfa() {
+    final enabled = !locked;
+    final has2fa = bind.mainHasValid2FaSync();
+    update() async {
+      if (mounted) setState(() {});
     }
 
-    return tmpWrapper();
+    onChanged(bool on) {
+      if (!on) {
+        CommonConfirmDialog(
+            gFFI.dialogManager, translate('cancel-2fa-confirm-tip'), () {
+          change2fa(callback: update);
+        });
+      } else {
+        change2fa(callback: update);
+      }
+    }
+
+    final tfa = _switchRow(
+        'enable-2fa-title', has2fa, enabled ? onChanged : null,
+        description: translateOrNull('nd-desc:nd-set-row-two-step-sign-in'));
+    if (!has2fa) {
+      return tfa;
+    }
+
+    onChangedBot(bool on) {
+      if (!on) {
+        CommonConfirmDialog(
+            gFFI.dialogManager, translate('cancel-bot-confirm-tip'), () {
+          changeBot(callback: update);
+        });
+      } else {
+        changeBot(callback: update);
+      }
+    }
+
+    final bot = Tooltip(
+      waitDuration: const Duration(milliseconds: 300),
+      message: translate('enable-bot-tip'),
+      child: _switchRow('Telegram bot', bind.mainHasValidBotSync(),
+          enabled ? onChangedBot : null),
+    );
+
+    final trust = Tooltip(
+      waitDuration: const Duration(milliseconds: 300),
+      message: translate('enable-trusted-devices-tip'),
+      child: _OptionCheckBox(
+          context, 'Enable trusted devices', kOptionEnableTrustedDevices,
+          enabled: enabled,
+          update: (_) => setState(() {}),
+          extra: mainGetBoolOptionSync(kOptionEnableTrustedDevices)
+              ? NdButton(
+                  label: translate('Manage trusted devices'),
+                  size: NdButtonSize.sm,
+                  onPressed: enabled ? manageTrustedDeviceDialog : null)
+              : null),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [tfa, bot, trust],
+    );
   }
 
   Widget changeId() {
     return ChangeNotifierProvider.value(
         value: gFFI.serverModel,
         child: Consumer<ServerModel>(builder: ((context, model, child) {
-          return _Button('Change ID', changeIdDialog,
-              enabled: !locked && model.connectStatus > 0);
+          return SettingsRow(
+            label: formatGroupedId(model.serverId.text),
+            control: NdButton(
+                label: translate('Change ID'),
+                size: NdButtonSize.sm,
+                onPressed: !locked && model.connectStatus > 0
+                    ? changeIdDialog
+                    : null),
+          );
         })));
   }
 
   Widget permissions(context) {
     bool enabled = !locked;
-    // Simple temp wrapper for PR check
-    tmpWrapper() {
-      String accessMode = bind.mainGetOptionSync(key: kOptionAccessMode);
-      _AccessMode mode;
-      if (accessMode == 'full') {
-        mode = _AccessMode.full;
-      } else if (accessMode == 'view') {
-        mode = _AccessMode.view;
-      } else {
-        mode = _AccessMode.custom;
-      }
-      String initialKey;
-      bool? fakeValue;
-      switch (mode) {
-        case _AccessMode.custom:
-          initialKey = '';
-          fakeValue = null;
-          break;
-        case _AccessMode.full:
-          initialKey = 'full';
-          fakeValue = true;
-          break;
-        case _AccessMode.view:
-          initialKey = 'view';
-          fakeValue = false;
-          break;
-      }
-
-      return _Card(title: 'Permissions', children: [
-        ComboBox(
-            keys: [
-              defaultOptionAccessMode,
-              'full',
-              'view',
-            ],
-            values: [
-              translate('Custom'),
-              translate('Full Access'),
-              translate('Screen Share'),
-            ],
-            enabled: enabled && !isOptionFixed(kOptionAccessMode),
-            initialKey: initialKey,
-            onChanged: (mode) async {
-              await bind.mainSetOption(key: kOptionAccessMode, value: mode);
-              setState(() {});
-            }).marginOnly(left: _kContentHMargin),
-        Column(
-          children: [
-            _OptionCheckBox(
-                context, 'Enable keyboard/mouse', kOptionEnableKeyboard,
-                enabled: enabled, fakeValue: fakeValue),
-            if (isWindows)
-              _OptionCheckBox(
-                  context, 'Enable remote printer', kOptionEnableRemotePrinter,
-                  enabled: enabled, fakeValue: fakeValue),
-            _OptionCheckBox(context, 'Enable clipboard', kOptionEnableClipboard,
-                enabled: enabled, fakeValue: fakeValue),
-            _OptionCheckBox(
-                context, 'Enable file transfer', kOptionEnableFileTransfer,
-                enabled: enabled, fakeValue: fakeValue),
-            _OptionCheckBox(context, 'Enable audio', kOptionEnableAudio,
-                enabled: enabled, fakeValue: fakeValue),
-            _OptionCheckBox(context, 'Enable camera', kOptionEnableCamera,
-                enabled: enabled, fakeValue: fakeValue),
-            _OptionCheckBox(context, 'Enable terminal', kOptionEnableTerminal,
-                enabled: enabled, fakeValue: fakeValue),
-            _OptionCheckBox(
-                context, 'Enable TCP tunneling', kOptionEnableTunnel,
-                enabled: enabled, fakeValue: fakeValue),
-            _OptionCheckBox(
-                context, 'Enable remote restart', kOptionEnableRemoteRestart,
-                enabled: enabled, fakeValue: fakeValue),
-            _OptionCheckBox(
-                context, 'Enable recording session', kOptionEnableRecordSession,
-                enabled: enabled, fakeValue: fakeValue),
-            // Off by default for callers nobody vouches for on a computer
-            // no server manages; ticking the box keeps it on for them too
-            // (src/onboard/scam_guard.rs)
-            if (isWindows)
-              _OptionCheckBox(context, 'Enable blocking user input',
-                  kOptionEnableBlockInput,
-                  enabled: enabled,
-                  fakeValue: fakeValue,
-                  optGetter: () => _hidingShownOn(kOptionEnableBlockInput),
-                  optSetter: _setHiding),
-            if (bind.mainSupportedPrivacyModeImpls() != '[]')
-              _OptionCheckBox(
-                  context, 'Enable privacy mode', kOptionEnablePrivacyMode,
-                  enabled: enabled,
-                  fakeValue: fakeValue,
-                  optGetter: () => _hidingShownOn(kOptionEnablePrivacyMode),
-                  optSetter: _setHiding),
-            if (!isWeb) privacyModeMethod(enabled),
-            _OptionCheckBox(context, 'Enable remote configuration modification',
-                kOptionAllowRemoteConfigModification,
-                enabled: enabled, fakeValue: fakeValue),
-            _OptionCheckBox(
-                context,
-                'nd-set-row-share-app-activity-with-the-server',
-                'telemetry-activity-enabled',
-                enabled: enabled,
-                fakeValue: fakeValue),
-          ],
-        ),
-      ]);
+    String accessMode = bind.mainGetOptionSync(key: kOptionAccessMode);
+    _AccessMode mode;
+    if (accessMode == 'full') {
+      mode = _AccessMode.full;
+    } else if (accessMode == 'view') {
+      mode = _AccessMode.view;
+    } else {
+      mode = _AccessMode.custom;
+    }
+    String currentKey;
+    bool? fakeValue;
+    switch (mode) {
+      case _AccessMode.custom:
+        currentKey = defaultOptionAccessMode;
+        fakeValue = null;
+        break;
+      case _AccessMode.full:
+        currentKey = 'full';
+        fakeValue = true;
+        break;
+      case _AccessMode.view:
+        currentKey = 'view';
+        fakeValue = false;
+        break;
     }
 
-    return tmpWrapper();
+    return _Card(title: 'Permissions', children: [
+      SettingsRow(
+        label: tr('nd-set-row-access'),
+        description: translateOrNull('nd-desc:nd-set-row-access'),
+        control: NdSelect<String>(
+          options: [
+            NdOption(defaultOptionAccessMode, translate('Custom')),
+            NdOption('full', translate('Full Access')),
+            NdOption('view', translate('Screen Share')),
+          ],
+          value: currentKey,
+          onChanged: enabled && !isOptionFixed(kOptionAccessMode)
+              ? (mode) async {
+                  await bind.mainSetOption(key: kOptionAccessMode, value: mode);
+                  setState(() {});
+                }
+              : null,
+        ),
+      ),
+      _OptionCheckBox(context, 'Enable keyboard/mouse', kOptionEnableKeyboard,
+          enabled: enabled, fakeValue: fakeValue),
+      if (isWindows)
+        _OptionCheckBox(
+            context, 'Enable remote printer', kOptionEnableRemotePrinter,
+            enabled: enabled, fakeValue: fakeValue),
+      _OptionCheckBox(context, 'Enable clipboard', kOptionEnableClipboard,
+          enabled: enabled, fakeValue: fakeValue),
+      _OptionCheckBox(context, 'Enable file transfer', kOptionEnableFileTransfer,
+          enabled: enabled, fakeValue: fakeValue),
+      _OptionCheckBox(context, 'Enable audio', kOptionEnableAudio,
+          enabled: enabled, fakeValue: fakeValue),
+      _OptionCheckBox(context, 'Enable camera', kOptionEnableCamera,
+          enabled: enabled, fakeValue: fakeValue),
+      _OptionCheckBox(context, 'Enable terminal', kOptionEnableTerminal,
+          enabled: enabled, fakeValue: fakeValue),
+      _OptionCheckBox(context, 'Enable TCP tunneling', kOptionEnableTunnel,
+          enabled: enabled, fakeValue: fakeValue),
+      _OptionCheckBox(
+          context, 'Enable remote restart', kOptionEnableRemoteRestart,
+          enabled: enabled, fakeValue: fakeValue),
+      _OptionCheckBox(
+          context, 'Enable recording session', kOptionEnableRecordSession,
+          enabled: enabled, fakeValue: fakeValue),
+      // Off by default for callers nobody vouches for on a computer
+      // no server manages; ticking the box keeps it on for them too
+      // (src/onboard/scam_guard.rs)
+      if (isWindows)
+        _OptionCheckBox(
+            context, 'Enable blocking user input', kOptionEnableBlockInput,
+            enabled: enabled,
+            fakeValue: fakeValue,
+            optGetter: () => _hidingShownOn(kOptionEnableBlockInput),
+            optSetter: _setHiding),
+      if (bind.mainSupportedPrivacyModeImpls() != '[]')
+        _OptionCheckBox(
+            context, 'Enable privacy mode', kOptionEnablePrivacyMode,
+            enabled: enabled,
+            fakeValue: fakeValue,
+            optGetter: () => _hidingShownOn(kOptionEnablePrivacyMode),
+            optSetter: _setHiding),
+      if (!isWeb) privacyModeMethod(enabled),
+      _OptionCheckBox(context, 'Enable remote configuration modification',
+          kOptionAllowRemoteConfigModification,
+          enabled: enabled, fakeValue: fakeValue),
+      _OptionCheckBox(
+          context,
+          'nd-set-row-share-app-activity-with-the-server',
+          'telemetry-activity-enabled',
+          enabled: enabled,
+          fakeValue: fakeValue),
+    ]);
   }
 
   /// How this computer blacks out its screen when someone connected to it
@@ -1191,120 +1157,32 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
     return ChangeNotifierProvider.value(
         value: gFFI.serverModel,
         child: Consumer<ServerModel>(builder: ((context, model, child) {
-          List<String> passwordKeys = [
-            kUseTemporaryPassword,
-            kUsePermanentPassword,
-            kUseBothPasswords,
-          ];
-          List<String> passwordValues = [
-            translate('Use one-time password'),
-            translate('Use permanent password'),
-            translate('Use both passwords'),
-          ];
           bool tmpEnabled = model.verificationMethod != kUsePermanentPassword;
           bool permEnabled = model.verificationMethod != kUseTemporaryPassword;
-          String currentValue =
-              passwordValues[passwordKeys.indexOf(model.verificationMethod)];
-          List<Widget> radios = passwordValues
-              .map((value) => _Radio<String>(
-                    context,
-                    value: value,
-                    groupValue: currentValue,
-                    label: value,
-                    onChanged: locked
-                        ? null
-                        : ((value) async {
-                            callback() async {
-                              await model.setVerificationMethod(
-                                  passwordKeys[passwordValues.indexOf(value)]);
-                              await model.updatePasswordModel();
-                            }
 
-                            if (value ==
-                                    passwordValues[passwordKeys
-                                        .indexOf(kUsePermanentPassword)] &&
-                                (await bind.mainGetCommon(
-                                        key: "permanent-password-set")) !=
-                                    "true") {
-                              if (isChangePermanentPasswordDisabled()) {
-                                await callback();
-                                return;
-                              }
-                              setPasswordDialog(notEmptyCallback: callback);
-                            } else {
-                              await callback();
-                            }
-                          }),
-                  ))
-              .toList();
+          onVerificationMethod(String method) async {
+            callback() async {
+              await model.setVerificationMethod(method);
+              await model.updatePasswordModel();
+            }
 
-          var onChanged = tmpEnabled && !locked
-              ? (value) {
-                  if (value != null) {
-                    () async {
-                      await model.setTemporaryPasswordLength(value.toString());
-                      await model.updatePasswordModel();
-                    }();
-                  }
-                }
-              : null;
-          List<Widget> lengthRadios = ['6', '8', '10']
-              .map((value) => GestureDetector(
-                    child: Row(
-                      children: [
-                        Radio(
-                            value: value,
-                            groupValue: model.temporaryPasswordLength,
-                            onChanged: onChanged),
-                        Text(
-                          value,
-                          style: TextStyle(
-                              color: disabledTextColor(
-                                  context, onChanged != null)),
-                        ),
-                      ],
-                    ).paddingOnly(right: 10),
-                    onTap: () => onChanged?.call(value),
-                  ))
-              .toList();
-
-          final isOptFixedNumOTP =
-              isOptionFixed(kOptionAllowNumericOneTimePassword);
-          final isNumOPTChangable = !isOptFixedNumOTP && tmpEnabled && !locked;
-          final numericOneTimePassword = GestureDetector(
-            child: InkWell(
-                child: Row(
-              children: [
-                Checkbox(
-                        value: model.allowNumericOneTimePassword,
-                        onChanged: isNumOPTChangable
-                            ? (bool? v) {
-                                model.switchAllowNumericOneTimePassword();
-                              }
-                            : null)
-                    .marginOnly(right: 5),
-                Expanded(
-                    child: Text(
-                  translate('Numeric one-time password'),
-                  style: TextStyle(
-                      color: disabledTextColor(context, isNumOPTChangable)),
-                ))
-              ],
-            )),
-            onTap: isNumOPTChangable
-                ? () => model.switchAllowNumericOneTimePassword()
-                : null,
-          ).marginOnly(left: _kContentHSubMargin - 5);
+            if (method == kUsePermanentPassword &&
+                (await bind.mainGetCommon(key: "permanent-password-set")) !=
+                    "true") {
+              if (isChangePermanentPasswordDisabled()) {
+                await callback();
+                return;
+              }
+              setPasswordDialog(notEmptyCallback: callback);
+            } else {
+              await callback();
+            }
+          }
 
           final modeKeys = <String>[
             'password',
             'click',
             defaultOptionApproveMode
-          ];
-          final modeValues = [
-            translate('Accept sessions via password'),
-            translate('Accept sessions via click'),
-            translate('Accept sessions via both'),
           ];
           var modeInitialKey = model.approveMode;
           if (!modeKeys.contains(modeInitialKey)) {
@@ -1313,6 +1191,11 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
           final usePassword = model.approveMode != 'click';
 
           final isApproveModeFixed = isOptionFixed(kOptionApproveMode);
+          final isOptFixedNumOTP =
+              isOptionFixed(kOptionAllowNumericOneTimePassword);
+          final permanentSet = bind.mainGetCommonSync(
+                  key: "permanent-password-set") ==
+              "true";
           final orgLine =
               orgApprovalLine(bind.mainGetOptionSync(key: kOptionNdOrgApproval));
           return _Card(title: 'Password', children: [
@@ -1321,33 +1204,95 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
                       key: const ValueKey('nd-org-approval-line'),
                       style: context.ndText.body
                           .copyWith(color: context.nd.textMuted))
-                  .marginOnly(left: _kContentHMargin, bottom: 8),
-            ComboBox(
-              enabled: !locked && !isApproveModeFixed,
-              keys: modeKeys,
-              values: modeValues,
-              initialKey: modeInitialKey,
-              onChanged: (key) => model.setApproveMode(key),
-            ).marginOnly(left: _kContentHMargin),
-            if (usePassword) radios[0],
+                  .marginOnly(bottom: 8),
+            SettingsRow(
+              label: tr('nd-set-row-how-someone-gets-in'),
+              description:
+                  translateOrNull('nd-desc:nd-set-row-how-someone-gets-in'),
+              control: NdSelect<String>(
+                width: 260,
+                options: [
+                  NdOption(modeKeys[0],
+                      translate('Accept sessions via password')),
+                  NdOption(
+                      modeKeys[1], translate('Accept sessions via click')),
+                  NdOption(modeKeys[2], translate('Accept sessions via both')),
+                ],
+                value: modeInitialKey,
+                onChanged: !locked && !isApproveModeFixed
+                    ? (key) => model.setApproveMode(key)
+                    : null,
+              ),
+            ),
             if (usePassword)
-              _SubLabeledWidget(
-                  context,
-                  'One-time password length',
-                  Row(
-                    children: [
-                      ...lengthRadios,
-                    ],
-                  ),
-                  enabled: tmpEnabled && !locked),
-            if (usePassword) numericOneTimePassword,
-            if (usePassword) radios[1],
+              SettingsRow(
+                label: tr('nd-set-row-which-password-works'),
+                description:
+                    translateOrNull('nd-desc:nd-set-row-which-password-works'),
+                control: NdSelect<String>(
+                  width: 260,
+                  options: [
+                    NdOption(kUseTemporaryPassword,
+                        translate('Use one-time password')),
+                    NdOption(kUsePermanentPassword,
+                        translate('Use permanent password')),
+                    NdOption(
+                        kUseBothPasswords, translate('Use both passwords')),
+                  ],
+                  value: model.verificationMethod,
+                  onChanged: locked ? null : onVerificationMethod,
+                ),
+              ),
+            if (usePassword)
+              SettingsRow(
+                label: translate('One-time password length'),
+                description:
+                    translateOrNull('nd-desc:One-time password length'),
+                enabled: tmpEnabled,
+                control: NdSegmented<String>(
+                  segments: const [
+                    NdSegment('6', '6'),
+                    NdSegment('8', '8'),
+                    NdSegment('10', '10'),
+                  ],
+                  value: model.temporaryPasswordLength,
+                  onChanged: tmpEnabled && !locked
+                      ? (value) async {
+                          await model.setTemporaryPasswordLength(value);
+                          await model.updatePasswordModel();
+                        }
+                      : null,
+                ),
+              ),
+            if (usePassword)
+              SettingsRow(
+                label: translate('Numeric one-time password'),
+                description:
+                    translateOrNull('nd-desc:Numeric one-time password'),
+                enabled: tmpEnabled,
+                control: NdSwitch(
+                  value: model.allowNumericOneTimePassword,
+                  onChanged: !isOptFixedNumOTP && tmpEnabled && !locked
+                      ? (_) => model.switchAllowNumericOneTimePassword()
+                      : null,
+                ),
+              ),
             if (usePassword && !isChangePermanentPasswordDisabled())
-              _SubButton('Set permanent password', setPasswordDialog,
-                  permEnabled && !locked),
-            // if (usePassword)
-            //   hide_cm(!locked).marginOnly(left: _kContentHSubMargin - 6),
-            if (usePassword) radios[2],
+              SettingsRow(
+                label: translate('Set permanent password'),
+                description: permanentSet
+                    ? translate('password-hidden-tip')
+                    : translateOrNull('nd-desc:Set permanent password'),
+                enabled: permEnabled,
+                control: NdButton(
+                  label: translate('Set Password'),
+                  size: NdButtonSize.sm,
+                  onPressed: permEnabled && !locked
+                      ? () => setPasswordDialog(
+                          notEmptyCallback: () => setState(() {}))
+                      : null,
+                ),
+              ),
           ]);
         })));
   }
@@ -1355,7 +1300,7 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
   Widget more(BuildContext context) {
     bool enabled = !locked;
     return _Card(title: 'Security', children: [
-      shareRdp(context, enabled),
+      if (isWindows && bind.mainIsInstalled()) shareRdp(context, enabled),
       _OptionCheckBox(context, 'Deny LAN discovery', 'enable-lan-discovery',
           reverse: true, enabled: enabled),
       ...directIp(context),
@@ -1373,321 +1318,109 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
     ]);
   }
 
-  shareRdp(BuildContext context, bool enabled) {
-    onChanged(bool b) async {
-      await bind.mainSetShareRdp(enable: b);
-      setState(() {});
-    }
+  Widget shareRdp(BuildContext context, bool enabled) {
+    return _switchRow('Enable RDP session sharing', bind.mainIsShareRdp(),
+        enabled
+            ? (on) async {
+                await bind.mainSetShareRdp(enable: on);
+                setState(() {});
+              }
+            : null);
+  }
 
-    bool value = bind.mainIsShareRdp();
-    return Offstage(
-      offstage: !(isWindows && bind.mainIsInstalled()),
-      child: GestureDetector(
-          child: Row(
-            children: [
-              Checkbox(
-                      value: value,
-                      onChanged: enabled ? (_) => onChanged(!value) : null)
-                  .marginOnly(right: 5),
-              Expanded(
-                child: Text(translate('Enable RDP session sharing'),
-                    style:
-                        TextStyle(color: disabledTextColor(context, enabled))),
-              )
-            ],
-          ).marginOnly(left: _kCheckBoxLeftMargin),
-          onTap: enabled ? () => onChanged(!value) : null),
+  /// The number under a switch (the direct access port, the inactivity
+  /// timeout), with Apply.
+  Widget _numberRow(String label, String key, String placeholder) {
+    final isOptFixed = isOptionFixed(key);
+    return SettingsRow(
+      label: translate(label),
+      control: SettingsApplyField(
+        value: bind.mainGetOptionSync(key: key),
+        placeholder: placeholder,
+        semanticLabel: translate(label),
+        enabled: !locked && !isOptFixed,
+        inputFormatters: [
+          FilteringTextInputFormatter.allow(RegExp(
+              r'^([0-9]|[1-9]\d|[1-9]\d{2}|[1-9]\d{3}|[1-5]\d{4}|6[0-4]\d{3}|65[0-4]\d{2}|655[0-2]\d|6553[0-5])$')),
+        ],
+        onApply: (text) => bind.mainSetOption(key: key, value: text),
+      ),
     );
   }
 
   List<Widget> directIp(BuildContext context) {
-    TextEditingController controller = TextEditingController();
     update(bool v) => setState(() {});
-    RxBool applyEnabled = false.obs;
+    final on = option2bool(
+        kOptionDirectServer, bind.mainGetOptionSync(key: kOptionDirectServer));
     return [
       _OptionCheckBox(context, 'Enable direct IP access', kOptionDirectServer,
           update: update, enabled: !locked),
-      () {
-        // Simple temp wrapper for PR check
-        tmpWrapper() {
-          bool enabled = option2bool(kOptionDirectServer,
-              bind.mainGetOptionSync(key: kOptionDirectServer));
-          if (!enabled) applyEnabled.value = false;
-          controller.text =
-              bind.mainGetOptionSync(key: kOptionDirectAccessPort);
-          final isOptFixed = isOptionFixed(kOptionDirectAccessPort);
-          return Offstage(
-            offstage: !enabled,
-            child: _SubLabeledWidget(
-              context,
-              'Port',
-              Row(children: [
-                SizedBox(
-                  width: 95,
-                  child: TextField(
-                    controller: controller,
-                    enabled: enabled && !locked && !isOptFixed,
-                    onChanged: (_) => applyEnabled.value = true,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.allow(RegExp(
-                          r'^([0-9]|[1-9]\d|[1-9]\d{2}|[1-9]\d{3}|[1-5]\d{4}|6[0-4]\d{3}|65[0-4]\d{2}|655[0-2]\d|6553[0-5])$')),
-                    ],
-                    decoration: const InputDecoration(
-                      hintText: '21118',
-                      contentPadding:
-                          EdgeInsets.symmetric(vertical: 12, horizontal: 12),
-                    ),
-                  ).workaroundFreezeLinuxMint().marginOnly(right: 15),
-                ),
-                Obx(() => ElevatedButton(
-                      onPressed: applyEnabled.value &&
-                              enabled &&
-                              !locked &&
-                              !isOptFixed
-                          ? () async {
-                              applyEnabled.value = false;
-                              await bind.mainSetOption(
-                                  key: kOptionDirectAccessPort,
-                                  value: controller.text);
-                            }
-                          : null,
-                      child: Text(
-                        translate('Apply'),
-                      ),
-                    ))
-              ]),
-              enabled: enabled && !locked && !isOptFixed,
-            ),
-          );
-        }
-
-        return tmpWrapper();
-      }(),
+      if (on) _numberRow('Port', kOptionDirectAccessPort, '21118'),
     ];
   }
 
-  Widget whitelist() {
-    bool enabled = !locked;
-    // Simple temp wrapper for PR check
-    tmpWrapper() {
-      RxBool hasWhitelist = whitelistNotEmpty().obs;
-      update() async {
-        hasWhitelist.value = whitelistNotEmpty();
-      }
-
-      onChanged(bool? checked) async {
-        changeWhiteList(callback: update);
-      }
-
-      final isOptFixed = isOptionFixed(kOptionWhitelist);
-      return GestureDetector(
-        child: Tooltip(
-          message: translate('whitelist_tip'),
-          child: Obx(() => Row(
-                children: [
-                  Checkbox(
-                          value: hasWhitelist.value,
-                          onChanged: enabled && !isOptFixed ? onChanged : null)
-                      .marginOnly(right: 5),
-                  Offstage(
-                    offstage: !hasWhitelist.value,
-                    child: MouseRegion(
-                      child: Icon(NdIcons.warning,
-                              color: context.nd.warning)
-                          .marginOnly(right: 5),
-                      cursor: SystemMouseCursors.click,
-                    ),
-                  ),
-                  Expanded(
-                      child: Text(
-                    translate('Use IP Whitelisting'),
-                    style:
-                        TextStyle(color: disabledTextColor(context, enabled)),
-                  ))
-                ],
-              )),
-        ),
-        onTap: enabled
-            ? () {
-                onChanged(!hasWhitelist.value);
-              }
+  /// The allowed IPs or IDs: Change opens the list, the warning mark says
+  /// that a list is set and only those may connect.
+  Widget _allowList(String label, String tip, String key, bool Function() set,
+      void Function({Function()? callback}) change) {
+    return Tooltip(
+      message: translate(tip),
+      child: _buttonRow(
+        label,
+        'Change',
+        !locked && !isOptionFixed(key)
+            ? () => change(callback: () async {
+                  if (mounted) setState(() {});
+                })
             : null,
-      ).marginOnly(left: _kCheckBoxLeftMargin);
-    }
-
-    return tmpWrapper();
-  }
-
-  Widget idWhitelist() {
-    bool enabled = !locked;
-    RxBool hasIdWhitelist = idWhitelistNotEmpty().obs;
-    update() async {
-      hasIdWhitelist.value = idWhitelistNotEmpty();
-    }
-
-    onChanged(bool? checked) async {
-      changeIdWhiteList(callback: update);
-    }
-
-    final isOptFixed = isOptionFixed(kOptionIdWhitelist);
-    return GestureDetector(
-      child: Tooltip(
-        message: translate('id_whitelist_tip'),
-        child: Obx(() => Row(
-              children: [
-                Checkbox(
-                        value: hasIdWhitelist.value,
-                        onChanged: enabled && !isOptFixed ? onChanged : null)
-                    .marginOnly(right: 5),
-                Offstage(
-                  offstage: !hasIdWhitelist.value,
-                  child: MouseRegion(
-                    child: Icon(NdIcons.warning,
-                            color: context.nd.warning)
-                        .marginOnly(right: 5),
-                    cursor: SystemMouseCursors.click,
-                  ),
-                ),
-                Expanded(
-                    child: Text(
-                  translate('Use ID whitelisting'),
-                  style: TextStyle(color: disabledTextColor(context, enabled)),
-                ))
-              ],
-            )),
+        leading: set()
+            ? Icon(NdIcons.warning, size: 18, color: context.nd.warning)
+            : null,
       ),
-      onTap: enabled
-          ? () {
-              onChanged(!hasIdWhitelist.value);
-            }
-          : null,
-    ).marginOnly(left: _kCheckBoxLeftMargin);
+    );
   }
 
-  Widget hide_cm(bool enabled) {
-    return ChangeNotifierProvider.value(
-        value: gFFI.serverModel,
-        child: Consumer<ServerModel>(builder: (context, model, child) {
-          final enableHideCm = model.approveMode == 'password' &&
-              model.verificationMethod == kUsePermanentPassword;
-          onHideCmChanged(bool? b) {
-            if (b != null) {
-              bind.mainSetOption(
-                  key: 'allow-hide-cm', value: bool2option('allow-hide-cm', b));
-            }
-          }
+  Widget whitelist() => _allowList('Use IP Whitelisting', 'whitelist_tip',
+      kOptionWhitelist, whitelistNotEmpty, changeWhiteList);
 
-          return Tooltip(
-              message: enableHideCm ? "" : translate('hide_cm_tip'),
-              child: GestureDetector(
-                onTap:
-                    enableHideCm ? () => onHideCmChanged(!model.hideCm) : null,
-                child: Row(
-                  children: [
-                    Checkbox(
-                            value: model.hideCm,
-                            onChanged: enabled && enableHideCm
-                                ? onHideCmChanged
-                                : null)
-                        .marginOnly(right: 5),
-                    Expanded(
-                      child: Text(
-                        translate('Hide connection management window'),
-                        style: TextStyle(
-                            color: disabledTextColor(
-                                context, enabled && enableHideCm)),
-                      ),
-                    ),
-                  ],
-                ),
-              ));
-        }));
-  }
+  Widget idWhitelist() => _allowList('Use ID whitelisting', 'id_whitelist_tip',
+      kOptionIdWhitelist, idWhitelistNotEmpty, changeIdWhiteList);
 
   List<Widget> autoDisconnect(BuildContext context) {
-    TextEditingController controller = TextEditingController();
     update(bool v) => setState(() {});
-    RxBool applyEnabled = false.obs;
+    final on = option2bool(kOptionAllowAutoDisconnect,
+        bind.mainGetOptionSync(key: kOptionAllowAutoDisconnect));
     return [
       _OptionCheckBox(
           context, 'auto_disconnect_option_tip', kOptionAllowAutoDisconnect,
           update: update, enabled: !locked),
-      () {
-        bool enabled = option2bool(kOptionAllowAutoDisconnect,
-            bind.mainGetOptionSync(key: kOptionAllowAutoDisconnect));
-        if (!enabled) applyEnabled.value = false;
-        controller.text =
-            bind.mainGetOptionSync(key: kOptionAutoDisconnectTimeout);
-        final isOptFixed = isOptionFixed(kOptionAutoDisconnectTimeout);
-        return Offstage(
-          offstage: !enabled,
-          child: _SubLabeledWidget(
-            context,
-            'Timeout in minutes',
-            Row(children: [
-              SizedBox(
-                width: 95,
-                child: TextField(
-                  controller: controller,
-                  enabled: enabled && !locked && !isOptFixed,
-                  onChanged: (_) => applyEnabled.value = true,
-                  inputFormatters: [
-                    FilteringTextInputFormatter.allow(RegExp(
-                        r'^([0-9]|[1-9]\d|[1-9]\d{2}|[1-9]\d{3}|[1-5]\d{4}|6[0-4]\d{3}|65[0-4]\d{2}|655[0-2]\d|6553[0-5])$')),
-                  ],
-                  decoration: const InputDecoration(
-                    hintText: '10',
-                    contentPadding:
-                        EdgeInsets.symmetric(vertical: 12, horizontal: 12),
-                  ),
-                ).workaroundFreezeLinuxMint().marginOnly(right: 15),
-              ),
-              Obx(() => ElevatedButton(
-                    onPressed:
-                        applyEnabled.value && enabled && !locked && !isOptFixed
-                            ? () async {
-                                applyEnabled.value = false;
-                                await bind.mainSetOption(
-                                    key: kOptionAutoDisconnectTimeout,
-                                    value: controller.text);
-                              }
-                            : null,
-                    child: Text(
-                      translate('Apply'),
-                    ),
-                  ))
-            ]),
-            enabled: enabled && !locked && !isOptFixed,
-          ),
-        );
-      }(),
+      if (on)
+        _numberRow('Timeout in minutes', kOptionAutoDisconnectTimeout, '10'),
     ];
   }
 
   Widget unlockPin() {
-    bool enabled = !locked;
-    RxString unlockPin = bind.mainGetUnlockPin().obs;
-    update() async {
-      unlockPin.value = bind.mainGetUnlockPin();
-    }
-
-    return Obx(() => UnlockPinSwitch(
-          pinSet: unlockPin.isNotEmpty,
-          enabled: enabled,
-          onChanged: () => changeUnlockPinDialog(unlockPin.value, update),
-        )).marginOnly(left: _kCheckBoxLeftMargin);
+    final pin = bind.mainGetUnlockPin();
+    return UnlockPinRow(
+      pinSet: pin.isNotEmpty,
+      enabled: !locked,
+      onChanged: () => changeUnlockPinDialog(pin, () {
+        if (mounted) setState(() {});
+      }),
+    );
   }
 }
 
-/// Unlock with PIN on Security. It depends on the page's lock only: the
-/// PIN is no option a custom build fixes (a build turns it off with
-/// disable-unlock-pin, which hides the row).
-class UnlockPinSwitch extends StatelessWidget {
+/// Unlock with PIN on Security: Set PIN, or Change once a PIN is set. It
+/// depends on the page's lock only: the PIN is no option a custom build
+/// fixes (a build turns it off with disable-unlock-pin, which hides the
+/// row).
+class UnlockPinRow extends StatelessWidget {
   final bool pinSet;
   final bool enabled;
   final VoidCallback onChanged;
 
-  const UnlockPinSwitch(
+  const UnlockPinRow(
       {Key? key,
       required this.pinSet,
       required this.enabled,
@@ -1696,21 +1429,14 @@ class UnlockPinSwitch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      child: Row(
-        children: [
-          Checkbox(
-                  value: pinSet,
-                  onChanged: enabled ? (_) => onChanged() : null)
-              .marginOnly(right: 5),
-          Expanded(
-              child: Text(
-            translate('Unlock with PIN'),
-            style: TextStyle(color: disabledTextColor(context, enabled)),
-          ))
-        ],
+    return SettingsRow(
+      label: translate('Unlock with PIN'),
+      description: translateOrNull('nd-desc:Unlock with PIN'),
+      control: NdButton(
+        label: translate(pinSet ? 'Change' : 'Set PIN'),
+        size: NdButtonSize.sm,
+        onPressed: enabled ? onChanged : null,
       ),
-      onTap: enabled ? onChanged : null,
     );
   }
 }
@@ -3071,39 +2797,6 @@ Widget _Button(String label, Function() onPressed,
   return Padding(
     padding: const EdgeInsets.symmetric(vertical: 6),
     child: Row(children: [button]),
-  );
-}
-
-// ignore: non_constant_identifier_names
-Widget _SubButton(String label, Function() onPressed, [bool enabled = true]) {
-  return Padding(
-    padding: const EdgeInsets.only(left: 26, top: 4, bottom: 4),
-    child: Row(children: [
-      NdButton(
-        label: translate(label),
-        size: NdButtonSize.sm,
-        onPressed: enabled ? onPressed : null,
-      ),
-    ]),
-  );
-}
-
-// ignore: non_constant_identifier_names
-Widget _SubLabeledWidget(BuildContext context, String label, Widget child,
-    {bool enabled = true}) {
-  return Padding(
-    padding: const EdgeInsets.only(left: 26, top: 4, bottom: 4),
-    child: Row(
-      children: [
-        Text(
-          translate(label),
-          style: context.ndText.body.copyWith(
-              color: enabled ? context.nd.text : context.nd.textMuted),
-        ),
-        const SizedBox(width: 12),
-        child,
-      ],
-    ),
   );
 }
 
