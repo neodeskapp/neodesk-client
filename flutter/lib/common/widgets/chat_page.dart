@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 
 import '../../mobile/pages/home_page.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd_icons.dart';
+import 'package:flutter_hbb/common/nd_format.dart';
 
 enum ChatPageType {
   mobileMain,
@@ -170,7 +171,7 @@ class ChatPage extends StatelessWidget implements PageShape {
                             Text(message.text,
                                 style: TextStyle(color: textColor)),
                             Text(
-                              "${message.createdAt.hour}:${message.createdAt.minute.toString().padLeft(2, '0')}",
+                              NdFormat.time(message.createdAt),
                               style: TextStyle(
                                 color: textColor,
                                 fontSize: 8,

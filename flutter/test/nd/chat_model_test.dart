@@ -951,9 +951,9 @@ void main() {
         open(async, server);
         expect(m.checkFiles([for (var i = 0; i < 11; i++) NdChatLocalFile('/f$i', 1)]),
             NdChatFileProblem.tooMany);
-        expect(m.checkFiles([NdChatLocalFile('/big', 50 * 1024 * 1024 + 1)]),
+        expect(m.checkFiles([NdChatLocalFile('/big', 50000000 + 1)]),
             NdChatFileProblem.tooBig);
-        expect(m.checkFiles([NdChatLocalFile('/ok', 50 * 1024 * 1024)]), isNull);
+        expect(m.checkFiles([NdChatLocalFile('/ok', 50000000)]), isNull);
       });
     });
 

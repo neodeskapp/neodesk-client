@@ -28,7 +28,7 @@ const kNdChatMaxText = 4096;
 
 /// The most files of one message, and the largest file.
 const kNdChatMaxFiles = 10;
-const kNdChatMaxFileBytes = 50 * 1024 * 1024;
+const kNdChatMaxFileBytes = 50 * 1000 * 1000;
 
 /// The id NdChatFiles.download takes for the helper's profile picture
 /// (GET /api/chat/device/helper/picture) in place of a file id.

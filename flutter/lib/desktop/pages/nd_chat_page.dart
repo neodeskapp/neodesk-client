@@ -11,6 +11,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart' show translate;
+import 'package:flutter_hbb/common/nd_format.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
 import 'package:flutter_hbb/models/nd_chat_model.dart';
 
@@ -227,7 +228,7 @@ class _NdChatPageState extends State<NdChatPage> {
         _say(tr('nd-chat-too-many'));
         return;
       case NdChatFileProblem.tooBig:
-        _say(tr('nd-chat-too-big'));
+        _say(ndChatTooBig());
         return;
       default:
         setState(() => _files
@@ -516,11 +517,10 @@ class _NdChatPageState extends State<NdChatPage> {
     if (d == today.subtract(const Duration(days: 1))) {
       return tr('nd-chat-yesterday');
     }
-    return ndChatDate(d, tr('nd-chat-date-format'));
+    return NdFormat.date(d);
   }
 
-  String _time(DateTime at) =>
-      '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
+  String _time(DateTime at) => NdFormat.time(at);
 
   Widget _composer(BuildContext context, double side) {
     final c = context.nd;
@@ -662,35 +662,10 @@ String _baseName(String path) {
   return parts.isEmpty ? path : parts.last;
 }
 
-/// The short month names for MMM, January first.
-const _monthKeys = [
-  'nd-chat-month-1', 'nd-chat-month-2', 'nd-chat-month-3', //
-  'nd-chat-month-4', 'nd-chat-month-5', 'nd-chat-month-6', //
-  'nd-chat-month-7', 'nd-chat-month-8', 'nd-chat-month-9', //
-  'nd-chat-month-10', 'nd-chat-month-11', 'nd-chat-month-12', //
-];
-
-/// [d] in [pattern]: d, M, MMM (the month's short name in the app's
-/// language) and yyyy are replaced.
-String ndChatDate(DateTime d, String pattern) {
-  final p = pattern.isEmpty || pattern == 'nd-chat-date-format'
-      ? 'd MMM yyyy'
-      : pattern;
-  return p
-      .replaceAll('yyyy', '${d.year}')
-      .replaceAll('MMM', '\u0000')
-      .replaceAll('M', '${d.month}')
-      .replaceAll('d', '${d.day}')
-      .replaceAll('\u0000', tr(_monthKeys[d.month - 1]));
-}
-
-/// A file size as people read it: 512 B, 48 KB, 3.2 MB.
-String ndChatSize(int bytes) {
-  if (bytes < 1024) return '$bytes B';
-  if (bytes < 1024 * 1024) return '${(bytes / 1024).round()} KB';
-  final mb = bytes / (1024 * 1024);
-  return '${mb < 10 ? mb.toStringAsFixed(1) : mb.round()} MB';
-}
+/// What the chat says when a file is over the limit: "A file can be up to
+/// 50 MB."
+String ndChatTooBig() =>
+    tr('nd-chat-too-big', [NdFormat.bytes(kNdChatMaxFileBytes)]);
 
 /// The text of a message with its http and https addresses as links.
 List<InlineSpan> ndChatTextSpans(
@@ -1191,7 +1166,7 @@ class _FileRow extends StatelessWidget {
             children: [
               Text(file.name,
                   overflow: TextOverflow.ellipsis, style: t.body),
-              Text(ndChatSize(file.size),
+              Text(NdFormat.bytes(file.size),
                   style: t.small.copyWith(color: c.textMuted)),
             ],
           ),
@@ -1268,7 +1243,7 @@ class _PendingRow extends StatelessWidget {
       NdChatFileProblem.storageFull => tr('nd-chat-storage-full'),
       NdChatFileProblem.serverStarting => tr('nd-chat-server-starting'),
       NdChatFileProblem.uploadFailed => tr('nd-chat-upload-failed'),
-      NdChatFileProblem.tooBig => tr('nd-chat-too-big'),
+      NdChatFileProblem.tooBig => ndChatTooBig(),
       NdChatFileProblem.tooMany => tr('nd-chat-too-many'),
       null => null,
     };
@@ -1504,7 +1479,7 @@ class _FileChip extends StatelessWidget {
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 180),
-          child: Text('$name (${ndChatSize(size)})',
+          child: Text('$name (${NdFormat.bytes(size)})',
               overflow: TextOverflow.ellipsis, style: t.small),
         ),
         _IconAction(
@@ -1535,7 +1510,9 @@ class NdChatEntry extends StatelessWidget {
           container: true,
           button: true,
           label: unread > 0
-              ? '${tr('nd-chat-open')}, ${tr('nd-chat-new-label', [unread])}'
+              ? '${tr('nd-chat-open')}, ${tr('nd-chat-new-label', [
+                      NdFormat.number(unread)
+                    ])}'
               : tr('nd-chat-open'),
           onTap: onOpen,
           excludeSemantics: true,
@@ -1555,7 +1532,7 @@ class NdChatEntry extends StatelessWidget {
                     color: c.accent,
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: Text(tr('nd-chat-new', [unread]),
+                  child: Text(tr('nd-chat-new', [NdFormat.number(unread)]),
                       style: t.small.copyWith(
                           color: c.onAccent, fontWeight: FontWeight.w600)),
                 )

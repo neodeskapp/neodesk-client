@@ -16,7 +16,7 @@ const kNdTicketsPath = '/api/tickets/nd';
 /// The most files a ticket takes, and the most bytes of the picture and
 /// the files together (the server's limits).
 const kNdTicketMaxFiles = 10;
-const kNdTicketMaxBytes = 25 * 1024 * 1024;
+const kNdTicketMaxBytes = 25 * 1000 * 1000;
 
 /// [NdTicketAnswer.status] when this computer holds no device token: it
 /// isn't enrolled yet (src/nd_chat.rs NO_TOKEN).
