@@ -7,11 +7,12 @@ After=systemd-user-sessions.service
 Type=simple
 ExecStart=/usr/bin/neodesk --service
 # kill --tray and --server both: NeoDesk's own processes, whose program
-# is neodesk, not commands that only name it (journalctl -u neodesk --follow)
+# is neodesk, not commands that only name it (journalctl -u neodesk --follow).
+# KillMode=control-group can't replace this: the service starts them in
+# the person's session through sudo, and where sudo's PAM stack has
+# pam_systemd (Fedora) logind moves them out of this unit's control group
+# into a session scope of their own.
 ExecStop=/usr/bin/pkill -f "^([^ ]*/)?neodesk --"
-# below two lines do not work, have to use above one line
-#ExecStop=/usr/bin/pkill -f "neodesk --tray"
-#ExecStop=/usr/bin/pkill -f "neodesk --server"
 PIDFile=/run/neodesk.pid
 KillMode=mixed
 TimeoutStopSec=30
