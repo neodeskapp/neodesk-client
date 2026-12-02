@@ -880,6 +880,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-camera", "Visa kameran"),
         ("nd-home-terminal", "Öppna en terminal"),
         ("nd-home-tunnel", "Öppna en TCP-tunnel"),
+        ("nd-home-signed-out", "Servern har loggat ut dig från ditt konto."),
         ("nd-tab-recent", "Senaste"),
         ("nd-tab-favourites", "Favoriter"),
         ("nd-tab-network", "I det här nätverket"),
