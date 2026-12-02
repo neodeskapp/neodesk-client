@@ -137,7 +137,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("ID does not exist", "المعرف غير موجود"),
         ("Failed to connect to rendezvous server", "تعذّر الوصول إلى خادم المعرّفات"),
         ("Please try later", "الرجاء المحاولة لاحقا"),
-        ("Remote desktop is offline", "الكمبيوتر الآخر غير متصل"),
+        ("Remote desktop is offline", "الكمبيوتر الآخر غير متصل أو المعرف غير موجود"),
         ("Key mismatch", "مفتاح الخادم غير متطابق"),
         ("Timeout", "نفذ الوقت"),
         ("Failed to connect to relay server", "فشل الاتصال بالخادم الوسيط"),

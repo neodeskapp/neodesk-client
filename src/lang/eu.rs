@@ -137,7 +137,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("ID does not exist", "IDa ez da existitzen"),
         ("Failed to connect to rendezvous server", "Ezin da ID zerbitzaria atzitu"),
         ("Please try later", "Mesedez, saiatu berriro geroago"),
-        ("Remote desktop is offline", "Beste ordenagailua lineaz kanpo dago"),
+        ("Remote desktop is offline", "Beste ordenagailua lineaz kanpo dago edo IDa ez da existitzen"),
         ("Key mismatch", "Zerbitzariaren gakoa ez dator bat"),
         ("Timeout", "Denbora-muga"),
         ("Failed to connect to relay server", "Igorpen zerbitzarira konektatzeak huts egin du"),

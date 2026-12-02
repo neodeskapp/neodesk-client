@@ -137,7 +137,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("ID does not exist", "ไม่มี ID นี้"),
         ("Failed to connect to rendezvous server", "ติดต่อเซิร์ฟเวอร์ ID ไม่ได้"),
         ("Please try later", "กรุณาลองใหม่ในภายหลัง"),
-        ("Remote desktop is offline", "คอมพิวเตอร์ปลายทางออฟไลน์"),
+        ("Remote desktop is offline", "คอมพิวเตอร์ปลายทางออฟไลน์ หรือไม่มี ID นี้"),
         ("Key mismatch", "คีย์ของเซิร์ฟเวอร์ไม่ตรงกัน"),
         ("Timeout", "หมดเวลา"),
         ("Failed to connect to relay server", "การเชื่อมต่อไปยังเซิร์ฟเวอร์ Relay ล้มเหลว"),

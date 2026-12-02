@@ -137,7 +137,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("ID does not exist", "S'ID no esistit"),
         ("Failed to connect to rendezvous server", "Non faghet a si connètere a su serbidore ID"),
         ("Please try later", "Torra a proare prus a a tardu"),
-        ("Remote desktop is offline", "S'àteru elaboradore no est in lìnia"),
+        ("Remote desktop is offline", "S'àteru elaboradore no est in lìnia o s'ID no esistit"),
         ("Key mismatch", "Sa crae de su serbidore non currispondet"),
         ("Timeout", "Tempus iscadidu"),
         ("Failed to connect to relay server", "Connessione a su serbidore de tràmuda fallida"),

@@ -137,7 +137,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("ID does not exist", "Tunnusta ei ole olemassa"),
         ("Failed to connect to rendezvous server", "ID-palvelimeen ei saada yhteyttä"),
         ("Please try later", "Yritä myöhemmin uudelleen"),
-        ("Remote desktop is offline", "Toinen tietokone ei ole verkossa"),
+        ("Remote desktop is offline", "Toinen tietokone ei ole verkossa tai ID:tä ei ole olemassa"),
         ("Key mismatch", "Palvelimen avain ei täsmää"),
         ("Timeout", "Aikakatkaisu"),
         ("Failed to connect to relay server", "Yhteys välityspalvelimeen epäonnistui"),

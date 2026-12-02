@@ -137,7 +137,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("ID does not exist", "ஐடி இல்லை"),
         ("Failed to connect to rendezvous server", "ID சர்வருடன் இணைய முடியவில்லை"),
         ("Please try later", "பிறகு முயலவும்"),
-        ("Remote desktop is offline", "மற்ற கணினி ஆஃப்லைனில் உள்ளது"),
+        ("Remote desktop is offline", "மற்ற கணினி ஆஃப்லைனில் உள்ளது அல்லது இந்த ஐடி இல்லை"),
         ("Key mismatch", "சர்வர் விசை பொருந்தவில்லை"),
         ("Timeout", "நேரம் முடிந்தது"),
         ("Failed to connect to relay server", "ரிலே சர்வர் இணைப்பு தோல்வி"),
