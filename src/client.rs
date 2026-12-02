@@ -1790,6 +1790,11 @@ pub struct LoginConfigHandler {
     pub selected_windows_session_id: Option<u32>,
     pub peer_info: Option<PeerInfo>,
     password_source: PasswordSource, // where the sent password comes from
+    /// The password sent last is the one this session logged in with
+    /// before, sent again when it reconnects. When the other computer turns
+    /// it down, its password changed meanwhile (a one-time password changes
+    /// after each session): nobody typed a wrong one.
+    password_from_last_login: bool,
     shared_password: Option<String>, // Store the shared password
     pub enable_trusted_devices: bool,
     pub record_state: bool,
@@ -1809,6 +1814,13 @@ impl Deref for LoginConfigHandler {
 }
 
 impl LoginConfigHandler {
+    /// Keeps the hashed `password` that goes out with the login, and whether
+    /// it is `last`, the one this session logged in with before.
+    fn note_sent_password(&mut self, password: Vec<u8>, last: &[u8]) {
+        self.password_from_last_login = !password.is_empty() && password == last;
+        self.password = password;
+    }
+
     /// Keeps the caller secret of the relay response signal sent for this
     /// connection; a response without one clears it.
     pub fn note_relay_response(&mut self, rr: &RelayResponse) {
@@ -3446,8 +3458,23 @@ pub fn handle_login_error(
         interface.msgbox("input-password", "Password Required", "", "");
         true
     } else if err == LOGIN_MSG_PASSWORD_WRONG {
-        lc.write().unwrap().password = Default::default();
-        interface.msgbox("re-input-password", err, "Do you want to enter again?", "");
+        let changed = {
+            let mut lc = lc.write().unwrap();
+            lc.password = Default::default();
+            std::mem::take(&mut lc.password_from_last_login)
+        };
+        if changed {
+            // The session reconnected with the password it logged in with:
+            // the other computer has a new one now.
+            interface.msgbox(
+                "re-input-password",
+                "nd-password-changed-title",
+                "nd-password-changed-text",
+                "",
+            );
+        } else {
+            interface.msgbox("re-input-password", err, "Do you want to enter again?", "");
+        }
         true
     } else if err == LOGIN_MSG_2FA_WRONG || err == REQUIRE_2FA {
         let enabled = lc.read().unwrap().get_option("trust-this-device") == "Y";
@@ -3618,6 +3645,7 @@ pub async fn handle_hash(
     }
     // last password
     let mut password = lc.read().unwrap().password.clone();
+    let last_password = password.clone();
     // preset password
     if password.is_empty() {
         if !password_preset.is_empty() {
@@ -3666,7 +3694,9 @@ pub async fn handle_hash(
         }
     }
 
-    lc.write().unwrap().password = password.clone();
+    lc.write()
+        .unwrap()
+        .note_sent_password(password.clone(), &last_password);
 
     let is_terminal_admin = lc.read().unwrap().is_terminal_admin;
     let is_terminal = lc.read().unwrap().conn_type.eq(&ConnType::TERMINAL);
@@ -3778,8 +3808,9 @@ pub async fn handle_login_from_ui(
     remember: bool,
     peer: &mut Stream,
 ) {
+    let last_password = lc.read().unwrap().password.clone();
     let mut hash_password = if password.is_empty() {
-        let mut password2 = lc.read().unwrap().password.clone();
+        let mut password2 = last_password.clone();
         if password2.is_empty() {
             password2 = lc.read().unwrap().config.password.clone();
             if !password2.is_empty() {
@@ -3796,7 +3827,9 @@ pub async fn handle_login_from_ui(
         lc.write().unwrap().remember = remember;
         res[..].into()
     };
-    lc.write().unwrap().password = hash_password.clone();
+    lc.write()
+        .unwrap()
+        .note_sent_password(hash_password.clone(), &last_password);
     let mut hasher2 = Sha256::new();
     hasher2.update(&hash_password[..]);
     hasher2.update(&lc.read().unwrap().hash.challenge);
@@ -4472,6 +4505,94 @@ async fn udp_nat_connect(
             anyhow!(err)
         })?;
     Ok((res.1, Some(res.0), typ))
+}
+
+#[cfg(test)]
+mod password_changed_tests {
+    use super::*;
+
+    /// Keeps the message boxes it is asked to show.
+    #[derive(Clone, Default)]
+    struct Boxes {
+        lc: Arc<RwLock<LoginConfigHandler>>,
+        shown: Arc<Mutex<Vec<(String, String, String)>>>,
+    }
+
+    #[async_trait]
+    impl Interface for Boxes {
+        fn send(&self, _data: Data) {}
+        fn msgbox(&self, msgtype: &str, title: &str, text: &str, _link: &str) {
+            self.shown
+                .lock()
+                .unwrap()
+                .push((msgtype.to_owned(), title.to_owned(), text.to_owned()));
+        }
+        fn handle_login_error(&self, err: &str) -> bool {
+            handle_login_error(self.lc.clone(), err, self)
+        }
+        fn handle_peer_info(&self, _pi: PeerInfo) {}
+        fn set_multiple_windows_session(&self, _sessions: Vec<WindowsSession>) {}
+        async fn handle_hash(&self, _pass: &str, _hash: Hash, _peer: &mut Stream) -> bool {
+            true
+        }
+        async fn handle_login_from_ui(
+            &self,
+            _os_username: String,
+            _os_password: String,
+            _password: String,
+            _remember: bool,
+            _peer: &mut Stream,
+        ) {
+        }
+        async fn handle_test_delay(&self, _t: TestDelay, _peer: &mut Stream) {}
+        fn get_lch(&self) -> Arc<RwLock<LoginConfigHandler>> {
+            self.lc.clone()
+        }
+    }
+
+    fn wrong_password_box(sent: &[u8], last: &[u8]) -> (String, String, String) {
+        let ui = Boxes::default();
+        ui.lc.write().unwrap().note_sent_password(sent.to_vec(), last);
+        assert!(ui.handle_login_error(LOGIN_MSG_PASSWORD_WRONG));
+        assert!(ui.lc.read().unwrap().password.is_empty());
+        let shown = ui.shown.lock().unwrap();
+        assert_eq!(shown.len(), 1);
+        shown[0].clone()
+    }
+
+    /// A session that reconnects with the password it logged in with, after
+    /// the other computer changed its one-time password, says the password
+    /// changed there (#414 of neodeskapp/neodesk), not "Wrong password".
+    #[test]
+    fn a_reconnect_turned_down_says_the_password_changed() {
+        let (msgtype, title, text) = wrong_password_box(b"hash of the old one", b"hash of the old one");
+        assert_eq!(msgtype, "re-input-password");
+        assert_eq!(title, "nd-password-changed-title");
+        assert_eq!(text, "nd-password-changed-text");
+    }
+
+    /// A password someone typed, or one the session hadn't logged in with,
+    /// is a wrong password as before.
+    #[test]
+    fn a_new_password_turned_down_is_a_wrong_password() {
+        for (sent, last) in [(&b"typed"[..], &b""[..]), (b"typed", b"hash of the old one")] {
+            let (msgtype, title, _) = wrong_password_box(sent, last);
+            assert_eq!(msgtype, "re-input-password");
+            assert_eq!(title, LOGIN_MSG_PASSWORD_WRONG);
+        }
+    }
+
+    /// The flag holds for one answer: after it, the person types a password.
+    #[test]
+    fn the_changed_password_box_comes_once() {
+        let ui = Boxes::default();
+        ui.lc.write().unwrap().note_sent_password(b"old".to_vec(), b"old");
+        ui.handle_login_error(LOGIN_MSG_PASSWORD_WRONG);
+        ui.handle_login_error(LOGIN_MSG_PASSWORD_WRONG);
+        let shown = ui.shown.lock().unwrap();
+        assert_eq!(shown[0].1, "nd-password-changed-title");
+        assert_eq!(shown[1].1, LOGIN_MSG_PASSWORD_WRONG);
+    }
 }
 
 #[cfg(test)]
