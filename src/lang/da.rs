@@ -944,6 +944,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-files-only", "Overfør kun filer"),
         ("nd-home-camera", "Se kameraet"),
         ("nd-home-terminal", "Åbn en terminal"),
+        ("nd-home-terminal-admin", "Åbn en terminal som administrator"),
         ("nd-home-tunnel", "Åbn en TCP-tunnel"),
         ("nd-home-signed-out", "Serveren har logget dig ud af din konto."),
         ("nd-tab-recent", "Seneste"),

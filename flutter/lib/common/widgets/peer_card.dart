@@ -672,7 +672,7 @@ abstract class BasePeerCard extends StatelessWidget {
   MenuEntryBase<String> _terminalRunAsAdminAction(BuildContext context) {
     return _connectCommonAction(
       context,
-      tr('nd-beta', [translate('Terminal (Run as administrator)')]),
+      terminalAsAdminLabel(),
       isTerminalRunAsAdmin: true,
     );
   }

@@ -880,6 +880,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-files-only", "მხოლოდ ფაილების გადაცემა"),
         ("nd-home-camera", "კამერის ნახვა"),
         ("nd-home-terminal", "ტერმინალის გახსნა"),
+        ("nd-home-terminal-admin", "ტერმინალის გახსნა ადმინისტრატორად"),
         ("nd-home-tunnel", "TCP ტუნელის გახსნა"),
         ("nd-home-signed-out", "სერვერმა თქვენ ანგარიშიდან გამოგიყვანათ."),
         ("nd-tab-recent", "ბოლო"),

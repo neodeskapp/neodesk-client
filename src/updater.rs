@@ -13,7 +13,7 @@ pub use artifact::{
     verified_update_artifact_for_download_url, verified_update_artifact_for_release_page_url,
 };
 use hbb_common::config::keys;
-use download::ensure_verified_update_artifact;
+use download::{ensure_verified_update_artifact, Source};
 use schedule::{Outcome, Schedule};
 pub(crate) use download::remove_update_file;
 use hbb_common::{bail, config, log, ResultType};
@@ -295,7 +295,13 @@ fn check_update(manually: bool) -> ResultType<()> {
         let Some(file_path) = get_update_download_file_from_url(download_url) else {
             bail!("Failed to get the file path from the URL: {}", download_url);
         };
-        ensure_verified_update_artifact(download_url, &file_path, artifact.size, &artifact.sha256)?;
+        ensure_verified_update_artifact(
+            Source::GitHub,
+            download_url,
+            &file_path,
+            artifact.size,
+            &artifact.sha256,
+        )?;
         // We have checked if the `conns` is empty before, but we need to check again.
         // No need to care about the downloaded file here, because it's rare case that the `conns` are empty
         // before the download, but not empty after the download.
@@ -699,9 +705,13 @@ pub fn check_update_as_root() -> ResultType<bool> {
     let private_tmp = private_download_dir()?;
     let file_path = Path::new(&private_tmp).join(&artifact.file_name);
     let tmp_path = file_path.to_string_lossy().to_string();
-    if let Err(err) =
-        ensure_verified_update_artifact(dmg_url, &file_path, artifact.size, &artifact.sha256)
-    {
+    if let Err(err) = ensure_verified_update_artifact(
+        Source::GitHub,
+        dmg_url,
+        &file_path,
+        artifact.size,
+        &artifact.sha256,
+    ) {
         if let Err(cleanup_err) = std::fs::remove_dir_all(&private_tmp) {
             log::warn!(
                 "[root-update] Failed to remove temp dir {}: {}",

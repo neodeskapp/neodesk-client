@@ -3,10 +3,8 @@ use super::release::{
     verified_package, version_of_tag, NewRelease, UpdateChannel, MANIFEST_FILE,
     RELEASE_PUBLIC_KEY, RELEASE_REPO, SUMS_FILE, SUMS_SIGNATURE_FILE,
 };
-use crate::{
-    hbbs_http::create_http_client_with_url as create_http_client_with_url_strict,
-    update_metadata::{UpdateArtifactQuery, VerifiedUpdateArtifact},
-};
+use super::download::Source;
+use crate::update_metadata::{UpdateArtifactQuery, VerifiedUpdateArtifact};
 use hbb_common::{bail, ResultType};
 use std::{
     io::Read,
@@ -110,9 +108,11 @@ pub(super) fn verified_update_artifact_from_release_page_url(
     query: &UpdateArtifactQuery<'_>,
 ) -> ResultType<VerifiedUpdateArtifact> {
     let tag = release_tag_from_page_url(update_url)?;
-    let sums = fetch_update_sidecar_bytes(&release_download_url(&tag, SUMS_FILE))?;
-    let signature = fetch_update_sidecar_bytes(&release_download_url(&tag, SUMS_SIGNATURE_FILE))?;
-    let manifest = fetch_update_sidecar_bytes(&release_download_url(&tag, MANIFEST_FILE))?;
+    let sums = fetch_update_sidecar_bytes(Source::GitHub, &release_download_url(&tag, SUMS_FILE))?;
+    let signature =
+        fetch_update_sidecar_bytes(Source::GitHub, &release_download_url(&tag, SUMS_SIGNATURE_FILE))?;
+    let manifest =
+        fetch_update_sidecar_bytes(Source::GitHub, &release_download_url(&tag, MANIFEST_FILE))?;
     verified_package(
         &tag,
         &sums,
@@ -153,7 +153,7 @@ pub(super) fn fetch_newest_release(channel: UpdateChannel) -> ResultType<Option<
 
 fn fetch_release_list_page(page: u32) -> ResultType<Vec<u8>> {
     let url = releases_page_url(page);
-    let client = create_http_client_with_url_strict(&url);
+    let client = Source::GitHub.client(&url)?;
     let mut response = client
         .get(&url)
         .header("Accept", "application/vnd.github+json")
@@ -166,16 +166,17 @@ fn fetch_release_list_page(page: u32) -> ResultType<Vec<u8>> {
     read_limited_response_bytes(&mut response, RELEASE_LIST_MAX_BYTES, "Release list")
 }
 
-/// A small file of an update (a manifest or its signature), at most 1 MB.
+/// A small file of a Companion update on its server (a manifest or its
+/// signature), at most 1 MB.
 pub(super) fn fetch_update_file(url: &str) -> ResultType<Vec<u8>> {
-    fetch_update_sidecar_bytes(url)
+    fetch_update_sidecar_bytes(Source::Server, url)
 }
 
 /// [`fetch_update_file`], with None when the server answers 404 (it has no
 /// such update).
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(super) fn fetch_update_file_if_there(url: &str) -> ResultType<Option<Vec<u8>>> {
-    let client = create_http_client_with_url_strict(url);
+    let client = Source::Server.client(url)?;
     let mut response = client
         .get(url)
         .timeout(UPDATE_SIDECAR_HTTP_REQUEST_TIMEOUT)
@@ -194,8 +195,8 @@ pub(super) fn fetch_update_file_if_there(url: &str) -> ResultType<Option<Vec<u8>
     .map(Some)
 }
 
-fn fetch_update_sidecar_bytes(url: &str) -> ResultType<Vec<u8>> {
-    let client = create_http_client_with_url_strict(url);
+fn fetch_update_sidecar_bytes(source: Source, url: &str) -> ResultType<Vec<u8>> {
+    let client = source.client(url)?;
     let mut response = client
         .get(url)
         .timeout(UPDATE_SIDECAR_HTTP_REQUEST_TIMEOUT)
@@ -342,6 +343,14 @@ mod tests {
         ] {
             assert!(release_tag_from_page_url(url).is_err(), "{url}");
         }
+    }
+
+    #[test]
+    fn release_files_come_only_over_trusted_https() {
+        let url = format!("{}/SHA256SUMS", super::super::download::serve_plain_http(b"sums"));
+        assert!(fetch_update_sidecar_bytes(Source::GitHub, &url).is_err());
+        // A Companion's server may run on plain HTTP
+        assert_eq!(fetch_update_file(&url).unwrap(), b"sums");
     }
 
     #[test]

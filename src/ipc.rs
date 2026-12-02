@@ -793,7 +793,7 @@ fn bool_to_yn(value: bool) -> String {
 /// connection manager or service. The pipes of an installed client's
 /// service on Windows have protected names.
 pub(crate) fn ipc_path(postfix: &str) -> String {
-    let path = Config::ipc_path(postfix);
+    let path = own_ipc_names(Config::ipc_path(postfix));
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     if crate::onboard::is_quick_support() {
         return crate::onboard::namespaced_ipc_path(&path);
@@ -802,6 +802,21 @@ pub(crate) fn ipc_path(postfix: &str) -> String {
     if is_shared_pipe_on_windows(postfix) && is_installed_once() {
         return protected_pipe_path(&path);
     }
+    path
+}
+
+/// `path` as this build names it. The crate's tests use names of their own
+/// (`neodesk-test` instead of `neodesk`), so a NeoDesk that is installed and
+/// running on the computer that runs them never answers their IPC calls.
+#[inline]
+fn own_ipc_names(path: String) -> String {
+    #[cfg(test)]
+    return path.replacen(
+        hbb_common::config::EXE_NAME,
+        &format!("{}-test", hbb_common::config::EXE_NAME),
+        1,
+    );
+    #[cfg(not(test))]
     path
 }
 
@@ -1631,7 +1646,7 @@ pub(crate) async fn connect_unnamespaced(
     ms_timeout: u64,
     postfix: &str,
 ) -> ResultType<ConnectionTmpl<ConnClient>> {
-    connect_with_path(ms_timeout, &Config::ipc_path(postfix)).await
+    connect_with_path(ms_timeout, &own_ipc_names(Config::ipc_path(postfix))).await
 }
 
 async fn connect_with_path(ms_timeout: u64, path: &str) -> ResultType<ConnectionTmpl<ConnClient>> {
@@ -1726,7 +1741,7 @@ pub async fn connect(ms_timeout: u64, postfix: &str) -> ResultType<ConnectionTmp
             unsafe { hbb_common::libc::geteuid() == 0 } && postfix.is_empty() && use_user_main_ipc;
         if is_root_main_ipc {
             let uid = user_main_ipc_server_uid()?;
-            let path = Config::ipc_path_for_uid(uid, postfix);
+            let path = own_ipc_names(Config::ipc_path_for_uid(uid, postfix));
             return connect_with_path(ms_timeout, &path).await;
         }
         let path = ipc_path(postfix);
@@ -1763,7 +1778,7 @@ pub async fn connect_for_uid(
     uid: u32,
     postfix: &str,
 ) -> ResultType<ConnectionTmpl<ConnClient>> {
-    let path = Config::ipc_path_for_uid(uid, postfix);
+    let path = own_ipc_names(Config::ipc_path_for_uid(uid, postfix));
     let conn = connect_with_path(ms_timeout, &path).await?;
     #[cfg(target_os = "macos")]
     if postfix.is_empty()
@@ -2661,7 +2676,7 @@ pub async fn get_terminal_session_count() -> ResultType<usize> {
     let candidate_uids = terminal_count_candidate_uids(effective_uid);
     let mut last_err: Option<anyhow::Error> = None;
     for candidate_uid in candidate_uids {
-        let socket_path = Config::ipc_path_for_uid(candidate_uid, "");
+        let socket_path = own_ipc_names(Config::ipc_path_for_uid(candidate_uid, ""));
         let connect_result = timeout(timeout_ms, Endpoint::connect(&socket_path))
             .await
             .map_err(|err| {
@@ -2767,6 +2782,32 @@ mod test {
             protected_pipe_path(r"\\.\pipe\neodesk\query_service"),
             r"\\.\pipe\ProtectedPrefix\Administrators\neodesk\query_service"
         );
+    }
+
+    /// A NeoDesk installed and running on the computer that runs the tests
+    /// listens on the real names; the tests' IPC calls don't reach it
+    /// (neodeskapp/neodesk#440).
+    #[tokio::test]
+    async fn the_tests_do_not_reach_a_running_neodesk() {
+        let postfix = format!("_nd_test_{}", std::process::id());
+        let installed = Config::ipc_path(&postfix);
+        #[cfg(not(windows))]
+        if let Some(dir) = std::path::Path::new(&installed).parent() {
+            std::fs::create_dir_all(dir).ok();
+        }
+        let listener = Endpoint::new(installed.clone())
+            .incoming()
+            .expect("a listener on the installed name");
+        // The listener answers a call on its name.
+        assert!(connect_with_path(1000, &installed).await.is_ok());
+        assert_ne!(ipc_path(&postfix), installed);
+        assert!(
+            connect(1000, &postfix).await.is_err(),
+            "a test reached the NeoDesk listening on {installed}"
+        );
+        drop(listener);
+        #[cfg(not(windows))]
+        std::fs::remove_file(&installed).ok();
     }
 
     #[test]

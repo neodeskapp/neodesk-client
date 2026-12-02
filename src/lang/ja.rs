@@ -944,6 +944,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-files-only", "ファイル転送のみ"),
         ("nd-home-camera", "カメラを表示"),
         ("nd-home-terminal", "ターミナルを開く"),
+        ("nd-home-terminal-admin", "管理者としてターミナルを開く"),
         ("nd-home-tunnel", "TCP トンネルを開く"),
         ("nd-home-signed-out", "サーバーによってアカウントからサインアウトされました。"),
         ("nd-tab-recent", "最近"),

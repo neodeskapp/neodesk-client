@@ -944,6 +944,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-files-only", "Yalnızca dosya aktar"),
         ("nd-home-camera", "Kamerayı görüntüle"),
         ("nd-home-terminal", "Terminal aç"),
+        ("nd-home-terminal-admin", "Terminali yönetici olarak aç"),
         ("nd-home-tunnel", "TCP tüneli aç"),
         ("nd-home-signed-out", "Sunucu, hesabınızdan çıkış yaptı."),
         ("nd-tab-recent", "Son oturumlar"),

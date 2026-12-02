@@ -521,6 +521,7 @@ pub(crate) fn check_and_install(kind: Kind) -> ResultType<()> {
     log::info!("Companion update {} found: {}", package.version, package.name);
     let file_path = std::env::temp_dir().join(&package.name);
     super::download::ensure_verified_update_artifact(
+        super::download::Source::Server,
         &update_url(&api, &hint.base, &package.name),
         &file_path,
         package.size,
@@ -685,6 +686,7 @@ pub(crate) fn check_and_install_as_root(kind: Kind, dir: &std::path::Path) -> Re
     log::info!("[root-update] Companion update {} found: {}", package.version, package.name);
     let file_path = dir.join(&package.name);
     super::download::ensure_verified_update_artifact(
+        super::download::Source::Server,
         &update_url(&api, &base, &package.name),
         &file_path,
         package.size,
