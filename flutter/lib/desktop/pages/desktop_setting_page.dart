@@ -387,19 +387,18 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
           Expanded(
             child: Container(
               color: context.nd.bg,
-              child: Obx(() => Stack(children: [
-                    Offstage(
-                      offstage: _query.value.isNotEmpty,
-                      child: PageView(
-                        controller: controller,
-                        physics: NeverScrollableScrollPhysics(),
-                        children: _children(),
-                      ),
+              child: Obx(() => SettingsContent(
+                    searching: _query.value.isNotEmpty,
+                    pages: PageView(
+                      controller: controller,
+                      physics: NeverScrollableScrollPhysics(),
+                      children: _children(),
                     ),
-                    if (_query.value.isNotEmpty)
-                      SettingsSearchResults(
-                          query: _query.value, hits: _hits(_query.value)),
-                  ])),
+                    results: _query.value.isEmpty
+                        ? const SizedBox.shrink()
+                        : SettingsSearchResults(
+                            query: _query.value, hits: _hits(_query.value)),
+                  )),
             ),
           )
         ],
