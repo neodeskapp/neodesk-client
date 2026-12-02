@@ -511,7 +511,7 @@ const SEALED_ONLY: &[&str] = &[
 /// would take a paused heartbeat for a sign of life and show the computer
 /// online, so it gets none.
 #[cfg(not(target_os = "ios"))]
-const STATUS_PAUSE_REPORT: &str = "nd-pause-report";
+const STATUS_PAUSE_REPORT: &str = "pause_report_url";
 
 /// What to note after a sealed heartbeat answer from `url`: the URL when
 /// the answer said pause_report, else nothing.
