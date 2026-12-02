@@ -74,6 +74,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Wrong Password", "Грешна парола"),
         ("nd-password-changed-title", "Паролата е променена"),
         ("nd-password-changed-text", "Паролата на другия компютър се промени, докато връзката беше прекъсната. Въведете новата парола, за да се свържете отново."),
+        ("nd-remote-paused", "Другият компютър е на пауза и в момента не приема връзки. Помолете човека на него да избере „Приемай връзки“ в NeoDesk."),
         ("Do you want to enter again?", "Искате ли да въведете отново?"),
         ("Connection Error", "Грешка при свързване"),
         ("nd-report-abuse", "Сигнал за злоупотреба"),

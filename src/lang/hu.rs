@@ -74,6 +74,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Wrong Password", "Hibás jelszó"),
         ("nd-password-changed-title", "Megváltozott a jelszó"),
         ("nd-password-changed-text", "A másik számítógép jelszava megváltozott, amíg a kapcsolat megszakadt. Adja meg az új jelszót az újracsatlakozáshoz."),
+        ("nd-remote-paused", "A másik számítógép szünetel, és most nem fogad kapcsolatokat. Kérje meg a gépnél ülőt, hogy a NeoDeskben válassza a „Kapcsolatok fogadása” lehetőséget."),
         ("Do you want to enter again?", "Szeretne újra belépni?"),
         ("Connection Error", "Kapcsolódási hiba"),
         ("nd-report-abuse", "Visszaélés bejelentése"),
