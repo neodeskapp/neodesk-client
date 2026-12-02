@@ -3095,18 +3095,22 @@ Widget _lock(
 ) {
   return Offstage(
     offstage: !locked,
-    child: SettingsLockNotice(onUnlock: () async {
-      final unlockPin = bind.mainGetUnlockPin();
-      if (unlockPin.isEmpty || isUnlockPinDisabled()) {
-        bool checked = await callMainCheckSuperUserPermission();
-        if (checked) {
-          onUnlock();
-        }
-      } else {
-        checkUnlockPinDialog(unlockPin, onUnlock);
-      }
-    }),
+    child: SettingsLockNotice(onUnlock: () => unlockSettings(onUnlock)),
   );
+}
+
+/// The Unlock of the locked settings pages: administrator rights, or the
+/// unlock PIN when one is set. Calls [onUnlock] once it worked.
+Future<void> unlockSettings(void Function() onUnlock) async {
+  final unlockPin = bind.mainGetUnlockPin();
+  if (unlockPin.isEmpty || isUnlockPinDisabled()) {
+    bool checked = await callMainCheckSuperUserPermission();
+    if (checked) {
+      onUnlock();
+    }
+  } else {
+    checkUnlockPinDialog(unlockPin, onUnlock);
+  }
 }
 
 class _CountDownButton extends StatefulWidget {

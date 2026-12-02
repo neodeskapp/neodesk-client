@@ -971,6 +971,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-set-up", "Nustatyti"),
         ("nd-join-link-title", "Prijungti prie {}?"),
         ("nd-join-link-text", "Šis kompiuteris bus prijungtas prie serverio {}. Jį prižiūrintys žmonės galės jums padėti šiame kompiuteryje."),
+        ("nd-join-link-unlock", "Šis kompiuteris yra serveryje {}. Norint vietoj jo prisijungti prie {}, reikia administratoriaus teisių arba jūsų PIN kodo."),
         ("nd-tb-keyboard", "Klaviatūra"),
         ("nd-tb-files", "Failai"),
         ("nd-tb-full-screen", "Visas ekranas"),

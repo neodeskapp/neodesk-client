@@ -971,6 +971,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-set-up", "הגדר"),
         ("nd-join-link-title", "להצטרף אל {}?"),
         ("nd-join-link-text", "המחשב הזה יצטרף לשרת {}. האנשים שמפעילים אותו יוכלו אז לעזור לך במחשב הזה."),
+        ("nd-join-link-unlock", "המחשב הזה נמצא בשרת {}. כדי להצטרף במקומו אל {} נדרשות הרשאות מנהל או ה-PIN שלך."),
         ("nd-tb-keyboard", "מקלדת"),
         ("nd-tb-files", "קבצים"),
         ("nd-tb-full-screen", "מסך מלא"),
