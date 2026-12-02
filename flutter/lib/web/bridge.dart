@@ -1730,6 +1730,10 @@ class RustdeskImpl {
     throw UnimplementedError("mainVerifyBot");
   }
 
+  Future<bool> mainUnlockSettingsAsAdmin({dynamic hint}) {
+    throw UnimplementedError("mainUnlockSettingsAsAdmin");
+  }
+
   bool mainIsUnlockPinSet({dynamic hint}) {
     throw UnimplementedError("mainIsUnlockPinSet");
   }

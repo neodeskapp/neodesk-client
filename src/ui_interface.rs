@@ -1828,6 +1828,28 @@ pub fn check_hwcodec() {
     }
 }
 
+/// Unlock with administrator rights: an elevated process of the client (UAC
+/// on Windows, sudo on Linux, the administrator prompt on macOS) tells the
+/// service that this window may change the locked settings
+/// (neodeskapp/neodesk#439, #542). True once it did.
+pub fn unlock_settings_as_admin() -> bool {
+    #[cfg(windows)]
+    return crate::platform::check_super_user_permission().unwrap_or(false);
+    #[cfg(target_os = "linux")]
+    {
+        let Ok(exe) = std::env::current_exe() else {
+            return false;
+        };
+        let pid = std::process::id().to_string();
+        let exe = exe.to_string_lossy().to_string();
+        return crate::platform::gtk_sudo::run(vec![&exe, "--unlock-settings", &pid]).is_ok();
+    }
+    #[cfg(target_os = "macos")]
+    return crate::platform::macos::unlock_settings_as_admin(std::process::id()).unwrap_or(false);
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    return true;
+}
+
 /// Whether an unlock PIN is set. The process that holds the device's
 /// secrets keeps the PIN and checks it; no other process learns it
 /// (neodeskapp/neodesk#439).

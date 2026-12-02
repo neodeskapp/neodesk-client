@@ -1029,6 +1029,7 @@ fn is_user_main_ipc_scope_cli_command(args: &[String]) -> bool {
         args.first().map(String::as_str),
         Some("--password")
             | Some("--set-unlock-pin")
+            | Some("--unlock-settings")
             | Some("--get-id")
             | Some("--set-id")
             | Some("--config")
@@ -1202,6 +1203,7 @@ mod tests {
         for command in [
             "--password",
             "--set-unlock-pin",
+            "--unlock-settings",
             "--get-id",
             "--set-id",
             "--config",

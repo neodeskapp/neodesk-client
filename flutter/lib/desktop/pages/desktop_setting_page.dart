@@ -37,6 +37,7 @@ import 'package:get/get.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:url_launcher/url_launcher_string.dart';
+import 'package:window_manager/window_manager.dart';
 
 import '../../common/widgets/dialog.dart';
 import '../../common/widgets/login.dart';
@@ -2824,7 +2825,10 @@ Widget _lock(
 /// [onUnlock] once it worked.
 Future<void> unlockSettings(void Function() onUnlock) async {
   if (!bind.mainIsUnlockPinSet() || isUnlockPinDisabled()) {
-    bool checked = await callMainCheckSuperUserPermission();
+    final checked = await bind.mainUnlockSettingsAsAdmin();
+    if (isMacOS) {
+      await windowManager.show();
+    }
     if (checked) {
       onUnlock();
     }

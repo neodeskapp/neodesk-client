@@ -921,7 +921,19 @@ async fn sync_and_watch_config_dir(sync_done_tx: Option<tokio::sync::oneshot::Se
                             }
                             _ => {
                                 cfg0 = cfg;
-                                conn.next_timeout(1000).await.ok();
+                                // The root service answers with its config
+                                // when it kept its locked settings
+                                // (neodeskapp/neodesk#542): they come back
+                                if let Ok(Some(Data::SyncConfig(Some(configs)))) =
+                                    conn.next_timeout(1000).await
+                                {
+                                    let (config, config2) = *configs;
+                                    let _chk = crate::ipc::CheckIfRestart::new();
+                                    Config::set(config);
+                                    Config2::set(config2);
+                                    cfg0 = (Config::get(), Config2::get());
+                                    log::info!("the root service kept its locked settings");
+                                }
                                 is_root_config_empty = false;
                             }
                         }

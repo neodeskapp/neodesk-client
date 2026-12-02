@@ -1,7 +1,10 @@
-//! The main IPC's side of the settings lock (settings_lock.rs,
-//! neodeskapp/neodesk#439): who sent a message, whether that process may
-//! change the locked settings, and the [`SettingsLock`] messages that
-//! unlock it.
+//! The IPC side of the settings lock (settings_lock.rs,
+//! neodeskapp/neodesk#439, #542): who sent a message, whether that process
+//! may change the locked settings, and the [`SettingsLock`] messages that
+//! unlock it. The server process of the installed service holds the lock at
+//! the main IPC: on Windows it runs as LocalSystem, on Linux and macOS as
+//! the person, started by the service. On Linux the root service holds it
+//! at `_service` as well, against every process it did not start.
 
 use super::{connect, Connection, Data, SettingsLock};
 use crate::settings_lock::{PinCheck, Unlocked};
@@ -12,12 +15,12 @@ use std::time::Instant;
 /// The process at the other end of a main IPC connection.
 pub(crate) struct Peer {
     pid: Option<u32>,
-    /// Whether this process holds the lock: the server process of the
-    /// installed service on Windows (LocalSystem). Elsewhere the person's
-    /// own processes keep the settings, and the window keeps them locked.
+    /// Whether this process holds the lock (see the module).
     holds_lock: bool,
     /// LocalSystem, or an elevated administrator (not a token restricted
-    /// with the Administrators group for deny only).
+    /// with the Administrators group for deny only); root on Linux and
+    /// macOS; at `_service` on Linux also a process the root service
+    /// started (the person's server process).
     privileged: bool,
 }
 
@@ -26,12 +29,17 @@ pub(crate) struct Peer {
 #[cfg(test)]
 pub(crate) const TEST_LOCKED_POSTFIX: &str = "_nd_settings_lock";
 
+/// The listener of the tests that holds the lock as the root service on
+/// Linux does at `_service`.
+#[cfg(test)]
+pub(crate) const TEST_SERVICE_POSTFIX: &str = "_nd_settings_lock_service";
+
 impl Peer {
     /// The peer of a connection to the listener of `postfix`.
     #[allow(unused_variables)]
     pub(crate) fn of(stream: &Connection, postfix: &str) -> Self {
         #[cfg(test)]
-        if postfix == TEST_LOCKED_POSTFIX {
+        if postfix == TEST_LOCKED_POSTFIX || postfix == TEST_SERVICE_POSTFIX {
             return Self {
                 pid: stream.peer_pid(),
                 holds_lock: true,
@@ -41,6 +49,30 @@ impl Peer {
         #[cfg(windows)]
         if postfix.is_empty() {
             return Self::of_windows_main(stream);
+        }
+        // The server process the service started, at its main IPC
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if postfix.is_empty() {
+            let holds_lock = crate::is_server() && crate::platform::is_installed();
+            return Self {
+                pid: stream.peer_pid(),
+                holds_lock,
+                privileged: holds_lock && stream.peer_uid() == Some(0),
+            };
+        }
+        // The root service, which takes the config of its own server
+        // process and of root
+        #[cfg(target_os = "linux")]
+        if postfix == crate::POSTFIX_SERVICE {
+            let pid = stream.peer_pid();
+            let holds_lock = crate::platform::is_root();
+            return Self {
+                pid,
+                holds_lock,
+                privileged: holds_lock
+                    && (stream.peer_uid() == Some(0)
+                        || pid.map_or(false, |pid| descends_from(pid, std::process::id()))),
+            };
         }
         Self {
             pid: None,
@@ -67,8 +99,9 @@ impl Peer {
     }
 
     /// Whether the peer may change the locked settings: always where this
-    /// process holds no lock; else LocalSystem, an elevated administrator,
-    /// or a process of the client that was unlocked and still runs.
+    /// process holds no lock; else LocalSystem or root, an elevated
+    /// administrator, or a process of the client that was unlocked and
+    /// still runs.
     pub(crate) fn may_change_locked(&self) -> bool {
         !self.holds_lock || self.privileged || self.pid.map_or(false, is_unlocked)
     }
@@ -113,8 +146,8 @@ impl Drop for Process {
     }
 }
 
-/// Only the tests unlock a process outside Windows, where no service
-/// holds the lock.
+/// An unlocked process on Linux and macOS: a process of the person's, as
+/// the server process holding the lock is.
 #[cfg(not(windows))]
 struct Process(u32);
 
@@ -130,13 +163,43 @@ impl Process {
     }
 }
 
+/// Whether the process `pid` is a child of `ancestor`, or a child's child
+/// (the service starts its server process through sudo).
+#[cfg(target_os = "linux")]
+pub(crate) fn descends_from(pid: u32, ancestor: u32) -> bool {
+    let mut pid = pid;
+    for _ in 0..4 {
+        match parent_of(pid) {
+            Some(parent) if parent == ancestor => return true,
+            Some(parent) if parent > 1 => pid = parent,
+            _ => return false,
+        }
+    }
+    false
+}
+
+/// The parent of the process `pid`, from /proc.
+#[cfg(target_os = "linux")]
+fn parent_of(pid: u32) -> Option<u32> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // The name in brackets may hold blanks; the state and the parent follow
+    let rest = &stat[stat.rfind(')')? + 1..];
+    rest.split_whitespace().nth(1)?.parse().ok()
+}
+
+fn is_unlocked(pid: u32) -> bool {
+    UNLOCKED.lock().unwrap().holds(pid, Process::runs)
+}
+
 lazy_static::lazy_static! {
     static ref UNLOCKED: Mutex<Unlocked<Process>> = Mutex::new(Unlocked::default());
     static ref PIN_CHECK: Mutex<PinCheck> = Mutex::new(PinCheck::default());
 }
 
-fn is_unlocked(pid: u32) -> bool {
-    UNLOCKED.lock().unwrap().holds(pid, Process::runs)
+/// Forgets every unlocked process, for a test that starts locked.
+#[cfg(test)]
+pub(crate) fn forget_unlocked() {
+    *UNLOCKED.lock().unwrap() = Unlocked::default();
 }
 
 /// Unlocks the process `pid`, a process of the client in the session of
@@ -154,7 +217,15 @@ fn unlock(pid: u32, by: Option<u32>) -> bool {
             return false;
         }
     }
-    #[cfg(not(windows))]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        let _ = by;
+        if let Err(err) = super::ipc_auth::ensure_peer_executable_matches_current_by_pid(pid, "") {
+            log::warn!("Not unlocking the process {pid}: {err}");
+            return false;
+        }
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     let _ = by;
     match Process::open(pid) {
         Some(process) => {

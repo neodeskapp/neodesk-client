@@ -767,9 +767,9 @@ pub async fn start(postfix: &str) -> ResultType<()> {
                                     // Keep this explicit branch to avoid policy drift between `_service` and
                                     // uinput IPC paths while still minimizing exposed message surface here.
                                     #[cfg(any(target_os = "linux", target_os = "macos"))]
-                                    if postfix == crate::POSTFIX_SERVICE {
+                                    if is_service_sync_postfix(&postfix) {
                                         if matches!(&data, Data::SyncConfig(_)) {
-                                            handle_service_sync(data, &mut stream).await;
+                                            handle_service_sync(data, &mut stream, &peer).await;
                                         } else {
                                             log::warn!(
                                                 "Rejected non-sync data on protected _service IPC channel: postfix={}, data_kind={:?}, peer_uid={:?}",
@@ -792,7 +792,7 @@ pub async fn start(postfix: &str) -> ResultType<()> {
                                     // ignore behavior except on the protected `_service` channel.
                                     #[cfg(any(target_os = "linux", target_os = "macos"))]
                                     {
-                                        if postfix == crate::POSTFIX_SERVICE {
+                                        if is_service_sync_postfix(&postfix) {
                                             break;
                                         }
                                     }
@@ -2058,20 +2058,53 @@ pub async fn sealed_call(
     }
 }
 
+/// Whether `postfix` is the `_service` channel of the root service on
+/// Linux and macOS (or the tests' stand-in for it).
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn is_service_sync_postfix(postfix: &str) -> bool {
+    #[cfg(test)]
+    if postfix == ipc_lock::TEST_SERVICE_POSTFIX {
+        return true;
+    }
+    postfix == crate::POSTFIX_SERVICE
+}
+
 /// The `_service` channel on Linux and macOS. The person's server process
 /// signs sessions and checks passwords as the person, so it gets the root
 /// service's whole config, secrets included; a config it sends never
 /// replaces the service's key pair, it only fills one the service does not
-/// have yet (L442).
+/// have yet (L442). On Linux the root service holds the lock of the
+/// settings (settings_lock.rs, neodeskapp/neodesk#542): from a process it did
+/// not start it keeps its own locked settings and answers with its config,
+/// so the sender takes them back. Its own server process holds the lock
+/// against the person's other processes.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-async fn handle_service_sync(data: Data, stream: &mut Connection) {
+async fn handle_service_sync(data: Data, stream: &mut Connection, peer: &Peer) {
     match data {
         Data::SyncConfig(Some(configs)) => {
-            let (config, config2) = *configs;
+            let (mut config, mut config2) = *configs;
             let _chk = CheckIfRestart::new();
+            let mut kept = Vec::new();
+            if !peer.may_change_locked() {
+                kept = crate::settings_lock::keep_locked_options(
+                    &mut config2.options,
+                    &Config::get_options(),
+                );
+                if Config::keep_locked_fields(&mut config, &mut config2) {
+                    kept.push("the ID, password, unlock PIN or proxy".to_owned());
+                }
+                if !kept.is_empty() {
+                    peer.refused(&format!("a change to {}", kept.join(", ")));
+                }
+            }
             Config::set_from_user_server(config);
             Config2::set(config2);
-            allow_err!(stream.send(&Data::SyncConfig(None)).await);
+            let answer = if kept.is_empty() {
+                None
+            } else {
+                Some((Config::get(), Config2::get()).into())
+            };
+            allow_err!(stream.send(&Data::SyncConfig(answer)).await);
         }
         Data::SyncConfig(None) => {
             allow_err!(
@@ -3739,6 +3772,7 @@ pub(crate) mod device_key_tests {
         let _lock = lock();
         let _files = ConfigFilesGuard::new();
         let postfix = ipc_lock::TEST_LOCKED_POSTFIX;
+        ipc_lock::forget_unlocked();
         let mut options = Config::get_options();
         options.insert("enable-keyboard".to_owned(), "N".to_owned());
         options.insert(
@@ -3836,5 +3870,120 @@ pub(crate) mod device_key_tests {
             "evil.example"
         );
         Config::set_unlock_pin("");
+    }
+
+    /// The root service on Linux took the whole config of any
+    /// process of the person's at `_service`, locked settings included
+    /// (neodeskapp/neodesk#542). The test's listener holds the lock as that
+    /// root service does; this process is not root to it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_root_service_keeps_its_locked_settings_from_the_persons_processes() {
+        let _lock = lock();
+        let _files = ConfigFilesGuard::new();
+        let postfix = ipc_lock::TEST_SERVICE_POSTFIX;
+        ipc_lock::forget_unlocked();
+        Config::set_id("123456789");
+        let mut options = Config::get_options();
+        options.insert("enable-keyboard".to_owned(), "N".to_owned());
+        options.insert(
+            "custom-rendezvous-server".to_owned(),
+            "desk.example.com".to_owned(),
+        );
+        options.remove("enable-check-update");
+        Config::set_options(options);
+        Config::set_unlock_pin("2468");
+        start_test_listener(postfix);
+
+        // What the person's server process sends: its whole config
+        let send = || {
+            let config = Config::get();
+            let mut config2 = Config2::get();
+            config2
+                .options
+                .insert("enable-keyboard".to_owned(), "Y".to_owned());
+            config2.options.insert(
+                "custom-rendezvous-server".to_owned(),
+                "evil.example".to_owned(),
+            );
+            config2
+                .options
+                .insert("enable-check-update".to_owned(), "N".to_owned());
+            request(&Data::SyncConfig(Some(Box::new((config, config2)))))
+        };
+        let mut sent = send();
+        // An unlock PIN of its own choosing, too
+        let mut value: serde_json::Value = serde_json::from_slice(&sent).unwrap();
+        value["c"][1]["unlock_pin"] = serde_json::json!("0000");
+        sent = serde_json::to_vec(&value).unwrap();
+        let answers = ask(postfix, &[sent]).expect("the test IPC server answers");
+        assert_eq!(
+            Config::get_option("enable-keyboard"),
+            "N",
+            "a locked option changed"
+        );
+        assert_eq!(
+            Config::get_option("custom-rendezvous-server"),
+            "desk.example.com",
+            "the computer moved to another server"
+        );
+        assert_eq!(Config::get_unlock_pin(), "2468", "the unlock PIN changed");
+        assert_eq!(
+            Config::get_option("enable-check-update"),
+            "N",
+            "an option of an unlocked page was not taken"
+        );
+        // The answer carries the root service's config, which the sender
+        // takes back
+        match answer_of(answers.first()) {
+            Some(Data::SyncConfig(Some(configs))) => {
+                let (_, config2) = *configs;
+                assert_eq!(
+                    config2.options.get("enable-keyboard").map(String::as_str),
+                    Some("N")
+                );
+            }
+            other => panic!("the root service answered {other:?}"),
+        }
+        // A config that changes nothing locked goes through as it is
+        let answers = ask(
+            postfix,
+            &[request(&Data::SyncConfig(Some(Box::new((
+                Config::get(),
+                Config2::get(),
+            )))))],
+        )
+        .expect("the test IPC server answers");
+        assert!(matches!(
+            answer_of(answers.first()),
+            Some(Data::SyncConfig(None))
+        ));
+        Config::set_unlock_pin("");
+    }
+
+    /// The root service on Linux trusts the server process it started
+    /// through sudo, a child's child, and no other process of the person's.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_root_service_knows_the_processes_it_started() {
+        let me = std::process::id();
+        let mut child = std::process::Command::new("sh")
+            .args(["-c", "sleep 5 & wait"])
+            .spawn()
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        let grandchild =
+            std::fs::read_to_string(format!("/proc/{}/task/{}/children", child.id(), child.id()))
+                .ok()
+                .and_then(|children| children.split_whitespace().next()?.parse::<u32>().ok());
+        assert!(ipc_lock::descends_from(child.id(), me), "a child");
+        if let Some(grandchild) = grandchild {
+            assert!(ipc_lock::descends_from(grandchild, me), "a child's child");
+        }
+        assert!(!ipc_lock::descends_from(me, me), "itself");
+        assert!(!ipc_lock::descends_from(1, me), "init");
+        assert!(!ipc_lock::descends_from(me, child.id()), "its parent");
+        child.kill().ok();
+        child.wait().ok();
     }
 }

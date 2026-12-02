@@ -540,7 +540,10 @@ fn portable_service_helper_is_trusted(
 
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 #[inline]
-fn ensure_peer_executable_matches_current_by_pid(peer_pid: u32, postfix: &str) -> ResultType<()> {
+pub(super) fn ensure_peer_executable_matches_current_by_pid(
+    peer_pid: u32,
+    postfix: &str,
+) -> ResultType<()> {
     let peer_exe = peer_exe_canonical_path_by_pid(peer_pid)?;
     let current_exe = current_exe_canonical_path()?;
     if executable_paths_match(&peer_exe, &current_exe) {

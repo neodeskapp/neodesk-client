@@ -2226,6 +2226,26 @@ pub fn check_super_user_permission() -> ResultType<bool> {
     unsafe { Ok(MacCheckAdminAuthorization() == YES) }
 }
 
+/// Unlock with administrator rights: `--unlock-settings <pid>` run as root
+/// after the administrator prompt tells the root service that the window
+/// `pid` may change the locked settings (neodeskapp/neodesk#542).
+pub fn unlock_settings_as_admin(pid: u32) -> ResultType<bool> {
+    let exe = std::env::current_exe()?;
+    let exe = exe.to_string_lossy();
+    if exe.contains('\'') || exe.contains('"') || exe.contains('\\') {
+        bail!("Unexpected characters in the app's path");
+    }
+    let script = format!(
+        r#"do shell script "'{exe}' --unlock-settings {pid}" with prompt "{}" with administrator privileges"#,
+        crate::lang::translate("Unlock Security Settings".to_owned()).replace('"', "")
+    );
+    let status = std::process::Command::new("osascript")
+        .arg("-e")
+        .arg(script)
+        .status()?;
+    Ok(status.success())
+}
+
 pub fn elevate(args: Vec<&str>, prompt: &str) -> ResultType<bool> {
     let cmd = std::env::current_exe()?;
     match cmd.to_str() {
