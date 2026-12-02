@@ -8,7 +8,9 @@
 //! Program Files and only while nobody but the system and administrators
 //! can change the file or the folder ([`only_admins_can_write`]); then it
 //! is the Companion, takes the server from it and enrolls with the token,
-//! the group or the admission. After the server answered the enrollment the
+//! the group or the admission. Desktop's MSI writes the file without
+//! companion=Y: Desktop stays Desktop and takes the server as a preset
+//! (onboard/companion.rs, `apply_server_preset`). After the server answered the enrollment the
 //! app writes the file again without them ([`InstallFile::without_secrets`]).
 //!
 //! ```text

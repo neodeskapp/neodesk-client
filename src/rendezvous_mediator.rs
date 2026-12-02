@@ -267,6 +267,9 @@ impl RendezvousMediator {
             // The Companion has no pause (onboard/companion.rs)
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             crate::onboard::companion::lift_pause();
+            // Desktop installed with SERVER= takes that server once
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            crate::onboard::companion::apply_server_preset();
             if !config::option2bool("stop-service", &Config::get_option("stop-service"))
                 && !crate::platform::installing_service()
             {

@@ -1928,7 +1928,8 @@ impl<T: InvokeUiSession> Remote<T> {
                     }
                     Some(misc::Union::CloseReason(c)) => {
                         self.sent_close_reason = true; // The controlled end will close, no need to send close reason
-                        self.handler.msgbox("error", "Connection Error", &c, "");
+                        let (msgtype, title) = client::close_reason_msgbox(&c);
+                        self.handler.msgbox(msgtype, title, &c, "");
                         return false;
                     }
                     Some(misc::Union::BackNotification(notification)) => {
