@@ -128,6 +128,15 @@ fn sysinfo_retry_due(not_found: Option<(Duration, bool)>, approved: bool) -> boo
 #[cfg(not(any(target_os = "ios")))]
 #[tokio::main(flavor = "current_thread")]
 async fn start_hbbs_sync_async() {
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    tokio::spawn(async {
+        let mut tick = tokio::time::interval(TIME_CONN);
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tick.tick().await;
+            crate::hbbs_http::resource_policy::sync().await;
+        }
+    });
     let mut interval = crate::rustdesk_interval(tokio::time::interval_at(
         Instant::now() + TIME_CONN,
         TIME_CONN,
@@ -151,8 +160,6 @@ async fn start_hbbs_sync_async() {
                     crate::hbbs_http::neodesk::sync_device_policy().await;
                     #[cfg(not(any(target_os = "android", target_os = "ios")))]
                     crate::hbbs_http::recording_rule::sync().await;
-                    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
-                    crate::hbbs_http::resource_policy::sync().await;
                     continue;
                 }
                 if config::option2bool("stop-service", &Config::get_option("stop-service")) {
@@ -518,8 +525,6 @@ async fn start_hbbs_sync_async() {
                 crate::hbbs_http::neodesk::sync_device_policy().await;
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 crate::hbbs_http::recording_rule::sync().await;
-                #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
-                crate::hbbs_http::resource_policy::sync().await;
             }
         }
     }

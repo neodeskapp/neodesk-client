@@ -1,28 +1,37 @@
-//! Linux: one udev rules file of NeoDesk's own. USB storage is blocked by
-//! taking the authorization of every USB mass storage interface (class
-//! 08), so the kernel unbinds its driver; listed vendor:product IDs keep
-//! theirs. Optical drives (sr*) get mode 0000, so only root opens them,
-//! and udisks leaves them alone. The file holds what the rules ask; it
-//! goes when no rule limits anything. After each change the rules are
-//! reloaded and run again for the devices that are plugged in, and when a
-//! USB block goes, the interfaces it took are authorized again.
-//!
-//! The logic runs against the System trait, so tests run without udev.
+//! Linux drive controls for the installed root service. Udev blocks USB
+//! storage interfaces and removes seat access to optical device nodes.
+//! A polkit rule also prevents UDisks from mounting optical media on a
+//! desktop user's behalf.
 
-use super::{Backend, OpticalRule, Outcome, UsbRule, COMPLIANT, NONCOMPLIANT};
+use super::{usb_id, Backend, OpticalRule, Outcome, UsbRule, COMPLIANT, NONCOMPLIANT};
 
-pub const RULES_FILE: &str = "/etc/udev/rules.d/80-neodesk-resource-control.rules";
+pub const RULES_FILE: &str = "/etc/udev/rules.d/72-neodesk-resource-control.rules";
+const LEGACY_RULES_FILE: &str = "/etc/udev/rules.d/80-neodesk-resource-control.rules";
+const POLKIT_FILE: &str = "/etc/polkit-1/rules.d/00-neodesk-optical.rules";
+const OPTICAL_POLKIT: &str = r#"
+polkit.addRule(function(action, subject) {
+    var device = action.lookup("device");
+    var media = action.lookup("drive.removable.media");
+    if (subject.user !== "root" &&
+        action.id.indexOf("org.freedesktop.udisks2.") === 0 &&
+        ((device && /^\/dev\/sr[0-9]+$/.test(device)) ||
+         (media && /(^|,)optical_/.test(media)))) {
+        return polkit.Result.NO;
+    }
+});
+"#;
 
 /// What the backend needs from the computer.
 pub trait System {
-    fn read(&self, path: &str) -> Option<String>;
+    fn read(&self, path: &str) -> Result<Option<String>, String>;
     fn write(&mut self, path: &str, text: &str) -> Result<(), String>;
     fn remove(&mut self, path: &str) -> Result<(), String>;
     /// udevadm control --reload, then udevadm trigger --action=change for
     /// the USB interfaces and block devices
-    fn reload(&mut self) -> Result<(), String>;
+    fn reload(&mut self, usb: &UsbRule) -> Result<(), String>;
     /// Authorizes again the USB storage interfaces a block took
-    fn authorize_usb_storage(&mut self) -> Result<(), String>;
+    fn reconcile_usb(&mut self, rule: &UsbRule, legacy: bool) -> Result<(), String>;
+    fn check_optical(&mut self, blocked: bool) -> Result<(), String>;
 }
 
 /// The two rules the file holds. The backend gets them one at a time.
@@ -30,11 +39,19 @@ pub struct UdevBackend<S: System> {
     pub system: S,
     pub usb: Option<UsbRule>,
     pub optical: Option<OpticalRule>,
+    reload_needed: bool,
+    legacy: bool,
 }
 
 impl<S: System> UdevBackend<S> {
     pub fn new(system: S) -> Self {
-        Self { system, usb: None, optical: None }
+        Self {
+            system,
+            usb: None,
+            optical: None,
+            reload_needed: false,
+            legacy: false,
+        }
     }
 
     /// The rules file for the rules this backend was given.
@@ -45,58 +62,45 @@ impl<S: System> UdevBackend<S> {
             return None;
         }
         let mut out = String::from(
-            "# NeoDesk resource control: written by NeoDesk from the server's rules,\n# removed when they go. Changes here are overwritten.\nACTION!=\"add|change\", GOTO=\"neodesk_end\"\n",
+            "# NeoDesk resource control: written by NeoDesk from the server's rules,\n# removed when they go. Changes here are overwritten.\n",
         );
+        if usb.is_some() {
+            // The unbind uevent caused by deauthorization must carry the
+            // marker too. The udev database otherwise drops the property.
+            out.push_str("SUBSYSTEM==\"usb\", ENV{DEVTYPE}==\"usb_interface\", IMPORT{db}=\"NEODESK_USB_BLOCKED\"\n");
+        }
+        out.push_str("ACTION!=\"add|change\", GOTO=\"neodesk_end\"\n");
         if let Some(rule) = usb {
             out.push_str("SUBSYSTEM!=\"usb\", GOTO=\"neodesk_usb_end\"\nENV{DEVTYPE}!=\"usb_interface\", GOTO=\"neodesk_usb_end\"\nATTR{bInterfaceClass}!=\"08\", GOTO=\"neodesk_usb_end\"\n");
             if rule.storage_policy == "whitelist" {
                 for entry in &rule.whitelist {
                     if let Some((vendor, product)) = usb_id(entry) {
                         out.push_str(&format!(
-                            "ATTRS{{idVendor}}==\"{vendor}\", ATTRS{{idProduct}}==\"{product}\", GOTO=\"neodesk_usb_end\"\n"
+                            "ATTRS{{idVendor}}==\"{vendor:04x}\", ATTRS{{idProduct}}==\"{product:04x}\", ENV{{NEODESK_USB_BLOCKED}}=\"\", GOTO=\"neodesk_usb_end\"\n"
                         ));
                     }
                 }
             }
-            out.push_str("ATTR{authorized}=\"0\"\nLABEL=\"neodesk_usb_end\"\n");
+            out.push_str("ATTR{authorized}==\"1\", ENV{NEODESK_USB_BLOCKED}=\"1\", ATTR{authorized}=\"0\"\nLABEL=\"neodesk_usb_end\"\n");
         }
         if optical.is_some() {
-            out.push_str("SUBSYSTEM==\"block\", KERNEL==\"sr[0-9]*\", MODE=\"0000\", ENV{UDISKS_IGNORE}=\"1\"\n");
+            out.push_str("SUBSYSTEM==\"block\", KERNEL==\"sr[0-9]*\", MODE:=\"0000\", TAG-=\"uaccess\", ENV{UDISKS_IGNORE}=\"1\"\n");
+            out.push_str("SUBSYSTEM==\"scsi_generic\", ATTRS{type}==\"5\", MODE:=\"0000\", TAG-=\"uaccess\"\n");
         }
         out.push_str("LABEL=\"neodesk_end\"\n");
         Some(out)
     }
 
-    /// Writes the file for the rules given so far, or removes it.
-    fn write_rules(&mut self, usb_went: bool) -> Result<(), String> {
-        let want = self.rules_text();
-        let have = self.system.read(RULES_FILE);
-        if want == have {
-            return Ok(());
+    fn set_file(&mut self, path: &str, want: Option<&str>) -> Result<bool, String> {
+        if self.system.read(path)?.as_deref() == want {
+            return Ok(false);
         }
-        match &want {
-            Some(text) => self.system.write(RULES_FILE, text)?,
-            None => self.system.remove(RULES_FILE)?,
+        match want {
+            Some(text) => self.system.write(path, text)?,
+            None => self.system.remove(path)?,
         }
-        self.system.reload()?;
-        if usb_went {
-            self.system.authorize_usb_storage()?;
-        }
-        Ok(())
+        Ok(true)
     }
-
-    fn usb_blocked_now(&self) -> bool {
-        self.system
-            .read(RULES_FILE)
-            .map_or(false, |text| text.contains("ATTR{authorized}=\"0\""))
-    }
-}
-
-/// "0781:5583" as udev's lower-case hex vendor and product.
-fn usb_id(entry: &str) -> Option<(String, String)> {
-    let (vendor, product) = entry.trim().split_once(':')?;
-    let hex4 = |s: &str| s.len() == 4 && s.chars().all(|c| c.is_ascii_hexdigit());
-    (hex4(vendor) && hex4(product)).then(|| (vendor.to_ascii_lowercase(), product.to_ascii_lowercase()))
 }
 
 impl<S: System> Backend for UdevBackend<S> {
@@ -114,30 +118,163 @@ impl<S: System> Backend for UdevBackend<S> {
 }
 
 impl<S: System> UdevBackend<S> {
-    /// Writes the rules file after apply() handed over both rules, and
-    /// says what came of it for each.
-    pub fn finish(&mut self) -> Result<(), String> {
-        let usb_went = self.usb_blocked_now() && !self.usb.as_ref().map_or(false, |r| r.limits());
-        self.write_rules(usb_went)
+    pub fn prepare(&mut self) -> Result<(), String> {
+        let optical = self.optical.as_ref().map_or(false, |rule| rule.limits());
+        let rules = self.rules_text();
+        let old_rules = self.system.read(LEGACY_RULES_FILE)?;
+        let legacy = old_rules.is_some();
+        self.legacy |= old_rules
+            .as_deref()
+            .map_or(false, |rules| rules.contains("ATTR{authorized}=\"0\""));
+        self.set_file(POLKIT_FILE, optical.then_some(OPTICAL_POLKIT))?;
+        self.reload_needed |= self.set_file(RULES_FILE, rules.as_deref())? | legacy;
+        if self.reload_needed {
+            if legacy {
+                self.system.remove(LEGACY_RULES_FILE)?;
+            }
+            let usb = self.usb.clone().unwrap_or_default();
+            self.system.reload(&usb)?;
+            self.reload_needed = false;
+        }
+        Ok(())
+    }
+
+    pub fn check_usb(&mut self) -> Result<(), String> {
+        let rule = self.usb.clone().unwrap_or_default();
+        let result = self.system.reconcile_usb(&rule, self.legacy);
+        self.legacy &= result.is_err();
+        self.reload_needed |= result.is_err();
+        result
+    }
+
+    pub fn check_optical(&mut self) -> Result<(), String> {
+        let blocked = self.optical.as_ref().map_or(false, |rule| rule.limits());
+        let result = self.system.check_optical(blocked);
+        self.reload_needed |= result.is_err();
+        result
     }
 }
 
-/// Outcome of a rule after finish() failed.
 pub fn failed(limits: bool, err: &str) -> Outcome {
-    Outcome::new(NONCOMPLIANT, if limits { format!("The udev rules could not be written: {err}") } else { format!("The udev rules could not be removed: {err}") })
+    let action = if limits { "enforce" } else { "lift" };
+    Outcome::new(
+        NONCOMPLIANT,
+        format!("Could not {action} the Linux drive policy: {err}"),
+    )
 }
 
 /// This computer.
 #[cfg(target_os = "linux")]
-pub struct Local;
+#[derive(Default)]
+pub struct Local {
+    // When the rules are removed, the next synthetic uevent can erase
+    // NeoDesk's udev properties. Record them before triggering that event.
+    blocked: std::collections::BTreeSet<std::ffi::OsString>,
+}
+
+#[cfg(target_os = "linux")]
+fn usb_interfaces() -> Result<Vec<std::fs::DirEntry>, String> {
+    match std::fs::read_dir("/sys/bus/usb/devices") {
+        Ok(entries) => Ok(entries
+            .flatten()
+            .filter(|entry| {
+                std::fs::read_to_string(entry.path().join("bInterfaceClass"))
+                    .map_or(false, |class| class.trim() == "08")
+            })
+            .collect()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(err) => Err(err.to_string()),
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn optical_devices() -> Result<Vec<(std::path::PathBuf, bool)>, String> {
+    use std::{fs, io};
+    let mut devices = Vec::new();
+    for (class, raw) in [
+        ("/sys/class/block", false),
+        ("/sys/class/scsi_generic", true),
+    ] {
+        let entries = match fs::read_dir(class) {
+            Ok(entries) => entries,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
+            Err(err) => return Err(format!("{class}: {err}")),
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let optical = if raw {
+                fs::read_to_string(path.join("device/type"))
+                    .map_or(false, |kind| kind.trim() == "5")
+            } else {
+                entry
+                    .file_name()
+                    .to_str()
+                    .and_then(|name| name.strip_prefix("sr"))
+                    .map_or(false, |minor| {
+                        !minor.is_empty() && minor.bytes().all(|byte| byte.is_ascii_digit())
+                    })
+            };
+            if optical {
+                devices.push((path, raw));
+            }
+        }
+    }
+    Ok(devices)
+}
+
+#[cfg(target_os = "linux")]
+fn forbids_usb(rule: &UsbRule, path: &std::path::Path) -> bool {
+    use std::fs;
+    if !rule.limits() {
+        return false;
+    }
+    if rule.storage_policy != "whitelist" {
+        return true;
+    }
+    let ids = (|| {
+        let path = fs::canonicalize(path).ok()?;
+        let device = path.parent()?;
+        let vendor = fs::read_to_string(device.join("idVendor")).ok()?;
+        let product = fs::read_to_string(device.join("idProduct")).ok()?;
+        usb_id(&format!("{}:{}", vendor.trim(), product.trim()))
+    })();
+    !rule
+        .whitelist
+        .iter()
+        .filter_map(|entry| usb_id(entry))
+        .any(|entry| Some(entry) == ids)
+}
+
+#[cfg(target_os = "linux")]
+fn neodesk_blocked(path: &std::path::Path) -> bool {
+    std::process::Command::new("/usr/bin/udevadm")
+        .args(["info", "--query=property", "--path"])
+        .arg(path)
+        .output()
+        .map_or(false, |info| {
+            info.status.success()
+                && String::from_utf8_lossy(&info.stdout)
+                    .lines()
+                    .any(|line| line == "NEODESK_USB_BLOCKED=1")
+        })
+}
 
 #[cfg(target_os = "linux")]
 impl System for Local {
-    fn read(&self, path: &str) -> Option<String> {
-        std::fs::read_to_string(path).ok()
+    fn read(&self, path: &str) -> Result<Option<String>, String> {
+        match std::fs::read_to_string(path) {
+            Ok(text) => Ok(Some(text)),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(err) => Err(format!("{path}: {err}")),
+        }
     }
     fn write(&mut self, path: &str, text: &str) -> Result<(), String> {
-        std::fs::write(path, text).map_err(|err| err.to_string())
+        let path = std::path::Path::new(path);
+        let temp = path.with_extension("tmp");
+        std::fs::create_dir_all(path.parent().expect("system policy directory"))
+            .and_then(|_| std::fs::write(&temp, text))
+            .and_then(|_| std::fs::rename(temp, path))
+            .map_err(|err| err.to_string())
     }
     fn remove(&mut self, path: &str) -> Result<(), String> {
         match std::fs::remove_file(path) {
@@ -145,30 +282,117 @@ impl System for Local {
             _ => Ok(()),
         }
     }
-    fn reload(&mut self) -> Result<(), String> {
-        for args in [
-            &["control", "--reload"][..],
-            &["trigger", "--action=change", "--subsystem-match=usb"][..],
-            &["trigger", "--action=change", "--subsystem-match=block", "--sysname-match=sr*"][..],
-        ] {
-            let status = std::process::Command::new("udevadm")
+    fn reload(&mut self, usb: &UsbRule) -> Result<(), String> {
+        for entry in usb_interfaces()? {
+            let path = entry.path();
+            let about_to_block = forbids_usb(usb, &path)
+                && std::fs::read_to_string(path.join("authorized"))
+                    .map_or(false, |value| value.trim() == "1");
+            if about_to_block || neodesk_blocked(&path) {
+                self.blocked.insert(entry.file_name());
+            }
+        }
+        let udev = |args: &[&str], path: Option<&std::path::Path>| {
+            let status = std::process::Command::new("/usr/bin/udevadm")
                 .args(args)
+                .args(path)
                 .status()
                 .map_err(|err| format!("udevadm: {err}"))?;
             if !status.success() {
                 return Err(format!("udevadm {} ended with {status}", args.join(" ")));
             }
+            Ok(())
+        };
+        udev(&["control", "--reload"], None)?;
+        udev(
+            &[
+                "trigger",
+                "--settle",
+                "--action=change",
+                "--subsystem-match=usb",
+            ],
+            None,
+        )?;
+        for (path, _) in optical_devices()? {
+            // An add event reapplies the driver's default mode when our
+            // MODE rule goes. Change events can leave the node at mode 0000.
+            udev(&["trigger", "--settle", "--action=add"], Some(&path))?;
         }
         Ok(())
     }
-    fn authorize_usb_storage(&mut self) -> Result<(), String> {
-        let entries = std::fs::read_dir("/sys/bus/usb/devices").map_err(|err| err.to_string())?;
-        for entry in entries.flatten() {
-            let dir = entry.path();
-            let class = std::fs::read_to_string(dir.join("bInterfaceClass")).unwrap_or_default();
-            let authorized = std::fs::read_to_string(dir.join("authorized")).unwrap_or_default();
-            if class.trim() == "08" && authorized.trim() == "0" {
-                std::fs::write(dir.join("authorized"), "1").map_err(|err| format!("{}: {err}", dir.display()))?;
+    fn reconcile_usb(&mut self, rule: &UsbRule, legacy: bool) -> Result<(), String> {
+        use std::fs;
+        let entries = usb_interfaces()?;
+        self.blocked
+            .retain(|name| entries.iter().any(|entry| entry.file_name() == *name));
+        for entry in entries {
+            let path = entry.path();
+            let read = |file| fs::read_to_string(path.join(file)).unwrap_or_default();
+            let block = forbids_usb(rule, &path);
+            match (block, read("authorized").trim()) {
+                (true, "1") => {
+                    // Udev events can race enumeration. Truthfully report
+                    // a failed denial and retry through the same file.
+                    return Err("A disallowed USB storage interface is still authorized".to_owned());
+                }
+                (false, "0") => {
+                    let name = entry.file_name();
+                    if legacy || self.blocked.contains(&name) || neodesk_blocked(&path) {
+                        fs::write(path.join("authorized"), "1")
+                            .and_then(|_| {
+                                fs::write("/sys/bus/usb/drivers_probe", name.as_encoded_bytes())
+                            })
+                            .map_err(|err| {
+                                format!("Could not restore a USB storage interface: {err}")
+                            })?;
+                        self.blocked.remove(&name);
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn check_optical(&mut self, blocked: bool) -> Result<(), String> {
+        if !blocked {
+            return Ok(());
+        }
+        use std::{fs, os::unix::fs::MetadataExt};
+        let mountinfo =
+            fs::read_to_string("/proc/self/mountinfo").map_err(|err| err.to_string())?;
+        for (device, raw) in optical_devices()? {
+            let name = device.file_name().expect("sysfs device name");
+            let path = std::path::Path::new("/dev").join(name);
+            let meta = match fs::metadata(&path) {
+                Ok(meta) => meta,
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(err) => return Err(err.to_string()),
+            };
+            if meta.mode() & 0o777 != 0 {
+                return Err("A desktop user still has optical device access".to_owned());
+            }
+            if raw {
+                continue;
+            }
+            let devnum = fs::read_to_string(
+                std::path::Path::new("/sys/class/block")
+                    .join(name)
+                    .join("dev"),
+            )
+            .map_err(|err| err.to_string())?;
+            if mountinfo
+                .lines()
+                .any(|line| line.split_whitespace().nth(2) == Some(devnum.trim()))
+            {
+                let result = std::process::Command::new("umount")
+                    .arg("--all-targets")
+                    .arg(&path)
+                    .status()
+                    .map_err(|err| err.to_string())?;
+                if !result.success() {
+                    return Err("An optical volume could not be unmounted".to_owned());
+                }
             }
         }
         Ok(())
@@ -187,8 +411,8 @@ mod tests {
     }
 
     impl System for Fake {
-        fn read(&self, path: &str) -> Option<String> {
-            self.files.get(path).cloned()
+        fn read(&self, path: &str) -> Result<Option<String>, String> {
+            Ok(self.files.get(path).cloned())
         }
         fn write(&mut self, path: &str, text: &str) -> Result<(), String> {
             self.calls.push("write");
@@ -200,49 +424,125 @@ mod tests {
             self.files.remove(path);
             Ok(())
         }
-        fn reload(&mut self) -> Result<(), String> {
+        fn reload(&mut self, _: &UsbRule) -> Result<(), String> {
             self.calls.push("reload");
             Ok(())
         }
-        fn authorize_usb_storage(&mut self) -> Result<(), String> {
-            self.calls.push("authorize");
+        fn reconcile_usb(&mut self, _: &UsbRule, _: bool) -> Result<(), String> {
+            Ok(())
+        }
+        fn check_optical(&mut self, _: bool) -> Result<(), String> {
             Ok(())
         }
     }
 
     fn rules(backend: &mut UdevBackend<Fake>, usb: &str, list: &[&str], optical: &str) {
-        backend.usb(&UsbRule { storage_policy: usb.to_owned(), whitelist: list.iter().map(|s| s.to_string()).collect() });
-        backend.optical(&OpticalRule { policy: optical.to_owned() });
-        backend.finish().unwrap();
+        backend.usb(&UsbRule {
+            storage_policy: usb.to_owned(),
+            whitelist: list.iter().map(|s| s.to_string()).collect(),
+        });
+        backend.optical(&OpticalRule {
+            policy: optical.to_owned(),
+        });
+        backend.prepare().unwrap();
+        backend.check_usb().unwrap();
+        backend.check_optical().unwrap();
     }
 
-    /// The real thing: run as root on a throwaway Linux with udev
-    /// (cargo test -- --ignored).
+    /// Runs on a disposable Linux host with udev. If invoked via sudo
+    /// and the host has readable optical media, it also checks user access.
     #[test]
     #[cfg(target_os = "linux")]
-    #[ignore = "changes the udev rules of the system it runs on"]
-    fn the_rules_file_is_valid_udev_and_goes_again() {
-        let mut b = UdevBackend::new(Local);
-        b.usb(&UsbRule { storage_policy: "whitelist".to_owned(), whitelist: vec!["0781:5583".to_owned()] });
-        b.optical(&OpticalRule { policy: "blocked".to_owned() });
-        b.finish().unwrap();
-        let verify = std::process::Command::new("udevadm").args(["verify", RULES_FILE]).output().unwrap();
-        assert!(verify.status.success(), "{}", String::from_utf8_lossy(&verify.stdout));
-        let mut lift = UdevBackend::new(Local);
-        lift.usb(&UsbRule::default());
-        lift.optical(&OpticalRule::default());
-        lift.finish().unwrap();
-        assert!(std::fs::metadata(RULES_FILE).is_err(), "the rules file is still there");
+    #[ignore = "changes the udev and polkit rules of the system it runs on"]
+    fn real_linux_enforces_and_lifts_drive_rules() {
+        for file in [RULES_FILE, LEGACY_RULES_FILE, POLKIT_FILE] {
+            assert!(
+                !std::path::Path::new(file).exists(),
+                "existing NeoDesk policy at {file}"
+            );
+        }
+
+        let can_read = |user: &str, path: &str| {
+            std::process::Command::new("/usr/bin/sudo")
+                .args(["-n", "-u", user, "--", "/usr/bin/test", "-r", path])
+                .status()
+                .unwrap()
+                .success()
+        };
+        let user = std::env::var("SUDO_USER")
+            .ok()
+            .filter(|user| user != "root");
+        let optical: Vec<_> = ["/dev/sr0", "/dev/sg1"]
+            .into_iter()
+            .filter(|path| user.as_deref().map_or(false, |user| can_read(user, path)))
+            .collect();
+
+        struct Lift;
+        impl Drop for Lift {
+            fn drop(&mut self) {
+                crate::resource_control::lift();
+            }
+        }
+        let cleanup = Lift;
+        let policy = crate::resource_control::Policy::from_answer(&serde_json::json!({
+            "policy": {
+                "usb": {"storage_policy": "whitelist", "whitelist": ["0781:5583"]},
+                "optical": {"policy": "blocked"},
+            },
+            "updated_at": "test-version"
+        }))
+        .unwrap();
+        let report = crate::resource_control::run(&policy);
+        let verify = std::process::Command::new("/usr/bin/udevadm")
+            .args(["verify", RULES_FILE])
+            .output()
+            .unwrap();
+        assert!(
+            verify.status.success(),
+            "{}",
+            String::from_utf8_lossy(&verify.stderr)
+        );
+        assert_eq!(report["kinds"]["usb"]["state"], COMPLIANT, "{report}");
+        assert_eq!(report["kinds"]["optical"]["state"], COMPLIANT, "{report}");
+        assert_eq!(report["updated_at"], "test-version");
+
+        for path in &optical {
+            assert!(
+                !can_read(user.as_deref().unwrap(), path),
+                "user can still read {path}"
+            );
+        }
+        drop(cleanup);
+        assert!(!std::path::Path::new(RULES_FILE).exists());
+        assert!(!std::path::Path::new(POLKIT_FILE).exists());
+        for path in &optical {
+            assert!(
+                can_read(user.as_deref().unwrap(), path),
+                "access to {path} was not restored"
+            );
+        }
+        eprintln!("Verified user optical permissions for {optical:?}");
     }
 
     #[test]
     fn a_usb_block_takes_the_storage_interfaces_and_lists_the_allowed_devices() {
         let mut b = UdevBackend::new(Fake::default());
-        rules(&mut b, "whitelist", &["0781:5583", "bad", "046D:C52B"], "allowed");
+        rules(
+            &mut b,
+            "whitelist",
+            &["0781:5583", "bad", "046D:C52B"],
+            "allowed",
+        );
         let text = b.system.files[RULES_FILE].clone();
-        assert!(text.contains("ATTR{bInterfaceClass}!=\"08\", GOTO=\"neodesk_usb_end\""), "{text}");
-        assert!(text.contains("ATTRS{idVendor}==\"0781\", ATTRS{idProduct}==\"5583\", GOTO=\"neodesk_usb_end\""), "{text}");
-        assert!(text.contains("ATTRS{idVendor}==\"046d\", ATTRS{idProduct}==\"c52b\""), "{text}");
+        assert!(
+            text.contains("ATTR{bInterfaceClass}!=\"08\", GOTO=\"neodesk_usb_end\""),
+            "{text}"
+        );
+        assert!(text.contains("ATTRS{idVendor}==\"0781\", ATTRS{idProduct}==\"5583\", ENV{NEODESK_USB_BLOCKED}=\"\", GOTO=\"neodesk_usb_end\""), "{text}");
+        assert!(
+            text.contains("ATTRS{idVendor}==\"046d\", ATTRS{idProduct}==\"c52b\""),
+            "{text}"
+        );
         assert!(!text.contains("bad"));
         assert!(text.contains("ATTR{authorized}=\"0\""));
         assert!(!text.contains("sr[0-9]*"));
@@ -255,7 +555,7 @@ mod tests {
         rules(&mut b, "blocked", &[], "blocked");
         let mut again = UdevBackend::new(b.system);
         rules(&mut again, "blocked", &[], "blocked");
-        assert_eq!(again.system.calls, vec!["write", "reload"]);
+        assert_eq!(again.system.calls, vec!["write", "write", "reload"]);
     }
 
     #[test]
@@ -265,8 +565,14 @@ mod tests {
         let mut next = UdevBackend::new(b.system);
         rules(&mut next, "allowed", &[], "blocked");
         let text = next.system.files[RULES_FILE].clone();
-        assert!(!text.contains("authorized") && text.contains("MODE=\"0000\""), "{text}");
-        assert_eq!(next.system.calls, vec!["write", "reload", "write", "reload", "authorize"]);
+        assert!(
+            !text.contains("authorized") && text.contains("MODE:=\"0000\""),
+            "{text}"
+        );
+        assert_eq!(
+            next.system.calls,
+            vec!["write", "write", "reload", "write", "reload"]
+        );
         let mut last = UdevBackend::new(next.system);
         rules(&mut last, "allowed", &[], "allowed");
         assert!(!last.system.files.contains_key(RULES_FILE));

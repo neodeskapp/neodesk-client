@@ -137,7 +137,39 @@ impl Drop for UserMainIpcScope {
 
 #[inline]
 pub async fn connect_service(ms_timeout: u64) -> ResultType<ConnectionTmpl<ConnClient>> {
-    connect(ms_timeout, crate::POSTFIX_SERVICE).await
+    let conn = connect(ms_timeout, crate::POSTFIX_SERVICE).await?;
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if conn.peer_uid() != Some(0) {
+        bail!("The service IPC peer is not root");
+    }
+    Ok(conn)
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) fn protect_session_host() -> std::io::Result<()> {
+    use hbb_common::libc;
+    // The host runs as the desktop user. Protect the secrets it receives
+    // from same-UID process inspection and core dumps.
+    let result = unsafe {
+        #[cfg(target_os = "linux")]
+        {
+            libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0)
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let limit = libc::rlimit {
+                rlim_cur: 0,
+                rlim_max: 0,
+            };
+            if libc::setrlimit(libc::RLIMIT_CORE, &limit) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            libc::ptrace(libc::PT_DENY_ATTACH, 0, std::ptr::null_mut(), 0)
+        }
+    };
+    (result == 0)
+        .then_some(())
+        .ok_or_else(std::io::Error::last_os_error)
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -350,6 +382,21 @@ pub enum HandOver {
     Held(String),
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[derive(Clone, Serialize, Deserialize)]
+pub struct ResourcePolicyToken {
+    pub api: String,
+    pub device_id: String,
+    pub token: String,
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+impl std::fmt::Debug for ResourcePolicyToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ResourcePolicyToken")
+    }
+}
+
 /// See [`Data::SettingsLock`]. Its Debug output names no PIN.
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(tag = "t", content = "c")]
@@ -488,6 +535,12 @@ pub enum Data {
     FS(FS),
     Test,
     SyncConfig(Option<Box<(Config, Config2)>>),
+    /// The private config snapshot between root and its session host.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    SyncServiceConfig(Option<Box<(Config, Config2)>>),
+    /// The device token, for the root service to fetch its own resource policy.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    ResourcePolicyToken(ResourcePolicyToken),
     #[cfg(target_os = "windows")]
     ClipboardFile(ClipboardFile),
     ClipboardFileEnabled(bool),
@@ -768,7 +821,13 @@ pub async fn start(postfix: &str) -> ResultType<()> {
                                     // uinput IPC paths while still minimizing exposed message surface here.
                                     #[cfg(any(target_os = "linux", target_os = "macos"))]
                                     if is_service_sync_postfix(&postfix) {
-                                        if matches!(&data, Data::SyncConfig(_)) {
+                                        if matches!(
+                                            &data,
+                                            Data::SyncConfig(_)
+                                                | Data::SyncServiceConfig(None)
+                                                | Data::HandOverSecrets(HandOver::Secrets(_))
+                                                | Data::ResourcePolicyToken(_)
+                                        ) {
                                             handle_service_sync(data, &mut stream, &peer).await;
                                         } else {
                                             log::warn!(
@@ -2069,24 +2128,27 @@ fn is_service_sync_postfix(postfix: &str) -> bool {
     postfix == crate::POSTFIX_SERVICE
 }
 
-/// The `_service` channel on Linux and macOS. The person's server process
-/// signs sessions and checks passwords as the person, so it gets the root
-/// service's whole config, secrets included; a config it sends never
-/// replaces the service's key pair, it only fills one the service does not
-/// have yet (L442). On Linux the root service holds the lock of the
-/// settings (settings_lock.rs, neodeskapp/neodesk#542): from a process it did
-/// not start it keeps its own locked settings and answers with its config,
-/// so the sender takes them back. Its own server process holds the lock
-/// against the person's other processes.
+/// The root service's IPC. The session host receives a private snapshot
+/// after it proves it was started by the service or LaunchAgent. Other
+/// clients get the same redacted snapshot they get on the main channel.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 async fn handle_service_sync(data: Data, stream: &mut Connection, peer: &Peer) {
-    match data {
+    let public_config = || {
+        Box::new((
+            Config::get_for_other_process(),
+            Config2::get_for_other_process(),
+        ))
+    };
+    let response = match data {
         Data::SyncConfig(Some(configs)) => {
             let (mut config, mut config2) = *configs;
             let _chk = CheckIfRestart::new();
-            let mut kept = Vec::new();
-            if !peer.may_change_locked() {
-                kept = crate::settings_lock::keep_locked_options(
+            if peer.is_service_peer() {
+                Config::set_from_user_server(config);
+                Config2::set(config2);
+                Data::SyncConfig(None)
+            } else {
+                let mut kept = crate::settings_lock::keep_locked_options(
                     &mut config2.options,
                     &Config::get_options(),
                 );
@@ -2096,27 +2158,30 @@ async fn handle_service_sync(data: Data, stream: &mut Connection, peer: &Peer) {
                 if !kept.is_empty() {
                     peer.refused(&format!("a change to {}", kept.join(", ")));
                 }
+                Config::set_from_other_process(config);
+                Config2::set_from_other_process(config2);
+                Data::SyncConfig((!kept.is_empty()).then(public_config))
             }
-            Config::set_from_user_server(config);
-            Config2::set(config2);
-            let answer = if kept.is_empty() {
-                None
-            } else {
-                Some((Config::get(), Config2::get()).into())
+        }
+        Data::SyncConfig(None) => Data::SyncConfig(Some(public_config())),
+        Data::SyncServiceConfig(None) if peer.is_service_peer() => {
+            let config =
+                Config::get_service_config().map(|config| Box::new((config, Config2::get())));
+            Data::SyncServiceConfig(config)
+        }
+        Data::HandOverSecrets(HandOver::Secrets(secrets)) if peer.is_service_peer() => {
+            let Some(public_key) = take_handed_over_secrets(*secrets) else {
+                return;
             };
-            allow_err!(stream.send(&Data::SyncConfig(answer)).await);
+            Data::HandOverSecrets(HandOver::Held(public_key))
         }
-        Data::SyncConfig(None) => {
-            allow_err!(
-                stream
-                    .send(&Data::SyncConfig(Some(
-                        (Config::get(), Config2::get()).into()
-                    )))
-                    .await
-            );
+        Data::ResourcePolicyToken(token) if peer.is_service_peer() => {
+            crate::hbbs_http::resource_policy::take_service_token(token);
+            return;
         }
-        _ => {}
-    }
+        _ => return,
+    };
+    allow_err!(stream.send(&response).await);
 }
 
 /// The holder's side of [`Data::HandOverSecrets`]: takes each secret only
@@ -2124,7 +2189,7 @@ async fn handle_service_sync(data: Data, stream: &mut Connection, peer: &Peer) {
 /// yet, and answers with its public key (base64). None in a process that
 /// does not hold the secrets.
 fn take_handed_over_secrets(secrets: config::ProfileSecrets) -> Option<String> {
-    if !Config::holds_secrets() {
+    if !Config::holds_secrets() || Config::secrets_in_memory() {
         return None;
     }
     if let Some(key_pair) = secrets.key_pair {
@@ -3146,6 +3211,8 @@ pub(crate) mod device_key_tests {
                     }
                 }
             }
+            // The on-disk fixture was restored and may carry another key.
+            Config::set_holds_secrets(true);
         }
     }
 
@@ -3870,6 +3937,26 @@ pub(crate) mod device_key_tests {
             "evil.example"
         );
         Config::set_unlock_pin("");
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn the_root_service_redacts_secrets_from_unprivileged_sync() {
+        let _lock = lock();
+        let _files = ConfigFilesGuard::new();
+        let own = TestSecrets::new("root-only").hold();
+        let postfix = ipc_lock::TEST_SERVICE_POSTFIX;
+        start_test_listener(postfix);
+
+        let answers = ask(postfix, &[request(&Data::SyncConfig(None))]).unwrap();
+        assert!(matches!(
+            answer_of(answers.first()),
+            Some(Data::SyncConfig(Some(_)))
+        ));
+        assert!(answers.iter().all(|answer| !reveals_any(answer, &own)));
+
+        let answers = ask(postfix, &[request(&Data::SyncServiceConfig(None))]);
+        assert!(answers.map_or(true, |answers| answers.is_empty()));
     }
 
     /// The root service on Linux took the whole config of any

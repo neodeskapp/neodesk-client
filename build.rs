@@ -18,8 +18,16 @@ fn build_mac() {
             b.flag("-DNO_InputMonitoringAuthStatus=1");
         }
     }
-    b.flag("-std=c++17").file(file).compile("macos");
-    println!("cargo:rerun-if-changed={}", file);
+    let resource_control = "src/resource_control/macos.mm";
+    b.flag("-std=c++17")
+        .file(file)
+        .file(resource_control)
+        .compile("macos");
+    println!("cargo:rerun-if-changed={file}");
+    println!("cargo:rerun-if-changed={resource_control}");
+    for framework in ["CoreFoundation", "DiskArbitration", "IOKit"] {
+        println!("cargo:rustc-link-lib=framework={framework}");
+    }
 }
 
 #[cfg(all(windows, feature = "inline"))]

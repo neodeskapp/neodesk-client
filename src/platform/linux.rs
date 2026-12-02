@@ -1418,6 +1418,7 @@ pub fn start_os_service() {
     }
     stop_rustdesk_servers();
     start_uinput_service();
+    crate::hbbs_http::resource_policy::start_root_service();
 
     std::thread::spawn(|| {
         allow_err!(crate::ipc::start(crate::POSTFIX_SERVICE));
@@ -2040,6 +2041,14 @@ pub fn is_installed() -> bool {
     } else {
         false
     }
+}
+
+pub(crate) fn has_installed_service() -> bool {
+    let service = format!("{}.service", crate::get_exe_name());
+    is_installed()
+        && ["/etc/systemd/system", "/usr/lib/systemd/system", "/lib/systemd/system"]
+            .iter()
+            .any(|dir| Path::new(dir).join(&service).is_file())
 }
 
 /// Get multiple environment variables from a process matching the given criteria.
@@ -3216,7 +3225,7 @@ fn switch_service(stop: bool) -> String {
         .map(|p| p.to_string_lossy().to_string())
         .unwrap_or_default();
     Config::set_option("stop-service".into(), if stop { "Y" } else { "" }.into());
-    if !home.is_empty() && home != "/root" && !Config::get().is_empty() {
+    if !stop && !home.is_empty() && home != "/root" {
         let app_name_lower = crate::get_app_name().to_lowercase();
         let app_name0 = crate::get_app_name();
         let config_subdir = format!(".config/{}", app_name_lower);
@@ -3227,7 +3236,7 @@ fn switch_service(stop: bool) -> String {
         let src2 = shell_quote(&format!("{}/{}/{}2.toml", home, config_subdir, app_name0));
         let dst = shell_quote(&format!("/root/{}/", config_subdir));
 
-        format!("cp -f {} {}; cp -f {} {};", src1, dst, src2, dst)
+        format!("umask 077; mkdir -p {dst}; cp -n {src1} {dst}; cp -n {src2} {dst};")
     } else {
         "".to_owned()
     }
@@ -3243,7 +3252,7 @@ pub fn uninstall_service(show_new_window: bool, _: bool) -> bool {
     let app_name = crate::get_exe_name();
     // systemctl kill rustdesk --tray, execute cp first
     if !run_cmds_privileged(&format!(
-        "{cp} systemctl disable {app_name}; systemctl stop {app_name};"
+        "{cp} systemctl disable {app_name}; systemctl stop {app_name}; /usr/bin/{app_name} --lift-resource-rules;"
     )) {
         Config::set_option("stop-service".into(), "".into());
         return true;

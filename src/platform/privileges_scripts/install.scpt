@@ -10,9 +10,9 @@ on run {daemon_file, agent_file, user, cleanup, prefs_dir}
 
   set sh2 to "echo " & quoted form of agent_file & " > /Library/LaunchAgents/sk.neode.neodesk_server.plist && chown root:wheel /Library/LaunchAgents/sk.neode.neodesk_server.plist;"
 
-  set sh3 to "mkdir -p " & root_prefs_dir & " && cp -rf " & prefs_toml & " " & root_prefs_dir & ";"
+  set sh3 to "umask 077; mkdir -p " & root_prefs_dir & " && cp -n " & prefs_toml & " " & root_prefs_dir & ";"
 
-  set sh4 to "cp -rf " & prefs2_toml & " " & root_prefs_dir & ";"
+  set sh4 to "cp -n " & prefs2_toml & " " & root_prefs_dir & ";"
 
   set sh5 to "launchctl bootout system/sk.neode.neodesk_service 2>/dev/null || launchctl unload -w /Library/LaunchDaemons/sk.neode.neodesk_service.plist 2>/dev/null || true; launchctl bootstrap system /Library/LaunchDaemons/sk.neode.neodesk_service.plist 2>/dev/null || launchctl load -w /Library/LaunchDaemons/sk.neode.neodesk_service.plist;"
 

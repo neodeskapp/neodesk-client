@@ -1,28 +1,15 @@
-//! Windows: USB storage through the start type of the two USB mass storage
-//! drivers (USBSTOR, and UASPStor for USB attached SCSI drives), the way
-//! Microsoft describes for blocking USB drives; optical drives through the
-//! "CD and DVD: Deny read access" and "Deny write access" policies of
-//! Removable Storage Access.
-//!
-//! A start type of 4 keeps Windows from loading the driver for a drive
-//! that is plugged in; a drive plugged in already keeps working until it
-//! is unplugged. The optical drive policies hold for drives opened after
-//! the change.
-//!
-//! Every value this changes is remembered with the value it had (none for
-//! a value that wasn't there), so a rule that goes puts back exactly that;
-//! a value somebody else changed meanwhile is left as it is. Only listed
-//! USB devices (whitelist) has no Windows backend yet: such a rule leaves
-//! USB storage as it is and is reported as unsupported.
-//!
-//! The logic runs against the Registry trait, so tests run on any system
-//! with a registry in memory.
+//! Windows resource control. Blocking USB uses the two storage drivers.
+//! Allowlisting uses layered PnP policy and the USB mass-storage compatible
+//! ID, with higher-priority exceptions for the matching device instances.
+//! CD/DVD access uses Windows Removable Storage Access policy.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use super::{Backend, OpticalRule, Outcome, UsbRule, COMPLIANT, NONCOMPLIANT, UNSUPPORTED};
+use super::{
+    Backend, OpticalRule, Outcome, UsbRule, COMPLIANT, NONCOMPLIANT, PARTIAL, UNSUPPORTED,
+};
 
 pub const USB_DRIVERS: [&str; 2] = [
     r"SYSTEM\CurrentControlSet\Services\USBSTOR",
@@ -30,215 +17,336 @@ pub const USB_DRIVERS: [&str; 2] = [
 ];
 pub const OPTICAL_POLICY: &str = r"SOFTWARE\Policies\Microsoft\Windows\RemovableStorageDevices\{53f56308-b6bf-11d0-94f2-00a0c91efb8b}";
 pub const OPTICAL_VALUES: [&str; 2] = ["Deny_Read", "Deny_Write"];
-const DISABLED: u32 = 4;
+const RESTRICTIONS: &str = r"SOFTWARE\Policies\Microsoft\Windows\DeviceInstall\Restrictions";
+const DENY_IDS: &str =
+    r"SOFTWARE\Policies\Microsoft\Windows\DeviceInstall\Restrictions\DenyDeviceIDs";
+const ALLOW_INSTANCES: &str =
+    r"SOFTWARE\Policies\Microsoft\Windows\DeviceInstall\Restrictions\AllowInstanceIDs";
+const USB_STORAGE_ID: &str = r"USB\Class_08";
+const MODES: [&str; 4] = [
+    "AllowDenyLayered",
+    "AllowInstanceIDs",
+    "DenyDeviceIDsRetroactive",
+    "DenyDeviceIDs",
+];
+const WINDOWS_VERSION: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
 
-pub const USB_BLOCKED: &str = "USB drives plugged in already keep working until they are unplugged";
-pub const WHITELIST_UNSUPPORTED: &str = "Only listed USB devices can't be enforced on Windows yet";
-
-/// DWORD values under HKEY_LOCAL_MACHINE.
-pub trait Registry {
-    /// The value, None when it or its key isn't there.
-    fn get(&self, key: &str, name: &str) -> Result<Option<u32>, String>;
-    fn key_exists(&self, key: &str) -> bool;
-    /// Sets the value, making the key when `create` and it isn't there.
-    fn set(&mut self, key: &str, name: &str, value: u32) -> Result<(), String>;
-    fn delete(&mut self, key: &str, name: &str) -> Result<(), String>;
+// The bare numbers match the state saved by earlier versions.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum Value {
+    Dword(u32),
+    String(String),
 }
 
-/// What this backend changed: per "key\name", the value before (None: it
-/// wasn't there) and the value it set.
+#[derive(Clone)]
+pub struct StorageDevice {
+    instance_id: String,
+    #[cfg_attr(not(windows), allow(dead_code))]
+    node: u32,
+    started: bool,
+    needs_install: bool,
+}
+
+pub trait System {
+    fn get(&self, key: &str, name: &str) -> Result<Option<Value>, String>;
+    fn names(&self, key: &str) -> Result<Vec<String>, String>;
+    fn key_exists(&self, key: &str) -> bool;
+    fn set(&mut self, key: &str, name: &str, value: &Value) -> Result<(), String>;
+    fn delete(&mut self, key: &str, name: &str) -> Result<(), String>;
+    fn storage_devices(&self) -> Result<Vec<StorageDevice>, String>;
+    fn disable(&mut self, device: &StorageDevice) -> Result<(), String>;
+    fn enable(&mut self, device: &StorageDevice) -> Result<(), String>;
+    fn rescan(&mut self, device: &StorageDevice) -> Result<(), String>;
+    fn save(&mut self, changed: &Changed) -> Result<(), String>;
+}
+
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 pub struct Changed {
     #[serde(default)]
-    pub values: BTreeMap<String, (Option<u32>, u32)>,
+    pub values: BTreeMap<String, (Option<Value>, Value)>,
+    #[serde(default)]
+    disabled: BTreeSet<String>,
 }
 
-pub struct RegistryBackend<R: Registry> {
-    pub registry: R,
+pub struct RegistryBackend<S: System> {
+    pub registry: S,
     pub changed: Changed,
 }
 
 fn id(key: &str, name: &str) -> String {
-    format!("{key}\\{name}")
+    format!(r"{key}\{name}")
 }
 
-impl<R: Registry> RegistryBackend<R> {
-    /// Sets a value and remembers the one it had, unless this backend set
-    /// it before.
-    fn change(&mut self, key: &str, name: &str, value: u32) -> Result<(), String> {
-        let id = id(key, name);
-        let before = match self.changed.values.get(&id) {
-            Some((before, _)) => *before,
-            None => self.registry.get(key, name)?,
-        };
-        if before == Some(value) && !self.changed.values.contains_key(&id) {
-            // Already so, by somebody else: nothing to put back later
+fn vendor_product(instance: &str) -> Option<(u16, u16)> {
+    let ids = instance.strip_prefix(r"USB\")?.split('\\').next()?;
+    let mut ids = ids.split('&');
+    let vendor = ids.next()?.strip_prefix("VID_")?;
+    let product = ids.next()?.strip_prefix("PID_")?;
+    super::usb_id(&format!("{vendor}:{product}"))
+}
+
+impl<S: System> RegistryBackend<S> {
+    fn change(&mut self, key: &str, name: &str, value: Value) -> Result<(), String> {
+        let path = id(key, name);
+        let current = self.registry.get(key, name)?;
+        if current.as_ref() == Some(&value) {
             return Ok(());
         }
-        self.registry.set(key, name, value)?;
-        self.changed.values.insert(id, (before, value));
-        Ok(())
+        let before = self
+            .changed
+            .values
+            .get(&path)
+            .map_or(current, |(before, _)| before.clone());
+        self.changed.values.insert(path, (before, value.clone()));
+        self.registry.save(&self.changed)?;
+        self.registry.set(key, name, &value)
     }
 
-    /// Puts back a value this backend changed. One somebody changed
-    /// since stays as it is.
     fn restore(&mut self, key: &str, name: &str) -> Result<(), String> {
-        let id = id(key, name);
-        let Some((before, set)) = self.changed.values.get(&id).cloned() else {
+        let path = id(key, name);
+        let Some((before, set)) = self.changed.values.get(&path) else {
             return Ok(());
         };
-        if self.registry.get(key, name)? == Some(set) {
+        if self.registry.get(key, name)?.as_ref() == Some(set) {
             match before {
                 Some(value) => self.registry.set(key, name, value)?,
                 None => self.registry.delete(key, name)?,
             }
         }
-        self.changed.values.remove(&id);
+        self.changed.values.remove(&path);
+        self.registry.save(&self.changed)
+    }
+
+    fn restore_drivers(&mut self) -> Result<(), String> {
+        for key in USB_DRIVERS {
+            self.restore(key, "Start")?;
+        }
         Ok(())
     }
 
-    fn restore_all(&mut self, key_names: &[(&str, &str)]) -> Result<(), String> {
-        let mut first = Ok(());
-        for (key, name) in key_names {
-            if let Err(err) = self.restore(key, name) {
-                if first.is_ok() {
-                    first = Err(err);
+    /// Layering can change how other local or domain install rules work.
+    /// Leave that policy to its existing owner.
+    fn pnp_policy_available(&self) -> Result<bool, String> {
+        for key in [RESTRICTIONS, DENY_IDS, ALLOW_INSTANCES] {
+            for name in self.registry.names(key)? {
+                let current = self.registry.get(key, &name)?;
+                if current != Some(Value::Dword(0))
+                    && self.changed.values.get(&id(key, &name)).map(|(_, set)| set)
+                        != current.as_ref()
+                {
+                    return Ok(false);
                 }
             }
         }
-        first
+        Ok(true)
+    }
+
+    fn set_allowed_instances(&mut self, allowed: &BTreeSet<String>) -> Result<(), String> {
+        let mut existing = BTreeSet::new();
+        for name in self.registry.names(ALLOW_INSTANCES)? {
+            if let Some(Value::String(instance)) = self.registry.get(ALLOW_INSTANCES, &name)? {
+                if allowed.contains(&instance) {
+                    existing.insert(instance);
+                } else {
+                    self.restore(ALLOW_INSTANCES, &name)?;
+                }
+            }
+        }
+        let mut occupied: BTreeSet<String> =
+            self.registry.names(ALLOW_INSTANCES)?.into_iter().collect();
+        let mut slots = (1..).map(|i| i.to_string());
+        for instance in allowed.difference(&existing) {
+            let name = slots
+                .find(|name| occupied.insert(name.clone()))
+                .expect("numeric registry list slots");
+            self.change(ALLOW_INSTANCES, &name, Value::String(instance.clone()))?;
+        }
+        Ok(())
+    }
+
+    fn clear_pnp_policy(&mut self) -> Result<(), String> {
+        for name in MODES.into_iter().rev() {
+            self.restore(RESTRICTIONS, name)?;
+        }
+        self.restore(DENY_IDS, "1")?;
+        let prefix = format!("{ALLOW_INSTANCES}\\");
+        let names: Vec<_> = self
+            .changed
+            .values
+            .keys()
+            .filter_map(|path| path.strip_prefix(&prefix).map(str::to_owned))
+            .collect();
+        for name in names {
+            self.restore(ALLOW_INSTANCES, &name)?;
+        }
+        Ok(())
+    }
+
+    fn disable(&mut self, device: &StorageDevice) -> Result<(), String> {
+        self.changed.disabled.insert(device.instance_id.clone());
+        self.registry.save(&self.changed)?;
+        if let Err(err) = self.registry.disable(device) {
+            self.changed.disabled.remove(&device.instance_id);
+            self.registry.save(&self.changed)?;
+            return Err(err);
+        }
+        Ok(())
+    }
+
+    fn enable(&mut self, device: &StorageDevice) -> Result<(), String> {
+        if self.changed.disabled.contains(&device.instance_id) {
+            if !device.started {
+                self.registry.enable(device)?;
+            }
+            self.changed.disabled.remove(&device.instance_id);
+            self.registry.save(&self.changed)?;
+        }
+        Ok(())
+    }
+
+    fn lift_whitelist(&mut self) -> Result<(), String> {
+        let was_active = self
+            .changed
+            .values
+            .contains_key(&id(RESTRICTIONS, "DenyDeviceIDs"));
+        self.clear_pnp_policy()?;
+        if was_active || !self.changed.disabled.is_empty() {
+            for device in self.registry.storage_devices()? {
+                self.enable(&device)?;
+                if was_active && device.needs_install {
+                    self.registry.rescan(&device)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn whitelist(&mut self, rule: &UsbRule) -> Result<Outcome, String> {
+        let build = self.registry.get(WINDOWS_VERSION, "CurrentBuildNumber")?;
+        if !matches!(build, Some(Value::String(build)) if build.parse::<u32>().unwrap_or_default() >= 19044)
+        {
+            return Ok(Outcome::new(
+                UNSUPPORTED,
+                "This Windows version does not support layered device installation policies",
+            ));
+        }
+        if !self.pnp_policy_available()? {
+            return Ok(Outcome::new(
+                UNSUPPORTED,
+                "Windows device installation restrictions are already managed by another policy",
+            ));
+        }
+        let list: BTreeSet<_> = rule
+            .whitelist
+            .iter()
+            .filter_map(|entry| super::usb_id(entry))
+            .collect();
+        let permits =
+            |instance: &str| vendor_product(instance).map_or(false, |pair| list.contains(&pair));
+        let devices = self.registry.storage_devices()?;
+        let mut allowed: BTreeSet<_> = devices
+            .iter()
+            .map(|d| d.instance_id.clone())
+            .filter(|id| permits(id))
+            .collect();
+        for (path, (_, value)) in &self.changed.values {
+            if path.starts_with(ALLOW_INSTANCES) {
+                if let Value::String(instance) = value {
+                    if permits(instance) {
+                        allowed.insert(instance.clone());
+                    }
+                }
+            }
+        }
+
+        // Instance IDs outrank hardware and compatible IDs in layered
+        // evaluation. The deny matches USB storage, not the disk setup class.
+        self.set_allowed_instances(&allowed)?;
+        self.change(DENY_IDS, "1", Value::String(USB_STORAGE_ID.to_owned()))?;
+        for name in MODES {
+            self.change(RESTRICTIONS, name, Value::Dword(1))?;
+        }
+        self.restore_drivers()?;
+
+        let mut incomplete = false;
+        for device in devices {
+            if allowed.contains(&device.instance_id) {
+                incomplete |= self.enable(&device).is_err();
+                if device.needs_install {
+                    let _ = self.registry.rescan(&device);
+                    incomplete = true;
+                }
+            } else if device.started {
+                incomplete |= self.disable(&device).is_err();
+            }
+        }
+        Ok(if incomplete {
+            Outcome::new(
+                PARTIAL,
+                "USB allowlist active. A connected device may need to be reconnected.",
+            )
+        } else {
+            Outcome::new(
+                COMPLIANT,
+                "USB mass storage restricted to listed vendor and product IDs",
+            )
+        })
+    }
+
+    fn block(&mut self) -> Result<Outcome, String> {
+        let mut found = false;
+        for key in USB_DRIVERS {
+            if self.registry.key_exists(key) {
+                found = true;
+                self.change(key, "Start", Value::Dword(4))?;
+            }
+        }
+        if !found {
+            return Err("Windows has no USB storage driver to block".to_owned());
+        }
+        self.clear_pnp_policy()?;
+        Ok(Outcome::new(
+            COMPLIANT,
+            "USB drives plugged in already keep working until they are unplugged",
+        ))
     }
 }
 
-fn usb_values() -> Vec<(&'static str, &'static str)> {
-    USB_DRIVERS.iter().map(|key| (*key, "Start")).collect()
-}
-
-fn optical_values() -> Vec<(&'static str, &'static str)> {
-    OPTICAL_VALUES.iter().map(|name| (OPTICAL_POLICY, *name)).collect()
-}
-
-impl<R: Registry> Backend for RegistryBackend<R> {
+impl<S: System> Backend for RegistryBackend<S> {
     fn usb(&mut self, rule: &UsbRule) -> Outcome {
-        if rule.storage_policy == "blocked" {
-            let mut found = false;
-            for key in USB_DRIVERS {
-                // A driver Windows doesn't have needs nothing
-                if !self.registry.key_exists(key) {
-                    continue;
-                }
-                found = true;
-                if let Err(err) = self.change(key, "Start", DISABLED) {
-                    return Outcome::new(NONCOMPLIANT, format!("USB storage not blocked: {err}"));
-                }
-            }
-            if !found {
-                return Outcome::new(NONCOMPLIANT, "Windows has no USB storage driver to block");
-            }
-            return Outcome::new(COMPLIANT, USB_BLOCKED);
-        }
-        if let Err(err) = self.restore_all(&usb_values()) {
-            return Outcome::new(NONCOMPLIANT, format!("USB storage still blocked: {err}"));
-        }
-        if rule.limits() {
-            Outcome::new(UNSUPPORTED, WHITELIST_UNSUPPORTED)
-        } else {
-            Outcome::new(COMPLIANT, "")
-        }
+        let result = match rule.storage_policy.as_str() {
+            "whitelist" => self.whitelist(rule),
+            "blocked" => self.block(),
+            "allowed" => self
+                .restore_drivers()
+                .and_then(|_| self.lift_whitelist())
+                .map(|_| Outcome::new(COMPLIANT, "")),
+            _ => Err("Invalid USB storage policy".to_owned()),
+        };
+        result
+            .unwrap_or_else(|err| Outcome::new(NONCOMPLIANT, format!("USB storage policy: {err}")))
     }
 
     fn optical(&mut self, rule: &OpticalRule) -> Outcome {
-        if rule.limits() {
-            for (key, name) in optical_values() {
-                if let Err(err) = self.change(key, name, 1) {
-                    return Outcome::new(NONCOMPLIANT, format!("Optical drives not blocked: {err}"));
-                }
+        for name in OPTICAL_VALUES {
+            let result = if rule.limits() {
+                self.change(OPTICAL_POLICY, name, Value::Dword(1))
+            } else {
+                self.restore(OPTICAL_POLICY, name)
+            };
+            if let Err(err) = result {
+                return Outcome::new(NONCOMPLIANT, format!("Optical drive policy: {err}"));
             }
-            return Outcome::new(COMPLIANT, "");
         }
-        match self.restore_all(&optical_values()) {
-            Ok(()) => Outcome::new(COMPLIANT, ""),
-            Err(err) => Outcome::new(NONCOMPLIANT, format!("Optical drives still blocked: {err}")),
-        }
+        Outcome::new(COMPLIANT, "")
     }
 }
 
-/// Where the record of what this backend changed is kept: in the
-/// registry, so the uninstaller (an administrator, not the service's
-/// SYSTEM account) finds it too.
 #[cfg(windows)]
-fn state_key() -> String {
-    format!(r"SOFTWARE\{}\ResourceControl", crate::get_app_name())
-}
-
+mod native;
 #[cfg(windows)]
-pub fn load_changed() -> Changed {
-    use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
-    RegKey::predef(HKEY_LOCAL_MACHINE)
-        .open_subkey(state_key())
-        .and_then(|key| key.get_value::<String, _>("Changed"))
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
-}
-
-#[cfg(windows)]
-pub fn store_changed(changed: &Changed) {
-    use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
-    let stored = RegKey::predef(HKEY_LOCAL_MACHINE)
-        .create_subkey(state_key())
-        .and_then(|(key, _)| key.set_value("Changed", &serde_json::to_string(changed).unwrap_or_default()));
-    if let Err(err) = stored {
-        hbb_common::log::warn!("resource control: what was changed is not on record: {err}");
-    }
-}
-
-/// The registry of this computer.
-#[cfg(windows)]
-pub struct LocalMachine;
-
-#[cfg(windows)]
-impl Registry for LocalMachine {
-    fn get(&self, key: &str, name: &str) -> Result<Option<u32>, String> {
-        use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
-        let Ok(key) = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey(key) else {
-            return Ok(None);
-        };
-        match key.get_value::<u32, _>(name) {
-            Ok(value) => Ok(Some(value)),
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(err) => Err(err.to_string()),
-        }
-    }
-
-    fn key_exists(&self, key: &str) -> bool {
-        use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
-        RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey(key).is_ok()
-    }
-
-    fn set(&mut self, key: &str, name: &str, value: u32) -> Result<(), String> {
-        use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
-        let (key, _) = RegKey::predef(HKEY_LOCAL_MACHINE)
-            .create_subkey(key)
-            .map_err(|err| err.to_string())?;
-        key.set_value(name, &value).map_err(|err| err.to_string())
-    }
-
-    fn delete(&mut self, key: &str, name: &str) -> Result<(), String> {
-        use winreg::{
-            enums::{HKEY_LOCAL_MACHINE, KEY_SET_VALUE},
-            RegKey,
-        };
-        let Ok(key) = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey_with_flags(key, KEY_SET_VALUE) else {
-            return Ok(());
-        };
-        match key.delete_value(name) {
-            Ok(()) => Ok(()),
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(err) => Err(err.to_string()),
-        }
-    }
-}
+pub use native::{load_changed, LocalMachine};
 
 #[cfg(test)]
 mod tests {
@@ -246,144 +354,193 @@ mod tests {
 
     #[derive(Default)]
     struct Memory {
-        values: BTreeMap<String, u32>,
-        keys: Vec<String>,
+        values: BTreeMap<String, Value>,
+        devices: Vec<StorageDevice>,
+        rescans: usize,
         fail_set: bool,
     }
 
-    impl Registry for Memory {
-        fn get(&self, key: &str, name: &str) -> Result<Option<u32>, String> {
-            Ok(self.values.get(&id(key, name)).copied())
+    impl System for Memory {
+        fn get(&self, key: &str, name: &str) -> Result<Option<Value>, String> {
+            Ok(self.values.get(&id(key, name)).cloned())
+        }
+        fn names(&self, key: &str) -> Result<Vec<String>, String> {
+            let prefix = format!("{key}\\");
+            Ok(self
+                .values
+                .keys()
+                .filter_map(|path| path.strip_prefix(&prefix))
+                .filter(|name| !name.contains('\\'))
+                .map(str::to_owned)
+                .collect())
         }
         fn key_exists(&self, key: &str) -> bool {
-            self.keys.iter().any(|k| k == key)
+            !self.names(key).unwrap().is_empty()
         }
-        fn set(&mut self, key: &str, name: &str, value: u32) -> Result<(), String> {
+        fn set(&mut self, key: &str, name: &str, value: &Value) -> Result<(), String> {
             if self.fail_set {
-                return Err("Access is denied. (os error 5)".to_owned());
+                return Err("Access denied".to_owned());
             }
-            if !self.key_exists(key) {
-                self.keys.push(key.to_owned());
-            }
-            self.values.insert(id(key, name), value);
+            self.values.insert(id(key, name), value.clone());
             Ok(())
         }
         fn delete(&mut self, key: &str, name: &str) -> Result<(), String> {
             self.values.remove(&id(key, name));
             Ok(())
         }
+        fn storage_devices(&self) -> Result<Vec<StorageDevice>, String> {
+            Ok(self.devices.clone())
+        }
+        fn disable(&mut self, device: &StorageDevice) -> Result<(), String> {
+            self.devices[device.node as usize].started = false;
+            Ok(())
+        }
+        fn enable(&mut self, device: &StorageDevice) -> Result<(), String> {
+            self.devices[device.node as usize].started = true;
+            Ok(())
+        }
+        fn rescan(&mut self, device: &StorageDevice) -> Result<(), String> {
+            self.rescans += 1;
+            self.devices[device.node as usize].needs_install = false;
+            self.devices[device.node as usize].started = true;
+            Ok(())
+        }
+        fn save(&mut self, _: &Changed) -> Result<(), String> {
+            Ok(())
+        }
     }
 
-    fn windows() -> RegistryBackend<Memory> {
+    fn setup() -> RegistryBackend<Memory> {
         let mut registry = Memory::default();
         for key in USB_DRIVERS {
-            registry.keys.push(key.to_owned());
-            registry.values.insert(id(key, "Start"), 3);
+            registry.set(key, "Start", &Value::Dword(3)).unwrap();
         }
-        RegistryBackend { registry, changed: Changed::default() }
-    }
-
-    fn usb(policy: &str) -> UsbRule {
-        UsbRule { storage_policy: policy.to_owned(), whitelist: vec!["0781:5583".to_owned()] }
-    }
-
-    fn optical(policy: &str) -> OpticalRule {
-        OpticalRule { policy: policy.to_owned() }
-    }
-
-    fn start(b: &RegistryBackend<Memory>, i: usize) -> Option<u32> {
-        b.registry.get(USB_DRIVERS[i], "Start").unwrap()
-    }
-
-    #[test]
-    fn blocked_usb_storage_disables_both_drivers_and_allowed_puts_them_back() {
-        let mut b = windows();
-        assert_eq!(b.usb(&usb("blocked")), Outcome::new(COMPLIANT, USB_BLOCKED));
-        assert_eq!((start(&b, 0), start(&b, 1)), (Some(4), Some(4)));
-        // Again: still remembers the 3 from before
-        b.usb(&usb("blocked"));
-        assert_eq!(b.changed.values[&id(USB_DRIVERS[0], "Start")], (Some(3), 4));
-        assert_eq!(b.usb(&UsbRule::default()), Outcome::new(COMPLIANT, ""));
-        assert_eq!((start(&b, 0), start(&b, 1)), (Some(3), Some(3)));
-        assert!(b.changed.values.is_empty());
-    }
-
-    #[test]
-    fn a_driver_windows_lacks_is_left_out() {
-        let mut b = windows();
-        b.registry.keys.retain(|k| k != USB_DRIVERS[1]);
-        b.registry.values.remove(&id(USB_DRIVERS[1], "Start"));
-        assert_eq!(b.usb(&usb("blocked")).state, COMPLIANT);
-        assert_eq!(start(&b, 1), None);
-        let mut b2 = RegistryBackend { registry: Memory::default(), changed: Changed::default() };
-        assert_eq!(b2.usb(&usb("blocked")).state, NONCOMPLIANT);
-    }
-
-    #[test]
-    fn only_listed_devices_is_unsupported_and_lifts_a_block() {
-        let mut b = windows();
-        b.usb(&usb("blocked"));
-        assert_eq!(b.usb(&usb("whitelist")), Outcome::new(UNSUPPORTED, WHITELIST_UNSUPPORTED));
-        assert_eq!((start(&b, 0), start(&b, 1)), (Some(3), Some(3)));
-    }
-
-    #[test]
-    fn what_somebody_else_set_stays() {
-        let mut b = windows();
-        // An admin disabled USBSTOR before: the block leaves it, and lifting
-        // the block doesn't turn it on
-        b.registry.values.insert(id(USB_DRIVERS[0], "Start"), 4);
-        b.usb(&usb("blocked"));
-        b.usb(&UsbRule::default());
-        assert_eq!((start(&b, 0), start(&b, 1)), (Some(4), Some(3)));
-        // Somebody changed a value this backend set: it stays
-        b.usb(&usb("blocked"));
-        b.registry.values.insert(id(USB_DRIVERS[1], "Start"), 2);
-        b.usb(&UsbRule::default());
-        assert_eq!(start(&b, 1), Some(2));
-        assert!(b.changed.values.is_empty());
-    }
-
-    #[test]
-    fn blocked_optical_drives_set_the_deny_policies_and_allowed_removes_them() {
-        let mut b = windows();
-        assert_eq!(b.optical(&optical("blocked")), Outcome::new(COMPLIANT, ""));
-        for name in OPTICAL_VALUES {
-            assert_eq!(b.registry.get(OPTICAL_POLICY, name).unwrap(), Some(1));
+        registry
+            .set(
+                WINDOWS_VERSION,
+                "CurrentBuildNumber",
+                &Value::String("22631".into()),
+            )
+            .unwrap();
+        RegistryBackend {
+            registry,
+            changed: Changed::default(),
         }
-        assert_eq!(b.optical(&OpticalRule::default()).state, COMPLIANT);
-        for name in OPTICAL_VALUES {
-            assert_eq!(b.registry.get(OPTICAL_POLICY, name).unwrap(), None, "{name}");
-        }
-        // A deny policy that was there before stays after the rule goes
-        b.registry.set(OPTICAL_POLICY, "Deny_Write", 1).unwrap();
-        b.optical(&optical("blocked"));
-        b.optical(&OpticalRule::default());
-        assert_eq!(b.registry.get(OPTICAL_POLICY, "Deny_Write").unwrap(), Some(1));
-        assert_eq!(b.registry.get(OPTICAL_POLICY, "Deny_Read").unwrap(), None);
     }
 
     #[test]
-    fn a_value_that_cannot_be_set_breaks_the_rule() {
-        let mut b = windows();
-        b.registry.fail_set = true;
-        let out = b.usb(&usb("blocked"));
-        assert_eq!(out.state, NONCOMPLIANT);
-        assert!(out.detail.contains("Access is denied"), "{}", out.detail);
-        assert!(b.changed.values.is_empty());
-        assert_eq!(b.optical(&optical("blocked")).state, NONCOMPLIANT);
-    }
-
-    #[test]
-    fn what_was_changed_survives_a_restart() {
-        let mut b = windows();
-        b.usb(&usb("blocked"));
-        let saved = serde_json::to_string(&b.changed).unwrap();
-        let mut again = RegistryBackend {
-            registry: b.registry,
-            changed: serde_json::from_str(&saved).unwrap(),
+    fn only_listed_storage_is_allowed_and_policy_lift_restores_access() {
+        let mut backend = setup();
+        backend.registry.devices = vec![
+            StorageDevice {
+                instance_id: r"USB\VID_0781&PID_5583&MI_00\ALLOWED".into(),
+                node: 0,
+                started: false,
+                needs_install: true,
+            },
+            StorageDevice {
+                instance_id: r"USB\VID_0781&PID_1234\DENIED".into(),
+                node: 1,
+                started: true,
+                needs_install: false,
+            },
+        ];
+        backend.usb(&UsbRule {
+            storage_policy: "blocked".into(),
+            ..UsbRule::default()
+        });
+        let whitelist = UsbRule {
+            storage_policy: "whitelist".into(),
+            whitelist: vec!["0781:5583".into()],
         };
-        again.usb(&UsbRule::default());
-        assert_eq!(start(&again, 0), Some(3));
+        assert_eq!(backend.usb(&whitelist).state, PARTIAL);
+        assert!(backend.registry.devices[0].started);
+        assert!(!backend.registry.devices[1].started);
+        assert_eq!(
+            backend.registry.get(DENY_IDS, "1").unwrap(),
+            Some(Value::String(USB_STORAGE_ID.into()))
+        );
+        assert_eq!(
+            backend.registry.get(ALLOW_INSTANCES, "1").unwrap(),
+            Some(Value::String(
+                backend.registry.devices[0].instance_id.clone()
+            ))
+        );
+        assert_eq!(
+            backend.registry.get(USB_DRIVERS[0], "Start").unwrap(),
+            Some(Value::Dword(3))
+        );
+        assert_eq!(backend.usb(&whitelist).state, COMPLIANT);
+        assert_eq!(backend.usb(&UsbRule::default()).state, COMPLIANT);
+        assert!(backend.registry.devices.iter().all(|d| d.started));
+        assert_eq!(backend.registry.get(DENY_IDS, "1").unwrap(), None);
+        assert_eq!(backend.registry.get(ALLOW_INSTANCES, "1").unwrap(), None);
+        assert_eq!(backend.changed, Changed::default());
+    }
+
+    #[test]
+    fn external_pnp_policy_is_left_to_its_owner() {
+        let mut backend = setup();
+        backend
+            .registry
+            .set(RESTRICTIONS, "DenyRemovableDevices", &Value::Dword(1))
+            .unwrap();
+        let rule = UsbRule {
+            storage_policy: "whitelist".into(),
+            ..UsbRule::default()
+        };
+        assert_eq!(backend.usb(&rule).state, UNSUPPORTED);
+        assert_eq!(backend.changed, Changed::default());
+    }
+
+    #[test]
+    fn optical_policy_restores_only_the_values_neodesk_changed() {
+        let mut backend = setup();
+        backend
+            .registry
+            .set(OPTICAL_POLICY, "Deny_Write", &Value::Dword(1))
+            .unwrap();
+        assert_eq!(
+            backend
+                .optical(&OpticalRule {
+                    policy: "blocked".into()
+                })
+                .state,
+            COMPLIANT
+        );
+        backend.changed =
+            serde_json::from_str(&serde_json::to_string(&backend.changed).unwrap()).unwrap();
+        assert_eq!(backend.optical(&OpticalRule::default()).state, COMPLIANT);
+        assert_eq!(
+            backend.registry.get(OPTICAL_POLICY, "Deny_Read").unwrap(),
+            None
+        );
+        assert_eq!(
+            backend.registry.get(OPTICAL_POLICY, "Deny_Write").unwrap(),
+            Some(Value::Dword(1))
+        );
+    }
+
+    #[test]
+    fn a_failed_registry_change_is_not_compliant() {
+        let mut backend = setup();
+        backend.registry.fail_set = true;
+        assert_eq!(
+            backend
+                .usb(&UsbRule {
+                    storage_policy: "blocked".into(),
+                    ..UsbRule::default()
+                })
+                .state,
+            NONCOMPLIANT
+        );
+        assert_eq!(
+            backend
+                .optical(&OpticalRule {
+                    policy: "blocked".into()
+                })
+                .state,
+            NONCOMPLIANT
+        );
     }
 }

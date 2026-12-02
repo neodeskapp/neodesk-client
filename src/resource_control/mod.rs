@@ -22,12 +22,20 @@ use serde_json::{json, Map, Value};
 
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub mod linux;
+#[cfg(target_os = "macos")]
+pub mod macos;
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod windows;
 
 lazy_static::lazy_static! {
     /// One change of the system at a time
     static ref APPLYING: Mutex<()> = Mutex::new(());
+}
+
+#[cfg(target_os = "linux")]
+lazy_static::lazy_static! {
+    static ref LINUX: Mutex<linux::UdevBackend<linux::Local>> =
+        Mutex::new(linux::UdevBackend::new(linux::Local::default()));
 }
 
 /// The kinds of rule, in the server's order.
@@ -46,6 +54,24 @@ pub struct UsbRule {
     pub storage_policy: String,
     /// vendor:product IDs that whitelist lets in, lower case
     pub whitelist: Vec<String>,
+}
+
+/// A USB vendor and product ID, as accepted by the server.
+pub(super) fn usb_id(entry: &str) -> Option<(u16, u16)> {
+    let (vendor, product) = entry.trim().split_once(':')?;
+    if vendor.len() != 4
+        || product.len() != 4
+        || !vendor
+            .bytes()
+            .chain(product.bytes())
+            .all(|byte| byte.is_ascii_hexdigit())
+    {
+        return None;
+    }
+    Some((
+        u16::from_str_radix(vendor, 16).ok()?,
+        u16::from_str_radix(product, 16).ok()?,
+    ))
 }
 
 impl Default for UsbRule {
@@ -97,7 +123,12 @@ impl Outcome {
     pub fn new(state: &'static str, detail: impl Into<String>) -> Self {
         Self {
             state,
-            detail: detail.into(),
+            detail: detail
+                .into()
+                .chars()
+                .map(|ch| if ch.is_control() { ' ' } else { ch })
+                .take(200)
+                .collect(),
         }
     }
 }
@@ -124,11 +155,7 @@ impl Backend for NoBackend {
 }
 
 pub const NOT_ON_THIS_SYSTEM: &str = "NeoDesk can't enforce this rule on this system";
-#[cfg(not(target_os = "linux"))]
 pub const NOT_INSTALLED: &str = "Only the installed NeoDesk service can enforce this rule";
-/// On Linux the app of a signed-in person runs as that person, not root
-#[cfg(target_os = "linux")]
-pub const NOT_INSTALLED: &str = "On Linux only NeoDesk Headless can enforce this rule yet";
 
 /// compliant for a rule that limits nothing, else unsupported with `why`.
 pub fn nothing_to_do_or(limits: bool, why: &str) -> Outcome {
@@ -152,10 +179,10 @@ impl Policy {
     /// Reads an answer; None for one that is no such answer.
     pub fn from_answer(answer: &Value) -> Option<Self> {
         let answer = answer.as_object()?;
-        let rules = match answer.get("policy") {
-            None | Some(Value::Null) => Map::new(),
-            Some(Value::Object(rules)) => rules.clone(),
-            Some(_) => return None,
+        let rules = match answer.get("policy")? {
+            Value::Null => Map::new(),
+            Value::Object(rules) => rules.clone(),
+            _ => return None,
         };
         Some(Self {
             rules,
@@ -221,7 +248,11 @@ fn other_limits(kind: &str, rule: &Value) -> bool {
 /// nothing changes and every rule that limits something is unsupported.
 /// A kind the answer has no rule of is reported only when the computer
 /// can't leave it as it is (a backend that failed to undo its change).
-pub fn apply(policy: &Policy, elevated: bool, backend: &mut dyn Backend) -> BTreeMap<String, Outcome> {
+pub fn apply(
+    policy: &Policy,
+    elevated: bool,
+    backend: &mut dyn Backend,
+) -> BTreeMap<String, Outcome> {
     let mut out = BTreeMap::new();
     let mut put = |kind: &str, outcome: Outcome| {
         if policy.rules.contains_key(kind) || outcome.state != COMPLIANT {
@@ -230,20 +261,32 @@ pub fn apply(policy: &Policy, elevated: bool, backend: &mut dyn Backend) -> BTre
     };
     let unreadable = || Outcome::new(NONCOMPLIANT, "The rule could not be read");
     match policy.rule::<UsbRule>("usb") {
+        Some(rule)
+            if !matches!(
+                rule.storage_policy.as_str(),
+                "allowed" | "blocked" | "whitelist"
+            ) =>
+        {
+            put("usb", unreadable())
+        }
         Some(rule) if !elevated => put("usb", nothing_to_do_or(rule.limits(), NOT_INSTALLED)),
         Some(rule) => put("usb", backend.usb(&rule)),
         None => put("usb", unreadable()),
     }
     match policy.rule::<OpticalRule>("optical") {
-        Some(rule) if !elevated => {
-            put("optical", nothing_to_do_or(rule.limits(), NOT_INSTALLED))
+        Some(rule) if !matches!(rule.policy.as_str(), "allowed" | "blocked") => {
+            put("optical", unreadable())
         }
+        Some(rule) if !elevated => put("optical", nothing_to_do_or(rule.limits(), NOT_INSTALLED)),
         Some(rule) => put("optical", backend.optical(&rule)),
         None => put("optical", unreadable()),
     }
     for kind in ["monitors", "disks", "quotas"] {
         if let Some(rule) = policy.rules.get(kind) {
-            put(kind, nothing_to_do_or(other_limits(kind, rule), NOT_ON_THIS_SYSTEM));
+            put(
+                kind,
+                nothing_to_do_or(other_limits(kind, rule), NOT_ON_THIS_SYSTEM),
+            );
         }
     }
     out
@@ -276,41 +319,78 @@ pub fn run(policy: &Policy) -> Value {
 fn run_with(policy: &Policy, elevated: bool) -> Value {
     let _one = APPLYING.lock().unwrap_or_else(|err| err.into_inner());
     #[cfg(windows)]
-    let outcomes = {
-        let mut backend = windows::RegistryBackend {
-            registry: windows::LocalMachine,
-            changed: if elevated { windows::load_changed() } else { Default::default() },
-        };
-        let outcomes = apply(policy, elevated, &mut backend);
-        if elevated {
-            windows::store_changed(&backend.changed);
+    let outcomes = if !elevated {
+        apply(policy, false, &mut NoBackend)
+    } else {
+        match windows::load_changed() {
+            Ok(changed) => apply(
+                policy,
+                true,
+                &mut windows::RegistryBackend {
+                    registry: windows::LocalMachine,
+                    changed,
+                },
+            ),
+            Err(err) => {
+                hbb_common::log::warn!("resource control state could not be read: {err}");
+                let mut outcomes = apply(policy, true, &mut NoBackend);
+                for kind in ["usb", "optical"] {
+                    outcomes.insert(
+                        kind.to_owned(),
+                        Outcome::new(
+                            NONCOMPLIANT,
+                            "Could not read the previous Windows policy changes",
+                        ),
+                    );
+                }
+                outcomes
+            }
         }
-        outcomes
     };
     #[cfg(target_os = "linux")]
-    let outcomes = {
-        let mut backend = linux::UdevBackend::new(linux::Local);
-        let mut outcomes = apply(policy, elevated, &mut backend);
-        if elevated {
-            if let Err(err) = backend.finish() {
+    let outcomes = if !elevated {
+        apply(policy, false, &mut NoBackend)
+    } else {
+        let mut backend = LINUX.lock().unwrap_or_else(|err| err.into_inner());
+        backend.usb = None;
+        backend.optical = None;
+        let mut outcomes = apply(policy, true, &mut *backend);
+        let prepared = if backend.usb.is_some() && backend.optical.is_some() {
+            backend.prepare()
+        } else {
+            Err("The combined udev rules could not be updated".to_owned())
+        };
+        let usb = prepared.clone().and_then(|_| backend.check_usb());
+        let optical = prepared.and_then(|_| backend.check_optical());
+        for (kind, result, detail) in [
+            ("usb", usb, "USB interface authorization enforced by udev"),
+            (
+                "optical",
+                optical,
+                "Optical device and UDisks access blocked",
+            ),
+        ] {
+            let limits = if kind == "usb" {
+                backend.usb.as_ref().map_or(false, |rule| rule.limits())
+            } else {
+                backend.optical.as_ref().map_or(false, |rule| rule.limits())
+            };
+            if let Err(err) = result {
                 hbb_common::log::warn!("resource control: {err}");
-                let usb = backend.usb.as_ref().map_or(false, |r| r.limits());
-                let optical = backend.optical.as_ref().map_or(false, |r| r.limits());
-                for (kind, limits) in [("usb", usb), ("optical", optical)] {
-                    if let Some(outcome) = outcomes.get_mut(kind) {
-                        if outcome.state == COMPLIANT {
-                            *outcome = linux::failed(limits, &err);
-                        }
-                    } else {
-                        outcomes.insert(kind.to_owned(), linux::failed(limits, &err));
-                    }
+                if outcomes
+                    .get(kind)
+                    .map_or(true, |outcome| outcome.state == COMPLIANT)
+                {
+                    outcomes.insert(kind.to_owned(), linux::failed(limits, &err));
                 }
+            } else if limits {
+                outcomes.insert(kind.to_owned(), Outcome::new(COMPLIANT, detail));
             }
         }
         outcomes
     };
     #[cfg(target_os = "macos")]
-    let outcomes = apply(policy, elevated, &mut NoBackend);
+    let outcomes = macos::apply(policy, elevated);
     report_body(policy, &outcomes)
 }
 
@@ -339,7 +419,8 @@ mod tests {
 
     impl Backend for Fake {
         fn usb(&mut self, rule: &UsbRule) -> Outcome {
-            self.calls.push(format!("usb {} {:?}", rule.storage_policy, rule.whitelist));
+            self.calls
+                .push(format!("usb {} {:?}", rule.storage_policy, rule.whitelist));
             Outcome::new(COMPLIANT, "")
         }
         fn optical(&mut self, rule: &OpticalRule) -> Outcome {
@@ -367,11 +448,16 @@ mod tests {
     fn the_answer_is_read_with_or_without_rules() {
         let p = policy(json!({"device_id": "1", "policy": null, "sources": {}, "updated_at": ""}));
         assert!(p.rules.is_empty());
-        let p = policy(json!({"policy": {"usb": {"storage_policy": "blocked"}}, "updated_at": "2026-12-02T10:00:00Z"}));
+        let p = policy(
+            json!({"policy": {"usb": {"storage_policy": "blocked"}}, "updated_at": "2026-12-02T10:00:00Z"}),
+        );
         assert_eq!(p.updated_at, "2026-12-02T10:00:00Z");
         assert_eq!(p.rule::<UsbRule>("usb").unwrap().storage_policy, "blocked");
         // The fields left out allow everything
-        assert_eq!(p.rule::<OpticalRule>("optical"), Some(OpticalRule::default()));
+        assert_eq!(
+            p.rule::<OpticalRule>("optical"),
+            Some(OpticalRule::default())
+        );
         assert_eq!(Policy::from_answer(&json!({"policy": "blocked"})), None);
         assert_eq!(Policy::from_answer(&json!([])), None);
     }
@@ -387,7 +473,10 @@ mod tests {
         }, "updated_at": "t1"}));
         let mut fake = Fake::default();
         let out = apply(&p, true, &mut fake);
-        assert_eq!(fake.calls, vec!["usb whitelist [\"0781:5583\"]", "optical blocked"]);
+        assert_eq!(
+            fake.calls,
+            vec!["usb whitelist [\"0781:5583\"]", "optical blocked"]
+        );
         assert_eq!(
             states(&out),
             "disks=compliant monitors=unsupported optical=noncompliant quotas=unsupported usb=compliant"
@@ -405,7 +494,11 @@ mod tests {
     #[test]
     fn without_rules_the_backend_puts_the_system_back_and_nothing_is_reported() {
         let mut fake = Fake::default();
-        let out = apply(&policy(json!({"policy": null, "updated_at": ""})), true, &mut fake);
+        let out = apply(
+            &policy(json!({"policy": null, "updated_at": ""})),
+            true,
+            &mut fake,
+        );
         // The backend still hears the rules that allow everything, so it
         // undoes what it changed for earlier rules
         assert_eq!(fake.calls, vec!["usb allowed []", "optical allowed"]);
@@ -435,27 +528,49 @@ mod tests {
     #[test]
     fn rules_that_allow_everything_limit_nothing() {
         for (kind, rule, limits) in [
-            ("monitors", json!({"max_count": 0, "resolution": "any", "brightness_percent": 100, "power_schedule": ""}), false),
+            (
+                "monitors",
+                json!({"max_count": 0, "resolution": "any", "brightness_percent": 100, "power_schedule": ""}),
+                false,
+            ),
             ("monitors", json!({"brightness_percent": 0}), false),
             ("monitors", json!({"resolution": "1920x1080"}), true),
-            ("monitors", json!({"power_schedule": "off:22:00-06:00"}), true),
+            (
+                "monitors",
+                json!({"power_schedule": "off:22:00-06:00"}),
+                true,
+            ),
             ("disks", json!({"hidden_partitions": []}), false),
             ("disks", json!({"hidden_partitions": ["D:"]}), true),
             ("disks", json!({"readonly": true}), true),
-            ("quotas", json!({"cpu_limit_percent": 100, "ram_limit_percent": 100}), false),
+            (
+                "quotas",
+                json!({"cpu_limit_percent": 100, "ram_limit_percent": 100}),
+                false,
+            ),
             ("quotas", json!({"ram_limit_percent": 60}), true),
             ("quotas", json!({"bandwidth_limit_bps": 10}), true),
-            ("quotas", json!({"disk_quota_bytes": 10_000_000_000_u64}), true),
+            (
+                "quotas",
+                json!({"disk_quota_bytes": 10_000_000_000_u64}),
+                true,
+            ),
             // The names before the units were in them limit nothing.
-            ("quotas", json!({"ram_limit": 60, "bandwidth_limit": 10, "disk_quota": 5}), false),
+            (
+                "quotas",
+                json!({"ram_limit": 60, "bandwidth_limit": 10, "disk_quota": 5}),
+                false,
+            ),
         ] {
             assert_eq!(other_limits(kind, &rule), limits, "{kind} {rule}");
         }
         assert!(!UsbRule::default().limits());
         assert!(!OpticalRule::default().limits());
-        let p = policy(json!({"policy": {"usb": {"storage_policy": "allowed"}}, "updated_at": "t"}));
+        let p =
+            policy(json!({"policy": {"usb": {"storage_policy": "allowed"}}, "updated_at": "t"}));
         assert_eq!(states(&apply(&p, true, &mut NoBackend)), "usb=compliant");
-        let p = policy(json!({"policy": {"usb": {"storage_policy": "blocked"}}, "updated_at": "t"}));
+        let p =
+            policy(json!({"policy": {"usb": {"storage_policy": "blocked"}}, "updated_at": "t"}));
         assert_eq!(states(&apply(&p, true, &mut NoBackend)), "usb=unsupported");
     }
 }

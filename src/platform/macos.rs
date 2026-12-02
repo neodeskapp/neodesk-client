@@ -998,12 +998,35 @@ pub fn lock_screen() {
     .ok();
 }
 
+/// The PID launchd lists for the installed host in this user's GUI session.
+pub(crate) fn is_login_agent(uid: u32, pid: u32) -> bool {
+    let job = format!("gui/{uid}/{}_server", crate::get_full_name());
+    let Ok(result) = std::process::Command::new("/bin/launchctl")
+        .args(["print", &job])
+        .output()
+    else {
+        return false;
+    };
+    let output = String::from_utf8_lossy(&result.stdout);
+    let path = format!(
+        "\tpath = /Library/LaunchAgents/{}_server.plist",
+        crate::get_full_name()
+    );
+    result.status.success()
+        && output.lines().any(|line| line == path)
+        && output
+            .lines()
+            .find_map(|line| line.strip_prefix("\tpid = ")?.trim().parse::<u32>().ok())
+            == Some(pid)
+}
+
 /// Starts the macOS system service IPC listener and the background
 /// silent auto-update thread.
 pub fn start_os_service() {
     log::info!("Username: {}", crate::username());
     // Silent auto-update — runs as root via LaunchDaemon, no osascript dialog needed
     crate::updater::start_auto_update_macos();
+    crate::hbbs_http::resource_policy::start_root_service();
     if let Err(err) = crate::ipc::start("_service") {
         log::error!("Failed to start ipc_service: {}", err);
     }

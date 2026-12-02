@@ -62,16 +62,22 @@ impl Peer {
         }
         // The root service, which takes the config of its own server
         // process and of root
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if postfix == crate::POSTFIX_SERVICE {
             let pid = stream.peer_pid();
+            let uid = stream.peer_uid();
             let holds_lock = crate::platform::is_root();
+            #[cfg(target_os = "linux")]
+            let session_host = || pid.map_or(false, is_service_session_host);
+            #[cfg(target_os = "macos")]
+            let session_host = || match (uid, pid) {
+                (Some(uid), Some(pid)) => crate::platform::macos::is_login_agent(uid, pid),
+                _ => false,
+            };
             return Self {
                 pid,
                 holds_lock,
-                privileged: holds_lock
-                    && (stream.peer_uid() == Some(0)
-                        || pid.map_or(false, |pid| descends_from(pid, std::process::id()))),
+                privileged: holds_lock && (uid == Some(0) || session_host()),
             };
         }
         Self {
@@ -96,6 +102,11 @@ impl Peer {
             holds_lock,
             privileged,
         }
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn is_service_peer(&self) -> bool {
+        self.holds_lock && self.privileged
     }
 
     /// Whether the peer may change the locked settings: always where this
@@ -161,6 +172,49 @@ impl Process {
     fn runs(&self) -> bool {
         unsafe { hbb_common::libc::kill(self.0 as _, 0) == 0 }
     }
+}
+
+/// Only the server reached through the service's root-owned launcher can
+/// receive secrets. Its tray and other user-level descendants do not qualify.
+#[cfg(target_os = "linux")]
+fn is_service_session_host(pid: u32) -> bool {
+    let proc = |pid, name| std::fs::read(format!("/proc/{pid}/{name}")).ok();
+    let Some(args) = proc(pid, "cmdline") else {
+        return false;
+    };
+    if args.split(|b| *b == 0).nth(1) != Some(b"--server") {
+        return false;
+    }
+    let service = std::process::id();
+    if !descends_from(pid, service) {
+        return false;
+    }
+    let mut pid = pid;
+    for _ in 0..4 {
+        let Some(parent) = parent_of(pid) else {
+            return false;
+        };
+        if parent == service {
+            return true;
+        }
+        let root_launcher = proc(parent, "status")
+            .and_then(|status| String::from_utf8(status).ok())
+            .and_then(|status| {
+                status.lines().find_map(|line| {
+                    line.strip_prefix("Uid:")?
+                        .split_whitespace()
+                        .nth(1)?
+                        .parse::<u32>()
+                        .ok()
+                })
+            })
+            == Some(0);
+        if !root_launcher {
+            return false;
+        }
+        pid = parent;
+    }
+    false
 }
 
 /// Whether the process `pid` is a child of `ancestor`, or a child's child

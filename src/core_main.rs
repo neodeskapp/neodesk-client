@@ -68,6 +68,18 @@ pub fn core_main() -> Option<CoreMainAction> {
     // makes a key (L442)
     #[cfg(windows)]
     config::Config::set_holds_secrets(holds_device_secrets());
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if !holds_device_secrets() {
+        if crate::is_server() {
+            if let Err(err) = crate::ipc::protect_session_host() {
+                eprintln!("Could not protect the session host: {err}");
+                return Some(CoreMainAction::ExitFailure(err.into()));
+            }
+            config::Config::hold_service_secrets_in_memory();
+        } else {
+            config::Config::set_holds_secrets(false);
+        }
+    }
     crate::hbbs_http::neodesk::log_client_identity();
     #[cfg(windows)]
     if !crate::platform::windows::bootstrap() {
@@ -480,6 +492,10 @@ pub fn core_main() -> Option<CoreMainAction> {
             if let Err(err) = crate::platform::windows::start_self_service() {
                 log::error!("Failed to start the service: {err}");
             }
+            return None;
+        } else if args[0] == "--lift-resource-rules" {
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            crate::resource_control::lift();
             return None;
         } else if args[0] == "--uninstall-service" {
             log::info!("start --uninstall-service");
@@ -1004,12 +1020,19 @@ fn try_send_by_dbus(uni_links: String) -> Option<Vec<String>> {
 /// whether a password or 2FA is set. A quick support process keeps its own
 /// throwaway identity, and a client without an installed service (portable,
 /// outgoing only) runs the server itself.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 fn holds_device_secrets() -> bool {
+    #[cfg(target_os = "macos")]
+    let installed =
+        crate::platform::is_installed() && crate::platform::macos::is_installed_daemon(false);
+    #[cfg(target_os = "linux")]
+    let installed = crate::platform::linux::has_installed_service();
+    #[cfg(windows)]
+    let installed = crate::platform::is_installed();
     crate::onboard::is_quick_support()
         || config::is_outgoing_only()
         || crate::platform::is_root()
-        || !crate::platform::is_installed()
+        || !installed
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]

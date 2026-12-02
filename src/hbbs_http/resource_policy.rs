@@ -5,12 +5,11 @@
 //! with `POST {api}/api/nd/resource-policy/report` whenever it differs
 //! from the last report this process sent.
 //!
-//! The same processes read these rules as the device policy
-//! (neodesk::policy_reader): the Companion and NeoDesk Headless with a
-//! device token, the full desktop app from an HTTPS server only. A process
-//! that no longer reads them (no token, no server) puts back what earlier
-//! rules changed. A server without the route (404) or no answer changes
-//! nothing.
+//! The installed Unix desktop host hands the root service its device
+//! token. Root fetches and applies the policy from its configured server.
+//! An unavailable server leaves existing restrictions active; an accepted
+//! empty policy lifts them. Headless and Windows apply policy in the
+//! host process. Desktop follows policies from HTTPS servers.
 
 use std::{
     sync::Mutex,
@@ -18,6 +17,9 @@ use std::{
 };
 
 use hbb_common::{config::Config, lazy_static, log, tokio};
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use crate::ipc::{self, Data, ResourcePolicyToken};
 use serde_json::Value;
 
 use super::{create_http_client_async_with_url, enrollment};
@@ -47,9 +49,9 @@ pub(crate) fn report_due(last: Option<&Value>, body: &Value) -> bool {
 /// Applies the rules on a thread that may wait for the system.
 async fn apply(policy: Policy) -> Option<Value> {
     tokio::task::spawn_blocking(move || resource_control::run(&policy))
-    .await
-    .map_err(|err| log::warn!("resource rules not applied: {err}"))
-    .ok()
+        .await
+        .map_err(|err| log::warn!("resource rules not applied: {err}"))
+        .ok()
 }
 
 /// The sync loop's turn.
@@ -57,20 +59,8 @@ pub async fn sync() {
     if crate::onboard::is_quick_support() {
         return;
     }
-    {
-        let mut last = LAST_POLL.lock().unwrap();
-        if !due(*last) {
-            return;
-        }
-        *last = Some(Instant::now());
-    }
     let companion = crate::onboard::is_companion();
-    let base = crate::get_api_server(
-        Config::get_option("api-server"),
-        Config::get_option("custom-rendezvous-server"),
-    )
-    .trim_end_matches('/')
-    .to_owned();
+    let base = api_base();
     let device_id = Config::get_id();
     let stored = enrollment::StoredToken::load();
     let token = (!base.is_empty() && !device_id.is_empty())
@@ -81,18 +71,154 @@ pub async fn sync() {
         &base,
         token.is_some(),
     );
-    let Some(token) = token.filter(|_| reads) else {
+    let token = token.filter(|_| reads);
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if uses_root_service() {
+        // Only the service reports. It fetches policy itself from the
+        // server in its own config, with no rule body accepted over IPC.
+        if let Some(token) = token {
+            send_service_token(base, device_id, token).await;
+        }
+        return;
+    }
+    if !poll_due() {
+        #[cfg(windows)]
+        if let Some(token) = token {
+            windows_hotplug(&base, &device_id, &token).await;
+        }
+        return;
+    }
+    let Some(token) = token else {
+        #[cfg(windows)]
+        {
+            *WINDOWS_POLICY.lock().unwrap() = None;
+        }
         // No server sends rules any more: what earlier rules changed goes
         apply(Policy::default()).await;
         *LAST_REPORT.lock().unwrap() = None;
         return;
     };
+    fetch_and_report(&base, &device_id, &token).await;
+}
+
+fn api_base() -> String {
+    crate::get_api_server(
+        Config::get_option("api-server"),
+        Config::get_option("custom-rendezvous-server"),
+    )
+    .trim_end_matches('/')
+    .to_owned()
+}
+
+fn poll_due() -> bool {
+    let mut last = LAST_POLL.lock().unwrap();
+    if !due(*last) {
+        return false;
+    }
+    *last = Some(Instant::now());
+    true
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn uses_root_service() -> bool {
+    #[cfg(target_os = "linux")]
+    let installed = crate::platform::linux::has_installed_service();
+    #[cfg(target_os = "macos")]
+    let installed = crate::platform::macos::is_installed_daemon(false);
+    installed && !crate::headless::ENABLED
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+async fn send_service_token(api: String, device_id: String, token: String) {
+    // Limit IPC retries while still picking up enrollment and service restarts.
+    static LAST_SEND: Mutex<Option<Instant>> = Mutex::new(None);
+    {
+        let mut last = LAST_SEND.lock().unwrap();
+        if last.map_or(false, |t| t.elapsed() < Duration::from_secs(10)) {
+            return;
+        }
+        *last = Some(Instant::now());
+    }
+    if let Ok(mut conn) = ipc::connect_service(1000).await {
+        let _ = conn
+            .send(&Data::ResourcePolicyToken(ResourcePolicyToken {
+                api,
+                device_id,
+                token,
+            }))
+            .await;
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) fn take_service_token(offer: ResourcePolicyToken) {
+    let base = api_base();
+    let id = Config::get_id();
+    if offer.api != base
+        || offer.device_id != id
+        || offer.token.len() > 512
+        || !super::neodesk::policy_reader(
+            crate::onboard::is_companion(),
+            &base,
+            !offer.token.is_empty(),
+        )
+    {
+        return;
+    }
+    let stored = enrollment::StoredToken::load();
+    if stored.usable_for(&id, &base) != Some(&offer.token) {
+        enrollment::store_token(&offer.token, &id, &base);
+        *LAST_POLL.lock().unwrap() = None;
+        *LAST_REPORT.lock().unwrap() = None;
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) fn start_root_service() {
+    if !resource_control::is_elevated() {
+        return;
+    }
+    std::thread::spawn(service_loop);
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[tokio::main(flavor = "current_thread")]
+async fn service_loop() {
+    #[cfg(target_os = "macos")]
+    resource_control::macos::restore();
+    loop {
+        let base = api_base();
+        let device_id = Config::get_id();
+        let stored = enrollment::StoredToken::load();
+        if let Some(token) = stored.usable_for(&device_id, &base) {
+            if poll_due() {
+                fetch_and_report(&base, &device_id, token).await;
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(3)).await;
+    }
+}
+
+async fn resource_client(url: &str) -> Option<reqwest::Client> {
+    if url.to_ascii_lowercase().starts_with("https://") {
+        super::create_http_client_async_with_url_strict(url)
+            .await
+            .map_err(|err| log::warn!("resource policy TLS: {err}"))
+            .ok()
+    } else {
+        Some(create_http_client_async_with_url(url).await)
+    }
+}
+
+async fn fetch_and_report(base: &str, device_id: &str, token: &str) {
     let url = format!("{base}/api/nd/resource-policy");
-    let client = create_http_client_async_with_url(&url).await;
+    let Some(client) = resource_client(&url).await else {
+        return;
+    };
     let resp = match client
         .get(&url)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {token}"))
-        .header("X-Device-Id", &device_id)
+        .header("X-Device-Id", device_id)
         .timeout(TIMEOUT)
         .send()
         .await
@@ -103,23 +229,62 @@ pub async fn sync() {
             return;
         }
     };
-    if !resp.status().is_success() {
+    if !resp.status().is_success() || reqwest::Url::parse(&url).ok().as_ref() != Some(resp.url()) {
         log::debug!("resource rules HTTP {}", resp.status());
         return;
     }
-    let Some(policy) = resp
-        .json::<Value>()
-        .await
-        .ok()
-        .as_ref()
-        .and_then(Policy::from_answer)
-    else {
+    let Some(policy) = resp.json::<Value>().await.ok().and_then(|answer| {
+        if answer.get("device_id").and_then(Value::as_str) != Some(device_id) {
+            return None;
+        }
+        Policy::from_answer(&answer)
+    }) else {
         log::debug!("resource rules unreadable");
         return;
     };
+    #[cfg(windows)]
+    {
+        let whitelist = policy
+            .rules
+            .get("usb")
+            .and_then(|rule| rule.get("storage_policy"))
+            .and_then(Value::as_str)
+            == Some("whitelist");
+        *WINDOWS_POLICY.lock().unwrap() = (whitelist && resource_control::is_elevated())
+            .then(|| (base.to_owned(), device_id.to_owned(), policy.clone()));
+    }
     let Some(body) = apply(policy).await else {
         return;
     };
+    report(&client, base, device_id, token, body).await;
+}
+
+#[cfg(windows)]
+static WINDOWS_POLICY: Mutex<Option<(String, String, Policy)>> = Mutex::new(None);
+
+#[cfg(windows)]
+async fn windows_hotplug(base: &str, device_id: &str, token: &str) {
+    // Reconcile newly enumerated instances between server polls, using
+    // the last policy authenticated for this server and device.
+    let cached = WINDOWS_POLICY
+        .lock()
+        .unwrap()
+        .as_ref()
+        .filter(|(api, id, _)| api == base && id == device_id)
+        .map(|(_, _, policy)| policy.clone());
+    if let Some(policy) = cached {
+        if let Some(body) = apply(policy).await {
+            let needs_report = report_due(LAST_REPORT.lock().unwrap().as_ref(), &body);
+            if needs_report {
+                if let Some(client) = resource_client(base).await {
+                    report(&client, base, device_id, token, body).await;
+                }
+            }
+        }
+    }
+}
+
+async fn report(client: &reqwest::Client, base: &str, device_id: &str, token: &str, body: Value) {
     if !report_due(LAST_REPORT.lock().unwrap().as_ref(), &body) {
         return;
     }
@@ -127,13 +292,16 @@ pub async fn sync() {
     match client
         .post(&url)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {token}"))
-        .header("X-Device-Id", &device_id)
+        .header("X-Device-Id", device_id)
         .json(&body)
         .timeout(TIMEOUT)
         .send()
         .await
     {
-        Ok(resp) if resp.status().is_success() => {
+        Ok(resp)
+            if resp.status().is_success()
+                && reqwest::Url::parse(&url).ok().as_ref() == Some(resp.url()) =>
+        {
             log::info!("resource rules reported: {body}");
             *LAST_REPORT.lock().unwrap() = Some(body);
         }

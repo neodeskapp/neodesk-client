@@ -88,6 +88,7 @@ case "$1" in
   0)
     # for uninstall
     systemctl stop neodesk >/dev/null 2>&1 || :
+    /usr/bin/neodesk --lift-resource-rules || :
     systemctl disable neodesk >/dev/null 2>&1 || :
     rm -f /usr/lib/systemd/system/neodesk.service /etc/systemd/system/neodesk.service
     systemctl daemon-reload >/dev/null 2>&1 || :

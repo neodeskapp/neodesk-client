@@ -5,8 +5,6 @@ set -e
 case $1 in
     remove|upgrade)
 		INITSYS=$(ls -al /proc/1/exe | awk -F' ' '{print $NF}' | awk -F'/' '{print $NF}')
-		rm -f /usr/bin/neodesk
-
 		if [ "systemd" == "${INITSYS}" ]; then
 
 			systemctl stop neodesk >/dev/null 2>&1 || :
@@ -15,6 +13,10 @@ case $1 in
 			systemctl daemon-reload >/dev/null 2>&1 || :
 			systemctl reset-failed neodesk >/dev/null 2>&1 || :
 		fi
+		if [ "$1" = remove ]; then
+			/usr/bin/neodesk --lift-resource-rules || :
+		fi
+		rm -f /usr/bin/neodesk
         ;;
 esac
 

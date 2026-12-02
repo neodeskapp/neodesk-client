@@ -103,9 +103,9 @@ pub struct ConnectionMeta {
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 const CONFIG_SYNC_INTERVAL_SECS: f32 = 0.3;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-// 3s is enough for at least one initial sync attempt:
-// 0.3s backoff + up to 1s connect timeout + up to 1s response timeout.
-const CONFIG_SYNC_INITIAL_WAIT_SECS: u64 = 3;
+// Include the legacy profile handover and a retry before the service
+// restarts a session host that could not obtain the device identity.
+const CONFIG_SYNC_INITIAL_WAIT_SECS: u64 = 8;
 
 lazy_static::lazy_static! {
     pub static ref CHILD_PROCESS: Childs = Default::default();
@@ -743,6 +743,7 @@ pub async fn start_server(is_server: bool, no_server: bool) {
                 }
                 // The window of an installed client takes the device's
                 // secrets out of its profile once the service holds them (L442)
+                #[cfg(windows)]
                 crate::ipc::settle_device_secrets(&mut conn).await;
                 #[cfg(feature = "hwcodec")]
                 #[cfg(any(target_os = "windows", target_os = "linux"))]
@@ -836,120 +837,111 @@ async fn wait_initial_config_sync() {
             );
         }
     }
+    if Config::secrets_in_memory() && Config::get_key_pair().0.is_empty() {
+        log::error!("The session host is waiting for its device key from the root service");
+        std::process::exit(1);
+    }
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 async fn sync_and_watch_config_dir(sync_done_tx: Option<tokio::sync::oneshot::Sender<()>>) {
-    let mut cfg0 = (Config::get(), Config2::get());
-    let mut synced = false;
-    let mut is_root_config_empty = false;
     let mut sync_done_tx = sync_done_tx;
-    let tries = if crate::is_server() { 30 } else { 3 };
-    log::debug!("#tries of ipc service connection: {}", tries);
-    use hbb_common::sleep;
-    for i in 1..=tries {
-        sleep(i as f32 * CONFIG_SYNC_INTERVAL_SECS).await;
-        match crate::ipc::connect_service(1000).await {
-            Ok(mut conn) => {
-                if !synced {
-                    if conn.send(&Data::SyncConfig(None)).await.is_ok() {
-                        if let Ok(Some(data)) = conn.next_timeout(1000).await {
-                            match data {
-                                Data::SyncConfig(Some(configs)) => {
-                                    let (config, config2) = *configs;
-                                    let _chk = crate::ipc::CheckIfRestart::new();
-                                    #[cfg(target_os = "macos")]
-                                    let _chk_pk = crate::CheckIfResendPk::new();
-                                    if !config.is_empty() {
-                                        if cfg0.0 != config {
-                                            cfg0.0 = config.clone();
-                                            Config::set(config);
-                                            log::info!("sync config from root");
-                                        }
-                                        if cfg0.1 != config2 {
-                                            cfg0.1 = config2.clone();
-                                            Config2::set(config2);
-                                            log::info!("sync config2 from root");
-                                        }
-                                    } else {
-                                        // only on macos, because this issue was only reproduced on macos
-                                        #[cfg(target_os = "macos")]
-                                        {
-                                            // root config is empty, mark for sync in watch loop
-                                            // to prevent root from generating a new config on login screen
-                                            is_root_config_empty = true;
-                                        }
-                                    }
-                                    synced = true;
-                                    // Notify startup waiter once initial sync phase finishes successfully.
-                                    if let Some(tx) = sync_done_tx.take() {
-                                        let _ = tx.send(());
-                                    }
-                                }
-                                _ => {}
-                            };
-                        };
-                    }
-                    if !synced {
-                        log::warn!(
-                            "initial config sync from root failed, reconnecting to ipc_service"
-                        );
+    let private = Config::secrets_in_memory();
+    let tries = if private { 30 } else { 3 };
+    for _ in 0..tries {
+        if let Ok(mut conn) = crate::ipc::connect_service(1000).await {
+            if private {
+                if let Some(secrets) = Config::secrets_in_files() {
+                    let handover =
+                        Data::HandOverSecrets(crate::ipc::HandOver::Secrets(Box::new(secrets)));
+                    if conn.send(&handover).await.is_err()
+                        || !matches!(
+                            conn.next_timeout(2000).await,
+                            Ok(Some(Data::HandOverSecrets(crate::ipc::HandOver::Held(_))))
+                        )
+                    {
+                        hbb_common::sleep(CONFIG_SYNC_INTERVAL_SECS).await;
                         continue;
                     }
                 }
-
-                loop {
-                    sleep(CONFIG_SYNC_INTERVAL_SECS).await;
-                    let cfg = (Config::get(), Config2::get());
-                    let should_sync = cfg != cfg0 || (is_root_config_empty && !cfg.0.is_empty());
-                    if should_sync {
-                        if is_root_config_empty {
-                            log::info!("root config is empty, sync our config to root");
+            }
+            let request = if private {
+                Data::SyncServiceConfig(None)
+            } else {
+                Data::SyncConfig(None)
+            };
+            if conn.send(&request).await.is_ok() {
+                let ready = match conn.next_timeout(1000).await {
+                    Ok(Some(Data::SyncServiceConfig(Some(configs)))) if private => {
+                        let (config, config2) = *configs;
+                        let _restart = crate::ipc::CheckIfRestart::new();
+                        if Config::set_service_config(config, config2) {
+                            Config::remove_secrets_from_files();
+                            true
                         } else {
-                            log::info!("config updated, sync to root");
-                        }
-                        match conn.send(&Data::SyncConfig(Some(cfg.clone().into()))).await {
-                            Err(e) => {
-                                log::error!("sync config to root failed: {}", e);
-                                match crate::ipc::connect_service(1000).await {
-                                    Ok(mut _conn) => {
-                                        conn = _conn;
-                                        log::info!("reconnected to ipc_service");
-                                    }
-                                    _ => {}
-                                }
-                            }
-                            _ => {
-                                cfg0 = cfg;
-                                // The root service answers with its config
-                                // when it kept its locked settings
-                                // (neodeskapp/neodesk#542): they come back
-                                if let Ok(Some(Data::SyncConfig(Some(configs)))) =
-                                    conn.next_timeout(1000).await
-                                {
-                                    let (config, config2) = *configs;
-                                    let _chk = crate::ipc::CheckIfRestart::new();
-                                    Config::set(config);
-                                    Config2::set(config2);
-                                    cfg0 = (Config::get(), Config2::get());
-                                    log::info!("the root service kept its locked settings");
-                                }
-                                is_root_config_empty = false;
-                            }
+                            false
                         }
                     }
+                    Ok(Some(Data::SyncConfig(Some(configs)))) if !private => {
+                        let (config, config2) = *configs;
+                        Config::set_from_other_process(config);
+                        Config2::set_from_other_process(config2);
+                        true
+                    }
+                    _ => false,
+                };
+                if ready {
+                    if let Some(tx) = sync_done_tx.take() {
+                        let _ = tx.send(());
+                    }
+                    if !private {
+                        // Only the session host writes desktop changes to root.
+                        return;
+                    }
+                    watch_session_config(conn).await;
+                    return;
                 }
             }
-            Err(_) => {
-                log::info!("#{} try: failed to connect to ipc_service", i);
-            }
         }
+        hbb_common::sleep(CONFIG_SYNC_INTERVAL_SECS).await;
     }
-    // Notify startup waiter even when initial sync is skipped/failed, to avoid unnecessary waiting.
     if let Some(tx) = sync_done_tx.take() {
         let _ = tx.send(());
     }
-    log::warn!("skipped config sync");
+    log::warn!("Could not sync config with the root service");
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+async fn watch_session_config(
+    mut conn: crate::ipc::ConnectionTmpl<parity_tokio_ipc::ConnectionClient>,
+) {
+    let mut current = (Config::get(), Config2::get());
+    loop {
+        hbb_common::sleep(CONFIG_SYNC_INTERVAL_SECS).await;
+        let next = (Config::get(), Config2::get());
+        if next == current {
+            continue;
+        }
+        // Keep retrying this change after a service restart. The session
+        // host already has its key, so a temporary disconnect does not
+        // reset the device or overwrite the change from an older snapshot.
+        let request = Data::SyncConfig(Some(Box::new(next.clone())));
+        loop {
+            if conn.send(&request).await.is_ok()
+                && matches!(
+                    conn.next_timeout(1000).await,
+                    Ok(Some(Data::SyncConfig(None)))
+                )
+            {
+                current = next;
+                break;
+            }
+            hbb_common::sleep(CONFIG_SYNC_INTERVAL_SECS).await;
+            if let Ok(new) = crate::ipc::connect_service(1000).await {
+                conn = new;
+            }
+        }
+    }
 }
 
 #[tokio::main(flavor = "current_thread")]

@@ -69,6 +69,7 @@ cat > "$DEB/DEBIAN/prerm" <<'EOF'
 set -e
 if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
   systemctl stop neodesk >/dev/null 2>&1 || :
+  /usr/bin/neodesk --lift-resource-rules || :
   systemctl disable neodesk >/dev/null 2>&1 || :
 fi
 EOF
@@ -114,6 +115,7 @@ systemctl restart neodesk >/dev/null 2>&1 || :
 %preun
 if [ \$1 -eq 0 ]; then
   systemctl stop neodesk >/dev/null 2>&1 || :
+  /usr/bin/neodesk --lift-resource-rules || :
   systemctl disable neodesk >/dev/null 2>&1 || :
 fi
 %postun
