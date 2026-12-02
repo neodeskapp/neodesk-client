@@ -207,7 +207,7 @@ fn start_auto_update_check_(rx_msg: Receiver<UpdateMsg>) {
                         Ok(()) => Outcome::Done,
                         Err(e) => {
                             log::error!("Error checking for updates: {}", e);
-                            Outcome::Retry
+                            Outcome::Failed
                         }
                     }
                 };
@@ -566,7 +566,7 @@ pub fn start_auto_update_macos() {
                             Ok(_) => Outcome::Done,
                             Err(e) => {
                                 log::error!("[root-update] Update check failed: {}", e);
-                                Outcome::Retry
+                                Outcome::Failed
                             }
                         }
                     };
