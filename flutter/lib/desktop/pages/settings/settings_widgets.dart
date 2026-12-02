@@ -132,6 +132,25 @@ String serverPageLead(String console) {
   return '$lead$gap${tr('nd-set-server-lead-invite')}';
 }
 
+/// The language code the app speaks without a language of its own, for the
+/// system's [locale] ("de_DE", "de-DE", "zh-Hans-TW"): what resolve_lang in
+/// src/lang.rs picks for an empty saved language.
+String systemLanguageCode(String locale) {
+  final l = locale.toLowerCase();
+  if (l.startsWith('zh')) return l.contains('tw') ? 'zh-tw' : 'zh-cn';
+  return l.split('-').first.split('_').first;
+}
+
+/// The Language select's first entry: "System (<language>)", the language
+/// the app speaks for the system's [locale]. [langs] maps codes to the
+/// names main_get_langs gives ("Deutsch (de)"). A language the app has no
+/// texts for (or hides, as CJK on Linux ARM) is English, as the app shows it.
+String systemLanguageLabel(String locale, Map<String, String> langs) {
+  final name = langs[systemLanguageCode(locale)] ?? langs['en'] ?? 'English';
+  final plain = name.replaceFirst(RegExp(r' \([a-z-]+\)$'), '');
+  return '${tr('nd-set-system')} ($plain)';
+}
+
 /// A group page: title, one sentence, then the sections. 32 / 56 padding,
 /// at most 680 wide.
 class SettingsGroupPage extends StatelessWidget {
@@ -291,6 +310,80 @@ class SettingsRow extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// A number field with Apply at the end of a settings row (the direct
+/// access port, the inactivity timeout). Apply is on once the text differs
+/// from [value] and hands the text to [onApply].
+class SettingsApplyField extends StatefulWidget {
+  const SettingsApplyField({
+    super.key,
+    required this.value,
+    required this.placeholder,
+    required this.semanticLabel,
+    required this.onApply,
+    this.enabled = true,
+    this.inputFormatters,
+  });
+
+  final String value;
+  final String placeholder;
+  final String semanticLabel;
+  final Future<void> Function(String text) onApply;
+  final bool enabled;
+  final List<TextInputFormatter>? inputFormatters;
+
+  @override
+  State<SettingsApplyField> createState() => _SettingsApplyFieldState();
+}
+
+class _SettingsApplyFieldState extends State<SettingsApplyField> {
+  late final TextEditingController _controller =
+      TextEditingController(text: widget.value);
+  late String _applied = widget.value;
+
+  @override
+  void didUpdateWidget(covariant SettingsApplyField old) {
+    super.didUpdateWidget(old);
+    if (old.value != widget.value && _controller.text == _applied) {
+      _controller.text = widget.value;
+      _applied = widget.value;
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final changed = _controller.text != _applied;
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      NdField(
+        width: 95,
+        controller: _controller,
+        enabled: widget.enabled,
+        placeholder: widget.placeholder,
+        semanticLabel: widget.semanticLabel,
+        inputFormatters: widget.inputFormatters,
+        onChanged: (_) => setState(() {}),
+      ),
+      const SizedBox(width: 8),
+      NdButton(
+        label: translate('Apply'),
+        size: NdButtonSize.sm,
+        onPressed: widget.enabled && changed
+            ? () async {
+                final text = _controller.text;
+                await widget.onApply(text);
+                if (mounted) setState(() => _applied = text);
+              }
+            : null,
+      ),
+    ]);
   }
 }
 
@@ -648,6 +741,28 @@ class SettingsSearchHit {
   final String path;
   final String? description;
   final VoidCallback? onTap;
+}
+
+/// The right side of Settings: the [pages], or the search [results] over
+/// them while [searching]. It fills the room it gets, so a short list of
+/// results starts at the top as a page does instead of in the middle.
+class SettingsContent extends StatelessWidget {
+  const SettingsContent(
+      {super.key,
+      required this.searching,
+      required this.pages,
+      required this.results});
+  final bool searching;
+  final Widget pages;
+  final Widget results;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(fit: StackFit.expand, children: [
+      Offstage(offstage: searching, child: pages),
+      if (searching) results,
+    ]);
+  }
 }
 
 class SettingsSearchResults extends StatelessWidget {

@@ -81,3 +81,27 @@ fn verified_download_replaces_symlink_without_touching_target() {
         .is_symlink());
     std::fs::remove_dir_all(&test_dir).unwrap();
 }
+
+#[test]
+fn desktop_updates_download_only_over_trusted_https() {
+    let url = format!("{}/neodesk-update.exe", serve_plain_http(b"rustdesk"));
+    let test_dir = std::env::temp_dir().join(format!(
+        "rustdesk-updater-strict-client-test-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&test_dir);
+    std::fs::create_dir_all(&test_dir).unwrap();
+    let file_path = test_dir.join("neodesk-update.exe");
+    let sha256 = "304ca1638c5effa6832e0e15b958a8f74847efe4df9c3f3187216e921c168fed";
+
+    let from_github = ensure_verified_update_artifact(Source::GitHub, &url, &file_path, 8, sha256);
+    let github_wrote = file_path.exists();
+    // The Companion's server may run on plain HTTP: the same file comes
+    // from there, so only the client refused it above
+    let from_server = ensure_verified_update_artifact(Source::Server, &url, &file_path, 8, sha256);
+    std::fs::remove_dir_all(&test_dir).unwrap();
+
+    assert!(from_github.is_err(), "a Desktop update came over plain HTTP");
+    assert!(!github_wrote);
+    assert!(from_server.is_ok(), "{:?}", from_server.err());
+}

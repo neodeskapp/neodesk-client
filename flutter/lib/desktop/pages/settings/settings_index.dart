@@ -60,6 +60,19 @@ String settingsEntryDesc(SettingsIndexEntry e,
   return e.desc;
 }
 
+/// The description the search shows for [e]: its translated description
+/// key (settingsEntryDesc), and for the recordings folder the folder this
+/// computer saves to ([recordingsFolder]) instead of the design's example.
+String settingsEntryText(SettingsIndexEntry e,
+    {required bool permanentPasswordSet,
+    required String Function(String key) translate,
+    String recordingsFolder = ''}) {
+  if (e.label == 'nd-set-row-recordings-folder') return recordingsFolder;
+  final key = settingsEntryDesc(e, permanentPasswordSet: permanentPasswordSet);
+  final text = translate(key);
+  return text == key ? '' : text;
+}
+
 const kSettingsIndex = <SettingsIndexEntry>[
   SettingsIndexEntry('general', 'nd-sec-language-and-look', 'Language', 'nd-desc:Language', 'select', false, 'System (English)', ['System (English)', 'every language the client has'], ''),
   SettingsIndexEntry('general', 'nd-sec-language-and-look', 'nd-set-appearance', 'nd-desc:Theme', 'seg', false, '2', ['Light', 'Dark', 'System'], ''),
@@ -90,17 +103,18 @@ const kSettingsIndex = <SettingsIndexEntry>[
   SettingsIndexEntry('security', 'Permissions', 'Enable recording session', 'nd-desc:Enable recording session', 'switch', true, '', [], ''),
   SettingsIndexEntry('security', 'Permissions', 'Enable blocking user input', 'nd-desc:Enable blocking user input', 'switch', true, '', [], 'Windows'),
   SettingsIndexEntry('security', 'Permissions', 'Enable privacy mode', 'nd-desc:Enable privacy mode', 'switch', true, '', [], 'Windows and macOS'),
+  SettingsIndexEntry('security', 'Permissions', 'nd-set-row-privacy-mode-method', 'nd-desc:nd-set-row-privacy-mode-method', 'select', false, 'Default', [], 'Windows'),
   SettingsIndexEntry('security', 'Permissions', 'Enable remote configuration modification', 'nd-desc:Enable remote configuration modification', 'switch', false, '', [], ''),
   SettingsIndexEntry('security', 'Permissions', 'nd-set-row-share-app-activity-with-the-server', 'nd-desc:nd-set-row-share-app-activity-with-the-server', 'switch', false, '', [], ''),
   SettingsIndexEntry('security', 'Password', 'Accept sessions via password', 'nd-desc:nd-set-row-how-someone-gets-in', 'select', false, 'Accept sessions via password', ['Accept sessions via password', 'Accept sessions via click', 'Accept sessions via both'], ''),
   SettingsIndexEntry('security', 'Password', 'Accept sessions via click', 'nd-desc:nd-set-row-how-someone-gets-in', 'select', false, 'Accept sessions via click', ['Accept sessions via password', 'Accept sessions via click', 'Accept sessions via both'], ''),
   SettingsIndexEntry('security', 'Password', 'Accept sessions via both', 'nd-desc:nd-set-row-how-someone-gets-in', 'select', false, 'Accept sessions via both', ['Accept sessions via password', 'Accept sessions via click', 'Accept sessions via both'], ''),
-  SettingsIndexEntry('security', 'Password', 'Use one-time password', 'nd-desc:nd-set-row-which-password-works', 'radio', true, '', [], ''),
+  SettingsIndexEntry('security', 'Password', 'Use one-time password', 'nd-desc:nd-set-row-which-password-works', 'select', false, 'Use one-time password', ['Use one-time password', 'Use permanent password', 'Use both passwords'], ''),
   SettingsIndexEntry('security', 'Password', 'One-time password length', 'nd-desc:One-time password length', 'seg', false, '1', ['6', '8', '10'], ''),
   SettingsIndexEntry('security', 'Password', 'Numeric one-time password', 'nd-desc:Numeric one-time password', 'switch', false, '', [], ''),
-  SettingsIndexEntry('security', 'Password', 'Use permanent password', 'nd-desc:nd-set-row-which-password-works', 'radio', false, '', [], ''),
-  SettingsIndexEntry('security', 'Password', 'Set permanent password', 'nd-desc:Set permanent password', 'button', false, 'Set password', [], ''),
-  SettingsIndexEntry('security', 'Password', 'Use both passwords', 'nd-desc:nd-set-row-which-password-works', 'radio', false, '', [], ''),
+  SettingsIndexEntry('security', 'Password', 'Use permanent password', 'nd-desc:nd-set-row-which-password-works', 'select', false, 'Use permanent password', ['Use one-time password', 'Use permanent password', 'Use both passwords'], ''),
+  SettingsIndexEntry('security', 'Password', 'Set permanent password', 'nd-desc:Set permanent password', 'button', false, 'Set Password', [], ''),
+  SettingsIndexEntry('security', 'Password', 'Use both passwords', 'nd-desc:nd-set-row-which-password-works', 'select', false, 'Use both passwords', ['Use one-time password', 'Use permanent password', 'Use both passwords'], ''),
   SettingsIndexEntry('security', '2FA', 'enable-2fa-title', 'nd-desc:nd-set-row-two-step-sign-in', 'switch', false, '', [], ''),
   SettingsIndexEntry('security', '2FA', 'Telegram bot', 'nd-desc:Telegram bot', 'switch', false, '', [], ''),
   SettingsIndexEntry('security', '2FA', 'Enable trusted devices', 'nd-desc:Enable trusted devices', 'switch', false, '', [], ''),
@@ -108,8 +122,8 @@ const kSettingsIndex = <SettingsIndexEntry>[
   SettingsIndexEntry('security', 'Security', 'Enable RDP session sharing', 'nd-desc:Enable RDP session sharing', 'switch', false, '', [], 'Windows, installed'),
   SettingsIndexEntry('security', 'Security', 'Deny LAN discovery', 'nd-desc:Deny LAN discovery', 'switch', false, '', [], ''),
   SettingsIndexEntry('security', 'Security', 'Enable direct IP access', 'nd-desc:Enable direct IP access', 'switch', false, '', [], ''),
-  SettingsIndexEntry('security', 'Security', 'Use IP Whitelisting', 'nd-desc:Use IP Whitelisting', 'button', false, 'Edit', [], ''),
-  SettingsIndexEntry('security', 'Security', 'Use ID whitelisting', 'nd-desc:Use ID whitelisting', 'button', false, 'Edit', [], ''),
+  SettingsIndexEntry('security', 'Security', 'Use IP Whitelisting', 'nd-desc:Use IP Whitelisting', 'button', false, 'Change', [], ''),
+  SettingsIndexEntry('security', 'Security', 'Use ID whitelisting', 'nd-desc:Use ID whitelisting', 'button', false, 'Change', [], ''),
   SettingsIndexEntry('security', 'Security', 'auto_disconnect_option_tip', 'nd-desc:auto_disconnect_option_tip', 'switch', false, '', [], ''),
   SettingsIndexEntry('security', 'Security', 'keep-awake-during-incoming-sessions-label', 'nd-desc:keep-awake-during-incoming-sessions-label', 'switch', true, '', [], ''),
   SettingsIndexEntry('security', 'Security', 'allow-only-conn-window-open-tip', 'nd-desc:allow-only-conn-window-open-tip', 'switch', false, '', [], 'Installed'),
@@ -136,7 +150,6 @@ const kSettingsIndex = <SettingsIndexEntry>[
   SettingsIndexEntry('advanced', 'nd-sec-new-sessions-you-start', 'Disable clipboard', 'nd-desc:Disable clipboard', 'switch', false, '', [], ''),
   SettingsIndexEntry('advanced', 'nd-sec-new-sessions-you-start', 'Lock after session end', 'nd-desc:Lock after session end', 'switch', false, '', [], ''),
   SettingsIndexEntry('advanced', 'nd-sec-new-sessions-you-start', 'Privacy mode', 'nd-desc:Privacy mode', 'switch', false, '', [], ''),
-  SettingsIndexEntry('advanced', 'nd-sec-new-sessions-you-start', 'nd-set-row-privacy-mode-method', 'nd-desc:nd-set-row-privacy-mode-method', 'select', false, 'Default', [], 'Windows'),
   SettingsIndexEntry('advanced', 'nd-sec-new-sessions-you-start', 'True color (4:4:4)', 'nd-desc:True color (4:4:4)', 'switch', false, '', [], ''),
   SettingsIndexEntry('advanced', 'nd-sec-new-sessions-you-start', 'Reverse mouse wheel', 'nd-desc:Reverse mouse wheel', 'switch', false, '', [], ''),
   SettingsIndexEntry('advanced', 'nd-sec-new-sessions-you-start', 'nd-set-row-swap-left-and-right-mouse-button', 'nd-desc:nd-set-row-swap-left-and-right-mouse-button', 'switch', false, '', [], ''),

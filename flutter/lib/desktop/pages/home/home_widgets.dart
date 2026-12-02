@@ -5,8 +5,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:get/get.dart' show Obx;
 import 'package:flutter_hbb/common.dart' show translate;
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
+import 'package:flutter_hbb/models/server_sign_out.dart';
 import 'package:flutter_hbb/onboarding/joining_view.dart' show formatNdId;
 
 /// Two columns: this computer (392) and connect (the rest), 48 apart.
@@ -389,6 +391,22 @@ class _ContactRow extends StatelessWidget {
     );
   }
 }
+
+/// The ways to connect besides a full session.
+enum ConnectWay { files, camera, terminal, tunnel }
+
+/// The name of [way], the same in More ways to connect and in a computer's
+/// row menu. The terminal is still in beta and says so in both.
+String connectWayLabel(ConnectWay way) => switch (way) {
+      ConnectWay.files => tr('nd-home-files-only'),
+      ConnectWay.camera => tr('nd-home-camera'),
+      ConnectWay.terminal => tr('nd-beta', [tr('nd-home-terminal')]),
+      ConnectWay.tunnel => tr('nd-home-tunnel'),
+    };
+
+/// The name of the row menu's terminal as administrator, worded like the
+/// terminal next to it.
+String terminalAsAdminLabel() => tr('nd-beta', [tr('nd-home-terminal-admin')]);
 
 /// The top of the right column: title, the ID field with Connect, the hint
 /// and More ways to connect.
@@ -947,6 +965,59 @@ class PairingQrCard extends StatelessWidget {
               style: const TextStyle(fontSize: 10)),
         ],
       ),
+    );
+  }
+}
+
+/// The notice that the server ended the app's sign-in above the computer
+/// lists, for an app without Home's left column (outgoing only), where it
+/// shows otherwise. Nothing while [show] is false or the sign-in didn't end.
+class ConnectSignedOutNotice extends StatelessWidget {
+  const ConnectSignedOutNotice(
+      {super.key,
+      required this.show,
+      required this.signOut,
+      required this.onSignIn});
+
+  final bool show;
+  final ServerSignOut signOut;
+  final VoidCallback onSignIn;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!show) return const SizedBox.shrink();
+    return Obx(() => signOut.ended.value
+        ? Padding(
+            padding: const EdgeInsets.only(top: 16),
+            child: SignedOutNotice(onSignIn: onSignIn, onClose: signOut.clear),
+          )
+        : const SizedBox.shrink());
+  }
+}
+
+/// Home's notice that the server ended the app's sign-in, with Sign in and
+/// a close button.
+class SignedOutNotice extends StatelessWidget {
+  const SignedOutNotice(
+      {super.key, required this.onSignIn, required this.onClose});
+
+  final VoidCallback onSignIn;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    return NdNotice(
+      tone: NdTone.warning,
+      text: tr('nd-home-signed-out'),
+      action: Row(mainAxisSize: MainAxisSize.min, children: [
+        NdButton(
+            label: tr('nd-sign-in'),
+            size: NdButtonSize.sm,
+            onPressed: onSignIn),
+        const SizedBox(width: 4),
+        NdIconButton(
+            icon: NdIcons.close, tooltip: translate('Close'), onPressed: onClose),
+      ]),
     );
   }
 }

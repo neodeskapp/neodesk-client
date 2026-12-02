@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
+import 'package:flutter_hbb/common/widgets/login.dart' show loginDialog;
 import 'package:flutter_hbb/desktop/pages/home/home_status.dart';
 import 'package:flutter_hbb/desktop/pages/home/home_widgets.dart';
 import 'package:flutter_hbb/consts.dart';
@@ -250,11 +251,28 @@ class _ConnectionPageState extends State<ConnectionPage>
           onConnect: onConnect,
           error: _connectError,
           moreWays: [
-            (tr('nd-home-files-only'), () => onConnect(isFileTransfer: true)),
-            (tr('nd-home-camera'), () => onConnect(isViewCamera: true)),
-            (tr('nd-home-terminal'), () => onConnect(isTerminal: true)),
-            (tr('nd-home-tunnel'), () => onConnect(isTcpTunneling: true)),
+            (
+              connectWayLabel(ConnectWay.files),
+              () => onConnect(isFileTransfer: true)
+            ),
+            (
+              connectWayLabel(ConnectWay.camera),
+              () => onConnect(isViewCamera: true)
+            ),
+            (
+              connectWayLabel(ConnectWay.terminal),
+              () => onConnect(isTerminal: true)
+            ),
+            (
+              connectWayLabel(ConnectWay.tunnel),
+              () => onConnect(isTcpTunneling: true)
+            ),
           ],
+        ),
+        ConnectSignedOutNotice(
+          show: bind.isOutgoingOnly(),
+          signOut: gFFI.userModel.serverSignOut,
+          onSignIn: loginDialog,
         ),
         const SizedBox(height: 22),
         Expanded(child: PeerTabPage()),

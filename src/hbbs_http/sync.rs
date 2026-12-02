@@ -22,6 +22,9 @@ const TIME_TELEMETRY: Duration = Duration::from_secs(60);
 const TELEMETRY_JITTER_SECS: u64 = 30;
 const UPLOAD_SYSINFO_TIMEOUT: Duration = Duration::from_secs(120);
 const TIME_CONN: Duration = Duration::from_secs(3);
+/// Wait before system info the server answered with ID_NOT_FOUND goes out
+/// again. The server answers so while the device waits for its approval.
+const SYSINFO_NOT_FOUND_RETRY: Duration = Duration::from_secs(60);
 /// Bytes of finished fleet results one heartbeat carries. The server takes
 /// 512 KiB of telemetry and 256 KiB per result.
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
@@ -77,6 +80,9 @@ struct InfoUploaded {
     last_uploaded: Option<Instant>,
     id: String,
     username: Option<String>,
+    /// When the server last answered ID_NOT_FOUND, and whether the device
+    /// was approved then.
+    not_found: Option<(Instant, bool)>,
 }
 
 impl Default for InfoUploaded {
@@ -87,6 +93,7 @@ impl Default for InfoUploaded {
             last_uploaded: None,
             id: "".to_owned(),
             username: None,
+            not_found: None,
         }
     }
 }
@@ -99,6 +106,21 @@ impl InfoUploaded {
             last_uploaded: None,
             id,
             username: Some(username),
+            not_found: None,
+        }
+    }
+}
+
+/// Whether system info the server answered with ID_NOT_FOUND goes out again:
+/// `not_found` is the time since that answer and whether the device was
+/// approved then, None without such an answer. It goes once
+/// [`SYSINFO_NOT_FOUND_RETRY`] has passed, and right away once the device is
+/// `approved` and wasn't then.
+fn sysinfo_retry_due(not_found: Option<(Duration, bool)>, approved: bool) -> bool {
+    match not_found {
+        None => true,
+        Some((elapsed, was_approved)) => {
+            elapsed >= SYSINFO_NOT_FOUND_RETRY || (approved && !was_approved)
         }
     }
 }
@@ -111,6 +133,7 @@ async fn start_hbbs_sync_async() {
         TIME_CONN,
     ));
     let mut last_sent: Option<Instant> = None;
+    let mut last_paused_sent: Option<Instant> = None;
     let mut last_telemetry_sent: Option<Instant> = None;
     let mut info_uploaded = InfoUploaded::default();
     let mut sysinfo_ver = "".to_owned();
@@ -131,8 +154,20 @@ async fn start_hbbs_sync_async() {
                     continue;
                 }
                 if config::option2bool("stop-service", &Config::get_option("stop-service")) {
+                    // Paused: a server that takes it hears that, and shows
+                    // the computer as paused instead of offline
+                    // (neodeskapp/neodesk#433). The usual heartbeat goes
+                    // right after Accept connections.
+                    last_sent = None;
+                    if takes_paused_heartbeats(&config::Status::get(STATUS_PAUSE_REPORT), &url)
+                        && last_paused_sent.map(|x| x.elapsed() >= TIME_HEARTBEAT).unwrap_or(true)
+                    {
+                        last_paused_sent = Some(Instant::now());
+                        send_paused_heartbeat(&url, &id).await;
+                    }
                     continue;
                 }
+                last_paused_sent = None;
                 let conns = Connection::alive_conns();
                 if info_uploaded.uploaded && (url != info_uploaded.url || id != info_uploaded.id) {
                     info_uploaded.uploaded = false;
@@ -156,8 +191,10 @@ async fn start_hbbs_sync_async() {
                 let sys_username = v["username"].as_str().unwrap_or_default().to_string();
                 // Though the username comparison is only necessary on Windows,
                 // we still keep the comparison on other platforms for consistency.
+                let approved = crate::hbbs_http::neodesk::enrollment_approved();
                 let need_upload = (!info_uploaded.uploaded || info_uploaded.username.as_ref() != Some(&sys_username)) &&
-                    info_uploaded.last_uploaded.map(|x| x.elapsed() >= UPLOAD_SYSINFO_TIMEOUT).unwrap_or(true);
+                    info_uploaded.last_uploaded.map(|x| x.elapsed() >= UPLOAD_SYSINFO_TIMEOUT).unwrap_or(true) &&
+                    sysinfo_retry_due(info_uploaded.not_found.map(|(at, was)| (at.elapsed(), was)), approved);
                 if need_upload {
                     v["version"] = json!(crate::VERSION);
                     v["id"] = json!(id);
@@ -255,7 +292,11 @@ async fn start_hbbs_sync_async() {
                                 }
                                 *PRO.lock().unwrap() = true;
                             } else if x == "ID_NOT_FOUND" {
-                                info_uploaded.last_uploaded = None; // next heartbeat will upload sysinfo again
+                                // Again in a minute, or once the device is
+                                // approved (the server answers so while it
+                                // waits)
+                                info_uploaded.last_uploaded = None;
+                                info_uploaded.not_found = Some((Instant::now(), approved));
                             } else {
                                 info_uploaded.last_uploaded = Some(Instant::now());
                             }
@@ -371,9 +412,16 @@ async fn start_hbbs_sync_async() {
                 if let Ok(s) = response {
                     if let Some(answer) = read_heartbeat_answer(&s, telemetry::open_response) {
                         let HeartbeatAnswer { fields: mut rsp, mut sealed_only, sealed: secure_response } = answer;
+                        if secure_response {
+                            let note = pause_report_note(&url, &sealed_only);
+                            if config::Status::get(STATUS_PAUSE_REPORT) != note {
+                                config::Status::set(STATUS_PAUSE_REPORT, note);
+                            }
+                        }
                         crate::hbbs_http::neodesk::note_heartbeat_error(rsp.get("error").and_then(Value::as_str));
                         if rsp.remove("sysinfo").is_some() {
                             info_uploaded.uploaded = false;
+                            info_uploaded.not_found = None;
                             config::Status::set("sysinfo_hash", "".to_owned());
                             log::info!("sysinfo required to forcely update");
                         }
@@ -486,7 +534,79 @@ const SEALED_ONLY: &[&str] = &[
     "access_policy",
     "device_password",
     "companion_update",
+    "pause_report",
 ];
+
+/// Status key with the heartbeat URL whose server said, in its last sealed
+/// answer (pause_report), that it takes paused heartbeats. An older server
+/// would take a paused heartbeat for a sign of life and show the computer
+/// online, so it gets none.
+#[cfg(not(target_os = "ios"))]
+const STATUS_PAUSE_REPORT: &str = "pause_report_url";
+
+/// What to note after a sealed heartbeat answer from `url`: the URL when
+/// the answer said pause_report, else nothing.
+#[cfg(not(target_os = "ios"))]
+fn pause_report_note(url: &str, sealed_only: &HashMap<String, Value>) -> String {
+    if sealed_only.get("pause_report") == Some(&Value::Bool(true)) {
+        url.to_owned()
+    } else {
+        String::new()
+    }
+}
+
+/// Whether the server at `url` takes paused heartbeats, by the note of the
+/// last sealed answer.
+#[cfg(not(target_os = "ios"))]
+fn takes_paused_heartbeats(noted: &str, url: &str) -> bool {
+    !url.is_empty() && noted == url
+}
+
+/// The heartbeat of a paused computer: who it is and that it is paused,
+/// without load figures, connections or telemetry.
+#[cfg(not(target_os = "ios"))]
+fn paused_heartbeat(id: &str, uuid: &str, ver: i64) -> Value {
+    json!({
+        "id": id,
+        "uuid": uuid,
+        "ver": ver,
+        "paused": true,
+    })
+}
+
+/// Sends the paused heartbeat, sealed with the device's key: the server
+/// takes a pause only from the device itself. Without the server's key it
+/// sends nothing, and the computer shows as offline as before.
+#[cfg(not(target_os = "ios"))]
+async fn send_paused_heartbeat(url: &str, id: &str) {
+    let body = paused_heartbeat(
+        id,
+        &crate::encode64(hbb_common::get_uuid()),
+        hbb_common::get_version_number(crate::VERSION),
+    );
+    let (key_id, public_key) = match crate::hbbs_http::neodesk::fetch_telemetry_server_key().await {
+        Ok(key) => key,
+        Err(err) => {
+            log::debug!("paused heartbeat not sent, no server key: {err}");
+            return;
+        }
+    };
+    let envelope = match telemetry::seal_payload(&body, &key_id, &public_key, id) {
+        Ok(envelope) => envelope,
+        Err(err) => {
+            log::warn!("paused heartbeat not sealed: {err}");
+            return;
+        }
+    };
+    let request = json!({
+        "id": id,
+        "uuid": body["uuid"],
+        "neodesk_envelope": envelope,
+    });
+    if let Err(err) = crate::post_request(url.to_owned(), request.to_string(), "").await {
+        log::debug!("paused heartbeat failed: {err}");
+    }
+}
 
 /// A heartbeat answer as the sync loop reads it.
 #[cfg(not(target_os = "ios"))]
@@ -865,8 +985,9 @@ mod tests {
 
     use super::{
         apply_strategy_options, is_server_managed, keep_server_managed, read_heartbeat_answer,
-        switch_code_verifier, switch_grant_signed_msg, telemetry_interval, HeartbeatAnswer,
-        OPTION_SERVER_MANAGED, OPTION_SERVER_MANAGED_OWN, TIME_TELEMETRY,
+        switch_code_verifier, switch_grant_signed_msg, sysinfo_retry_due, telemetry_interval,
+        HeartbeatAnswer, OPTION_SERVER_MANAGED, OPTION_SERVER_MANAGED_OWN, SYSINFO_NOT_FOUND_RETRY,
+        TIME_TELEMETRY,
     };
     use std::collections::HashMap;
 
@@ -1042,6 +1163,21 @@ mod tests {
     }
 
     #[test]
+    fn a_device_waiting_for_approval_sends_its_sysinfo_once_a_minute() {
+        // Nothing answered yet: send
+        assert!(sysinfo_retry_due(None, false));
+        // Waiting for approval: not at the next tick, once a minute
+        let waiting = |elapsed| Some((elapsed, false));
+        assert!(!sysinfo_retry_due(waiting(Duration::from_secs(3)), false));
+        assert!(!sysinfo_retry_due(waiting(Duration::from_secs(59)), false));
+        assert!(sysinfo_retry_due(waiting(SYSINFO_NOT_FOUND_RETRY), false));
+        // Approved since: right away
+        assert!(sysinfo_retry_due(waiting(Duration::from_secs(3)), true));
+        // Approved already and still unknown: once a minute as well
+        assert!(!sysinfo_retry_due(Some((Duration::from_secs(3), true)), true));
+    }
+
+    #[test]
     fn telemetry_interval_is_spread_across_devices() {
         let first = telemetry_interval("device-a");
         let second = telemetry_interval("device-b");
@@ -1212,5 +1348,58 @@ mod tests {
         );
         assert_eq!(answer.fields.get("device_password"), None);
         assert_eq!(answer.sealed_only.get("device_password"), Some(&push));
+    }
+}
+
+/// Paused heartbeats (neodeskapp/neodesk#433). Apart from the tests above,
+/// which need the flutter feature.
+#[cfg(all(test, not(target_os = "ios")))]
+mod pause_tests {
+    use serde_json::{json, Value};
+
+    use super::{
+        pause_report_note, paused_heartbeat, read_heartbeat_answer, takes_paused_heartbeats,
+        HeartbeatAnswer,
+    };
+
+    /// Reads `answer`; its envelope opens to `opened`, or fails to open.
+    fn read(answer: Value, opened: Result<Value, String>) -> HeartbeatAnswer {
+        read_heartbeat_answer(&answer.to_string(), |_| opened).unwrap()
+    }
+
+    /// A paused computer tells only a server that said, inside its sealed
+    /// answer, that it takes paused heartbeats; a plain pause_report or one
+    /// of another server does not count (neodeskapp/neodesk#433).
+    #[test]
+    fn paused_heartbeats_go_only_to_a_server_that_said_it_takes_them() {
+        let url = "https://desk.example/api/heartbeat";
+        let answer = read(json!({"pause_report": true}), Err("no envelope".to_owned()));
+        assert_eq!(answer.fields.get("pause_report"), None);
+        assert_eq!(pause_report_note(url, &answer.sealed_only), "");
+
+        let answer = read(
+            json!({"neodesk_envelope": {"version": 1}}),
+            Ok(json!({"pause_report": true})),
+        );
+        let note = pause_report_note(url, &answer.sealed_only);
+        assert_eq!(note, url);
+        assert!(takes_paused_heartbeats(&note, url));
+        assert!(!takes_paused_heartbeats(&note, "https://other.example/api/heartbeat"));
+        assert!(!takes_paused_heartbeats("", ""));
+
+        // An older server's sealed answer has none
+        let answer = read(
+            json!({"neodesk_envelope": {"version": 1}}),
+            Ok(json!({"modified_at": 1})),
+        );
+        assert_eq!(pause_report_note(url, &answer.sealed_only), "");
+    }
+
+    #[test]
+    fn a_paused_heartbeat_says_only_who_and_that_it_is_paused() {
+        assert_eq!(
+            paused_heartbeat("123456789", "dXVpZA", 1_004_002),
+            json!({"id": "123456789", "uuid": "dXVpZA", "ver": 1_004_002, "paused": true})
+        );
     }
 }

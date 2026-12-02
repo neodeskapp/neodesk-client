@@ -906,6 +906,7 @@ class FfiModel with ChangeNotifier {
     // This includes connection errors, session-ending messages, elevation errors, etc.
     // Safety: releasing pointer lock on errors prevents the user from being stuck.
     if (title == 'Connection Error' ||
+        title == kMsgboxTitleSessionEnded ||
         type == 'error' ||
         type == 'restarting' ||
         (type is String && type.contains('error'))) {
@@ -1065,7 +1066,9 @@ class FfiModel with ChangeNotifier {
       {bool? hasCancel}) async {
     final noteAllowed = parent.target != null &&
         allowAskForNoteAtEndOfConnection(parent.target, false) &&
-        (title == "Connection Error" || type == "restarting");
+        (title == "Connection Error" ||
+            title == kMsgboxTitleSessionEnded ||
+            type == "restarting");
     final showNoteEdit = noteAllowed && !hasRetry;
     if (showNoteEdit) {
       await showConnEndAuditDialogCloseCanceled(

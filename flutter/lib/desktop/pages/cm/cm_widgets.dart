@@ -7,6 +7,7 @@ import 'package:flutter_hbb/common/widgets/nd/nd.dart';
 import 'package:flutter_hbb/common/widgets/scam_warning.dart';
 import 'package:flutter_hbb/consts.dart' show kNdAbuseReportUrl;
 import 'package:flutter_hbb/models/branding_model.dart';
+import 'package:flutter_hbb/models/server_model.dart' show ClientType;
 import 'package:flutter_hbb/onboarding/joining_view.dart' show formatNdId;
 import 'package:url_launcher/url_launcher.dart';
 
@@ -386,6 +387,7 @@ class CmRequestBody extends StatefulWidget {
     required this.permissions,
     this.warning,
     this.scamWarning = false,
+    this.sessionType = ClientType.remote,
     this.focusOnArrival = false,
   });
 
@@ -396,6 +398,9 @@ class CmRequestBody extends StatefulWidget {
 
   /// Shows the scam warning in place of [warning].
   final bool scamWarning;
+
+  /// The kind of session asked for: the scam warning words it for it.
+  final ClientType sessionType;
   final bool focusOnArrival;
 
   @override
@@ -458,7 +463,7 @@ class _CmRequestBodyState extends State<CmRequestBody> {
         Text(tr('nd-cm-request-note'), style: t.small),
         if (widget.scamWarning) ...[
           const SizedBox(height: 12),
-          const NdScamWarning(),
+          NdScamWarning(type: widget.sessionType),
         ] else if ((widget.warning ?? '').isNotEmpty) ...[
           const SizedBox(height: 12),
           NdNotice(text: widget.warning!, tone: NdTone.warning),
