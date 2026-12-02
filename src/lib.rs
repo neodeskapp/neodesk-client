@@ -53,6 +53,8 @@ mod clipboard;
 pub mod core_main;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod onboard;
+/// The lock of the settings under Unlock (neodeskapp/neodesk#439).
+pub(crate) mod settings_lock;
 mod custom_server;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod install_standing;

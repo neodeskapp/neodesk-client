@@ -2280,8 +2280,12 @@ pub fn main_check_super_user_permission() -> bool {
     check_super_user_permission()
 }
 
-pub fn main_get_unlock_pin() -> SyncReturn<String> {
-    SyncReturn(get_unlock_pin())
+pub fn main_is_unlock_pin_set() -> SyncReturn<bool> {
+    SyncReturn(is_unlock_pin_set())
+}
+
+pub fn main_unlock_with_pin(pin: String) -> SyncReturn<bool> {
+    SyncReturn(unlock_with_pin(pin))
 }
 
 pub fn main_set_unlock_pin(pin: String) -> SyncReturn<String> {

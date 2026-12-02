@@ -2943,14 +2943,13 @@ pub fn run_uac(exe: &str, arg: &str) -> ResultType<bool> {
     }
 }
 
+/// Unlock with administrator rights: an elevated process of the client
+/// tells the service that this window may change the locked settings
+/// (neodeskapp/neodesk#439). True once the service took it.
 pub fn check_super_user_permission() -> ResultType<bool> {
-    run_uac(
-        std::env::current_exe()?
-            .to_string_lossy()
-            .to_string()
-            .as_str(),
-        "--version",
-    )
+    let exe = std::env::current_exe()?;
+    let arguments = format!("--unlock-settings {}", std::process::id());
+    Ok(installer_shell::run_elevated_and_wait(&exe, &arguments, false)? == 0)
 }
 
 pub fn elevate(arg: &str) -> ResultType<bool> {

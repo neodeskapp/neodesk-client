@@ -3,6 +3,10 @@ mod ipc_auth;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "ipc/fs.rs"]
 mod ipc_fs;
+#[path = "ipc/lock.rs"]
+mod ipc_lock;
+use ipc_lock::Peer;
+pub use ipc_lock::{is_unlock_pin_set, unlock_process, unlock_with_pin};
 // The DRM/KMS capture producer, the `_drm` channel and its SCM_RIGHTS framing live in their own
 // module, declared the same way as the other pieces of this file, so the opt-in feature adds a
 // bounded, self-contained surface here instead of ~1800 lines in the middle of the shared IPC.
@@ -346,6 +350,33 @@ pub enum HandOver {
     Held(String),
 }
 
+/// See [`Data::SettingsLock`]. Its Debug output names no PIN.
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(tag = "t", content = "c")]
+pub enum SettingsLock {
+    /// From an elevated process of the client (Unlock with administrator
+    /// rights): the process with this ID may change the locked settings
+    /// while it runs.
+    Unlock(u32),
+    /// The unlock PIN: the asking process may change them once it is right.
+    Pin(String),
+    /// Whether an unlock PIN is set.
+    AskPin,
+    /// The answer to any of them.
+    Answer(bool),
+}
+
+impl std::fmt::Debug for SettingsLock {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unlock(pid) => write!(f, "SettingsLock::Unlock({pid})"),
+            Self::Pin(_) => write!(f, "SettingsLock::Pin"),
+            Self::AskPin => write!(f, "SettingsLock::AskPin"),
+            Self::Answer(answer) => write!(f, "SettingsLock::Answer({answer})"),
+        }
+    }
+}
+
 #[cfg(feature = "flutter")]
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
@@ -440,6 +471,10 @@ pub enum Data {
     /// handed to the process that holds them (L442), see
     /// [`settle_device_secrets`].
     HandOverSecrets(HandOver),
+    /// Unlocks a process for the locked settings, which the service on
+    /// Windows takes only from unlocked or elevated processes
+    /// (settings_lock.rs).
+    SettingsLock(SettingsLock),
     /// The chat window's socket and files, through the process that keeps
     /// the device token (nd_chat.rs).
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -709,6 +744,9 @@ pub async fn start(postfix: &str) -> ResultType<()> {
                             continue;
                         }
                     }
+                    // Who may change the locked settings: the service's
+                    // server process on Windows holds the lock
+                    let peer = Peer::of(&stream, &postfix);
                     tokio::spawn(async move {
                         loop {
                             match stream.next().await {
@@ -745,7 +783,7 @@ pub async fn start(postfix: &str) -> ResultType<()> {
                                         }
                                         continue;
                                     }
-                                    handle(data, &mut stream).await;
+                                    handle(data, &mut stream, &peer).await;
                                 }
                                 Ok(None) => {
                                     // `Ok(None)` means a complete frame arrived but did not
@@ -989,7 +1027,7 @@ impl Drop for CheckIfRestart {
     }
 }
 
-async fn handle(data: Data, stream: &mut Connection) {
+async fn handle(data: Data, stream: &mut Connection, peer: &Peer) {
     match data {
         Data::SystemInfo(_) => {
             let info = format!(
@@ -1106,6 +1144,10 @@ async fn handle(data: Data, stream: &mut Connection) {
                 allow_err!(stream.send(&Data::Socks(Config::get_socks())).await);
             }
             Some(data) => {
+                if !peer.may_change_locked() {
+                    peer.refused("the proxy");
+                    return;
+                }
                 let _nat = CheckTestNatType::new();
                 if data.proxy.is_empty() {
                     Config::set_socks(None);
@@ -1190,8 +1232,6 @@ async fn handle(data: Data, stream: &mut Connection) {
                     };
                 } else if name == "voice-call-input" {
                     value = crate::audio_service::get_voice_call_input_device();
-                } else if name == "unlock-pin" {
-                    value = Some(Config::get_unlock_pin());
                 } else if name == "trusted-devices" {
                     value = Some(Config::get_trusted_devices_json());
                 } else if name == IPC_TICKETS_UNREAD {
@@ -1210,6 +1250,18 @@ async fn handle(data: Data, stream: &mut Connection) {
                 allow_err!(stream.send(&Data::Config((name, value))).await);
             }
             Some(value) => {
+                if crate::settings_lock::is_locked_config(&name) && !peer.may_change_locked() {
+                    peer.refused(&name);
+                    // The writes that wait for an answer hear the refusal
+                    if name == "permanent-password" || name == keys::OPTION_2FA {
+                        allow_err!(
+                            stream
+                                .send(&Data::Config((name.clone(), Some(bool_to_yn(false)))))
+                                .await
+                        );
+                    }
+                    return;
+                }
                 let mut updated = true;
                 if name == "id" {
                     // An empty id would wipe the local id and unconfirm the key (cf. #15626).
@@ -1290,6 +1342,15 @@ async fn handle(data: Data, stream: &mut Connection) {
                 allow_err!(stream.send(&Data::Options(Some(v))).await);
             }
             Some(mut value) => {
+                if !peer.may_change_locked() {
+                    let kept = crate::settings_lock::keep_locked_options(
+                        &mut value,
+                        &Config::get_options(),
+                    );
+                    if !kept.is_empty() {
+                        peer.refused(&format!("the locked options {}", kept.join(", ")));
+                    }
+                }
                 let _chk = CheckIfRestart::new();
                 let _nat = CheckTestNatType::new();
                 if let Some(v) = value.get("privacy-mode-impl-key") {
@@ -1318,12 +1379,19 @@ async fn handle(data: Data, stream: &mut Connection) {
         // The device's secrets (key pair, stored permanent password, 2FA
         // secret) never travel this channel (L442)
         Data::SyncConfig(Some(configs)) => {
+            // The whole config, the locked settings with it
+            if !peer.may_change_locked() {
+                peer.refused("the config");
+                allow_err!(stream.send(&Data::SyncConfig(None)).await);
+                return;
+            }
             let (config, config2) = *configs;
             let _chk = CheckIfRestart::new();
             Config::set_from_other_process(config);
             Config2::set_from_other_process(config2);
             allow_err!(stream.send(&Data::SyncConfig(None)).await);
         }
+        Data::SettingsLock(request) => ipc_lock::serve(request, stream, peer).await,
         Data::SyncConfig(None) => {
             allow_err!(
                 stream
@@ -2294,17 +2362,6 @@ pub fn set_unlock_pin(v: String, translate: bool) -> ResultType<()> {
     }
     Config::set_unlock_pin(&v);
     set_config("unlock-pin", v)
-}
-
-#[cfg(feature = "flutter")]
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-pub fn get_unlock_pin() -> String {
-    if let Ok(Some(v)) = get_config("unlock-pin") {
-        Config::set_unlock_pin(&v);
-        v
-    } else {
-        Config::get_unlock_pin()
-    }
 }
 
 #[cfg(feature = "flutter")]
@@ -3667,5 +3724,114 @@ pub(crate) mod device_key_tests {
             Config::get_option(keys::OPTION_2FA).is_empty(),
             "2FA stayed on"
         );
+    }
+
+    /// The service on Windows took a change to a locked setting from any
+    /// process of the person's, which only the window kept locked
+    /// (neodeskapp/neodesk#439). The test's listener holds the lock as that
+    /// service does; this process is neither LocalSystem nor elevated.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn the_service_takes_locked_settings_only_from_an_unlocked_process() {
+        let _lock = lock();
+        let _files = ConfigFilesGuard::new();
+        let postfix = ipc_lock::TEST_LOCKED_POSTFIX;
+        let mut options = Config::get_options();
+        options.insert("enable-keyboard".to_owned(), "N".to_owned());
+        options.insert(
+            "custom-rendezvous-server".to_owned(),
+            "desk.example.com".to_owned(),
+        );
+        options.remove("enable-check-update");
+        Config::set_options(options.clone());
+        Config::set_permanent_password("");
+        Config::set_unlock_pin("2468");
+        start_test_listener(postfix);
+
+        let mut changed = options.clone();
+        changed.insert("enable-keyboard".to_owned(), "Y".to_owned());
+        changed.insert(
+            "custom-rendezvous-server".to_owned(),
+            "evil.example".to_owned(),
+        );
+        changed.insert("enable-check-update".to_owned(), "N".to_owned());
+        let send_options = request(&Data::Options(Some(changed.clone())));
+        let answers = ask(
+            postfix,
+            &[
+                send_options.clone(),
+                request(&Data::Config((
+                    "permanent-password".to_owned(),
+                    Some("a new password".to_owned()),
+                ))),
+                request(&Data::SettingsLock(
+                    SettingsLock::Unlock(std::process::id()),
+                )),
+                request(&Data::SettingsLock(SettingsLock::AskPin)),
+                request(&Data::SettingsLock(SettingsLock::Pin("1357".to_owned()))),
+            ],
+        )
+        .expect("the test IPC server answers");
+        assert_eq!(
+            Config::get_option("enable-keyboard"),
+            "N",
+            "a locked option changed"
+        );
+        assert_eq!(
+            Config::get_option("custom-rendezvous-server"),
+            "desk.example.com",
+            "the computer moved to another server"
+        );
+        assert_eq!(
+            Config::get_option("enable-check-update"),
+            "N",
+            "an option of an unlocked page was not taken"
+        );
+        assert!(matches!(
+            answer_of(answers.get(1)),
+            Some(Data::Config((_, Some(value)))) if value == "N"
+        ));
+        assert!(
+            !Config::has_permanent_password(),
+            "the permanent password changed"
+        );
+        let lock_answers: Vec<Option<bool>> = answers[2..]
+            .iter()
+            .map(|answer| match answer_of(Some(answer)) {
+                Some(Data::SettingsLock(SettingsLock::Answer(answer))) => Some(answer),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            lock_answers,
+            vec![Some(false), Some(true), Some(false)],
+            "a process that is not elevated unlocked itself, or a wrong PIN did"
+        );
+        assert!(
+            !answers
+                .iter()
+                .any(|answer| String::from_utf8_lossy(answer).contains("2468")),
+            "an answer carried the unlock PIN"
+        );
+
+        // The right PIN unlocks this process: its changes go through
+        let answers = ask(
+            postfix,
+            &[request(&Data::SettingsLock(SettingsLock::Pin(
+                "2468".to_owned(),
+            )))],
+        )
+        .expect("the test IPC server answers");
+        assert!(matches!(
+            answer_of(answers.first()),
+            Some(Data::SettingsLock(SettingsLock::Answer(true)))
+        ));
+        ask(postfix, &[send_options]).expect("the test IPC server answers");
+        assert_eq!(Config::get_option("enable-keyboard"), "Y");
+        assert_eq!(
+            Config::get_option("custom-rendezvous-server"),
+            "evil.example"
+        );
+        Config::set_unlock_pin("");
     }
 }

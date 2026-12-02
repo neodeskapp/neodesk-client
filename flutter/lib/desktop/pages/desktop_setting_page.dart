@@ -1408,11 +1408,10 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
   }
 
   Widget unlockPin() {
-    final pin = bind.mainGetUnlockPin();
     return UnlockPinRow(
-      pinSet: pin.isNotEmpty,
+      pinSet: bind.mainIsUnlockPinSet(),
       enabled: !locked,
-      onChanged: () => changeUnlockPinDialog(pin, () {
+      onChanged: () => changeUnlockPinDialog(() {
         if (mounted) setState(() {});
       }),
     );
@@ -2820,16 +2819,17 @@ Widget _lock(
 }
 
 /// The Unlock of the locked settings pages: administrator rights, or the
-/// unlock PIN when one is set. Calls [onUnlock] once it worked.
+/// unlock PIN when one is set. Either tells the service, which takes the
+/// changes of this window to the locked settings from then on. Calls
+/// [onUnlock] once it worked.
 Future<void> unlockSettings(void Function() onUnlock) async {
-  final unlockPin = bind.mainGetUnlockPin();
-  if (unlockPin.isEmpty || isUnlockPinDisabled()) {
+  if (!bind.mainIsUnlockPinSet() || isUnlockPinDisabled()) {
     bool checked = await callMainCheckSuperUserPermission();
     if (checked) {
       onUnlock();
     }
   } else {
-    checkUnlockPinDialog(unlockPin, onUnlock);
+    checkUnlockPinDialog(onUnlock);
   }
 }
 

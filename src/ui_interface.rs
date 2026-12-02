@@ -1828,12 +1828,25 @@ pub fn check_hwcodec() {
     }
 }
 
+/// Whether an unlock PIN is set. The process that holds the device's
+/// secrets keeps the PIN and checks it; no other process learns it
+/// (neodeskapp/neodesk#439).
 #[cfg(feature = "flutter")]
-pub fn get_unlock_pin() -> String {
+pub fn is_unlock_pin_set() -> bool {
     #[cfg(any(target_os = "android", target_os = "ios"))]
-    return String::default();
+    return false;
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    return ipc::get_unlock_pin();
+    return ipc::is_unlock_pin_set();
+}
+
+/// Unlocks the locked settings for this process with the unlock PIN, which
+/// the service checks. False for a wrong PIN.
+#[cfg(feature = "flutter")]
+pub fn unlock_with_pin(pin: String) -> bool {
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    return false;
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    return ipc::unlock_with_pin(pin);
 }
 
 #[cfg(feature = "flutter")]
