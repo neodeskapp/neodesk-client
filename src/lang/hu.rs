@@ -880,6 +880,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-files-only", "Csak fájlátvitel"),
         ("nd-home-camera", "Kamera megtekintése"),
         ("nd-home-terminal", "Terminál megnyitása"),
+        ("nd-home-terminal-admin", "Terminál megnyitása rendszergazdaként"),
         ("nd-home-tunnel", "TCP-alagút megnyitása"),
         ("nd-home-signed-out", "A szerver kijelentkeztetett a fiókodból."),
         ("nd-tab-recent", "Legutóbbiak"),

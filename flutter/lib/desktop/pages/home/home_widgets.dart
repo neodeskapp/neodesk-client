@@ -402,6 +402,10 @@ String connectWayLabel(ConnectWay way) => switch (way) {
       ConnectWay.tunnel => tr('nd-home-tunnel'),
     };
 
+/// The name of the row menu's terminal as administrator, worded like the
+/// terminal next to it.
+String terminalAsAdminLabel() => tr('nd-beta', [tr('nd-home-terminal-admin')]);
+
 /// The top of the right column: title, the ID field with Connect, the hint
 /// and More ways to connect.
 class ConnectHeader extends StatelessWidget {

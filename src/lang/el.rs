@@ -880,6 +880,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-files-only", "Μόνο μεταφορά αρχείων"),
         ("nd-home-camera", "Προβολή κάμερας"),
         ("nd-home-terminal", "Άνοιγμα τερματικού"),
+        ("nd-home-terminal-admin", "Άνοιγμα τερματικού ως διαχειριστής"),
         ("nd-home-tunnel", "Άνοιγμα σήραγγας TCP"),
         ("nd-home-signed-out", "Ο διακομιστής σας αποσύνδεσε από τον λογαριασμό σας."),
         ("nd-tab-recent", "Πρόσφατα"),

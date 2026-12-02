@@ -944,6 +944,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-files-only", "Tikai pārsūtīt failus"),
         ("nd-home-camera", "Skatīt kameru"),
         ("nd-home-terminal", "Atvērt termināli"),
+        ("nd-home-terminal-admin", "Atvērt termināli kā administrators"),
         ("nd-home-tunnel", "Atvērt TCP tuneli"),
         ("nd-home-signed-out", "Serveris jūs izrakstīja no konta."),
         ("nd-tab-recent", "Pēdējās"),

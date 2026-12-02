@@ -880,6 +880,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-files-only", "Alleen bestanden overzetten"),
         ("nd-home-camera", "Camera bekijken"),
         ("nd-home-terminal", "Terminal openen"),
+        ("nd-home-terminal-admin", "Terminal openen als administrator"),
         ("nd-home-tunnel", "TCP-tunnel openen"),
         ("nd-home-signed-out", "De server heeft je afgemeld bij je account."),
         ("nd-tab-recent", "Recent"),

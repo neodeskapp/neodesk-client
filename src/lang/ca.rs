@@ -944,6 +944,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-files-only", "Només transfereix fitxers"),
         ("nd-home-camera", "Mostra la càmera"),
         ("nd-home-terminal", "Obre un terminal"),
+        ("nd-home-terminal-admin", "Obre un terminal com a administrador"),
         ("nd-home-tunnel", "Obre un túnel TCP"),
         ("nd-home-signed-out", "El servidor ha tancat la sessió del teu compte."),
         ("nd-tab-recent", "Recents"),
