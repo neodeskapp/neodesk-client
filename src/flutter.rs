@@ -710,7 +710,10 @@ impl InvokeUiSession for FlutterHandler {
         self.push_event(
             "update_quality_status",
             &[
-                ("speed", &status.speed.map_or(NULL, |it| it)),
+                (
+                    "speed_bps",
+                    &status.speed_bps.map_or(NULL, |it| it.to_string()),
+                ),
                 (
                     "fps",
                     &serde_json::ser::to_string(&status.fps).unwrap_or(NULL.to_owned()),

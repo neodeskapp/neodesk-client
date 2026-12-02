@@ -1509,7 +1509,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-term-error", "Kesalahan terminal: {}"),
         ("nd-term-error-unknown", "Terminal melaporkan kesalahan tanpa detail."),
         ("nd-tb-qm-delay", "Jeda"),
-        ("nd-tb-qm-target-bitrate", "Target bitrate"),
+        ("nd-tb-qm-target-bitrate", "Bitrate target"),
         ("nd-tb-qm-chroma", "Chroma"),
         ("nd-beta", "{} (beta)"),
         ("nd-tab-fingerprint-none", "Tidak tersedia"),
