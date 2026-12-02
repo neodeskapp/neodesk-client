@@ -88,6 +88,7 @@ NOT_TEXT = {
     "nd-chat": "chat event channel",
     # Option names in the config.
     "nd-server-managed": "kOptionServerManaged / sync.rs",
+    "nd-server-managed-own": "sync.rs OPTION_SERVER_MANAGED_OWN",
     "nd-org-approval": "kOptionNdOrgApproval / onboard/companion.rs ORG_APPROVAL_OPTION",
     "nd-fleet-resources": "src/fleet/resources.rs STATE_OPTION",
     "nd-fleet-runs": "src/fleet/mod.rs LEDGER_OPTION",
