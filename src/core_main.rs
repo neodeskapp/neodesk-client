@@ -386,6 +386,11 @@ pub fn core_main() -> Option<CoreMainAction> {
             } else if args[0] == "--release-rustdesk-scheme" {
                 hbb_common::allow_err!(platform::release_rustdesk_scheme_of_machine());
                 return None;
+            } else if args[0] == "--lift-resource-rules" {
+                // The uninstaller: USB storage and optical drives as they
+                // were before the server's rules (resource_control)
+                crate::resource_control::lift();
+                return None;
             } else if args[0] == "--release-user-uri-schemes" {
                 platform::remove_own_user_uri_schemes();
                 return None;
