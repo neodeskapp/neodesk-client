@@ -823,6 +823,7 @@ class _CmCardState extends State<_CmCard> with AutomaticKeepAliveClientMixin {
           warning: caller.warning,
           scamWarning: cmScamWarningShown(
               client, Provider.of<ServerModel>(context).approveMode),
+          sessionType: client.type_(),
           name: name,
           permissions: permissions,
         ),
@@ -861,7 +862,7 @@ class _CmCardState extends State<_CmCard> with AutomaticKeepAliveClientMixin {
                 if (cmScamWarningShown(client,
                     Provider.of<ServerModel>(context).approveMode)) ...[
                   const SizedBox(height: 16),
-                  const NdScamWarning(),
+                  NdScamWarning(type: client.type_()),
                 ],
                 const SizedBox(height: 16),
                 if (hasTabs)
