@@ -864,6 +864,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-open-system-settings", "Deschide Configurări sistem"),
         ("nd-home-daemon", "Instalează serviciul de fundal, ca alții să se poată conecta când nimeni nu este autentificat."),
         ("nd-companion-daemon", "Instalează serviciul de fundal, ca asistența să se poată conecta când nimeni nu este autentificat, iar această aplicație să se actualizeze singură."),
+        ("nd-tray-missing", "GNOME afișează pictograma NeoDesk din bara de sistem și meniul ei doar cu extensia AppIndicator. Instalează extensia ca să le folosești."),
         ("nd-login-screen-portable", "Ecranul de autentificare al acestui computer rulează pe Wayland. Pentru a-l accesa înainte ca cineva să se autentifice, instalează pachetul NeoDesk: această versiune portabilă nu poate afișa ecranul de autentificare."),
         ("nd-login-screen-no-drm", "Ecranul de autentificare al acestui computer rulează pe Wayland, iar această versiune NeoDesk nu îl poate afișa. Instalează pachetul NeoDesk de pe neode.sk sau comută ecranul de autentificare pe X11."),
         ("nd-login-screen-off", "Accesul la ecranul de autentificare al acestui computer este dezactivat. Alții se pot conecta după ce cineva s-a autentificat."),

@@ -864,6 +864,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-open-system-settings", "Abrir Ajustes do Sistema"),
         ("nd-home-daemon", "Instale o serviço em segundo plano para que outras pessoas possam se conectar quando ninguém tiver feito login."),
         ("nd-companion-daemon", "Instale o serviço em segundo plano para que o suporte possa se conectar quando ninguém tiver feito login e este app se atualize sozinho."),
+        ("nd-tray-missing", "O GNOME só mostra o ícone do NeoDesk na bandeja e o menu dele com a extensão AppIndicator. Instale-a para usá-los."),
         ("nd-login-screen-portable", "A tela de login deste computador usa Wayland. Para acessá-la antes que alguém faça login, instale o pacote do NeoDesk: esta versão portátil não consegue mostrar a tela de login."),
         ("nd-login-screen-no-drm", "A tela de login deste computador usa Wayland, e esta versão do NeoDesk não consegue mostrá-la. Instale o pacote do NeoDesk de neode.sk ou mude a tela de login para X11."),
         ("nd-login-screen-off", "O acesso à tela de login deste computador está desativado. Outras pessoas podem se conectar depois que alguém fizer login."),

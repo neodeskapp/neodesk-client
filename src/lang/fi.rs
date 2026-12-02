@@ -864,6 +864,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-open-system-settings", "Avaa Järjestelmäasetukset"),
         ("nd-home-daemon", "Asenna taustapalvelu, jotta muut voivat muodostaa yhteyden silloinkin, kun kukaan ei ole kirjautunut sisään."),
         ("nd-companion-daemon", "Asenna taustapalvelu, jotta tuki voi muodostaa yhteyden silloinkin, kun kukaan ei ole kirjautunut sisään, ja jotta sovellus päivittää itsensä."),
+        ("nd-tray-missing", "GNOME näyttää NeoDeskin ilmoitusalueen kuvakkeen ja sen valikon vain AppIndicator-laajennuksen kanssa. Asenna se, jotta voit käyttää niitä."),
         ("nd-login-screen-portable", "Tämän tietokoneen kirjautumisnäyttö toimii Waylandilla. Jotta siihen saa yhteyden ennen kuin kukaan kirjautuu sisään, asenna NeoDesk-paketti: tämä siirrettävä versio ei pysty näyttämään kirjautumisnäyttöä."),
         ("nd-login-screen-no-drm", "Tämän tietokoneen kirjautumisnäyttö toimii Waylandilla, eikä tämä NeoDesk-versio pysty näyttämään sitä. Asenna NeoDesk-paketti osoitteesta neode.sk tai vaihda kirjautumisnäyttö käyttämään X11:tä."),
         ("nd-login-screen-off", "Pääsy tämän tietokoneen kirjautumisnäyttöön on poistettu käytöstä. Muut voivat muodostaa yhteyden, kun joku on kirjautunut sisään."),

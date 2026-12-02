@@ -928,6 +928,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-open-system-settings", "Obre la Configuració del Sistema"),
         ("nd-home-daemon", "Instal·leu el servei en rerefons perquè altres persones s'hi puguin connectar quan no hi ha ningú amb la sessió iniciada."),
         ("nd-companion-daemon", "Instal·leu el servei en rerefons perquè el suport s'hi pugui connectar quan no hi ha ningú amb la sessió iniciada i aquesta aplicació s'actualitzi sola."),
+        ("nd-tray-missing", "GNOME només mostra la icona de NeoDesk a la safata i el seu menú amb l’extensió AppIndicator. Instal·la-la per fer-los servir."),
         ("nd-login-screen-portable", "La pantalla d'inici de sessió d'aquest ordinador funciona amb Wayland. Per a accedir-hi abans que algú iniciï la sessió, instal·leu el paquet de NeoDesk: aquesta versió portàtil no pot mostrar la pantalla d'inici de sessió."),
         ("nd-login-screen-no-drm", "La pantalla d'inici de sessió d'aquest ordinador funciona amb Wayland, i aquesta compilació de NeoDesk no la pot mostrar. Instal·leu el paquet de NeoDesk des de neode.sk o canvieu la pantalla d'inici de sessió a X11."),
         ("nd-login-screen-off", "L'accés a la pantalla d'inici de sessió d'aquest ordinador està desactivat. Altres persones s'hi poden connectar quan algú hagi iniciat la sessió."),

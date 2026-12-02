@@ -864,6 +864,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-open-system-settings", "Aberi sas impostatziones de sistema"),
         ("nd-home-daemon", "Installa su servìtziu in s'isfundu pro chi sos àteros si potzant connètere fintzas cando nemos est intradu."),
         ("nd-companion-daemon", "Installa su servìtziu in s'isfundu pro chi s'assistèntzia si potzat connètere fintzas cando nemos est intradu e custa aplicatzione s'agiorniet a sa sola."),
+        ("nd-tray-missing", "GNOME mustrat s’icona de NeoDesk in sa safata e su menù suo isceti cun s’estensione AppIndicator. Installa·la pro los impreare."),
         ("nd-login-screen-portable", "S'ischermada de atzessu de custu elaboradore funtzionat cun Wayland. Pro bi lòmpere in antis chi calicunu intret, installa su pachete de NeoDesk: custa versione portàtile non podet mustrare s'ischermada de atzessu."),
         ("nd-login-screen-no-drm", "S'ischermada de atzessu de custu elaboradore funtzionat cun Wayland, e custa versione de NeoDesk non la podet mustrare. Installa su pachete de NeoDesk dae neode.sk, o passa s'ischermada de atzessu a X11."),
         ("nd-login-screen-off", "Sa connessione a s'ischermada de atzessu de custu elaboradore est istudada. Sos àteros si podent connètere cando calicunu est intradu."),

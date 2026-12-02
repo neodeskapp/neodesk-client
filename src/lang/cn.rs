@@ -864,6 +864,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-open-system-settings", "打开系统设置"),
         ("nd-home-daemon", "安装后台服务，这样无人登录时其他人也能连接。"),
         ("nd-companion-daemon", "安装后台服务，这样无人登录时支持人员也能连接，并且此应用会自动更新。"),
+        ("nd-tray-missing", "GNOME 只有安装 AppIndicator 扩展后才会显示 NeoDesk 托盘图标及其菜单。请安装该扩展以使用它们。"),
         ("nd-login-screen-portable", "此电脑的登录界面运行在 Wayland 上。要在有人登录前访问它，需要安装 NeoDesk 软件包：此便携版无法显示登录界面。"),
         ("nd-login-screen-no-drm", "此电脑的登录界面运行在 Wayland 上，此 NeoDesk 版本无法显示它。从 neode.sk 安装 NeoDesk 软件包，或将登录界面切换到 X11。"),
         ("nd-login-screen-off", "访问此电脑登录界面的功能已关闭。有人登录后，其他人才能连接。"),
