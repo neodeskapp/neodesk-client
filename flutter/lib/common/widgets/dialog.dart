@@ -918,7 +918,7 @@ void wrongPasswordDialog(SessionID sessionId,
 
     return CustomAlertDialog(
         title: null,
-        content: msgboxContent(type, title, text),
+        content: msgboxContent(wrongPasswordIconType(type, title), title, text),
         onSubmit: submit,
         onCancel: cancel,
         actions: [
@@ -934,6 +934,13 @@ void wrongPasswordDialog(SessionID sessionId,
         ]);
   });
 }
+
+/// The type whose icon wrongPasswordDialog shows. A password that changed on
+/// the other computer while the connection was down (client.rs
+/// handle_login_error) is no mistake of the person's, so it gets the info
+/// icon instead of the red one of a wrong password.
+String wrongPasswordIconType(String type, String title) =>
+    title == 'nd-password-changed-title' ? 'info' : type;
 
 void enterPasswordDialog(
     SessionID sessionId, OverlayDialogManager dialogManager) async {
