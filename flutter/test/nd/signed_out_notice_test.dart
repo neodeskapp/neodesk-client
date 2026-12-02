@@ -8,7 +8,8 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/desktop/pages/home/home_widgets.dart'
-    show ConnectSignedOutNotice, SignedOutNotice;
+    show ConnectHeader, ConnectSignedOutNotice, SignedOutNotice;
+import 'package:flutter_hbb/common/widgets/nd/nd.dart';
 import 'package:flutter_hbb/models/server_sign_out.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -93,6 +94,36 @@ void main() {
     await tester.pump();
     expect(find.text(text), findsNothing);
   });
+
+  for (final b in Brightness.values) {
+    testWidgets('the connect column of an outgoing-only app ($b)',
+        (tester) async {
+      final s = ServerSignOut(token: () => 'abc', signOut: () async {});
+      await s.refused();
+      await pumpScreen(
+        tester,
+        size: const Size(640, 300),
+        brightness: b,
+        Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ConnectHeader(
+                field: const NdField(large: true, mono: true),
+                onConnect: () {},
+                moreWays: const [],
+              ),
+              ConnectSignedOutNotice(show: true, signOut: s, onSignIn: () {}),
+            ],
+          ),
+        ),
+      );
+      expect(find.text('The server signed you out of your account.'),
+          findsOneWidget);
+      await shot(tester, 'signed-out-outgoing-only', b);
+    });
+  }
 
   test('the connect column shows the notice for an outgoing-only app', () {
     final page =
