@@ -2390,7 +2390,9 @@ fn get_uninstall(kill_self: bool, uninstall_printer: bool) -> ResultType<String>
     let mut uninstall_printer_cmd = "".to_string();
     if let Ok(exe) = std::env::current_exe() {
         if let Some(exe_path) = exe.to_str() {
-            uninstall_cert_cmd = format!("\"{}\" --uninstall-cert", exe_path);
+            uninstall_cert_cmd = format!(
+                "\"{exe_path}\" --lift-resource-rules\n    \"{exe_path}\" --uninstall-cert"
+            );
             if uninstall_printer {
                 uninstall_printer_cmd = format!("\"{}\" --uninstall-remote-printer", &exe_path);
             }
