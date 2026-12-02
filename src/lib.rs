@@ -95,6 +95,8 @@ mod hbbs_http;
 mod telemetry;
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 mod fleet;
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+mod resource_control;
 
 #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
 pub mod clipboard_file;

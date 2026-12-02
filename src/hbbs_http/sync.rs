@@ -151,6 +151,8 @@ async fn start_hbbs_sync_async() {
                     crate::hbbs_http::neodesk::sync_device_policy().await;
                     #[cfg(not(any(target_os = "android", target_os = "ios")))]
                     crate::hbbs_http::recording_rule::sync().await;
+                    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+                    crate::hbbs_http::resource_policy::sync().await;
                     continue;
                 }
                 if config::option2bool("stop-service", &Config::get_option("stop-service")) {
@@ -516,6 +518,8 @@ async fn start_hbbs_sync_async() {
                 crate::hbbs_http::neodesk::sync_device_policy().await;
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 crate::hbbs_http::recording_rule::sync().await;
+                #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+                crate::hbbs_http::resource_policy::sync().await;
             }
         }
     }
