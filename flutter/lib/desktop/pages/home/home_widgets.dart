@@ -390,6 +390,18 @@ class _ContactRow extends StatelessWidget {
   }
 }
 
+/// The ways to connect besides a full session.
+enum ConnectWay { files, camera, terminal, tunnel }
+
+/// The name of [way], the same in More ways to connect and in a computer's
+/// row menu. The terminal is still in beta and says so in both.
+String connectWayLabel(ConnectWay way) => switch (way) {
+      ConnectWay.files => tr('nd-home-files-only'),
+      ConnectWay.camera => tr('nd-home-camera'),
+      ConnectWay.terminal => tr('nd-beta', [tr('nd-home-terminal')]),
+      ConnectWay.tunnel => tr('nd-home-tunnel'),
+    };
+
 /// The top of the right column: title, the ID field with Connect, the hint
 /// and More ways to connect.
 class ConnectHeader extends StatelessWidget {
