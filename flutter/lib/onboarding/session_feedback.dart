@@ -3,13 +3,13 @@ import 'package:flutter_hbb/common.dart' show translate;
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
 
 import 'onboarding_service.dart';
+import 'package:flutter_hbb/common/nd_format.dart';
 
 /// How long a session took, as the end screen says it: "under a minute",
-/// "12 min", "1 h 5 min".
+/// "12 min", "1 hr 5 min".
 String sessionLengthText(Duration d) {
   if (d.inMinutes < 1) return tr('nd-qs-length-short');
-  if (d.inMinutes < 60) return tr('nd-qs-length-min', [d.inMinutes]);
-  return tr('nd-qs-length-h', [d.inHours, d.inMinutes % 60]);
+  return NdFormat.duration(Duration(minutes: d.inMinutes));
 }
 
 /// What happened in the session, as label and value rows: who helped, how
@@ -28,9 +28,10 @@ class SessionSummary extends StatelessWidget {
       if (length != null)
         NdFact(tr('nd-qs-summary-length'), sessionLengthText(length)),
       if (s.files.isNotEmpty)
-        NdFact(tr('nd-qs-summary-files'), '${s.files.length}'),
+        NdFact(tr('nd-qs-summary-files'), NdFormat.number(s.files.length)),
       if (s.messages.isNotEmpty)
-        NdFact(tr('nd-qs-summary-messages'), '${s.messages.length}'),
+        NdFact(
+            tr('nd-qs-summary-messages'), NdFormat.number(s.messages.length)),
     ]);
   }
 }

@@ -505,6 +505,6 @@ void main() {
     expect(sessionLengthText(const Duration(minutes: 14, seconds: 50)),
         '14 min');
     expect(sessionLengthText(const Duration(hours: 1, minutes: 5)),
-        '1 h 5 min');
+        '1 hr 5 min');
   });
 }

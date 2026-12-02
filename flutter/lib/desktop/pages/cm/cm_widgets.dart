@@ -10,6 +10,7 @@ import 'package:flutter_hbb/models/branding_model.dart';
 import 'package:flutter_hbb/models/server_model.dart' show ClientType;
 import 'package:flutter_hbb/onboarding/joining_view.dart' show formatNdId;
 import 'package:url_launcher/url_launcher.dart';
+import 'package:flutter_hbb/common/nd_format.dart';
 
 /// The connection manager's title: in quick support the name the quick
 /// support window has, in the language of the app (L554).
@@ -597,13 +598,12 @@ class CmTabBody extends StatelessWidget {
       };
 }
 
-/// "Connected for 12 minutes" or "Connected for 1 h 20 min".
+/// "Connected for 12 min" or "Connected for 1 hr 20 min", in whole
+/// minutes and at least one, so the line changes once a minute.
 String cmConnectedFor(Duration d) {
-  final minutes = d.inMinutes;
-  if (minutes < 60) {
-    return tr('nd-cm-connected-min', [minutes < 1 ? 1 : minutes]);
-  }
-  return tr('nd-cm-connected-h', [d.inHours, minutes % 60]);
+  final minutes = d.inMinutes < 1 ? 1 : d.inMinutes;
+  return tr(
+      'nd-cm-connected-for', [NdFormat.duration(Duration(minutes: minutes))]);
 }
 
 /// What the connection window shows: the card (requests, the switches, the
@@ -730,7 +730,8 @@ CmBarText cmBarText(List<String> names,
     {bool recorded = false, CmBarActivity activity = CmBarActivity.control}) {
   final note = recorded ? '. ${tr('nd-recording-recorded')}' : '';
   if (names.length > 1) {
-    return CmBarText(tr('nd-cm-bar-count', [names.length]) + note);
+    return CmBarText(
+        tr('nd-cm-bar-count', [NdFormat.number(names.length)]) + note);
   }
   final name = names.isEmpty ? '' : names.first;
   return CmBarText(tr(_barSentenceKey(activity), [name]) + note, name: name);

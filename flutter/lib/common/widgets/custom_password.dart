@@ -5,6 +5,7 @@ import 'package:flutter_hbb/common/theme/nd_theme.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd_window.dart' show tr;
 import 'package:get/get.dart';
 import 'package:password_strength/password_strength.dart';
+import 'package:flutter_hbb/common/nd_format.dart';
 
 abstract class ValidationRule {
   String get name;
@@ -63,7 +64,8 @@ class MinCharactersValidationRule extends ValidationRule {
   MinCharactersValidationRule(this._numberOfCharacters);
 
   @override
-  String get name => tr('nd-password-min-length', [_numberOfCharacters]);
+  String get name =>
+      tr('nd-password-min-length', [NdFormat.number(_numberOfCharacters)]);
 
   /// Counts characters as the Rust side does, not UTF-16 units.
   @override

@@ -11,6 +11,7 @@ import 'package:flutter_hbb/onboarding/onboarding_service.dart';
 import 'get_help_view.dart';
 import 'tickets_model.dart';
 import 'tickets_view.dart';
+import 'package:flutter_hbb/common/nd_format.dart';
 
 enum CompanionArea { help, messages, tickets }
 
@@ -357,7 +358,7 @@ class _NavItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.nd;
     final t = context.ndText;
-    final news = count > 0 ? tr('nd-chat-new', ['$count']) : null;
+    final news = count > 0 ? tr('nd-chat-new', [NdFormat.number(count)]) : null;
     final mark = Icon(icon, size: 20, color: selected ? c.accent : c.textMuted);
     final weight = selected ? FontWeight.w600 : FontWeight.w500;
     final newsStyle =

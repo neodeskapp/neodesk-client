@@ -368,7 +368,12 @@ void main() {
     // One minute too: no "1 minutes".
     expect(cmConnectedFor(const Duration(seconds: 70)), 'Connected for 1 min');
     expect(cmConnectedFor(const Duration(minutes: 80)),
-        'Connected for 1 h 20 min');
+        'Connected for 1 hr 20 min');
+    expect(cmConnectedFor(const Duration(days: 1, minutes: 80)),
+        'Connected for 1 day 1 hr');
+    useLanguage('de');
+    expect(cmConnectedFor(const Duration(minutes: 80)),
+        'Seit 1 Std. 20 Min. verbunden');
   });
 
   // Files opened the chat before: every tab shows its own page, and the
