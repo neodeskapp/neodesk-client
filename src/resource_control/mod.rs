@@ -20,6 +20,9 @@ use std::{collections::BTreeMap, sync::Mutex};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
+#[cfg_attr(not(windows), allow(dead_code))]
+pub mod windows;
+
 lazy_static::lazy_static! {
     /// One change of the system at a time
     static ref APPLYING: Mutex<()> = Mutex::new(());
@@ -261,9 +264,39 @@ pub fn is_elevated() -> bool {
 /// Applies `policy` on this computer with its backend and answers the
 /// report's body. Waits for the system, so it runs off the async loop.
 pub fn run(policy: &Policy) -> Value {
+    run_with(policy, is_elevated())
+}
+
+fn run_with(policy: &Policy, elevated: bool) -> Value {
     let _one = APPLYING.lock().unwrap_or_else(|err| err.into_inner());
-    let outcomes = apply(policy, is_elevated(), &mut NoBackend);
+    #[cfg(windows)]
+    let outcomes = {
+        let mut backend = windows::RegistryBackend {
+            registry: windows::LocalMachine,
+            changed: if elevated { windows::load_changed() } else { Default::default() },
+        };
+        let outcomes = apply(policy, elevated, &mut backend);
+        if elevated {
+            windows::store_changed(&backend.changed);
+        }
+        outcomes
+    };
+    #[cfg(not(windows))]
+    let outcomes = apply(policy, elevated, &mut NoBackend);
     report_body(policy, &outcomes)
+}
+
+/// Puts back what rules changed, as when the server sends none: for the
+/// uninstaller (--lift-resource-rules), which runs as SYSTEM from the MSI
+/// and as an elevated administrator from the exe.
+pub fn lift() {
+    #[cfg(windows)]
+    let elevated = is_elevated() || crate::platform::windows::is_elevated(None).unwrap_or(false);
+    #[cfg(not(windows))]
+    let elevated = is_elevated();
+    if elevated {
+        run_with(&Policy::default(), true);
+    }
 }
 
 #[cfg(test)]
