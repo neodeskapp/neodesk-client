@@ -146,7 +146,7 @@ pub(super) fn fetch_newest_release(channel: UpdateChannel) -> ResultType<Option<
     find_newest_release(
         crate::VERSION,
         channel,
-        || fetch_update_sidecar_bytes(&release_list_file_url()),
+        || fetch_update_sidecar_bytes(Source::GitHub, &release_list_file_url()),
         fetch_release_list_page,
     )
 }
