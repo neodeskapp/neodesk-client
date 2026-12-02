@@ -933,8 +933,8 @@ pub fn get_sysinfo() -> serde_json::Value {
     let mut system = System::new();
     system.refresh_memory();
     system.refresh_cpu();
-    let memory = system.total_memory();
-    let memory = (memory as f64 / 1024. / 1024. / 1024. * 100.).round() / 100.;
+    let memory_bytes = system.total_memory();
+    let memory = (memory_bytes as f64 / 1024. / 1024. / 1024. * 100.).round() / 100.;
     let cpus = system.cpus();
     let cpu_name = cpus.first().map(|x| x.brand()).unwrap_or_default();
     let cpu_name = cpu_name.trim_end();
@@ -967,7 +967,7 @@ pub fn get_sysinfo() -> serde_json::Value {
         "cpu_cores": num_cpus,
         "cpu_physical_cores": num_pcpus,
         "cpu_freq_ghz": cpu_freq,
-        "memory_gb": memory,
+        "memory_bytes": memory_bytes,
         "memory": format!("{memory}GB"),
         "architecture": std::env::consts::ARCH,
         "os": os,
