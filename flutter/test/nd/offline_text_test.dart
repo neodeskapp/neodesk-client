@@ -31,5 +31,7 @@ void main() {
     expect(find.text('The other computer is offline or the ID doesn\'t exist'),
         findsOneWidget);
     await shot(tester, 'offline-or-unknown-id', b);
+    // The dialog asks for focus on a zero timer at each build.
+    await tester.pump(Duration.zero);
   });
 }
