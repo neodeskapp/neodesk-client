@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_hbb/common/app_activity.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
 import 'package:flutter_hbb/desktop/pages/settings/pair_errors.dart';
 import 'package:flutter_hbb/desktop/pages/settings/server_status.dart';
@@ -1108,12 +1109,17 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
       _OptionCheckBox(context, 'Enable remote configuration modification',
           kOptionAllowRemoteConfigModification,
           enabled: enabled, fakeValue: fakeValue),
+      // Off until the person or the server's strategy turns it on
       _OptionCheckBox(
           context,
           'nd-set-row-share-app-activity-with-the-server',
-          'telemetry-activity-enabled',
+          kOptionShareAppActivity,
           enabled: enabled,
-          fakeValue: fakeValue),
+          fakeValue: fakeValue,
+          optGetter: () => appActivityShownOn(
+              bind.mainGetOptionSync(key: kOptionShareAppActivity)),
+          optSetter: (key, on) =>
+              bind.mainSetOption(key: key, value: appActivityValue(on))),
     ]);
   }
 
