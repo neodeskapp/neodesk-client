@@ -187,7 +187,7 @@ fn other_limits(kind: &str, rule: &Value) -> bool {
                     .get("resolution")
                     .and_then(Value::as_str)
                     .map_or(false, |r| r != "any")
-                || percent("brightness")
+                || percent("brightness_percent")
                 || rule
                     .get("power_schedule")
                     .and_then(Value::as_str)
@@ -200,10 +200,10 @@ fn other_limits(kind: &str, rule: &Value) -> bool {
                 || listed("hidden_partitions")
         }
         "quotas" => {
-            percent("cpu_limit")
-                || percent("ram_limit")
-                || n("bandwidth_limit") > 0
-                || n("disk_quota") > 0
+            percent("cpu_limit_percent")
+                || percent("ram_limit_percent")
+                || n("bandwidth_limit_bps") > 0
+                || n("disk_quota_bytes") > 0
                 || listed("process_whitelist")
         }
         _ => false,
@@ -353,9 +353,9 @@ mod tests {
         let p = policy(json!({"policy": {
             "usb": {"storage_policy": "whitelist", "whitelist": ["0781:5583"], "audit_log": true},
             "optical": {"policy": "blocked", "audit_log": true},
-            "monitors": {"max_count": 2, "resolution": "any", "brightness": 100, "power_schedule": ""},
+            "monitors": {"max_count": 2, "resolution": "any", "brightness_percent": 100, "power_schedule": ""},
             "disks": {"readonly": false, "encryption_required": false, "smart_monitoring": false, "hidden_partitions": []},
-            "quotas": {"cpu_limit": 50, "ram_limit": 100, "bandwidth_limit": 0, "disk_quota": 0, "process_whitelist": []}
+            "quotas": {"cpu_limit_percent": 50, "ram_limit_percent": 100, "bandwidth_limit_bps": 0, "disk_quota_bytes": 0, "process_whitelist": []}
         }, "updated_at": "t1"}));
         let mut fake = Fake::default();
         let out = apply(&p, true, &mut fake);
@@ -407,16 +407,19 @@ mod tests {
     #[test]
     fn rules_that_allow_everything_limit_nothing() {
         for (kind, rule, limits) in [
-            ("monitors", json!({"max_count": 0, "resolution": "any", "brightness": 100, "power_schedule": ""}), false),
-            ("monitors", json!({"brightness": 0}), false),
+            ("monitors", json!({"max_count": 0, "resolution": "any", "brightness_percent": 100, "power_schedule": ""}), false),
+            ("monitors", json!({"brightness_percent": 0}), false),
             ("monitors", json!({"resolution": "1920x1080"}), true),
             ("monitors", json!({"power_schedule": "off:22:00-06:00"}), true),
             ("disks", json!({"hidden_partitions": []}), false),
             ("disks", json!({"hidden_partitions": ["D:"]}), true),
             ("disks", json!({"readonly": true}), true),
-            ("quotas", json!({"cpu_limit": 100, "ram_limit": 100}), false),
-            ("quotas", json!({"ram_limit": 60}), true),
-            ("quotas", json!({"bandwidth_limit": 10}), true),
+            ("quotas", json!({"cpu_limit_percent": 100, "ram_limit_percent": 100}), false),
+            ("quotas", json!({"ram_limit_percent": 60}), true),
+            ("quotas", json!({"bandwidth_limit_bps": 10}), true),
+            ("quotas", json!({"disk_quota_bytes": 10_000_000_000_u64}), true),
+            // The names before the units were in them limit nothing.
+            ("quotas", json!({"ram_limit": 60, "bandwidth_limit": 10, "disk_quota": 5}), false),
         ] {
             assert_eq!(other_limits(kind, &rule), limits, "{kind} {rule}");
         }
