@@ -7,6 +7,7 @@ import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:get/get.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd_icons.dart';
+import 'package:flutter_hbb/common/nd_format.dart';
 
 customImageQualityWidget(
     {required double initQuality,
@@ -70,7 +71,7 @@ customImageQualityWidget(
               Expanded(
                   flex: 1,
                   child: Text(
-                    '${qualityValue.value.round()}%',
+                    NdFormat.percent(qualityValue.value.round()),
                     style: const TextStyle(fontSize: 15),
                   )),
               Expanded(

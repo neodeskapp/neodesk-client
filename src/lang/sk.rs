@@ -1252,7 +1252,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-tray-about", "O aplikácii NeoDesk {}"),
         ("nd-install-step-permission", "Čaká sa na povolenie od Windows"),
         ("nd-install-step-copying", "Kopíruje sa NeoDesk do tohto počítača"),
-        ("nd-install-step-copying-percent", "Kopíruje sa NeoDesk do tohto počítača ({} %)"),
+        ("nd-install-step-copying-percent", "Kopíruje sa NeoDesk do tohto počítača ({})"),
         ("nd-install-step-service", "Nastavuje sa služba, ktorá sa spúšťa s Windows"),
         ("nd-install-step-starting", "Spúšťa sa NeoDesk"),
         ("nd-install-cancelled", "Windows nedostal povolenie, takže sa nič nenainštalovalo. Kliknite na Inštalovať a keď sa Windows opýta, vyberte Áno."),

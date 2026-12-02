@@ -3,6 +3,7 @@ import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/widgets/custom_scale_base.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd_icons.dart';
+import 'package:flutter_hbb/common/nd_format.dart';
 
 class MobileCustomScaleControls extends StatefulWidget {
   final FFI ffi;
@@ -30,7 +31,7 @@ class _MobileCustomScaleControlsState extends CustomScaleControls<MobileCustomSc
       min: 0.0,
       max: 1.0,
       divisions: (CustomScaleControls.maxPercent - CustomScaleControls.minPercent).round(),
-      label: '$scaleValue%',
+      label: NdFormat.percent(scaleValue),
       onChanged: onSliderChanged,
     );
 
@@ -40,7 +41,7 @@ class _MobileCustomScaleControlsState extends CustomScaleControls<MobileCustomSc
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            '${translate("Scale custom")}: $scaleValue%',
+            '${translate("Scale custom")}: ${NdFormat.percent(scaleValue)}',
             style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
           ),
           const SizedBox(height: 8),

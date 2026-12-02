@@ -1759,7 +1759,7 @@ class JobProgress {
 
   double get percent =>
       totalSize > 0 ? (finishedSize.toDouble() / totalSize) : 0.0;
-  String get percentText => '${(percent * 100).toStringAsFixed(0)}%';
+  String get percentText => NdFormat.percent(percent * 100);
 
   clear() {
     type = JobType.none;

@@ -1252,7 +1252,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-tray-about", "NeoDesk {} névjegye"),
         ("nd-install-step-permission", "Engedélykérés a Windowstól"),
         ("nd-install-step-copying", "A NeoDesk másolása erre a számítógépre"),
-        ("nd-install-step-copying-percent", "A NeoDesk másolása erre a számítógépre ({}%)"),
+        ("nd-install-step-copying-percent", "A NeoDesk másolása erre a számítógépre ({})"),
         ("nd-install-step-service", "A Windowsszal induló szolgáltatás beállítása"),
         ("nd-install-step-starting", "A NeoDesk indítása"),
         ("nd-install-cancelled", "A Windows nem kapott engedélyt, ezért semmi sem települt. Kattintson a Telepítés gombra, és válassza az Igen lehetőséget, amikor a Windows rákérdez."),

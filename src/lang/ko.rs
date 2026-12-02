@@ -1316,7 +1316,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-tray-about", "NeoDesk {} 정보"),
         ("nd-install-step-permission", "Windows에 권한 요청 중"),
         ("nd-install-step-copying", "이 컴퓨터에 NeoDesk 복사 중"),
-        ("nd-install-step-copying-percent", "이 컴퓨터에 NeoDesk 복사 중 ({}%)"),
+        ("nd-install-step-copying-percent", "이 컴퓨터에 NeoDesk 복사 중 ({})"),
         ("nd-install-step-service", "Windows와 함께 시작되는 서비스 설정 중"),
         ("nd-install-step-starting", "NeoDesk 시작 중"),
         ("nd-install-cancelled", "Windows에서 권한을 받지 못해 아무것도 설치되지 않았습니다. 설치를 클릭하고 Windows가 물으면 예를 선택하세요."),

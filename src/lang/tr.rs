@@ -1316,7 +1316,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-tray-about", "NeoDesk {} hakkında"),
         ("nd-install-step-permission", "Windows'tan izin isteniyor"),
         ("nd-install-step-copying", "NeoDesk bu bilgisayara kopyalanıyor"),
-        ("nd-install-step-copying-percent", "NeoDesk bu bilgisayara kopyalanıyor (%{})"),
+        ("nd-install-step-copying-percent", "NeoDesk bu bilgisayara kopyalanıyor ({})"),
         ("nd-install-step-service", "Windows ile başlayan hizmet ayarlanıyor"),
         ("nd-install-step-starting", "NeoDesk başlatılıyor"),
         ("nd-install-cancelled", "Windows izni alınamadı, bu yüzden hiçbir şey yüklenmedi. Yükle'ye tıklayın ve Windows sorduğunda Evet'i seçin."),

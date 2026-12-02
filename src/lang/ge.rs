@@ -1252,7 +1252,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-tray-about", "NeoDesk {}-ის შესახებ"),
         ("nd-install-step-permission", "Windows-ისგან ნებართვის მოთხოვნა"),
         ("nd-install-step-copying", "NeoDesk-ის კოპირება ამ კომპიუტერზე"),
-        ("nd-install-step-copying-percent", "NeoDesk-ის კოპირება ამ კომპიუტერზე ({}%)"),
+        ("nd-install-step-copying-percent", "NeoDesk-ის კოპირება ამ კომპიუტერზე ({})"),
         ("nd-install-step-service", "Windows-თან ერთად გაშვებადი სერვისის დაყენება"),
         ("nd-install-step-starting", "NeoDesk-ის გაშვება"),
         ("nd-install-cancelled", "Windows-ს ნებართვა არ მიეცა, ამიტომ არაფერი დაინსტალირდა. დააჭირეთ ღილაკს \"დაინსტალირება\" და აირჩიეთ \"დიახ\", როცა Windows გკითხავთ."),

@@ -1252,7 +1252,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-tray-about", "Teave: NeoDesk {}"),
         ("nd-install-step-permission", "Windowsilt loa küsimine"),
         ("nd-install-step-copying", "NeoDeski kopeerimine sellesse arvutisse"),
-        ("nd-install-step-copying-percent", "NeoDeski kopeerimine sellesse arvutisse ({}%)"),
+        ("nd-install-step-copying-percent", "NeoDeski kopeerimine sellesse arvutisse ({})"),
         ("nd-install-step-service", "Windowsiga käivituva teenuse seadistamine"),
         ("nd-install-step-starting", "NeoDeski käivitamine"),
         ("nd-install-cancelled", "Windows ei saanud luba, seega midagi ei installitud. Klõpsa Installi ja vali Jah, kui Windows küsib."),

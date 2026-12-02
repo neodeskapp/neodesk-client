@@ -1252,7 +1252,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-tray-about", "NeoDesk {} വിവരങ്ങൾ"),
         ("nd-install-step-permission", "Windows-നോട് അനുമതി ചോദിക്കുന്നു"),
         ("nd-install-step-copying", "NeoDesk ഈ കമ്പ്യൂട്ടറിലേക്ക് കോപ്പി ചെയ്യുന്നു"),
-        ("nd-install-step-copying-percent", "NeoDesk ഈ കമ്പ്യൂട്ടറിലേക്ക് കോപ്പി ചെയ്യുന്നു ({}%)"),
+        ("nd-install-step-copying-percent", "NeoDesk ഈ കമ്പ്യൂട്ടറിലേക്ക് കോപ്പി ചെയ്യുന്നു ({})"),
         ("nd-install-step-service", "Windows-നൊപ്പം തുടങ്ങുന്ന സർവീസ് സജ്ജമാക്കുന്നു"),
         ("nd-install-step-starting", "NeoDesk തുടങ്ങുന്നു"),
         ("nd-install-cancelled", "Windows-ന് അനുമതി കിട്ടിയില്ല, അതിനാൽ ഒന്നും ഇൻസ്റ്റാൾ ചെയ്തില്ല. ഇൻസ്റ്റാൾ ചെയ്യുക ക്ലിക്ക് ചെയ്ത്, Windows ചോദിക്കുമ്പോൾ അതെ തിരഞ്ഞെടുക്കുക."),

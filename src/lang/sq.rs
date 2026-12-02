@@ -1252,7 +1252,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-tray-about", "Rreth NeoDesk {}"),
         ("nd-install-step-permission", "Po kërkohet leje nga Windows"),
         ("nd-install-step-copying", "NeoDesk po kopjohet në këtë kompjuter"),
-        ("nd-install-step-copying-percent", "NeoDesk po kopjohet në këtë kompjuter ({}%)"),
+        ("nd-install-step-copying-percent", "NeoDesk po kopjohet në këtë kompjuter ({})"),
         ("nd-install-step-service", "Po konfigurohet shërbimi që niset me Windows"),
         ("nd-install-step-starting", "Po niset NeoDesk"),
         ("nd-install-cancelled", "Windows nuk mori leje, prandaj nuk u instalua asgjë. Klikoni Instalo dhe zgjidhni Po kur Windows pyet."),

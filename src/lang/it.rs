@@ -1252,7 +1252,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-tray-about", "Info su NeoDesk {}"),
         ("nd-install-step-permission", "Richiesta dell'autorizzazione a Windows"),
         ("nd-install-step-copying", "Copia di NeoDesk su questo computer"),
-        ("nd-install-step-copying-percent", "Copia di NeoDesk su questo computer ({}%)"),
+        ("nd-install-step-copying-percent", "Copia di NeoDesk su questo computer ({})"),
         ("nd-install-step-service", "Configurazione del servizio che si avvia con Windows"),
         ("nd-install-step-starting", "Avvio di NeoDesk"),
         ("nd-install-cancelled", "Windows non ha ricevuto l'autorizzazione, quindi non è stato installato nulla. Fai clic su Installa e scegli Sì quando Windows lo chiede."),
