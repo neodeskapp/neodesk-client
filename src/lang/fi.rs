@@ -207,6 +207,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Username", "Käyttäjänimi"),
         ("Invalid port", "Virheellinen portti"),
         ("Closed manually by the peer", "Toinen osapuoli sulki yhteyden"),
+        ("nd-session-ended", "Istunto päättyi"),
         ("Enable remote configuration modification", "Salli etäasetusten muokkaus"),
         ("Run without install", "Suorita ilman asennusta"),
         ("Connect via relay", "Yhdistä välityspalvelimen kautta"),

@@ -207,6 +207,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Username", "მომხმარებლის სახელი"),
         ("Invalid port", "არასწორი პორტი"),
         ("Closed manually by the peer", "მეორე მხარემ კავშირი დახურა"),
+        ("nd-session-ended", "სესია დასრულდა"),
         ("Enable remote configuration modification", "დაშორებული კონფიგურაციის ცვლილების დაშვება"),
         ("Run without install", "გაშვება ინსტალაციის გარეშე"),
         ("Connect via relay", "რეტრანსლატორის მეშვეობით დაკავშირება"),

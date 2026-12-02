@@ -207,6 +207,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Username", "Felhasználónév"),
         ("Invalid port", "Érvénytelen port"),
         ("Closed manually by the peer", "A kapcsolatot a másik fél saját kezűleg bezárta"),
+        ("nd-session-ended", "A munkamenet véget ért"),
         ("Enable remote configuration modification", "Távoli konfiguráció-módosítás engedélyezése"),
         ("Run without install", "Futtatás telepítés nélkül"),
         ("Connect via relay", "Kapcsolódás továbbító-kiszolgálón keresztül"),

@@ -207,6 +207,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Username", "Korisničko ime"),
         ("Invalid port", "Pogrešan port"),
         ("Closed manually by the peer", "Druga strana je zatvorila vezu"),
+        ("nd-session-ended", "Sesija je završena"),
         ("Enable remote configuration modification", "Dopusti izmjenu udaljene konfiguracije"),
         ("Run without install", "Pokreni bez instalacije"),
         ("Connect via relay", "Povezivanje preko relejnog poslužitelja"),
