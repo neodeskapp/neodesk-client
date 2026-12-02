@@ -875,6 +875,11 @@ fn import_config(path: &str) {
     log::info!("import config from {path:?}");
     let outcome = config::Config::import_profile(std::path::Path::new(path));
     log::info!("import config: {outcome:?}");
+    // The service's config takes the server of Desktop's install-time file
+    // before the service starts, also over a kept config: the window the
+    // install starts then sees it (neodeskapp/neodesk#437)
+    #[cfg(windows)]
+    crate::onboard::companion::apply_server_preset();
 }
 
 /// invoke a new connection

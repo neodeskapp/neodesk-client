@@ -157,7 +157,7 @@ const PRESET_TAKEN: &str = "nd-install-preset";
 /// relay cleared and the console, as a join sets them. None when the file
 /// fixes the server, names none, or its values are the ones `taken` already
 /// (so a server the person picked later stays).
-fn preset_changes(
+pub(super) fn preset_changes(
     file: &InstallFile,
     headless: bool,
     taken: &str,
@@ -195,8 +195,17 @@ pub fn apply_server_preset() -> bool {
     let Some(file) = install_file() else {
         return false;
     };
+    apply_server_preset_of(&file)
+}
+
+/// [`apply_server_preset`] with `file` in this process's config: also the
+/// installer's, for the file it writes (platform/windows.rs install_me).
+pub fn apply_server_preset_of(file: &InstallFile) -> bool {
+    if super::is_companion() {
+        return false;
+    }
     let Some((changes, stamp)) = preset_changes(
-        &file,
+        file,
         crate::headless::ENABLED,
         &Config::get_option(PRESET_TAKEN),
     ) else {
