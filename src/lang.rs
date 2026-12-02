@@ -479,6 +479,42 @@ mod test {
         }
     }
 
+    /// The server answers OFFLINE for an ID no computer has, so the text
+    /// for it says the ID may not exist, in every language: someone who
+    /// mistyped the ID doesn't wait for a computer that never comes online.
+    #[test]
+    fn test_offline_text_says_the_id_may_not_exist() {
+        assert_eq!(
+            super::en::T["Remote desktop is offline"],
+            "The other computer is offline or the ID doesn't exist"
+        );
+        assert_eq!(
+            super::de::T["Remote desktop is offline"],
+            "Der andere Computer ist offline oder die ID existiert nicht"
+        );
+        // The word for the ID in the languages that don't write "ID".
+        let id_words = ["ID", "المعرف", "شناسه", "מזהה", "ഐഡി", "ஐடி", "identigilo", "azonosító"];
+        let line = super::Regex::new(r#"\("Remote desktop is offline", "([^"]*)"\)"#).unwrap();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lang");
+        let mut checked = 0;
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            if !name.ends_with(".rs") || name == "template.rs" {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            let found = line.captures(&text).map(|c| c[1].to_owned());
+            let found = found.unwrap_or_else(|| panic!("{name} has no offline text"));
+            assert!(
+                id_words.iter().any(|w| found.contains(w)),
+                "{name}: {found}"
+            );
+            checked += 1;
+        }
+        assert!(checked >= 50, "{checked}");
+    }
+
     #[test]
     fn test_resolve_lang_forces_english_for_saved_cjk_when_target_disables_cjk() {
         use super::resolve_lang as f;

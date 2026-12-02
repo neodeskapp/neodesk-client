@@ -137,7 +137,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("ID does not exist", "Az azonosító nem létezik"),
         ("Failed to connect to rendezvous server", "Nem érhető el az ID-kiszolgáló"),
         ("Please try later", "Próbálja meg később"),
-        ("Remote desktop is offline", "A távoli számítógép offline állapotban van"),
+        ("Remote desktop is offline", "A távoli számítógép offline állapotban van, vagy az azonosító nem létezik"),
         ("Key mismatch", "Kulcseltérés"),
         ("Timeout", "Időtúllépés"),
         ("Failed to connect to relay server", "Nem sikerült kapcsolódni a továbbító-kiszolgálóhoz"),

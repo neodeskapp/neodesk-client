@@ -137,7 +137,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("ID does not exist", "ID không tồn tại"),
         ("Failed to connect to rendezvous server", "Không kết nối được tới máy chủ ID"),
         ("Please try later", "Vui lòng thử lại sau"),
-        ("Remote desktop is offline", "Máy tính từ xa đang ngoại tuyến"),
+        ("Remote desktop is offline", "Máy tính từ xa đang ngoại tuyến hoặc ID không tồn tại"),
         ("Key mismatch", "Khóa máy chủ không khớp"),
         ("Timeout", "Quá thời gian"),
         ("Failed to connect to relay server", "Không thể kết nối tới máy chủ Chuyển tiếp"),
