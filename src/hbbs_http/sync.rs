@@ -22,6 +22,9 @@ const TIME_TELEMETRY: Duration = Duration::from_secs(60);
 const TELEMETRY_JITTER_SECS: u64 = 30;
 const UPLOAD_SYSINFO_TIMEOUT: Duration = Duration::from_secs(120);
 const TIME_CONN: Duration = Duration::from_secs(3);
+/// Wait before system info the server answered with ID_NOT_FOUND goes out
+/// again. The server answers so while the device waits for its approval.
+const SYSINFO_NOT_FOUND_RETRY: Duration = Duration::from_secs(60);
 /// Bytes of finished fleet results one heartbeat carries. The server takes
 /// 512 KiB of telemetry and 256 KiB per result.
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
@@ -77,6 +80,9 @@ struct InfoUploaded {
     last_uploaded: Option<Instant>,
     id: String,
     username: Option<String>,
+    /// When the server last answered ID_NOT_FOUND, and whether the device
+    /// was approved then.
+    not_found: Option<(Instant, bool)>,
 }
 
 impl Default for InfoUploaded {
@@ -87,6 +93,7 @@ impl Default for InfoUploaded {
             last_uploaded: None,
             id: "".to_owned(),
             username: None,
+            not_found: None,
         }
     }
 }
@@ -99,6 +106,21 @@ impl InfoUploaded {
             last_uploaded: None,
             id,
             username: Some(username),
+            not_found: None,
+        }
+    }
+}
+
+/// Whether system info the server answered with ID_NOT_FOUND goes out again:
+/// `not_found` is the time since that answer and whether the device was
+/// approved then, None without such an answer. It goes once
+/// [`SYSINFO_NOT_FOUND_RETRY`] has passed, and right away once the device is
+/// `approved` and wasn't then.
+fn sysinfo_retry_due(not_found: Option<(Duration, bool)>, approved: bool) -> bool {
+    match not_found {
+        None => true,
+        Some((elapsed, was_approved)) => {
+            elapsed >= SYSINFO_NOT_FOUND_RETRY || (approved && !was_approved)
         }
     }
 }
@@ -156,8 +178,10 @@ async fn start_hbbs_sync_async() {
                 let sys_username = v["username"].as_str().unwrap_or_default().to_string();
                 // Though the username comparison is only necessary on Windows,
                 // we still keep the comparison on other platforms for consistency.
+                let approved = crate::hbbs_http::neodesk::enrollment_approved();
                 let need_upload = (!info_uploaded.uploaded || info_uploaded.username.as_ref() != Some(&sys_username)) &&
-                    info_uploaded.last_uploaded.map(|x| x.elapsed() >= UPLOAD_SYSINFO_TIMEOUT).unwrap_or(true);
+                    info_uploaded.last_uploaded.map(|x| x.elapsed() >= UPLOAD_SYSINFO_TIMEOUT).unwrap_or(true) &&
+                    sysinfo_retry_due(info_uploaded.not_found.map(|(at, was)| (at.elapsed(), was)), approved);
                 if need_upload {
                     v["version"] = json!(crate::VERSION);
                     v["id"] = json!(id);
@@ -255,7 +279,11 @@ async fn start_hbbs_sync_async() {
                                 }
                                 *PRO.lock().unwrap() = true;
                             } else if x == "ID_NOT_FOUND" {
-                                info_uploaded.last_uploaded = None; // next heartbeat will upload sysinfo again
+                                // Again in a minute, or once the device is
+                                // approved (the server answers so while it
+                                // waits)
+                                info_uploaded.last_uploaded = None;
+                                info_uploaded.not_found = Some((Instant::now(), approved));
                             } else {
                                 info_uploaded.last_uploaded = Some(Instant::now());
                             }
@@ -374,6 +402,7 @@ async fn start_hbbs_sync_async() {
                         crate::hbbs_http::neodesk::note_heartbeat_error(rsp.get("error").and_then(Value::as_str));
                         if rsp.remove("sysinfo").is_some() {
                             info_uploaded.uploaded = false;
+                            info_uploaded.not_found = None;
                             config::Status::set("sysinfo_hash", "".to_owned());
                             log::info!("sysinfo required to forcely update");
                         }
@@ -803,8 +832,8 @@ mod tests {
 
     use super::{
         apply_strategy_options, is_server_managed, keep_server_managed, read_heartbeat_answer,
-        switch_code_verifier, switch_grant_signed_msg, telemetry_interval, HeartbeatAnswer,
-        OPTION_SERVER_MANAGED, TIME_TELEMETRY,
+        switch_code_verifier, switch_grant_signed_msg, sysinfo_retry_due, telemetry_interval,
+        HeartbeatAnswer, OPTION_SERVER_MANAGED, SYSINFO_NOT_FOUND_RETRY, TIME_TELEMETRY,
     };
     use std::collections::HashMap;
 
@@ -920,6 +949,21 @@ mod tests {
         keep_server_managed(&mut sent, &map(&[("update-channel", "stable")]));
         assert_eq!(sent["update-channel"], "beta");
         assert!(!sent.contains_key(OPTION_SERVER_MANAGED));
+    }
+
+    #[test]
+    fn a_device_waiting_for_approval_sends_its_sysinfo_once_a_minute() {
+        // Nothing answered yet: send
+        assert!(sysinfo_retry_due(None, false));
+        // Waiting for approval: not at the next tick, once a minute
+        let waiting = |elapsed| Some((elapsed, false));
+        assert!(!sysinfo_retry_due(waiting(Duration::from_secs(3)), false));
+        assert!(!sysinfo_retry_due(waiting(Duration::from_secs(59)), false));
+        assert!(sysinfo_retry_due(waiting(SYSINFO_NOT_FOUND_RETRY), false));
+        // Approved since: right away
+        assert!(sysinfo_retry_due(waiting(Duration::from_secs(3)), true));
+        // Approved already and still unknown: once a minute as well
+        assert!(!sysinfo_retry_due(Some((Duration::from_secs(3), true)), true));
     }
 
     #[test]
