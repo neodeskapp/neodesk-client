@@ -408,6 +408,29 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # The app's update check reads the newest Stable and Beta release from
+      # this file on the latest release, without the API's limit of 60
+      # requests an hour per address (src/updater/release.rs). Every
+      # desktop-v* release, a release candidate too, writes it anew.
+      - name: Publish the update check's release list
+        if: startsWith(needs.prepare.outputs.tag_name, 'desktop-v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 scripts/test_write_desktop_release_list.py
+          gh release list -R "${GITHUB_REPOSITORY}" --limit 100 --json tagName,isDraft,isPrerelease             | python3 scripts/write_desktop_release_list.py neodesk-desktop-releases.json
+          LATEST="$(gh release view -R "${GITHUB_REPOSITORY}" --json tagName -q .tagName || true)"
+          case "${LATEST}" in
+            desktop-v*) ;;
+            *)
+              echo "::warning::The latest release is ${LATEST:-none}, not a desktop release; the app asks GitHub's API instead."
+              exit 0
+              ;;
+          esac
+          gh release upload -R "${GITHUB_REPOSITORY}" "${LATEST}" neodesk-desktop-releases.json --clobber
+
   # apt, dnf and zypper repository at https://pkg.neode.sk, and the winget
   # manifests of a stable release. A release published with GITHUB_TOKEN
   # starts no other workflow, so the release run calls it.
