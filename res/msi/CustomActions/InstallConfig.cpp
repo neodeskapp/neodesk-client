@@ -1,7 +1,7 @@
 // The Companion's install-time file (src/onboard/install_file.rs in the
 // client): the MSI properties SERVER, KEY, API, TOKEN and GROUP as
-// key=value lines with companion=Y, in neodesk-install.txt in the install
-// folder. lead/receiver-app/MSI-CONTRACT.md has the contract; files written
+// key=value lines in neodesk-install.txt in the install folder, with
+// companion=Y from the Companion's MSI only. lead/receiver-app/MSI-CONTRACT.md has the contract; files written
 // before the rename say receiver=Y, which the app reads too.
 //
 // - SetInstallConfigData (immediate) reads the properties and hands them
@@ -62,7 +62,12 @@ UINT __stdcall SetInstallConfigData(__in MSIHANDLE hInstall)
             WcaLog(LOGMSG_STANDARD, "No SERVER: no install-time file.");
             goto LExit;
         }
-        std::wstring data = folder + L"\n" + L"companion=Y\n";
+        std::wstring data = folder + L"\n";
+        // Only the Companion's MSI (NdCompanionMsi, RustDesk.wxs) makes the
+        // Companion; Desktop's takes SERVER as a preset and stays Desktop.
+        if (!PropertyLine(L"NdCompanionMsi").empty()) {
+            data += L"companion=Y\n";
+        }
         const struct {
             LPCWSTR property;
             LPCWSTR key;

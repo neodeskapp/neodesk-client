@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common/hbbs/hbbs.dart';
 import 'package:flutter_hbb/models/ab_model.dart';
 import 'package:flutter_hbb/models/account_server.dart';
+import 'package:flutter_hbb/models/server_sign_out.dart';
 import 'package:get/get.dart';
 
 import '../common.dart';
@@ -51,6 +52,13 @@ class UserModel {
         bind.mainSetLocalOption(key: key, value: value),
     apiServer: () => bind.mainGetApiServer(),
     signOut: _signOutAt,
+  );
+
+  /// The server ending the sign-in (a 401 for the token): Home shows a
+  /// notice with Sign in.
+  late final serverSignOut = ServerSignOut(
+    token: () => bind.mainGetLocalOption(key: 'access_token'),
+    signOut: () => reset(resetOther: true),
   );
 
   /// Signs out at [apiServer], the server the account belongs to, without
@@ -116,8 +124,12 @@ class UserModel {
       }
       refreshingUser = false;
       final status = response.statusCode;
-      if (status == 401 || status == 400) {
-        reset(resetOther: status == 401);
+      if (status == 401) {
+        await serverSignOut.refused();
+        return;
+      }
+      if (status == 400) {
+        reset();
         return;
       }
       final data = json.decode(decode_http_response(response));
@@ -183,6 +195,7 @@ class UserModel {
   }
 
   _parseAndUpdateUser(UserPayload user) {
+    serverSignOut.clear();
     userName.value = user.name;
     displayName.value = user.displayName;
     avatar.value = user.avatar;
@@ -222,6 +235,7 @@ class UserModel {
       debugPrint("request /api/logout failed: err=$e");
     } finally {
       await reset(resetOther: true);
+      serverSignOut.clear();
       gFFI.dialogManager.dismissByTag(tag);
     }
   }

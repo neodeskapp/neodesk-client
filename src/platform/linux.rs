@@ -616,6 +616,51 @@ pub fn login_screen_notice() -> &'static str {
     )
 }
 
+/// The home page's notice that GNOME shows no tray icon without the
+/// AppIndicator extension: a translation key, or empty for none
+/// (tray_model::tray_missing_notice).
+pub fn tray_notice() -> &'static str {
+    let hidden = crate::ui_interface::get_builtin_option(
+        hbb_common::config::keys::OPTION_HIDE_TRAY,
+    ) == "Y";
+    crate::tray_model::tray_missing_notice(
+        hidden,
+        is_installed(),
+        &std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default(),
+        status_notifier_watcher_running,
+    )
+}
+
+/// Whether something on the session bus shows tray icons of the kind the
+/// tray uses (org.kde.StatusNotifierWatcher). True when the bus can't be
+/// asked, so no notice shows for a question nobody answered.
+fn status_notifier_watcher_running() -> bool {
+    let conn = match dbus::blocking::Connection::new_session() {
+        Ok(conn) => conn,
+        Err(err) => {
+            log::warn!("Failed to connect to the session bus for the tray: {err}");
+            return true;
+        }
+    };
+    let proxy = conn.with_proxy(
+        "org.freedesktop.DBus",
+        "/org/freedesktop/DBus",
+        Duration::from_secs(2),
+    );
+    let answer: Result<(bool,), dbus::Error> = proxy.method_call(
+        "org.freedesktop.DBus",
+        "NameHasOwner",
+        ("org.kde.StatusNotifierWatcher",),
+    );
+    match answer {
+        Ok((running,)) => running,
+        Err(err) => {
+            log::warn!("Failed to ask the session bus for the tray: {err}");
+            true
+        }
+    }
+}
+
 fn login_screen_notice_for(
     login_wayland: bool,
     installed: bool,

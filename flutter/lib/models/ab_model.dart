@@ -227,7 +227,7 @@ class AbModel {
           '${translate('pull_ab_failed_tip')}: ${translate(err.toString())}';
     }
     if (statusCode == 401) {
-      gFFI.userModel.reset(resetOther: true);
+      gFFI.userModel.serverSignOut.refused();
     }
   }
 
@@ -1052,7 +1052,7 @@ class LegacyAb extends BaseAb {
     } finally {
       if (pullError.isNotEmpty) {
         if (statusCode == 401) {
-          gFFI.userModel.reset(resetOther: true);
+          gFFI.userModel.serverSignOut.refused();
         }
       }
     }
@@ -1501,7 +1501,7 @@ class Ab extends BaseAb {
     } finally {
       if (pullError.isNotEmpty) {
         if (statusCode == 401) {
-          gFFI.userModel.reset(resetOther: true);
+          gFFI.userModel.serverSignOut.refused();
         }
       }
     }
@@ -1548,7 +1548,7 @@ class Ab extends BaseAb {
     } finally {
       if (pullError.isNotEmpty) {
         if (statusCode == 401) {
-          gFFI.userModel.reset(resetOther: true);
+          gFFI.userModel.serverSignOut.refused();
         }
       }
     }

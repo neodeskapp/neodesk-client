@@ -250,10 +250,22 @@ class _ConnectionPageState extends State<ConnectionPage>
           onConnect: onConnect,
           error: _connectError,
           moreWays: [
-            (tr('nd-home-files-only'), () => onConnect(isFileTransfer: true)),
-            (tr('nd-home-camera'), () => onConnect(isViewCamera: true)),
-            (tr('nd-home-terminal'), () => onConnect(isTerminal: true)),
-            (tr('nd-home-tunnel'), () => onConnect(isTcpTunneling: true)),
+            (
+              connectWayLabel(ConnectWay.files),
+              () => onConnect(isFileTransfer: true)
+            ),
+            (
+              connectWayLabel(ConnectWay.camera),
+              () => onConnect(isViewCamera: true)
+            ),
+            (
+              connectWayLabel(ConnectWay.terminal),
+              () => onConnect(isTerminal: true)
+            ),
+            (
+              connectWayLabel(ConnectWay.tunnel),
+              () => onConnect(isTcpTunneling: true)
+            ),
           ],
         ),
         const SizedBox(height: 22),

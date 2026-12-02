@@ -87,7 +87,12 @@ pub fn load_install_file() {
 pub(super) fn apply_install_file(file: &InstallFile) {
     let mut fixed = config::OVERWRITE_SETTINGS.write().unwrap();
     let before: Vec<String> = fixed.keys().cloned().collect();
-    apply_to(file, &mut config::HARD_SETTINGS.write().unwrap(), &mut fixed);
+    apply_to(
+        file,
+        crate::headless::ENABLED,
+        &mut config::HARD_SETTINGS.write().unwrap(),
+        &mut fixed,
+    );
     let mut inserted = INSERTED.lock().unwrap();
     for key in fixed.keys() {
         if !before.contains(key) && !inserted.contains(key) {
@@ -110,14 +115,18 @@ pub(super) fn forget_install_file() {
 }
 
 /// [`apply_install_file`] on the maps of the hard settings and the fixed
-/// options.
+/// options. `headless`: this is NeoDesk Headless.
 fn apply_to(
     file: &InstallFile,
+    headless: bool,
     hard: &mut std::collections::HashMap<String, String>,
     fixed: &mut std::collections::HashMap<String, String>,
 ) {
     if file.companion {
         hard.insert(super::COMPANION_KEY.to_owned(), "Y".to_owned());
+    }
+    if !fixes_server(file, headless) {
+        return;
     }
     for (key, value) in [
         (keys::OPTION_CUSTOM_RENDEZVOUS_SERVER, file.server.trim().to_owned()),
@@ -129,6 +138,88 @@ fn apply_to(
             fixed.insert(key.to_owned(), value);
         }
     }
+}
+
+/// Whether the install-time file's server settings become fixed options:
+/// the Companion's file (companion=Y) and NeoDesk Headless's. Desktop's MSI
+/// with SERVER= writes the file without companion=Y: there the server is a
+/// preset the person can change later ([`apply_server_preset`]).
+fn fixes_server(file: &InstallFile, headless: bool) -> bool {
+    file.companion || headless
+}
+
+/// The option that holds the server preset last taken from Desktop's
+/// install-time file ([`preset_changes`]).
+const PRESET_TAKEN: &str = "nd-install-preset";
+
+/// The options Desktop's install-time file presets, with the stamp
+/// [`PRESET_TAKEN`] keeps: the ID server, the key and the API address, the
+/// relay cleared and the console, as a join sets them. None when the file
+/// fixes the server, names none, or its values are the ones `taken` already
+/// (so a server the person picked later stays).
+pub(super) fn preset_changes(
+    file: &InstallFile,
+    headless: bool,
+    taken: &str,
+) -> Option<(Vec<(&'static str, String)>, String)> {
+    let server = file.server.trim();
+    if fixes_server(file, headless) || server.is_empty() {
+        return None;
+    }
+    let key = file.key.trim().to_owned();
+    let api = file.api_or_default();
+    let stamp = format!("{server}|{key}|{api}");
+    if stamp == taken {
+        return None;
+    }
+    Some((
+        vec![
+            (keys::OPTION_CUSTOM_RENDEZVOUS_SERVER, server.to_owned()),
+            (keys::OPTION_RELAY_SERVER, String::new()),
+            (keys::OPTION_API_SERVER, api),
+            (keys::OPTION_KEY, key),
+            (OPTION_CONSOLE, file.console_or_api()),
+        ],
+        stamp,
+    ))
+}
+
+/// Desktop installed with SERVER= ([`fixes_server`]): the file's server
+/// becomes the computer's once, even over a server it had before, and the
+/// person can change it later on the Server page. Runs in the process that
+/// keeps the config; true when it changed the server.
+pub fn apply_server_preset() -> bool {
+    if !Config::holds_secrets() || super::is_companion() {
+        return false;
+    }
+    let Some(file) = install_file() else {
+        return false;
+    };
+    apply_server_preset_of(&file)
+}
+
+/// [`apply_server_preset`] with `file` in this process's config: also the
+/// installer's, for the file it writes (platform/windows.rs install_me).
+pub fn apply_server_preset_of(file: &InstallFile) -> bool {
+    if super::is_companion() {
+        return false;
+    }
+    let Some((changes, stamp)) = preset_changes(
+        file,
+        crate::headless::ENABLED,
+        &Config::get_option(PRESET_TAKEN),
+    ) else {
+        return false;
+    };
+    for (key, value) in changes {
+        Config::set_option(key.to_owned(), value);
+    }
+    Config::set_option(PRESET_TAKEN.to_owned(), stamp);
+    log::info!(
+        "The install-time file set the server to {}",
+        file.server.trim()
+    );
+    true
 }
 
 /// Whether the install-time file keeps its token or admission after the
@@ -789,9 +880,9 @@ group=4
         // The signed config's key wins
         let mut signed = std::collections::HashMap::new();
         signed.insert(keys::OPTION_KEY.to_owned(), "c2lnbmVk".to_owned());
-        apply_to(&file, &mut hard, &mut signed);
+        apply_to(&file, false, &mut hard, &mut signed);
         assert_eq!(signed.get(keys::OPTION_KEY).map(String::as_str), Some("c2lnbmVk"));
-        apply_to(&file, &mut hard, &mut fixed);
+        apply_to(&file, false, &mut hard, &mut fixed);
         let get = |key: &str| fixed.get(key).map(String::as_str);
         assert_eq!(hard.get("companion").map(String::as_str), Some("Y"));
         assert_eq!(
@@ -803,8 +894,55 @@ group=4
         assert_eq!(get(OPTION_CONSOLE), Some("https://rcv-test.example.com"));
         // Without companion=Y the app stays what it was
         let (mut hard, mut fixed) = (Default::default(), Default::default());
-        apply_to(&InstallFile::parse("server=x"), &mut hard, &mut fixed);
+        apply_to(&InstallFile::parse("server=x"), false, &mut hard, &mut fixed);
         assert!(hard.is_empty());
+    }
+
+    #[test]
+    fn desktops_install_file_presets_the_server_without_fixing_it() {
+        // Desktop's MSI with SERVER= (neodeskapp/neodesk#423)
+        let file = InstallFile::parse(
+            "server=desk.example.com:21116
+key=a2V5
+token=tok-1
+",
+        );
+        let (mut hard, mut fixed) = (Default::default(), Default::default());
+        apply_to(&file, false, &mut hard, &mut fixed);
+        assert!(hard.is_empty(), "Desktop became the Companion: {hard:?}");
+        assert!(fixed.is_empty(), "Desktop's server is fixed: {fixed:?}");
+
+        let (changes, stamp) = preset_changes(&file, false, "").expect("a preset");
+        let get = |key: &str| {
+            changes
+                .iter()
+                .find(|(k, _)| *k == key)
+                .map(|(_, v)| v.as_str())
+        };
+        assert_eq!(
+            get(keys::OPTION_CUSTOM_RENDEZVOUS_SERVER),
+            Some("desk.example.com:21116")
+        );
+        assert_eq!(get(keys::OPTION_RELAY_SERVER), Some(""));
+        assert_eq!(get(keys::OPTION_KEY), Some("a2V5"));
+        assert_eq!(get(keys::OPTION_API_SERVER), Some("https://desk.example.com"));
+        assert_eq!(get(OPTION_CONSOLE), Some("https://desk.example.com"));
+        // Taken once: a server the person picks later stays
+        assert_eq!(preset_changes(&file, false, &stamp), None);
+        // Another install with other values presets again
+        let other = InstallFile::parse("server=other.example.com");
+        assert!(preset_changes(&other, false, &stamp).is_some());
+        // The Companion and Headless keep their fixed server
+        let (mut hard, mut fixed) = (Default::default(), Default::default());
+        apply_to(&file, true, &mut hard, &mut fixed);
+        assert_eq!(
+            fixed.get(keys::OPTION_CUSTOM_RENDEZVOUS_SERVER).map(String::as_str),
+            Some("desk.example.com:21116")
+        );
+        assert_eq!(preset_changes(&file, true, ""), None);
+        let companion = InstallFile::parse("companion=Y\nserver=desk.example.com");
+        assert_eq!(preset_changes(&companion, false, ""), None);
+        assert_eq!(preset_changes(&InstallFile::parse("key=a2V5"), false, ""), None);
     }
 
     #[test]
