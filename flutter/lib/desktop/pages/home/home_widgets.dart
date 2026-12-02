@@ -950,3 +950,30 @@ class PairingQrCard extends StatelessWidget {
     );
   }
 }
+
+/// Home's notice that the server ended the app's sign-in, with Sign in and
+/// a close button.
+class SignedOutNotice extends StatelessWidget {
+  const SignedOutNotice(
+      {super.key, required this.onSignIn, required this.onClose});
+
+  final VoidCallback onSignIn;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    return NdNotice(
+      tone: NdTone.warning,
+      text: tr('nd-home-signed-out'),
+      action: Row(mainAxisSize: MainAxisSize.min, children: [
+        NdButton(
+            label: tr('nd-sign-in'),
+            size: NdButtonSize.sm,
+            onPressed: onSignIn),
+        const SizedBox(width: 4),
+        NdIconButton(
+            icon: NdIcons.close, tooltip: translate('Close'), onPressed: onClose),
+      ]),
+    );
+  }
+}

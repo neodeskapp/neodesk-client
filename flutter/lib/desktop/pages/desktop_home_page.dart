@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
 import 'package:flutter_hbb/common/widgets/custom_password.dart';
+import 'package:flutter_hbb/common/widgets/login.dart' show loginDialog;
 import 'package:flutter_hbb/common/widgets/scam_warning.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/pages/connection_page.dart';
@@ -119,7 +120,10 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         final updateUrl = stateGlobal.updateUrl.value;
         final branding = BrandingModel.current;
         final company = branding.companyName.value.trim();
+        final signOut = gFFI.userModel.serverSignOut;
         final notices = <Widget>[
+          if (signOut.ended.value)
+            SignedOutNotice(onSignIn: loginDialog, onClose: signOut.clear),
           buildUpdateNotice(updateUrl),
           buildPresetPasswordWarning(),
           ...buildHelpNotices(),

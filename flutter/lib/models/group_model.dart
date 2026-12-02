@@ -65,7 +65,7 @@ class GroupModel {
     initialized = true;
     platformFFI.tryHandle({'name': LoadEvent.group});
     if (groupPullSignsOut(_statusCode, _error)) {
-      gFFI.userModel.reset(resetOther: true);
+      gFFI.userModel.serverSignOut.refused();
     } else {
       _saveCache();
     }
