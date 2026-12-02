@@ -3,13 +3,15 @@
 // and that the warning keeps the click count of Allow. With ND_SHOTS_DIR set
 // the tests write the pull request's screenshots.
 
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart' show translate;
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
 import 'package:flutter_hbb/common/widgets/scam_warning.dart';
 import 'package:flutter_hbb/desktop/pages/cm/cm_widgets.dart';
 import 'package:flutter_hbb/desktop/pages/server_page.dart' show cmBarAllowed;
-import 'package:flutter_hbb/models/server_model.dart' show Client;
+import 'package:flutter_hbb/models/server_model.dart' show Client, ClientType;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'harness.dart';
@@ -18,7 +20,10 @@ const _cmSize = Size(380, 600);
 const _dialogSize = Size(640, 420);
 
 /// A request from a desktop app nobody vouched for, as the window shows it.
-Widget _request({required bool scamWarning, VoidCallback? onAllow}) {
+Widget _request(
+    {required bool scamWarning,
+    VoidCallback? onAllow,
+    ClientType sessionType = ClientType.remote}) {
   final caller = cmCaller(
       name: 'Alex Miller',
       peerId: '828416401',
@@ -38,6 +43,7 @@ Widget _request({required bool scamWarning, VoidCallback? onAllow}) {
               name: caller.name, subtitle: caller.line, mono: caller.lineIsId),
           warning: caller.warning,
           scamWarning: scamWarning,
+          sessionType: sessionType,
           name: caller.name,
           permissions: [
             CmPermission(
@@ -175,6 +181,60 @@ void main() {
     await tester.tap(allow);
     await tester.pump();
     expect(allowed, 1, reason: 'one click allows, as before');
+  });
+
+  group('the warning says what the session can do', () {
+    const variants = {
+      ClientType.file: 'nd-scam-text-files',
+      ClientType.camera: 'nd-scam-text-camera',
+      ClientType.terminal: 'nd-scam-text-terminal',
+      ClientType.portForward: 'nd-scam-text-port-forward',
+    };
+
+    test('a text for each kind of session', () {
+      expect(scamWarningTextKey(ClientType.remote), 'nd-scam-text');
+      variants.forEach((type, key) => expect(scamWarningTextKey(type), key));
+    });
+
+    test('in every language, and other than the screen control text', () {
+      final codes = Directory('../src/lang')
+          .listSync()
+          .map((e) => e.uri.pathSegments.last)
+          .where((n) => n.endsWith('.rs') && n != 'template.rs')
+          .map((n) => n.substring(0, n.length - 3))
+          .toList();
+      expect(codes.length, greaterThanOrEqualTo(50));
+      for (final code in codes) {
+        final table = langTable(code);
+        final screen = table['nd-scam-text'];
+        expect(screen, isNotNull, reason: code);
+        for (final key in variants.values) {
+          final text = table[key];
+          expect(text, isNotNull, reason: '$code $key');
+          expect(text, isNot(screen), reason: '$code $key');
+          expect(variants.values.where((k) => table[k] == text).length, 1,
+              reason: '$code $key is the same as another kind');
+        }
+      }
+    });
+
+    testWidgets('a file transfer warns about the files, not the screen',
+        (tester) async {
+      await pumpScreen(
+          tester, _request(scamWarning: true, sessionType: ClientType.file),
+          size: _cmSize);
+      final files = tr('nd-scam-text-files');
+      expect(files, contains('see and change your files'));
+      expect(files, isNot(contains('screen')));
+      expect(find.text(files), findsOneWidget);
+      expect(find.text(tr('nd-scam-text')), findsNothing);
+    });
+
+    testWidgets('a desktop session keeps the screen text', (tester) async {
+      await pumpScreen(tester, _request(scamWarning: true), size: _cmSize);
+      expect(find.text(tr('nd-scam-text')), findsOneWidget);
+      expect(tr('nd-scam-text'), contains('see your screen'));
+    });
   });
 
   testWidgets('a request without the warning is as before', (tester) async {
