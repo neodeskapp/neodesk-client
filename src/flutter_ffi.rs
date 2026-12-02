@@ -2280,6 +2280,10 @@ pub fn main_check_super_user_permission() -> bool {
     check_super_user_permission()
 }
 
+pub fn main_unlock_settings_as_admin() -> bool {
+    unlock_settings_as_admin()
+}
+
 pub fn main_is_unlock_pin_set() -> SyncReturn<bool> {
     SyncReturn(is_unlock_pin_set())
 }
