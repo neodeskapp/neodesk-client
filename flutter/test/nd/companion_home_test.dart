@@ -18,6 +18,7 @@ import 'package:flutter_hbb/common/widgets/nd/nd.dart'
         NdTitleBrand,
         NdWindowControls,
         NdWindowFrame;
+import 'package:flutter_hbb/common/nd_format.dart';
 import 'package:flutter_hbb/companion/companion_app.dart'
     show kCompanionWindowMinSize, kCompanionWindowSize;
 import 'package:flutter_hbb/desktop/pages/nd_chat_page.dart';
@@ -84,14 +85,14 @@ class FakeConsole implements CompanionBackend {
                     'id': 16,
                     'name': 'computer-info.json',
                     'type': 'application/json',
-                    'size': 912,
+                    'size_bytes': 912,
                     'comment_id': null
                   },
                   {
                     'id': 17,
                     'name': 'screen-2026-11-27-101500.png',
                     'type': 'image/png',
-                    'size': 482113,
+                    'size_bytes': 482113,
                     'comment_id': null
                   },
                 ],
@@ -794,15 +795,17 @@ void main() {
 
     // The line about unattended access under Get help (A279)
     forBothThemes('home window with unattended access', (tester, b) async {
+      NdFormat.debugFormats = const NdFormats('en_GB');
+      addTearDown(() => NdFormat.debugFormats = null);
       final home = await pumpHome(tester, brightness: b, framed: true);
       home.onboarding.emit(home.onboarding.current.copyWith(
           unattended: const UnattendedAccess(
               schedule: UnattendedSchedule(
                   days: ['mon', 'tue', 'wed', 'thu', 'fri'],
-                  start: '8:00',
+                  start: '08:00',
                   end: '18:00'))));
       await settle(tester);
-      expect(find.textContaining('Mon to Fri 8:00 to 18:00'), findsOneWidget);
+      expect(find.textContaining('Mon to Fri 08:00 to 18:00'), findsOneWidget);
       await shot(tester, 'companion-home-unattended', b);
       await takeDown(tester);
     });

@@ -3581,11 +3581,20 @@ class CursorModel with ChangeNotifier {
   }
 }
 
+/// The quality monitor's numbers, as the Rust side sends them; the overlay
+/// formats them (common/widgets/overlay.dart, qualityMonitorRows).
 class QualityMonitorData {
-  String? speed;
-  String? fps;
-  String? delay;
-  String? targetBitrate;
+  /// What the session received in the last second, in bits per second.
+  int? speedBps;
+
+  /// Frames per second, one per display shown.
+  List<int>? fps;
+
+  /// Round trip in milliseconds.
+  int? delayMs;
+
+  /// The bitrate the other side aims for, in kbit/s.
+  int? targetBitrateKbps;
   String? codecFormat;
   String? chroma;
 }
@@ -3612,9 +3621,8 @@ class QualityMonitorModel with ChangeNotifier {
 
   updateQualityStatus(Map<String, dynamic> evt) {
     try {
-      if (evt.containsKey('speed') && (evt['speed'] as String).isNotEmpty) {
-        _data.speed = evt['speed'];
-      }
+      final speed = int.tryParse(evt['speed_bps'] ?? '');
+      if (speed != null) _data.speedBps = speed;
       if (evt.containsKey('fps') && (evt['fps'] as String).isNotEmpty) {
         final fps = jsonDecode(evt['fps']) as Map<String, dynamic>;
         final pi = parent.target?.ffiModel.pi;
@@ -3622,27 +3630,23 @@ class QualityMonitorModel with ChangeNotifier {
           final currentDisplay = pi.currentDisplay;
           if (currentDisplay != kAllDisplayValue) {
             final fps2 = fps[currentDisplay.toString()];
-            if (fps2 != null) {
-              _data.fps = fps2.toString();
+            if (fps2 is int) {
+              _data.fps = [fps2];
             }
           } else if (fps.isNotEmpty) {
-            final fpsList = [];
-            for (var i = 0; i < pi.displays.length; i++) {
-              fpsList.add((fps[i.toString()] ?? 0).toString());
-            }
-            _data.fps = fpsList.join(' ');
+            _data.fps = [
+              for (var i = 0; i < pi.displays.length; i++)
+                (fps[i.toString()] as int?) ?? 0
+            ];
           }
         } else {
           _data.fps = null;
         }
       }
-      if (evt.containsKey('delay') && (evt['delay'] as String).isNotEmpty) {
-        _data.delay = evt['delay'];
-      }
-      if (evt.containsKey('target_bitrate') &&
-          (evt['target_bitrate'] as String).isNotEmpty) {
-        _data.targetBitrate = evt['target_bitrate'];
-      }
+      final delay = int.tryParse(evt['delay'] ?? '');
+      if (delay != null) _data.delayMs = delay;
+      final bitrate = int.tryParse(evt['target_bitrate'] ?? '');
+      if (bitrate != null) _data.targetBitrateKbps = bitrate;
       if (evt.containsKey('codec_format') &&
           (evt['codec_format'] as String).isNotEmpty) {
         _data.codecFormat = evt['codec_format'];

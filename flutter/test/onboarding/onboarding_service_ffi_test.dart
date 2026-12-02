@@ -479,7 +479,7 @@ void main() {
       'unattended': {
         'schedule': {
           'days': ['fri', 'mon', 'tue', 'wed', 'thu', 'someday'],
-          'start': '8:00',
+          'start': '08:00',
           'end': '18:00',
           'allDay': false
         }
@@ -490,13 +490,13 @@ void main() {
         const UnattendedAccess(
             schedule: UnattendedSchedule(
                 days: ['mon', 'tue', 'wed', 'thu', 'fri'],
-                start: '8:00',
+                start: '08:00',
                 end: '18:00')));
     // A schedule without days or times shows no line rather than a wrong one
     final broken = parseOnboardingState(jsonEncode({
       'phase': 'notSetUp',
       'unattended': {
-        'schedule': {'days': [], 'start': '8:00', 'end': '18:00'}
+        'schedule': {'days': [], 'start': '08:00', 'end': '18:00'}
       }
     }));
     expect(broken.unattended, isNull);

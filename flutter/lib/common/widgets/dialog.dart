@@ -21,6 +21,7 @@ import '../../models/model.dart';
 import '../../models/platform_model.dart';
 import 'address_book.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd_icons.dart';
+import 'package:flutter_hbb/common/nd_format.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd_field.dart' show ndNamedField;
 
 void clientClose(SessionID sessionId, FFI ffi) async {
@@ -2875,13 +2876,13 @@ class TrustedDevice {
     platform = json['platform'];
   }
 
-  String daysRemaining() {
+  /// The whole days until the trust runs out (90 days), for the column
+  /// "Days remaining": "89", "0" once it ran out.
+  String daysRemaining({DateTime? now}) {
     final expiry = time + 90 * 24 * 60 * 60 * 1000;
-    final remaining = expiry - DateTime.now().millisecondsSinceEpoch;
-    if (remaining < 0) {
-      return '0';
-    }
-    return (remaining / (24 * 60 * 60 * 1000)).toStringAsFixed(0);
+    final remaining = expiry - (now ?? DateTime.now()).millisecondsSinceEpoch;
+    final days = remaining <= 0 ? 0 : Duration(milliseconds: remaining).inDays;
+    return NdFormat.number(days);
   }
 
   static Future<List<TrustedDevice>> get() async {

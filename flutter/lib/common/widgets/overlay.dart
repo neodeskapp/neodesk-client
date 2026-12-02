@@ -2,6 +2,7 @@ import 'package:auto_size_text/auto_size_text.dart';
 import 'package:debounce_throttle/debounce_throttle.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart';
+import 'package:flutter_hbb/common/nd_format.dart';
 import 'package:flutter_hbb/common/theme/nd_theme.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:get/get.dart';
@@ -579,6 +580,33 @@ class IOSDraggableState extends State<IOSDraggable> {
   }
 }
 
+/// The quality monitor's lines, label and value: "Speed 12.5 Mbit/s",
+/// "FPS 30", "Delay 35 ms", "Target bitrate 4 Mbit/s", then codec and
+/// chroma. A value not known yet is "-".
+List<(String, String)> qualityMonitorRows(QualityMonitorData d) {
+  final fps = d.fps;
+  // The delay reads 0 while no frames come.
+  final delay = d.delayMs == null
+      ? null
+      : (fps == null || fps.every((f) => f == 0) ? 0 : d.delayMs!);
+  return [
+    (
+      translate('Speed'),
+      d.speedBps == null ? '-' : NdFormat.bitRate(d.speedBps!)
+    ),
+    (translate('FPS'), fps == null ? '-' : fps.map(NdFormat.number).join(' ')),
+    (translate('nd-tb-qm-delay'), delay == null ? '-' : NdFormat.ms(delay)),
+    (
+      translate('nd-tb-qm-target-bitrate'),
+      d.targetBitrateKbps == null
+          ? '-'
+          : NdFormat.bitRate(d.targetBitrateKbps! * 1000)
+    ),
+    (translate('Codec'), d.codecFormat ?? '-'),
+    (translate('nd-tb-qm-chroma'), d.chroma ?? '-'),
+  ];
+}
+
 class QualityMonitor extends StatelessWidget {
   final QualityMonitorModel qualityMonitorModel;
   QualityMonitor(this.qualityMonitorModel);
@@ -615,22 +643,13 @@ class QualityMonitor extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _row(translate('Speed'),
-                          qualityMonitorModel.data.speed ?? '-'),
-                      _row(translate('FPS'),
-                          qualityMonitorModel.data.fps ?? '-'),
-                      // let delay be 0 if fps is 0
-                      _row(
-                          translate('nd-tb-qm-delay'),
-                          "${qualityMonitorModel.data.delay == null ? '-' : (qualityMonitorModel.data.fps ?? "").replaceAll(' ', '').replaceAll('0', '').isEmpty ? 0 : qualityMonitorModel.data.delay}ms",
-                          // The canvas is dark in both themes.
-                          rightColor: NdTheme.darkColors.success),
-                      _row(translate('nd-tb-qm-target-bitrate'),
-                          "${qualityMonitorModel.data.targetBitrate ?? '-'}kb"),
-                      _row(translate('Codec'),
-                          qualityMonitorModel.data.codecFormat ?? '-'),
-                      _row(translate('nd-tb-qm-chroma'),
-                          qualityMonitorModel.data.chroma ?? '-'),
+                      for (final (i, (label, value))
+                          in qualityMonitorRows(qualityMonitorModel.data)
+                              .indexed)
+                        _row(label, value,
+                            // The delay; the canvas is dark in both themes.
+                            rightColor:
+                                i == 2 ? NdTheme.darkColors.success : null),
                     ],
                   ),
                 )

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
+import 'package:flutter_hbb/common/nd_format.dart';
 
 /// The steps of an exe install, in the order the install page shows them
 /// (install_progress.rs on the Rust side).
@@ -142,7 +143,8 @@ class InstallView extends StatelessWidget {
             NdStepRow(
                 state: st(InstallStep.copying),
                 text: step == InstallStep.copying && copyPercent != null
-                    ? tr('nd-install-step-copying-percent', ['$copyPercent'])
+                    ? tr('nd-install-step-copying-percent',
+                        [NdFormat.percent(copyPercent!)])
                     : tr('nd-install-step-copying')),
             NdStepRow(
                 state: st(InstallStep.service),

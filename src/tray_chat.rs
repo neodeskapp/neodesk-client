@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 /// What the console's chat (PROTOCOL.md) needs a wait for before asking
-/// again: no chat of version 2 on the server, or an older server.
+/// again: no chat of version 3 on the server, or an older server.
 const NO_CHAT_RECHECK: Duration = Duration::from_secs(600);
 const NO_TOKEN_RECHECK: Duration = Duration::from_secs(120);
 const CHAT_OFF_RECHECK: Duration = Duration::from_secs(600);
@@ -30,7 +30,7 @@ const BACKOFF_MAX: Duration = Duration::from_secs(30);
 const NOTE_CHARS: usize = 120;
 
 /// The closing status for a socket whose first frame was not a welcome of
-/// version 2 (an older server).
+/// version 3 (an older server).
 pub const NOT_CHAT: u16 = 3;
 
 /// A notification to show: the staff member's name and the start of the
@@ -137,12 +137,12 @@ impl TrayChat {
 
     /// Takes a frame of the socket. Answers the notifications to show, or
     /// Err(()) when the socket's first frame shows a server without chat
-    /// of version 2: the caller closes the socket and reports [`NOT_CHAT`].
+    /// of version 3: the caller closes the socket and reports [`NOT_CHAT`].
     pub fn frame(&mut self, text: &str) -> Result<Vec<Note>, ()> {
         let v: serde_json::Value = serde_json::from_str(text).unwrap_or_default();
         let kind = v["type"].as_str().unwrap_or_default();
         if !self.connected {
-            if kind != "welcome" || v["v"].as_i64() != Some(2) {
+            if kind != "welcome" || v["v"].as_i64() != Some(3) {
                 return Err(());
             }
             self.connected = true;
@@ -402,7 +402,7 @@ mod tests {
     const DEVICE: &str = "900100001";
 
     fn welcome() -> String {
-        json!({"type": "welcome", "v": 2, "device_id": DEVICE}).to_string()
+        json!({"type": "welcome", "v": 3, "device_id": DEVICE}).to_string()
     }
 
     fn staff(id: u64, text: &str) -> serde_json::Value {
@@ -562,11 +562,14 @@ mod tests {
     }
 
     #[test]
-    fn a_server_without_chat_of_version_2_is_no_chat() {
+    fn a_server_without_chat_of_version_3_is_no_chat() {
         let mut chat = TrayChat::default();
         assert_eq!(chat.frame(&history(vec![staff(1, "a")], 0)), Err(()));
         let mut chat = TrayChat::default();
         assert_eq!(chat.frame(&json!({"type": "welcome", "v": 1}).to_string()), Err(()));
+        let mut chat = TrayChat::default();
+        assert_eq!(chat.frame(&json!({"type": "welcome", "v": 2}).to_string()), Err(()));
+        let mut chat = TrayChat::default();
         assert_eq!(chat.frame("not json"), Err(()));
         assert_eq!(chat.closed(NOT_CHAT, 0, 0.5), Some(Duration::from_secs(600)));
         assert_eq!(chat.entry(), None);

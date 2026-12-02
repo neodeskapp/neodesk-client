@@ -116,7 +116,7 @@ fn parse_shell(value: Option<&str>) -> Result<Shell, Refusal> {
     Ok(shell)
 }
 
-/// The time limit: `timeout` seconds, 10 to 3600, 300 when missing
+/// The time limit: `timeout_seconds`, 10 to 3600, 300 when missing
 pub fn parse_timeout(value: Option<&Value>) -> Duration {
     let seconds = match value {
         Some(Value::Number(n)) => n
@@ -181,7 +181,7 @@ pub fn parse(args: &Value) -> Result<Task, Refusal> {
         kind,
         script,
         shell,
-        timeout: parse_timeout(args.get("timeout")),
+        timeout: parse_timeout(args.get("timeout_seconds")),
     };
     match kind {
         Kind::Script | Kind::Registry if task.script.trim().is_empty() => Err(refuse(
@@ -1018,7 +1018,7 @@ mod tests {
     use super::*;
 
     fn args(kind: &str, script: &str) -> Value {
-        json!({"run_id": 5, "task_id": 2, "type": kind, "script": script, "shell": "auto", "timeout": 60})
+        json!({"run_id": 5, "task_id": 2, "type": kind, "script": script, "shell": "auto", "timeout_seconds": 60})
     }
 
     #[test]
@@ -1203,10 +1203,14 @@ mod tests {
             result["output"].as_str().unwrap().contains("hello"),
             "{result}"
         );
+        // RFC 3339 in UTC with milliseconds: 2026-12-02T14:03:05.123Z
         for key in ["started_at", "finished_at"] {
             let at = result[key].as_str().unwrap();
             assert!(
-                chrono::DateTime::parse_from_rfc3339(at).is_ok(),
+                chrono::DateTime::parse_from_rfc3339(at).is_ok()
+                    && at.len() == 24
+                    && at.ends_with('Z')
+                    && at.as_bytes()[19] == b'.',
                 "{key}: {at}"
             );
         }

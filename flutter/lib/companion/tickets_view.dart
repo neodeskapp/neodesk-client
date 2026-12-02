@@ -6,9 +6,8 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart' show translate;
+import 'package:flutter_hbb/common/nd_format.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
-import 'package:flutter_hbb/desktop/pages/nd_chat_page.dart'
-    show ndChatDate, ndChatSize;
 
 import 'companion_home.dart' show companionIsWide, companionPagePadding;
 import 'tickets_model.dart';
@@ -45,12 +44,9 @@ String ndTicketStatus(String status) => switch (status) {
       _ => tr('nd-rcv-status-open'),
     };
 
-String _date(DateTime? d) =>
-    d == null ? '' : ndChatDate(d, tr('nd-chat-date-format'));
+String _date(DateTime? d) => d == null ? '' : NdFormat.date(d);
 
-String _time(DateTime? d) => d == null
-    ? ''
-    : '${_date(d)}, ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+String _time(DateTime? d) => d == null ? '' : NdFormat.dateTime(d);
 
 /// One ticket's page: the back arrow stands closer to the edge than a
 /// page's text does.
@@ -303,7 +299,8 @@ class _TicketFormViewState extends State<TicketFormView> {
 
   String? _problemText(NdTicketProblem? p) => switch (p) {
         NdTicketProblem.tooMany => tr('nd-rcv-form-too-many'),
-        NdTicketProblem.tooBig => tr('nd-rcv-form-too-big'),
+        NdTicketProblem.tooBig =>
+          tr('nd-rcv-form-too-big', [NdFormat.bytes(kNdTicketMaxBytes)]),
         NdTicketProblem.failed => tr('nd-rcv-form-failed'),
         null => null,
       };
@@ -454,7 +451,7 @@ class _TicketFormViewState extends State<TicketFormView> {
                     Icon(NdIcons.description, size: 18, color: c.textMuted),
                     const SizedBox(width: 8),
                     Flexible(
-                      child: Text('${f.name}  ${ndChatSize(f.size)}',
+                      child: Text('${f.name}  ${NdFormat.bytes(f.size)}',
                           overflow: TextOverflow.ellipsis, style: t.body),
                     ),
                     const SizedBox(width: 4),
@@ -676,7 +673,7 @@ class _TicketDetailViewState extends State<TicketDetailView> {
                     Icon(NdIcons.description, size: 18, color: c.textMuted),
                     const SizedBox(width: 8),
                     Flexible(
-                      child: Text('${f.name}  ${ndChatSize(f.size)}',
+                      child: Text('${f.name}  ${NdFormat.bytes(f.size)}',
                           overflow: TextOverflow.ellipsis, style: t.body),
                     ),
                     const SizedBox(width: 4),

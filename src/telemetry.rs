@@ -53,8 +53,22 @@ fn trim_output(value: String) -> String {
     value.chars().take(MAX_COMMAND_OUTPUT).collect()
 }
 
+/// Now as RFC 3339 in UTC with milliseconds: "2026-12-02T14:03:05.123Z".
 fn now_rfc3339() -> String {
-    chrono::Utc::now().to_rfc3339()
+    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+}
+
+/// Bytes per second as whole bits per second.
+fn bits_per_second(bytes_per_second: f64) -> u64 {
+    (bytes_per_second * 8.0).round().max(0.0) as u64
+}
+
+/// An RFC 3339 time of the server as unix seconds.
+fn unix_seconds(value: Option<&Value>) -> Option<i64> {
+    let text = value?.as_str()?;
+    chrono::DateTime::parse_from_rfc3339(text)
+        .ok()
+        .map(|t| t.timestamp())
 }
 
 fn collect_disk_percent() -> Option<f64> {
@@ -233,8 +247,8 @@ pub fn heartbeat() -> Value {
         json!({
             "received_bytes": usage.received_bytes,
             "transmitted_bytes": usage.transmitted_bytes,
-            "received_per_second": usage.received_per_second,
-            "transmitted_per_second": usage.transmitted_per_second,
+            "received_bps": usage.received_per_second.map(bits_per_second),
+            "transmitted_bps": usage.transmitted_per_second.map(bits_per_second),
             "window_seconds": usage.window_seconds,
         })
     });
@@ -574,11 +588,11 @@ pub fn process_connection_mode_command(command: &Value) -> Value {
         Some(value) if value > 0 => value,
         _ => return reject_connection_mode_command(command_id, "invalid_revision"),
     };
-    let issued_at = match command.get("issued_at").and_then(Value::as_i64) {
+    let issued_at = match unix_seconds(command.get("issued_at")) {
         Some(value) => value,
         None => return reject_connection_mode_command(command_id, "invalid_issued_at"),
     };
-    let expires_at = match command.get("expires_at").and_then(Value::as_i64) {
+    let expires_at = match unix_seconds(command.get("expires_at")) {
         Some(value) => value,
         None => return reject_connection_mode_command(command_id, "invalid_expires_at"),
     };
@@ -675,9 +689,7 @@ fn collect_processes() -> Value {
                 "pid": pid.to_string(),
                 "name": process.name(),
                 "cpu_percent": process.cpu_usage(),
-                "cpu": process.cpu_usage(),
                 "memory_bytes": process.memory(),
-                "memory_mb": process.memory() as f64 / 1048576.0,
             })
         })
         .collect::<Vec<_>>();
@@ -812,7 +824,6 @@ fn collect_events() -> Value {
             "status": "ok",
             "collected_at": now_rfc3339(),
             "data": {"events": raw.lines().take(100).map(|line| json!({
-                "time": "",
                 "level": "info",
                 "source": "",
                 "message": line,
@@ -945,7 +956,7 @@ fn browse_files(args: &Value) -> Value {
             "name": entry.file_name().to_string_lossy(),
             "path": entry_path.to_string_lossy(),
             "is_dir": metadata.is_dir(),
-            "size": if metadata.is_file() { metadata.len() } else { 0 },
+            "size_bytes": if metadata.is_file() { metadata.len() } else { 0 },
         }));
     }
     json!({
@@ -962,9 +973,9 @@ fn read_file(args: &Value) -> Value {
         Ok(path) => path,
         Err(status) => return json!({"status": status, "data": {}}),
     };
-    let offset = args.get("offset").and_then(Value::as_u64).unwrap_or(0);
+    let offset = args.get("offset_bytes").and_then(Value::as_u64).unwrap_or(0);
     let requested = args
-        .get("length")
+        .get("length_bytes")
         .and_then(Value::as_u64)
         .unwrap_or(64 * 1024)
         .min(MAX_FILE_READ as u64) as usize;
@@ -978,8 +989,8 @@ fn read_file(args: &Value) -> Value {
         "status": "ok",
         "data": {
             "path": path.to_string_lossy(),
-            "offset": start,
-            "total": bytes.len(),
+            "offset_bytes": start,
+            "total_bytes": bytes.len(),
             "data": STANDARD.encode(&bytes[start..end]),
         },
     })
@@ -1430,6 +1441,80 @@ mod tests {
             ),
             before
         );
+    }
+
+    /// "2026-12-02T14:03:05.123Z": UTC, milliseconds, Z.
+    fn is_ms_z(at: &str) -> bool {
+        chrono::DateTime::parse_from_rfc3339(at).is_ok()
+            && at.len() == 24
+            && at.ends_with('Z')
+            && at.as_bytes()[19] == b'.'
+    }
+
+    #[test]
+    fn times_go_out_in_utc_with_milliseconds() {
+        assert!(is_ms_z(&now_rfc3339()), "{}", now_rfc3339());
+        let value = heartbeat();
+        let at = value["collected_at"].as_str().or(value["metrics"]["collected_at"].as_str());
+        if let Some(at) = at {
+            assert!(is_ms_z(at), "{at}");
+        }
+    }
+
+    #[test]
+    fn rates_go_out_in_bits_per_second() {
+        assert_eq!(bits_per_second(1_100.0), 8_800);
+        assert_eq!(bits_per_second(0.4), 3);
+        assert_eq!(bits_per_second(-1.0), 0);
+        heartbeat();
+        std::thread::sleep(Duration::from_millis(300));
+        let network = &heartbeat()["metrics"]["network"];
+        if network.is_object() {
+            assert!(network["received_bps"].is_u64(), "{network}");
+            assert!(network["transmitted_bps"].is_u64(), "{network}");
+            assert!(network.get("received_per_second").is_none(), "{network}");
+        }
+    }
+
+    #[test]
+    fn command_times_are_rfc3339_and_unix_numbers_are_refused() {
+        assert_eq!(
+            unix_seconds(Some(&json!("2026-12-02T14:03:05.123Z"))),
+            Some(1_796_220_185)
+        );
+        assert_eq!(unix_seconds(Some(&json!(1_796_220_185))), None);
+        assert_eq!(unix_seconds(None), None);
+    }
+
+    #[test]
+    fn processes_name_their_units() {
+        let value = collect_processes();
+        let rows = value["data"]["processes"].as_array().unwrap();
+        assert!(!rows.is_empty());
+        for row in rows {
+            assert!(row.get("cpu").is_none() && row.get("memory_mb").is_none(), "{row}");
+            assert!(row["memory_bytes"].is_u64(), "{row}");
+        }
+    }
+
+    #[test]
+    fn file_reads_and_listings_name_their_bytes() {
+        let Some(home) = home_directory() else { return };
+        let dir = home.join(format!(".nd-telemetry-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("note.txt");
+        fs::write(&file, b"hello world").unwrap();
+        let read = read_file(&json!({"path": file.to_string_lossy(), "offset_bytes": 6, "length_bytes": 3}));
+        let listed = browse_files(&json!({"path": dir.to_string_lossy()}));
+        fs::remove_dir_all(&dir).ok();
+        assert_eq!(read["status"], "ok", "{read}");
+        assert_eq!(read["data"]["offset_bytes"], 6);
+        assert_eq!(read["data"]["total_bytes"], 11);
+        assert_eq!(read["data"]["data"], STANDARD.encode(b"wor"));
+        assert!(read["data"].get("offset").is_none() && read["data"].get("total").is_none());
+        let entry = &listed["data"]["entries"][0];
+        assert_eq!(entry["size_bytes"], 11, "{listed}");
+        assert!(entry.get("size").is_none());
     }
 
     #[test]

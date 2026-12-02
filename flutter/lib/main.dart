@@ -39,6 +39,7 @@ import 'onboarding/onboarding_service_bind.dart';
 import 'onboarding/quick_support_app.dart';
 import 'companion/companion_app.dart';
 import 'companion/companion_links.dart';
+import 'package:flutter_hbb/common/nd_format.dart';
 
 /// Basic window and launch properties.
 int? kWindowId;
@@ -48,6 +49,7 @@ late List<String> kBootArgs;
 Future<void> main(List<String> args) async {
   earlyAssert();
   WidgetsFlutterBinding.ensureInitialized();
+  NdFormat.init();
 
   debugPrint("launch args: $args");
   kBootArgs = List.from(args);

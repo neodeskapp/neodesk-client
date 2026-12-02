@@ -307,9 +307,8 @@ impl<T: InvokeUiSession> Remote<T> {
                                 continue;
                             }
                             fps_instant = Instant::now();
-                            let mut speed = self.data_count.swap(0, Ordering::Relaxed);
-                            speed = speed * 1000 / elapsed as usize;
-                            let speed = format!("{:.2}kB/s", speed as f32 / 1024 as f32);
+                            let bytes = self.data_count.swap(0, Ordering::Relaxed) as u64;
+                            let speed_bps = bytes * 8 * 1000 / elapsed as u64;
 
                             let fps = self.video_threads.iter().map(|(k, v)| {
                                 // Correcting the inaccuracy of status_timer
@@ -332,7 +331,7 @@ impl<T: InvokeUiSession> Remote<T> {
                                 Some(self.video_format.clone())
                             };
                             self.handler.update_quality_status(QualityStatus {
-                                speed: Some(speed),
+                                speed_bps: Some(speed_bps),
                                 fps,
                                 chroma,
                                 codec_format,

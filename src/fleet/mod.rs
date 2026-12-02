@@ -78,7 +78,7 @@ fn state() -> MutexGuard<'static, State> {
 }
 
 pub(crate) fn now_rfc3339() -> String {
-    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 
 /// One entry of the heartbeat's results
@@ -355,12 +355,12 @@ mod tests {
 
     #[cfg(unix)]
     fn script_args(run_id: i64, script: &str) -> Value {
-        json!({"run_id": run_id, "task_id": 1, "type": "script", "script": script, "timeout": 30})
+        json!({"run_id": run_id, "task_id": 1, "type": "script", "script": script, "timeout_seconds": 30})
     }
 
     #[cfg(windows)]
     fn script_args(run_id: i64, script: &str) -> Value {
-        json!({"run_id": run_id, "task_id": 1, "type": "script", "script": script, "shell": "cmd", "timeout": 30})
+        json!({"run_id": run_id, "task_id": 1, "type": "script", "script": script, "shell": "cmd", "timeout_seconds": 30})
     }
 
     /// A script that adds a line to `file` and takes a moment

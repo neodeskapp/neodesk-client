@@ -23,6 +23,7 @@ import '../../models/file_model.dart';
 import '../../models/platform_model.dart';
 import '../../models/server_model.dart';
 import '../../native/window_frame.dart';
+import 'package:flutter_hbb/common/nd_format.dart';
 
 /// Set only by this window's own close control, and only once the user has confirmed. Any other
 /// way the window can go - a session logout closing every window, the window manager, a native
@@ -426,7 +427,7 @@ class ConnectionManagerState extends State<ConnectionManager>
             filesOpen: tab == CmTab.files,
             filesLabel: jobs.isEmpty
                 ? tr('nd-qs-files')
-                : tr('nd-qs-files-count', [jobs.length]),
+                : tr('nd-qs-files-count', [NdFormat.number(jobs.length)]),
             onChat: canChat
                 ? () => setTab(chatOpen ? CmTab.access : CmTab.chat)
                 : null,
@@ -1279,8 +1280,8 @@ class _CmFileListState extends State<CmFileList> {
     final running = item.state == JobState.inProgress && item.totalSize > 0;
     final details = <String>[
       if (action.isNotEmpty) action,
-      if (item.totalSize > 0) readableFileSize(item.totalSize.toDouble()),
-      if (running) '${readableFileSize(item.speed)}/s',
+      if (item.totalSize > 0) NdFormat.bytes(item.totalSize),
+      if (running) NdFormat.byteRate(item.speed),
       if (item.isTransfer() && item.state != JobState.inProgress)
         translate(item.display()),
     ];

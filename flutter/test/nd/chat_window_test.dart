@@ -10,8 +10,9 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_hbb/common/nd_format.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd.dart'
-    show NdIcons, NdMenuItem, ndTextDirection, tr;
+    show NdIcons, NdMenuItem, ndTextDirection;
 import 'package:flutter_hbb/desktop/pages/nd_chat_page.dart';
 import 'package:flutter_hbb/models/nd_chat_model.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -108,7 +109,7 @@ Map<String, dynamic> file(String name, int size, {bool picture = false}) => {
       'id': (name.hashCode.toRadixString(16) * 8).substring(0, 32).padRight(32, '0'),
       'name': name,
       'type': picture ? 'image/png' : 'application/pdf',
-      'size': size,
+      'size_bytes': size,
       if (picture) 'width': 800,
       if (picture) 'height': 600,
       'url': '/api/chat/files/x',
@@ -623,7 +624,7 @@ void main() {
       await tester.pump();
       expect(find.bySemanticsLabel('Open picture error.png'), findsOneWidget);
       expect(find.text('report.pdf'), findsOneWidget);
-      expect(find.text('47 KB'), findsOneWidget);
+      expect(find.text('48 kB'), findsOneWidget);
       await tester.tap(find.bySemanticsLabel('Download report.pdf'));
       await tester.pump();
       expect(chat.actions.saved, hasLength(1));
@@ -678,7 +679,7 @@ void main() {
       chat.actions.picked.add([NdChatLocalFile('/tmp/shot.png', 2048)]);
       await tester.tap(find.bySemanticsLabel('Attach files'));
       await tester.pump();
-      expect(find.text('shot.png (2 KB)'), findsOneWidget);
+      expect(find.text('shot.png (2 kB)'), findsOneWidget);
       await tester.tap(find.byType(TextField));
       await key(tester, LogicalKeyboardKey.enter);
       await tester.pump();
@@ -803,25 +804,34 @@ void main() {
     });
   });
 
-  test('sizes and dates read as people write them', () {
-    useLanguage('en');
-    expect(ndChatSize(512), '512 B');
-    expect(ndChatSize(48213), '47 KB');
-    expect(ndChatSize(3355443), '3.2 MB');
-    expect(ndChatSize(50 << 20), '50 MB');
-    expect(ndChatDate(DateTime(2026, 11, 3), 'd MMM yyyy'), '3 Nov 2026');
-    expect(ndChatDate(DateTime(2026, 11, 3), 'd.M.yyyy'), '3.11.2026');
-  });
-
-  test('month names come in the language of the app', () {
-    useLanguage('en');
-    expect(ndChatDate(DateTime(2026, 3, 3), 'd MMM yyyy'), '3 Mar 2026');
-    expect(ndChatDate(DateTime(2026, 12, 24), 'd MMM yyyy'), '24 Dec 2026');
-    useLanguage('de');
-    expect(ndChatDate(DateTime(2026, 3, 3), 'd MMM yyyy'), '3 März 2026');
-    expect(ndChatDate(DateTime(2026, 5, 1), 'd. MMM yyyy'), '1. Mai 2026');
-    // German itself writes dates with numbers.
-    expect(ndChatDate(DateTime(2026, 3, 3), tr('nd-chat-date-format')),
-        '3.3.2026');
+  testWidgets(
+      'older days and times read as the system writes them, in any app language',
+      (tester) async {
+    addTearDown(() => NdFormat.debugFormats = null);
+    final at = DateTime(2026, 11, 3, 14, 3);
+    // The time moves by the clock skew to the server, so only its shape
+    // is fixed here: 12-hour with AM/PM, or 24-hour with two digits.
+    final twelve = RegExp(r'^\d{1,2}:\d{2} [AP]M$');
+    final twentyFour = RegExp(r'^\d{2}:\d{2}$');
+    for (final (locale, lang, day, time) in [
+      ('en_US', 'en', 'Nov 3, 2026', twelve),
+      ('de', 'en', '03.11.2026', twentyFour),
+      ('en_GB', 'de', '3 Nov 2026', twentyFour),
+    ]) {
+      NdFormat.debugFormats = NdFormats(locale);
+      await withChat(tester, lang: lang, (chat) async {
+        chat.open(messages: [
+          msg(1,
+              text: 'The printer blinks', createdAt: at.millisecondsSinceEpoch)
+        ]);
+        await tester.pump();
+        expect(find.text(day), findsOneWidget, reason: '$locale, app in $lang');
+        expect(
+            find.byWidgetPredicate(
+                (w) => w is Text && time.hasMatch(w.data ?? '')),
+            findsOneWidget,
+            reason: '$locale, app in $lang');
+      });
+    }
   });
 }

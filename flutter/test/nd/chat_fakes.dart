@@ -57,6 +57,10 @@ class Server {
 const device = '900100001';
 final t0 = DateTime.utc(2026, 11, 25, 9, 0);
 
+/// A time as the protocol writes it: RFC 3339 in UTC with milliseconds.
+String wireTime(int ms) =>
+    DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true).toIso8601String();
+
 Map<String, dynamic> anna = {'kind': 'user', 'id': '7', 'name': 'Anna Weber'};
 Map<String, dynamic> me = {'kind': 'device', 'id': device, 'name': 'reception-01'};
 
@@ -75,8 +79,8 @@ Map<String, dynamic> msg(int id,
     'text': deleted ? '' : (text ?? 'message $id'),
     'reply_to': null,
     'attachments': [],
-    'created_at': createdAt ?? t0.millisecondsSinceEpoch + id * 1000,
-    'edited_at': editedAt,
+    'created_at': wireTime(createdAt ?? t0.millisecondsSinceEpoch + id * 1000),
+    'edited_at': editedAt is int ? wireTime(editedAt) : editedAt,
     'deleted': deleted,
     'reactions': reactions ?? {},
     'client_id': clientId,
@@ -85,8 +89,8 @@ Map<String, dynamic> msg(int id,
 
 Map<String, dynamic> welcome() => {
       'type': 'welcome',
-      'v': 2,
-      'server_time': t0.millisecondsSinceEpoch,
+      'v': 3,
+      'server_time': wireTime(t0.millisecondsSinceEpoch),
       'capabilities': ['v2'],
       'device_id': device,
       'name': 'reception-01',

@@ -558,7 +558,7 @@ void main() {
       });
     });
 
-    test('an older server that answers v=2 with frames of version 1 is no chat', () {
+    test('an older server that answers v=3 with frames of version 1 is no chat', () {
       fakeAsync((async) {
         final server = Server();
         final m = model(server);
@@ -586,6 +586,40 @@ void main() {
         expect(server.last.closedByClient, isTrue);
         expect(m.showEntry, isFalse);
       });
+    });
+
+    test('a welcome of version 2, with its times in milliseconds, is no chat', () {
+      fakeAsync((async) {
+        final server = Server();
+        final m = model(server);
+        async.flushMicrotasks();
+        server.last.serve({...welcome(), 'v': 2, 'server_time': t0.millisecondsSinceEpoch});
+        async.flushMicrotasks();
+        expect(server.last.closedByClient, isTrue);
+        expect(m.showEntry, isFalse);
+      });
+    });
+
+    test('message times are RFC 3339 and file sizes size_bytes', () {
+      final m = NdChatMessage.of({
+        ...msg(1),
+        'created_at': '2026-11-25T09:00:01.250Z',
+        'attachments': [
+          {'id': 'a' * 32, 'name': 'r.pdf', 'type': 'application/pdf', 'size_bytes': 48213, 'url': '/x'}
+        ],
+      })!;
+      expect(m.createdAt, DateTime.utc(2026, 11, 25, 9, 0, 1, 250).millisecondsSinceEpoch);
+      expect(m.files.single.size, 48213);
+      // The shapes of version 2 are not read.
+      final old = NdChatMessage.of({
+        ...msg(1),
+        'created_at': t0.millisecondsSinceEpoch,
+        'attachments': [
+          {'id': 'a' * 32, 'name': 'r.pdf', 'type': 'application/pdf', 'size': 48213, 'url': '/x'}
+        ],
+      })!;
+      expect(old.createdAt, 0);
+      expect(old.files.single.size, 0);
     });
 
     test('429 waits at least 30 s; 500 retries with the backoff', () {
@@ -860,7 +894,7 @@ void main() {
           'message': {
             ...msg(2, text: ''),
             'attachments': [
-              {'id': 'a' * 32, 'name': 'error.png', 'type': 'image/png', 'size': 10, 'width': 8, 'height': 8, 'url': '/x'}
+              {'id': 'a' * 32, 'name': 'error.png', 'type': 'image/png', 'size_bytes': 10, 'width': 8, 'height': 8, 'url': '/x'}
             ]
           }
         });
@@ -951,9 +985,9 @@ void main() {
         open(async, server);
         expect(m.checkFiles([for (var i = 0; i < 11; i++) NdChatLocalFile('/f$i', 1)]),
             NdChatFileProblem.tooMany);
-        expect(m.checkFiles([NdChatLocalFile('/big', 50 * 1024 * 1024 + 1)]),
+        expect(m.checkFiles([NdChatLocalFile('/big', 50000000 + 1)]),
             NdChatFileProblem.tooBig);
-        expect(m.checkFiles([NdChatLocalFile('/ok', 50 * 1024 * 1024)]), isNull);
+        expect(m.checkFiles([NdChatLocalFile('/ok', 50000000)]), isNull);
       });
     });
 

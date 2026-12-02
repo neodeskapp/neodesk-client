@@ -171,7 +171,9 @@ impl InvokeUiSession for SciterHandler {
         self.call2(
             "updateQualityStatus",
             &make_args!(
-                status.speed.map_or(Value::null(), |it| it.into()),
+                status
+                    .speed_bps
+                    .map_or(Value::null(), |it| format!("{} kbit/s", it / 1000).into()),
                 status
                     .fps
                     .iter()

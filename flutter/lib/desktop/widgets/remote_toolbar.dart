@@ -26,6 +26,7 @@ import './popup_menu.dart';
 import './kb_layout_type_chooser.dart';
 import 'package:flutter_hbb/utils/scale.dart';
 import 'package:flutter_hbb/common/widgets/custom_scale_base.dart';
+import 'package:flutter_hbb/common/nd_format.dart';
 
 enum _ToolbarEdge { top, right, bottom, left }
 
@@ -2114,7 +2115,7 @@ class _CustomScaleMenuControlsState
 
     final sliderControl = Semantics(
       label: translate('Custom scale slider'),
-      value: '$scaleValue%',
+      value: NdFormat.percent(scaleValue),
       child: SliderTheme(
         data: SliderTheme.of(context).copyWith(
           activeTrackColor: colorScheme.primary,
