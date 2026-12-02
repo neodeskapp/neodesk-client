@@ -1,13 +1,14 @@
 // A computer's row menu and More ways to connect named the same actions
 // differently: "Transfer file" and "Transfer files only", "TCP tunneling"
 // and "Open a TCP tunnel" (neodeskapp/neodesk#416). Both take the names
-// from connectWayLabel now. The row menu needs the client core to build,
+// from connectWayLabel now, and the row menu's terminal as administrator is
+// worded like them (neodeskapp/neodesk#456). The row menu needs the client core to build,
 // so this reads its code, as settings_search_test.dart does.
 
 import 'dart:io';
 
 import 'package:flutter_hbb/desktop/pages/home/home_widgets.dart'
-    show ConnectWay, connectWayLabel;
+    show ConnectWay, connectWayLabel, terminalAsAdminLabel;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'harness.dart';
@@ -36,6 +37,16 @@ void main() {
       'Terminal öffnen (Beta)',
       'TCP-Tunnel öffnen',
     ]);
+  });
+
+  test('the terminal as administrator is worded like the terminal', () {
+    useLanguage('en');
+    expect(terminalAsAdminLabel(), 'Open a terminal as administrator (beta)');
+    useLanguage('de');
+    expect(terminalAsAdminLabel(), 'Terminal als Administrator öffnen (Beta)');
+    final row = File('lib/common/widgets/peer_card.dart').readAsStringSync();
+    expect(_method(row, 'MenuEntryBase<String> _terminalRunAsAdminAction'),
+        contains('terminalAsAdminLabel()'));
   });
 
   test('the row menu names its actions as More ways to connect does', () {
