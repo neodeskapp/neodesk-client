@@ -74,6 +74,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Wrong Password", "Fjalëkalim i gabuar"),
         ("nd-password-changed-title", "Fjalëkalimi ndryshoi"),
         ("nd-password-changed-text", "Fjalëkalimi në kompjuterin tjetër ndryshoi ndërsa lidhja ishte e ndërprerë. Futni fjalëkalimin e ri për t'u lidhur përsëri."),
+        ("nd-remote-paused", "Kompjuteri tjetër është në pauzë dhe nuk pranon lidhje tani. Kërkojini personit te ai të zgjedhë \"Prano lidhje\" në NeoDesk."),
         ("Do you want to enter again?", "Dëshironi të vendosni përsëri"),
         ("Connection Error", "Gabim në lidhje"),
         ("nd-report-abuse", "Raporto abuzim"),

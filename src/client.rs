@@ -482,7 +482,7 @@ impl Client {
                     Some(rendezvous_message::Union::PunchHoleResponse(ph)) => {
                         if ph.socket_addr.is_empty() {
                             if !ph.other_failure.is_empty() {
-                                bail!(ph.other_failure);
+                                bail!(punch_hole_refusal(&ph.other_failure).to_owned());
                             }
                             match ph.failure.enum_value() {
                                 Ok(punch_hole_response::Failure::ID_NOT_EXIST) => {
@@ -4165,7 +4165,26 @@ pub fn check_if_retry(msgtype: &str, title: &str, text: &str, retry_for_relay: b
                 && !text.to_lowercase().contains("manually")
                 && !text.to_lowercase().contains("restricted")
                 && !text.to_lowercase().contains("incoming only")
-                && !text.to_lowercase().contains("not allowed")))
+                && !text.to_lowercase().contains("not allowed")
+                && text != PAUSED_TARGET_TEXT))
+}
+
+/// What the NeoDesk server sends as other_failure for a computer whose
+/// person chose Stop accepting connections (signal refuseTargetPaused).
+const PAUSED_TARGET_REFUSAL: &str = "The computer doesn't accept connections right now";
+
+/// The text key the box shows for a paused computer; reconnecting by itself
+/// can't help, its person has to accept connections again.
+const PAUSED_TARGET_TEXT: &str = "nd-remote-paused";
+
+/// The text of a punch-hole refusal the server named in other_failure: the
+/// app's own words for a paused computer, the server's text otherwise.
+pub fn punch_hole_refusal(other_failure: &str) -> &str {
+    if other_failure == PAUSED_TARGET_REFUSAL {
+        PAUSED_TARGET_TEXT
+    } else {
+        other_failure
+    }
 }
 
 /// The message box type and title for the close reason the controlled side
@@ -4183,7 +4202,18 @@ pub fn close_reason_msgbox(reason: &str) -> (&'static str, &'static str) {
 
 #[cfg(test)]
 mod retry_tests {
-    use super::{check_if_retry, close_reason_msgbox};
+    use super::{check_if_retry, close_reason_msgbox, punch_hole_refusal};
+
+    /// A computer whose person paused connections is named as paused, in
+    /// the app's words, and the box offers no automatic reconnect (#512 of
+    /// neodeskapp/neodesk). Other refusals keep the server's text.
+    #[test]
+    fn a_paused_computer_is_named_as_paused() {
+        let text = punch_hole_refusal("The computer doesn't accept connections right now");
+        assert_eq!(text, "nd-remote-paused");
+        assert!(!check_if_retry("error", "Connection Error", text, true));
+        assert_eq!(punch_hole_refusal("Not authorized"), "Not authorized");
+    }
 
     #[test]
     fn incoming_only_error_is_not_retryable() {

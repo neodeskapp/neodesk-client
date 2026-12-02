@@ -74,6 +74,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Wrong Password", "Бұрыс Құпия сөз"),
         ("nd-password-changed-title", "Құпиясөз өзгерді"),
         ("nd-password-changed-text", "Байланыс үзіліп тұрғанда басқа компьютердегі құпиясөз өзгерді. Қайта қосылу үшін жаңа құпиясөзді енгізіңіз."),
+        ("nd-remote-paused", "Басқа компьютер кідіртілген және қазір қосылымдарды қабылдамайды. Оның басындағы адамнан NeoDesk-те «Қосылымдарды қабылдау» таңдауын сұраңыз."),
         ("Do you want to enter again?", "Қайтадан кіргіңіз келеді ме?"),
         ("Connection Error", "Қосылым Қатесі"),
         ("nd-report-abuse", "Теріс пайдалану туралы хабарлау"),
