@@ -398,6 +398,8 @@ async fn start_hbbs_sync_async() {
                                 #[cfg(all(target_os = "linux", feature = "drm"))]
                                 crate::platform::linux::sync_drm_capture_to_service(drm_capture_was_on).await;
                             }
+                        } else if secure_response {
+                            handle_no_strategy();
                         }
                         if let Some(command) = sealed_only.remove("connection_mode_command") {
                             if secure_response && telemetry_base.starts_with("https://") {
@@ -555,6 +557,12 @@ pub const SERVER_MANAGED_OPTIONS: [&str; 2] =
 /// strategy set, comma separated. Only the strategy writes it.
 pub const OPTION_SERVER_MANAGED: &str = "nd-server-managed";
 
+/// Config option with the device's own values of the options the server
+/// manages, from before the server set them, as a JSON object ("" for no
+/// value). They come back when the server stops setting them. Only the
+/// strategy writes it.
+pub const OPTION_SERVER_MANAGED_OWN: &str = "nd-server-managed-own";
+
 /// Whether `value` is one a server may give a managed option: Y or N for
 /// Install updates automatically, stable or beta for the channel.
 fn managed_value_valid(key: &str, value: &str) -> bool {
@@ -585,7 +593,7 @@ pub fn keep_server_managed(
         .iter()
         .copied()
         .filter(|key| is_server_managed(current, key))
-        .chain(std::iter::once(OPTION_SERVER_MANAGED));
+        .chain([OPTION_SERVER_MANAGED, OPTION_SERVER_MANAGED_OWN]);
     for key in managed {
         match current.get(key) {
             Some(value) => {
@@ -600,7 +608,7 @@ pub fn keep_server_managed(
 
 fn strategy_option_locked(key: &str) -> bool {
     // The managed list is the client's own record of the strategy
-    if key == OPTION_SERVER_MANAGED {
+    if key == OPTION_SERVER_MANAGED || key == OPTION_SERVER_MANAGED_OWN {
         return true;
     }
     // Whether the device follows its organization's device policy is the
@@ -645,17 +653,39 @@ fn handle_config_options(config_options: HashMap<String, String>) {
     Config::set_options(options);
 }
 
+/// The server no longer sets any of [`SERVER_MANAGED_OPTIONS`] when a
+/// sealed heartbeat answer has no strategy: while its update policy sets
+/// one, the server sends it in every sealed answer. Hands them back to the
+/// device then.
+fn handle_no_strategy() {
+    if Config::get_option(OPTION_SERVER_MANAGED).is_empty() {
+        return;
+    }
+    log::info!("the server no longer manages the update settings");
+    handle_config_options(HashMap::new());
+}
+
 /// Puts a strategy's `config_options` into `options`, all but the `locked`
 /// ones, and records in [`OPTION_SERVER_MANAGED`] which of
 /// [`SERVER_MANAGED_OPTIONS`] it sets. A managed option with a value it
 /// can't take is left out; one the strategy leaves out or empties is no
-/// longer managed.
+/// longer managed and goes back to the device's own value from before the
+/// server set it ([`OPTION_SERVER_MANAGED_OWN`]).
 fn apply_strategy_options(
     options: &mut HashMap<String, String>,
     config_options: &HashMap<String, String>,
     default_settings: &HashMap<String, String>,
     locked: impl Fn(&str) -> bool,
 ) {
+    let was_managed: Vec<&str> = SERVER_MANAGED_OPTIONS
+        .iter()
+        .copied()
+        .filter(|key| is_server_managed(options, key))
+        .collect();
+    let mut own: HashMap<String, String> = options
+        .get(OPTION_SERVER_MANAGED_OWN)
+        .and_then(|own| serde_json::from_str(own).ok())
+        .unwrap_or_default();
     let mut managed = Vec::new();
     for (k, v) in config_options.iter() {
         if locked(k) {
@@ -663,13 +693,21 @@ fn apply_strategy_options(
             continue;
         }
         if let Some(key) = SERVER_MANAGED_OPTIONS.iter().find(|key| **key == k.as_str()) {
-            if !v.is_empty() {
-                if !managed_value_valid(k, v) {
-                    log::warn!("strategy skipped {k}: it takes no {v:?}");
-                    continue;
-                }
-                managed.push(*key);
+            // Not set by the server: the device keeps its own value
+            if v.is_empty() {
+                continue;
             }
+            if !managed_value_valid(k, v) {
+                log::warn!("strategy skipped {k}: it takes no {v:?}");
+                continue;
+            }
+            if !was_managed.contains(key) {
+                own.insert(
+                    key.to_string(),
+                    options.get(*key).cloned().unwrap_or_default(),
+                );
+            }
+            managed.push(*key);
         }
         // Priority: user config > default advanced options.
         // Only when default advanced options are also empty, remove user option (fallback to built-in default);
@@ -680,11 +718,35 @@ fn apply_strategy_options(
             options.insert(k.to_string(), v.to_string());
         }
     }
+    // What the server no longer sets goes back to the device's own value;
+    // without one (managed before the device kept them) to the default
+    for key in was_managed {
+        if managed.contains(&key) {
+            continue;
+        }
+        match own.remove(key) {
+            Some(value) if !value.is_empty() => {
+                options.insert(key.to_owned(), value);
+            }
+            _ => {
+                options.remove(key);
+            }
+        }
+    }
+    own.retain(|key, _| managed.contains(&key.as_str()));
     if managed.is_empty() {
         options.remove(OPTION_SERVER_MANAGED);
     } else {
         managed.sort_unstable();
         options.insert(OPTION_SERVER_MANAGED.to_owned(), managed.join(","));
+    }
+    if own.is_empty() {
+        options.remove(OPTION_SERVER_MANAGED_OWN);
+    } else {
+        options.insert(
+            OPTION_SERVER_MANAGED_OWN.to_owned(),
+            serde_json::to_string(&own).unwrap_or_default(),
+        );
     }
 }
 
@@ -804,7 +866,7 @@ mod tests {
     use super::{
         apply_strategy_options, is_server_managed, keep_server_managed, read_heartbeat_answer,
         switch_code_verifier, switch_grant_signed_msg, telemetry_interval, HeartbeatAnswer,
-        OPTION_SERVER_MANAGED, TIME_TELEMETRY,
+        OPTION_SERVER_MANAGED, OPTION_SERVER_MANAGED_OWN, TIME_TELEMETRY,
     };
     use std::collections::HashMap;
 
@@ -834,12 +896,12 @@ mod tests {
         assert!(!is_server_managed(&options, "enable-audio"));
 
         // The next strategy sets the channel only: Install updates
-        // automatically is the user's again, with the value it had
+        // automatically is the user's again, with the user's own value
         let strategy = map(&[("update-channel", "beta")]);
         apply_strategy_options(&mut options, &strategy, &HashMap::new(), |_| false);
         assert_eq!(options[OPTION_SERVER_MANAGED], "update-channel");
         assert!(!is_server_managed(&options, "allow-auto-update"));
-        assert_eq!(options["allow-auto-update"], "N");
+        assert_eq!(options["allow-auto-update"], "Y");
 
         // A strategy without them manages nothing
         let strategy = map(&[("enable-audio", "Y")]);
@@ -865,6 +927,63 @@ mod tests {
         apply_strategy_options(&mut options, &strategy, &HashMap::new(), |_| false);
         assert!(!options.contains_key("update-channel"));
         assert!(!is_server_managed(&options, "update-channel"));
+    }
+
+    #[test]
+    fn clearing_a_managed_setting_hands_it_back_to_the_device() {
+        // The person chose Beta and turned automatic updates off
+        let mut options = map(&[("update-channel", "beta"), ("allow-auto-update", "N")]);
+        let policy = map(&[("update-channel", "stable"), ("allow-auto-update", "Y")]);
+        apply_strategy_options(&mut options, &policy, &HashMap::new(), |_| false);
+        assert_eq!(options["update-channel"], "stable");
+        assert_eq!(options["allow-auto-update"], "Y");
+        // Every answer with the policy keeps the device's own values
+        apply_strategy_options(&mut options, &policy, &HashMap::new(), |_| false);
+
+        // The admin clears Update channel: the server stops sending it
+        let policy = map(&[("allow-auto-update", "Y")]);
+        apply_strategy_options(&mut options, &policy, &HashMap::new(), |_| false);
+        assert_eq!(options["update-channel"], "beta");
+        assert!(!is_server_managed(&options, "update-channel"));
+        assert_eq!(options["allow-auto-update"], "Y");
+        assert!(is_server_managed(&options, "allow-auto-update"));
+
+        // and Install updates automatically: no strategy at all
+        apply_strategy_options(&mut options, &HashMap::new(), &HashMap::new(), |_| false);
+        assert_eq!(options["allow-auto-update"], "N");
+        assert_eq!(options["update-channel"], "beta");
+        assert!(!options.contains_key(OPTION_SERVER_MANAGED));
+        assert!(!options.contains_key(OPTION_SERVER_MANAGED_OWN));
+
+        // A setting the device had no value for goes back to none
+        let mut options = HashMap::new();
+        let policy = map(&[("update-channel", "beta")]);
+        apply_strategy_options(&mut options, &policy, &HashMap::new(), |_| false);
+        apply_strategy_options(&mut options, &HashMap::new(), &HashMap::new(), |_| false);
+        assert!(options.is_empty(), "{options:?}");
+
+        // An empty value from a server leaves the device's own value alone
+        let mut options = map(&[("allow-auto-update", "N")]);
+        let policy = map(&[("allow-auto-update", "")]);
+        apply_strategy_options(&mut options, &policy, &HashMap::new(), |_| false);
+        assert_eq!(options["allow-auto-update"], "N");
+    }
+
+    #[test]
+    fn neither_a_strategy_nor_the_window_writes_the_own_values() {
+        assert!(super::strategy_option_locked(OPTION_SERVER_MANAGED_OWN));
+        let current = map(&[
+            ("update-channel", "stable"),
+            (OPTION_SERVER_MANAGED, "update-channel"),
+            (OPTION_SERVER_MANAGED_OWN, r#"{"update-channel":"beta"}"#),
+        ]);
+        let mut sent = map(&[
+            ("update-channel", "stable"),
+            (OPTION_SERVER_MANAGED, "update-channel"),
+            (OPTION_SERVER_MANAGED_OWN, r#"{"update-channel":"stable"}"#),
+        ]);
+        keep_server_managed(&mut sent, &current);
+        assert_eq!(sent[OPTION_SERVER_MANAGED_OWN], current[OPTION_SERVER_MANAGED_OWN]);
     }
 
     #[test]
