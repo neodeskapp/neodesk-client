@@ -47,7 +47,7 @@ jobs:
             libpulse-dev libva-dev libxcb-randr0-dev libxcb-shape0-dev \
             libxcb-xfixes0-dev libxdo-dev libxfixes-dev libpam0g-dev \
             libssl-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
-            libvpx-dev libopus-dev libaom-dev libyuv-dev
+            libvpx-dev libopus-dev libaom-dev libyuv-dev xvfb
           # Ubuntu's libyuv-dev has no pkg-config file, which scrap's
           # build script asks for
           sudo tee /usr/lib/x86_64-linux-gnu/pkgconfig/libyuv.pc >/dev/null <<'EOF'
@@ -73,8 +73,10 @@ jobs:
       - name: hbb_common
         run: cargo test --locked -p hbb_common --lib
 
+      # Some tests read the cursor and the screen, so they run on an X
+      # display
       - name: NeoDesk
-        run: cargo test --locked --features linux-pkg-config --lib
+        run: xvfb-run -a cargo test --locked --features linux-pkg-config --lib
 
   bridge:
     uses: ./.github/workflows/bridge.yml
