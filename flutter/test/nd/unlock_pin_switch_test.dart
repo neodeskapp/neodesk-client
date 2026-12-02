@@ -18,7 +18,8 @@ Future<int> _clicks(WidgetTester tester,
           pinSet: pinSet, enabled: enabled, onChanged: () => clicks++),
       size: const Size(400, 100));
   await tester.tap(find.byType(Checkbox));
-  await tester.tap(find.text('Unlock with PIN'));
+  // The label takes the click too
+  await tester.tap(find.text('Unlock with a PIN'));
   return clicks;
 }
 
