@@ -499,6 +499,21 @@ for match in re.finditer(r'<Custom Action="([^"]+)" Before="RemoveExistingProduc
     failures.append(f"res/msi/Package/Components/RustDesk.wxs: {match.group(1)} runs before RemoveExistingProducts (error 2613)")
 install_config = read("res/msi/CustomActions/InstallConfig.cpp")
 require("res/msi/CustomActions/InstallConfig.cpp", install_config, 'L"companion=Y\\n"')
+# Only the Companion's MSI makes the Companion (neodeskapp/neodesk#423):
+# Desktop's MSI with SERVER= presets the server and stays Desktop.
+require("res/msi/CustomActions/InstallConfig.cpp", install_config, 'if (!PropertyLine(L"NdCompanionMsi").empty()) {')
+if 'folder + L"\\n" + L"companion=Y' in install_config:
+    failures.append("res/msi/CustomActions/InstallConfig.cpp: every MSI with SERVER= writes companion=Y")
+if not re.search(r'<\?if \$\(var\.Companion\) = yes \?>\s*<Property Id="NdCompanionMsi" Value="1" />\s*<\?endif\?>', msi_components):
+    failures.append("res/msi/Package/Components/RustDesk.wxs: NdCompanionMsi is not set for the Companion's MSI alone")
+require("res/msi/preprocess.py", preprocess, "<?define Companion=")
+try:
+    for app, want in (("NeoDesk Companion", True), ("NeoDesk Support Agent", True),
+                      ("NeoDesk Desktop", False), ("NeoDesk Client", False), ("RDAPPNAM", False)):
+        if preprocess_module.is_companion_app(app) != want:
+            failures.append(f"res/msi/preprocess.py: is_companion_app({app!r}) is not {want}")
+except Exception as err:
+    failures.append(f"res/msi/preprocess.py: {type(err).__name__}: {err}")
 require("res/msi/CustomActions/CustomActions.def", read("res/msi/CustomActions/CustomActions.def"), "CarryInstallConfig")
 # The old name's service goes once the old product is removed: the old app
 # registers it again during that removal (seen on the Windows runner).
