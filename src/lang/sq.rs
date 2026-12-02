@@ -1047,7 +1047,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Deny LAN discovery", "Kompjuterët e tjerë në këtë rrjet nuk e shfaqin këtë kompjuter."),
         ("nd-desc:keep-awake-during-incoming-sessions-label", "Ky kompjuter nuk fle ndërsa dikush është i lidhur."),
         ("nd-desc:Unlock with PIN", "Zhbllokoni këto cilësime me një PIN në vend të të drejtave të administratorit."),
-        ("nd-desc:Change ID", "418 205 739. Ndryshojeni vetëm nëse jua kërkon administratori juaj."),
+        ("nd-desc:Change ID", "Ndryshojeni vetëm nëse jua kërkon administratori juaj."),
         ("nd-desc:Socks5/Http(s) Proxy", "Lidhu përmes një proxy SOCKS5 ose HTTP."),
         ("nd-desc:Use WebSocket", "Për rrjete që bllokojnë portet e zakonshme. Seancat kalojnë atëherë gjithmonë përmes serverit rele."),
         ("nd-desc:Disable UDP", "Mos përdor UDP. Provojeni kur lidhjet shkëputen vazhdimisht."),

@@ -546,7 +546,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Deny LAN discovery", "Other computers on this network don't list this one."),
         ("nd-desc:keep-awake-during-incoming-sessions-label", "This computer doesn't go to sleep while someone is connected."),
         ("nd-desc:Unlock with PIN", "Unlock these settings with a PIN instead of administrator rights."),
-        ("nd-desc:Change ID", "418 205 739. Change it only if your admin asks you to."),
+        ("nd-desc:Change ID", "Change it only if your admin asks you to."),
         ("nd-desc:Socks5/Http(s) Proxy", "Connect through a SOCKS5 or HTTP proxy."),
         ("nd-desc:Use WebSocket", "For networks that block the usual ports. Sessions then always go through the relay server."),
         ("nd-desc:Disable UDP", "Don't use UDP. Try this when connections keep dropping."),

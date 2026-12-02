@@ -60,6 +60,19 @@ String settingsEntryDesc(SettingsIndexEntry e,
   return e.desc;
 }
 
+/// The description the search shows for [e]: its translated description
+/// key (settingsEntryDesc), and for the recordings folder the folder this
+/// computer saves to ([recordingsFolder]) instead of the design's example.
+String settingsEntryText(SettingsIndexEntry e,
+    {required bool permanentPasswordSet,
+    required String Function(String key) translate,
+    String recordingsFolder = ''}) {
+  if (e.label == 'nd-set-row-recordings-folder') return recordingsFolder;
+  final key = settingsEntryDesc(e, permanentPasswordSet: permanentPasswordSet);
+  final text = translate(key);
+  return text == key ? '' : text;
+}
+
 const kSettingsIndex = <SettingsIndexEntry>[
   SettingsIndexEntry('general', 'nd-sec-language-and-look', 'Language', 'nd-desc:Language', 'select', false, 'System (English)', ['System (English)', 'every language the client has'], ''),
   SettingsIndexEntry('general', 'nd-sec-language-and-look', 'nd-set-appearance', 'nd-desc:Theme', 'seg', false, '2', ['Light', 'Dark', 'System'], ''),

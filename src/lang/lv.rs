@@ -1111,7 +1111,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Deny LAN discovery", "Citi datori šajā tīklā šo datoru neredz sarakstā."),
         ("nd-desc:keep-awake-during-incoming-sessions-label", "Šis dators nepāriet miega režīmā, kamēr kāds ir pievienojies."),
         ("nd-desc:Unlock with PIN", "Atbloķēt šos iestatījumus ar PIN, nevis ar administratora tiesībām."),
-        ("nd-desc:Change ID", "418 205 739. Mainiet to tikai tad, ja to lūdz administrators."),
+        ("nd-desc:Change ID", "Mainiet to tikai tad, ja to lūdz administrators."),
         ("nd-desc:Socks5/Http(s) Proxy", "Savienoties caur SOCKS5 vai HTTP starpniekserveri."),
         ("nd-desc:Use WebSocket", "Tīkliem, kas bloķē parastos portus. Tad sesijas vienmēr iet caur releja serveri."),
         ("nd-desc:Disable UDP", "Neizmantot UDP. Izmēģiniet, ja savienojumi bieži pārtrūkst."),

@@ -1047,7 +1047,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Deny LAN discovery", "A hálózat többi számítógépe nem látja ezt a számítógépet a listájában."),
         ("nd-desc:keep-awake-during-incoming-sessions-label", "A számítógép nem alszik el, amíg valaki kapcsolódik hozzá."),
         ("nd-desc:Unlock with PIN", "A beállítások feloldása PIN-kóddal, rendszergazdai jogok helyett."),
-        ("nd-desc:Change ID", "418 205 739. Csak akkor módosítsa, ha a rendszergazda kéri."),
+        ("nd-desc:Change ID", "Csak akkor módosítsa, ha a rendszergazda kéri."),
         ("nd-desc:Socks5/Http(s) Proxy", "Kapcsolódás SOCKS5- vagy HTTP-proxyn keresztül."),
         ("nd-desc:Use WebSocket", "Olyan hálózatokhoz, amelyek tiltják a szokásos portokat. A munkamenetek ilyenkor mindig a továbbító-kiszolgálón keresztül mennek."),
         ("nd-desc:Disable UDP", "Nem használ UDP-t. Próbálja ki, ha a kapcsolat folyton megszakad."),

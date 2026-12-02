@@ -1111,7 +1111,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Deny LAN discovery", "このネットワーク上の他のコンピューターに、このコンピューターを表示しません。"),
         ("nd-desc:keep-awake-during-incoming-sessions-label", "誰かが接続している間、このコンピューターをスリープさせません。"),
         ("nd-desc:Unlock with PIN", "管理者権限の代わりに PIN でこれらの設定のロックを解除します。"),
-        ("nd-desc:Change ID", "418 205 739。管理者から指示された場合にだけ変更してください。"),
+        ("nd-desc:Change ID", "管理者から指示された場合にだけ変更してください。"),
         ("nd-desc:Socks5/Http(s) Proxy", "SOCKS5 または HTTP プロキシ経由で接続します。"),
         ("nd-desc:Use WebSocket", "通常のポートがブロックされているネットワーク向けです。セッションは常に中継サーバーを経由します。"),
         ("nd-desc:Disable UDP", "UDP を使いません。接続が頻繁に切れる場合に試してください。"),

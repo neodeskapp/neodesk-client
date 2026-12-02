@@ -1047,7 +1047,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Deny LAN discovery", "Sos àteros elaboradores in custa rete non mustrant custu elaboradore."),
         ("nd-desc:keep-awake-during-incoming-sessions-label", "Custu elaboradore non s'addormit cando calicunu est connessu."),
         ("nd-desc:Unlock with PIN", "Isbloca custas impostatziones cun unu PIN imbetzes de cun sos deretos de amministradore."),
-        ("nd-desc:Change ID", "418 205 739. Càmbia·lu petzi si ti lu pedit s'amministradore tuo."),
+        ("nd-desc:Change ID", "Càmbia·lu petzi si ti lu pedit s'amministradore tuo."),
         ("nd-desc:Socks5/Http(s) Proxy", "Connete·ti pro mèdiu de unu serbidore intermediàriu SOCKS5 o HTTP."),
         ("nd-desc:Use WebSocket", "Pro sas retes chi blocant sas ghennas de sòlitu. Sas sessiones passant semper pro su serbidore de tràmuda."),
         ("nd-desc:Disable UDP", "Non impreare UDP. Proa custu si sas connessiones si truncant a s'ispissu."),

@@ -1047,7 +1047,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Deny LAN discovery", "Tämä tietokone ei näy saman verkon muille tietokoneille."),
         ("nd-desc:keep-awake-during-incoming-sessions-label", "Tämä tietokone ei mene lepotilaan, kun joku on yhdistettynä."),
         ("nd-desc:Unlock with PIN", "Avaa nämä asetukset PIN-koodilla järjestelmänvalvojan oikeuksien sijaan."),
-        ("nd-desc:Change ID", "418 205 739. Vaihda se vain, jos ylläpitäjäsi pyytää."),
+        ("nd-desc:Change ID", "Vaihda se vain, jos ylläpitäjäsi pyytää."),
         ("nd-desc:Socks5/Http(s) Proxy", "Yhteys SOCKS5- tai HTTP-välityspalvelimen kautta."),
         ("nd-desc:Use WebSocket", "Verkkoihin, jotka estävät tavalliset portit. Istunnot kulkevat silloin aina välityspalvelimen kautta."),
         ("nd-desc:Disable UDP", "UDP:tä ei käytetä. Kokeile tätä, jos yhteydet katkeilevat."),

@@ -1047,7 +1047,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Deny LAN discovery", "Andere computers op dit netwerk zien deze computer niet in hun lijst."),
         ("nd-desc:keep-awake-during-incoming-sessions-label", "Deze computer gaat niet in slaapstand terwijl iemand verbonden is."),
         ("nd-desc:Unlock with PIN", "Ontgrendel deze instellingen met een PIN in plaats van met beheerdersrechten."),
-        ("nd-desc:Change ID", "418 205 739. Wijzig het alleen als uw beheerder daarom vraagt."),
+        ("nd-desc:Change ID", "Wijzig het alleen als uw beheerder daarom vraagt."),
         ("nd-desc:Socks5/Http(s) Proxy", "Verbinden via een SOCKS5- of HTTP-proxy."),
         ("nd-desc:Use WebSocket", "Voor netwerken die de gebruikelijke poorten blokkeren. Sessies lopen dan altijd via de relay-server."),
         ("nd-desc:Disable UDP", "Geen UDP gebruiken. Probeer dit als verbindingen steeds wegvallen."),

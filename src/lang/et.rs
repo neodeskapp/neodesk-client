@@ -1047,7 +1047,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Deny LAN discovery", "Teised selle võrgu arvutid ei näe seda arvutit oma loendis."),
         ("nd-desc:keep-awake-during-incoming-sessions-label", "See arvuti ei lähe unerežiimi, kui keegi on ühendatud."),
         ("nd-desc:Unlock with PIN", "Ava need seaded administraatori õiguste asemel PIN-koodiga."),
-        ("nd-desc:Change ID", "418 205 739. Muuda seda ainult siis, kui administraator seda palub."),
+        ("nd-desc:Change ID", "Muuda seda ainult siis, kui administraator seda palub."),
         ("nd-desc:Socks5/Http(s) Proxy", "Ühenda SOCKS5- või HTTP-proksi kaudu."),
         ("nd-desc:Use WebSocket", "Võrkudele, mis blokeerivad tavalisi porte. Seansid käivad siis alati releeserveri kaudu."),
         ("nd-desc:Disable UDP", "Ära kasuta UDP-d. Proovi seda, kui ühendused pidevalt katkevad."),

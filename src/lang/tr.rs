@@ -1111,7 +1111,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Deny LAN discovery", "Bu ağdaki diğer bilgisayarlar bu bilgisayarı listelemez."),
         ("nd-desc:keep-awake-during-incoming-sessions-label", "Biri bağlıyken bu bilgisayar uyku moduna geçmez."),
         ("nd-desc:Unlock with PIN", "Bu ayarların kilidini yönetici hakları yerine PIN ile açın."),
-        ("nd-desc:Change ID", "418 205 739. Yalnızca yöneticiniz isterse değiştirin."),
+        ("nd-desc:Change ID", "Yalnızca yöneticiniz isterse değiştirin."),
         ("nd-desc:Socks5/Http(s) Proxy", "SOCKS5 veya HTTP proxy üzerinden bağlanır."),
         ("nd-desc:Use WebSocket", "Olağan portları engelleyen ağlar için. Oturumlar bu durumda her zaman aktarma sunucusu üzerinden geçer."),
         ("nd-desc:Disable UDP", "UDP kullanılmaz. Bağlantılar sürekli kopuyorsa bunu deneyin."),

@@ -1047,7 +1047,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Deny LAN discovery", "لا تُظهر أجهزة الكمبيوتر الأخرى على هذه الشبكة هذا الكمبيوتر في قوائمها."),
         ("nd-desc:keep-awake-during-incoming-sessions-label", "لا يدخل هذا الكمبيوتر في وضع السكون ما دام أحد متصلًا به."),
         ("nd-desc:Unlock with PIN", "فتح هذه الإعدادات بالرقم السري بدلًا من صلاحيات المسؤول."),
-        ("nd-desc:Change ID", "418 205 739. لا تغيّره إلا إذا طلب منك المسؤول ذلك."),
+        ("nd-desc:Change ID", "لا تغيّره إلا إذا طلب منك المسؤول ذلك."),
         ("nd-desc:Socks5/Http(s) Proxy", "الاتصال عبر وكيل SOCKS5 أو HTTP."),
         ("nd-desc:Use WebSocket", "للشبكات التي تحجب المنافذ المعتادة. تمر الجلسات حينها دائمًا عبر الخادم الوسيط."),
         ("nd-desc:Disable UDP", "عدم استخدام UDP. جرّب هذا عندما تنقطع الاتصالات باستمرار."),

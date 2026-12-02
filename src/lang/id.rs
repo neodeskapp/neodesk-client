@@ -1111,7 +1111,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Deny LAN discovery", "Komputer lain di jaringan ini tidak menampilkan komputer ini."),
         ("nd-desc:keep-awake-during-incoming-sessions-label", "Komputer ini tidak masuk mode tidur selama ada yang terhubung."),
         ("nd-desc:Unlock with PIN", "Buka pengaturan ini dengan PIN, bukan dengan hak administrator."),
-        ("nd-desc:Change ID", "418 205 739. Ubah hanya jika admin Anda memintanya."),
+        ("nd-desc:Change ID", "Ubah hanya jika admin Anda memintanya."),
         ("nd-desc:Socks5/Http(s) Proxy", "Terhubung melalui proksi SOCKS5 atau HTTP."),
         ("nd-desc:Use WebSocket", "Untuk jaringan yang memblokir port biasa. Sesi lalu selalu melalui server relay."),
         ("nd-desc:Disable UDP", "Jangan gunakan UDP. Coba ini jika koneksi sering terputus."),

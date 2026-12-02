@@ -1111,7 +1111,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Deny LAN discovery", "이 네트워크의 다른 컴퓨터 목록에 이 컴퓨터가 나타나지 않습니다."),
         ("nd-desc:keep-awake-during-incoming-sessions-label", "누군가 연결되어 있는 동안 이 컴퓨터가 절전 모드로 들어가지 않습니다."),
         ("nd-desc:Unlock with PIN", "관리자 권한 대신 PIN으로 이 설정의 잠금을 해제합니다."),
-        ("nd-desc:Change ID", "418 205 739. 관리자가 요청한 경우에만 변경하세요."),
+        ("nd-desc:Change ID", "관리자가 요청한 경우에만 변경하세요."),
         ("nd-desc:Socks5/Http(s) Proxy", "SOCKS5 또는 HTTP 프록시를 통해 연결합니다."),
         ("nd-desc:Use WebSocket", "일반 포트를 막는 네트워크용입니다. 이 경우 세션은 항상 릴레이 서버를 거칩니다."),
         ("nd-desc:Disable UDP", "UDP를 사용하지 않습니다. 연결이 자꾸 끊기면 사용해 보세요."),
