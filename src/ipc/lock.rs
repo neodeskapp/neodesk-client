@@ -5,7 +5,7 @@
 
 use super::{connect, Connection, Data, SettingsLock};
 use crate::settings_lock::{PinCheck, Unlocked};
-use hbb_common::{allow_err, bail, config::Config, log, ResultType};
+use hbb_common::{allow_err, bail, config::Config, log, tokio, ResultType};
 use std::sync::Mutex;
 use std::time::Instant;
 

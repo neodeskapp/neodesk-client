@@ -241,7 +241,9 @@ impl<H> Default for Unlocked<H> {
 
 impl<H> Unlocked<H> {
     pub fn add(&mut self, pid: u32, process: H) {
-        self.processes.push((pid, process));
+        if !self.processes.iter().any(|(id, _)| *id == pid) {
+            self.processes.push((pid, process));
+        }
     }
 
     /// Whether the process `pid` was unlocked and still runs. Forgets the
