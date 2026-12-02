@@ -1,5 +1,6 @@
-use crate::hbbs_http::create_http_client_with_url as create_http_client_with_url_strict;
+use crate::hbbs_http::{create_http_client_with_url, create_http_client_with_url_strict};
 use hbb_common::{bail, log, ResultType};
+use reqwest::blocking::Client;
 use std::{
     io::{Read, Seek, Write},
     path::{Path, PathBuf},
@@ -7,7 +8,29 @@ use std::{
 
 const UPDATE_FILE_CREATE_ATTEMPTS: usize = 16;
 
+/// Where an update's files come from, which decides how they are fetched.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Source {
+    /// NeoDesk Desktop's releases on GitHub: only over HTTPS, from a server
+    /// whose certificate the computer trusts.
+    GitHub,
+    /// An installed Companion's own server, reached the way the app reaches
+    /// it otherwise (it may run on plain HTTP or a certificate of its own).
+    /// Its files are signed with the Companion key.
+    Server,
+}
+
+impl Source {
+    pub(super) fn client(self, url: &str) -> ResultType<Client> {
+        match self {
+            Source::GitHub => create_http_client_with_url_strict(url),
+            Source::Server => Ok(create_http_client_with_url(url)),
+        }
+    }
+}
+
 pub(super) fn ensure_verified_update_artifact(
+    source: Source,
     download_url: &str,
     file_path: &Path,
     expected_size: u64,
@@ -32,7 +55,7 @@ pub(super) fn ensure_verified_update_artifact(
             remove_cached_update_artifact(file_path)?;
         }
     }
-    let client = create_http_client_with_url_strict(download_url);
+    let client = source.client(download_url)?;
     let response = client.get(download_url).send()?;
     if !response.status().is_success() {
         bail!(
@@ -245,3 +268,31 @@ fn verify_update_file_sha256<R: Read + Seek>(
 
 #[cfg(test)]
 mod tests;
+
+/// A plain HTTP server on 127.0.0.1 that answers every request with
+/// `body`, for tests of how update files are fetched. Returns its base URL.
+#[cfg(test)]
+pub(super) fn serve_plain_http(body: &'static [u8]) -> String {
+    use std::net::TcpListener;
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in listener.incoming().take(16) {
+            let Ok(mut stream) = stream else { continue };
+            let mut request = Vec::new();
+            let mut byte = [0u8; 1];
+            while !request.ends_with(b"\r\n\r\n") && stream.read(&mut byte).unwrap_or(0) == 1 {
+                request.push(byte[0]);
+            }
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(head.as_bytes());
+            if !request.starts_with(b"HEAD") {
+                let _ = stream.write_all(body);
+            }
+        }
+    });
+    url
+}
