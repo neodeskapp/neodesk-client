@@ -207,6 +207,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Username", "Benutzername"),
         ("Invalid port", "Ungültiger Port"),
         ("Closed manually by the peer", "Die andere Seite hat die Verbindung beendet"),
+        ("nd-session-ended", "Sitzung beendet"),
         ("Enable remote configuration modification", "Deine NeoDesk-Einstellungen ändern"),
         ("Run without install", "Ohne Installation ausführen"),
         ("Connect via relay", "Über Relay-Server verbinden"),

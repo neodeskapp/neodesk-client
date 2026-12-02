@@ -207,6 +207,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Username", " Brugernavn"),
         ("Invalid port", "Ugyldig port"),
         ("Closed manually by the peer", "Den anden side lukkede forbindelsen"),
+        ("nd-session-ended", "Sessionen er afsluttet"),
         ("Enable remote configuration modification", "Tillad fjernkonfigurering"),
         ("Run without install", "Kør uden installation"),
         ("Connect via relay", "Forbind via viderestilling"),

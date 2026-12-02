@@ -1017,6 +1017,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Please enter the folder name", "Enter the folder name"),
         ("Login screen using Wayland is not supported", "The sign-in screen on Wayland isn't supported"),
         ("Closed manually by the peer", "The other side closed the connection"),
+        ("nd-session-ended", "Session ended"),
         ("Run without install", "Run without installing"),
         ("Login", "Sign in"),
         ("Trust this device", "Trust this computer"),

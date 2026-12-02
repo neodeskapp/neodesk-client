@@ -207,6 +207,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Username", "نام کاربری"),
         ("Invalid port", "پورت نامعتبر است"),
         ("Closed manually by the peer", "طرف مقابل اتصال را بست"),
+        ("nd-session-ended", "جلسه پایان یافت"),
         ("Enable remote configuration modification", "فعال بودن اعمال تغییرات پیکربندی از راه دور"),
         ("Run without install", "بدون نصب اجرا شود"),
         ("Connect via relay", "اتصال با رله"),

@@ -207,6 +207,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Username", "Tên người dùng"),
         ("Invalid port", "Cổng không hợp lệ"),
         ("Closed manually by the peer", "Phía bên kia đã đóng kết nối"),
+        ("nd-session-ended", "Phiên đã kết thúc"),
         ("Enable remote configuration modification", "Cho phép sửa cấu hình từ xa"),
         ("Run without install", "Chạy không cần cài đặt"),
         ("Connect via relay", "Kết nối qua chuyển tiếp"),
