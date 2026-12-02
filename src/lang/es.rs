@@ -72,6 +72,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Please enter your password", "Por favor, introduzca su contraseña"),
         ("Remember password", "Recordar contraseña"),
         ("Wrong Password", "Contraseña incorrecta"),
+        ("nd-password-changed-title", "La contraseña ha cambiado"),
+        ("nd-password-changed-text", "La contraseña del otro equipo cambió mientras la conexión estaba caída. Escribe la nueva contraseña para volver a conectarte."),
         ("Do you want to enter again?", "¿Quieres volver a entrar?"),
         ("Connection Error", "Error de conexión"),
         ("nd-report-abuse", "Denunciar abuso"),

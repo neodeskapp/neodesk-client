@@ -72,6 +72,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Please enter your password", "Molimo unesite svoju lozinku"),
         ("Remember password", "Zapamti lozinku"),
         ("Wrong Password", "Pogrešna lozinka"),
+        ("nd-password-changed-title", "Lozinka je promenjena"),
+        ("nd-password-changed-text", "Lozinka na drugom računaru se promenila dok je veza bila prekinuta. Unesite novu lozinku da biste se ponovo povezali."),
         ("Do you want to enter again?", "Želite li da unesete ponovo?"),
         ("Connection Error", "Greška u konekciji"),
         ("nd-report-abuse", "Prijavi zloupotrebu"),

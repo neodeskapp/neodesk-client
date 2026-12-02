@@ -72,6 +72,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Please enter your password", "Mesedez, sartu zure pasahitza"),
         ("Remember password", "Gogoratu pasahitza"),
         ("Wrong Password", "Pasahitz okerra"),
+        ("nd-password-changed-title", "Pasahitza aldatu da"),
+        ("nd-password-changed-text", "Beste ordenagailuko pasahitza aldatu egin da konexioa etenda zegoen bitartean. Idatzi pasahitz berria berriro konektatzeko."),
         ("Do you want to enter again?", "Berriro sartu nahi zara?"),
         ("Connection Error", "Konexio errorea"),
         ("nd-report-abuse", "Salatu gehiegikeria"),
