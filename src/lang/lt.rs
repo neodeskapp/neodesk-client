@@ -72,6 +72,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Please enter your password", "Prašome įvesti savo slaptažodį"),
         ("Remember password", "Prisiminti slaptažodį"),
         ("Wrong Password", "Neteisingas slaptažodis"),
+        ("nd-password-changed-title", "Slaptažodis pasikeitė"),
+        ("nd-password-changed-text", "Kol ryšys buvo nutrūkęs, kito kompiuterio slaptažodis pasikeitė. Įveskite naują slaptažodį, kad vėl prisijungtumėte."),
         ("Do you want to enter again?", "Ar norite įeiti dar kartą?"),
         ("Connection Error", "Ryšio klaida"),
         ("nd-report-abuse", "Pranešti apie piktnaudžiavimą"),

@@ -17,6 +17,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("server_not_support", "Not yet supported by the server"),
         ("Password Required", "Password required"),
         ("Wrong Password", "Wrong password"),
+        ("nd-password-changed-title", "Password changed"),
+        ("nd-password-changed-text", "The password on the other computer changed while the connection was down. Enter the new password to connect again."),
         ("Connection Error", "Connection error"),
         ("nd-report-abuse", "Report abuse"),
         ("Login Error", "Sign-in error"),

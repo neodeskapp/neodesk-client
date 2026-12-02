@@ -72,6 +72,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Please enter your password", "Παρακαλώ εισάγετε τον κωδικό πρόσβασης"),
         ("Remember password", "Απομνημόνευση κωδικού πρόσβασης"),
         ("Wrong Password", "Λάθος κωδικός πρόσβασης"),
+        ("nd-password-changed-title", "Ο κωδικός άλλαξε"),
+        ("nd-password-changed-text", "Ο κωδικός στον άλλο υπολογιστή άλλαξε όσο η σύνδεση ήταν διακομμένη. Εισαγάγετε τον νέο κωδικό για να συνδεθείτε ξανά."),
         ("Do you want to enter again?", "Θέλετε να γίνει επανασύνδεση;"),
         ("Connection Error", "Σφάλμα σύνδεσης"),
         ("nd-report-abuse", "Αναφορά κατάχρησης"),
