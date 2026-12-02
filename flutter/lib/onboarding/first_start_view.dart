@@ -79,6 +79,11 @@ String? joinRequestFor(String typed, String server, String prefilled) {
   );
 }
 
+/// Runs [join], a join to [host], through what has to come first, or not at
+/// all (onboarding_flow.dart guardServerChange).
+typedef JoinGuard = Future<void> Function(
+    String host, Future<void> Function() join);
+
 /// First start without a server: one task, paste the invite.
 class FirstStartView extends StatefulWidget {
   const FirstStartView({
@@ -87,11 +92,16 @@ class FirstStartView extends StatefulWidget {
     required this.onSetUpByHand,
     this.initialText,
     this.initialServer,
+    this.guardJoin,
   });
 
   final OnboardingService service;
   final VoidCallback onSetUpByHand;
   final String? initialText;
+
+  /// Runs a join to a server through what has to come first (Unlock on an
+  /// installed computer that has another server); null joins at once.
+  final JoinGuard? guardJoin;
 
   /// The server field's text, for a bare code in [initialText]. With it the
   /// code is selected and has the focus, so typing replaces it.
@@ -204,20 +214,30 @@ class _FirstStartViewState extends State<FirstStartView> {
       });
       return;
     }
-    setState(() {
-      _busy = true;
-      _error = null;
-      _confirmInsecure = false;
-    });
-    if (p.kind == InviteKind.supportLink) {
-      await widget.service.redeemSupport(_input.text.trim());
-    } else if (p.needsServer) {
-      await widget.service
-          .redeemJoin(joinLinkFor(_server.text, p.displayCode ?? ''));
-    } else {
-      await widget.service.redeemJoin(_input.text.trim());
+    Future<void> go() async {
+      if (!mounted) return;
+      setState(() {
+        _busy = true;
+        _error = null;
+        _confirmInsecure = false;
+      });
+      if (p.kind == InviteKind.supportLink) {
+        await widget.service.redeemSupport(_input.text.trim());
+      } else if (p.needsServer) {
+        await widget.service
+            .redeemJoin(joinLinkFor(_server.text, p.displayCode ?? ''));
+      } else {
+        await widget.service.redeemJoin(_input.text.trim());
+      }
+      if (mounted) setState(() => _busy = false);
     }
-    if (mounted) setState(() => _busy = false);
+
+    final guard = widget.guardJoin;
+    if (guard != null && p.kind != InviteKind.supportLink) {
+      await guard(target.host ?? '', go);
+    } else {
+      await go();
+    }
   }
 
   @override

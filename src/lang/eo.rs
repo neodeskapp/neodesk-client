@@ -973,6 +973,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-set-up", "Agordi"),
         ("nd-join-link-title", "Ĉu aliĝi al {}?"),
         ("nd-join-link-text", "Ĉi tiu komputilo aliĝas al la servilo {}. La homoj, kiuj prizorgas ĝin, tiam povos helpi vin ĉe ĉi tiu komputilo."),
+        ("nd-join-link-unlock", "Ĉi tiu komputilo estas ĉe la servilo {}. Por aliĝi al {} anstataŭe necesas administrantaj rajtoj aŭ via PIN."),
         ("nd-tb-keyboard", "Klavaro"),
         ("nd-tb-files", "Dosieroj"),
         ("nd-tb-full-screen", "Plenekrane"),
