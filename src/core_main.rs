@@ -513,16 +513,9 @@ pub fn core_main() -> Option<CoreMainAction> {
             return None;
         } else if args[0] == "--import-config" {
             if args.len() == 2 {
-                let filepath;
-                let path = std::path::Path::new(&args[1]);
-                if !path.is_absolute() {
-                    let mut cur = std::env::current_dir().unwrap();
-                    cur.push(path);
-                    filepath = cur.to_str().unwrap().to_string();
-                } else {
-                    filepath = path.to_str().unwrap().to_string();
+                if let Err(refusal) = import_config_command(&args[1], is_root()) {
+                    cli_refuse(refusal);
                 }
-                import_config(&filepath);
             }
             return None;
         } else if args[0] == "--password" {
@@ -857,6 +850,25 @@ pub fn core_main() -> Option<CoreMainAction> {
     return Some(CoreMainAction::StartUi(args));
 }
 
+/// `--import-config <path>`, which an install runs once as the service
+/// (LocalSystem) on Windows. It writes the config files of the account that
+/// runs it. Like `--option` and `--config` it needs administrator rights,
+/// so it can't stand in for the settings the Server and Security pages
+/// keep under Unlock.
+fn import_config_command(path: &str, is_root: bool) -> Result<(), &'static str> {
+    if !is_root {
+        return Err(CLI_NEEDS_ADMIN);
+    }
+    let path = std::path::Path::new(path);
+    let filepath = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir().unwrap().join(path)
+    };
+    import_config(&filepath.to_string_lossy());
+    Ok(())
+}
+
 /// `--import-config`, run as the service by an install: see
 /// [`config::Config::import_profile`].
 fn import_config(path: &str) {
@@ -1137,6 +1149,20 @@ mod tests {
             set_id_result_text("Failed to connect to rendezvous server", en),
             "Can't reach the ID server"
         );
+    }
+
+    // An installed computer's settings commands need administrator rights;
+    // --import-config refused nobody and wrote the caller's config (#436)
+    #[test]
+    fn import_config_needs_administrator_rights() {
+        let profile = std::env::temp_dir().join("neodesk-import-config-test.toml");
+        std::fs::write(&profile, "").unwrap();
+        let path = profile.to_string_lossy();
+        assert_eq!(import_config_command(&path, false), Err(CLI_NEEDS_ADMIN));
+        // An empty profile changes nothing, so the test runs it as the
+        // service would
+        assert_eq!(import_config_command(&path, true), Ok(()));
+        std::fs::remove_file(&profile).ok();
     }
 
     // A deployment script's short password is set with a warning, not
