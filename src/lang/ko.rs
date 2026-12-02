@@ -931,6 +931,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-open-system-settings", "시스템 설정 열기"),
         ("nd-home-daemon", "아무도 로그인하지 않았을 때도 연결할 수 있도록 백그라운드 서비스를 설치하세요."),
         ("nd-companion-daemon", "아무도 로그인하지 않았을 때도 지원팀이 연결하고 이 앱이 스스로 업데이트되도록 백그라운드 서비스를 설치하세요."),
+        ("nd-tray-missing", "GNOME은 AppIndicator 확장이 있어야 NeoDesk 트레이 아이콘과 메뉴를 표시합니다. 사용하려면 확장을 설치하세요."),
         ("nd-login-screen-portable", "이 컴퓨터의 로그인 화면은 Wayland에서 실행됩니다. 누군가 로그인하기 전에 연결하려면 NeoDesk 패키지를 설치하세요. 이 포터블 버전은 로그인 화면을 표시할 수 없습니다."),
         ("nd-login-screen-no-drm", "이 컴퓨터의 로그인 화면은 Wayland에서 실행되며, 이 NeoDesk 빌드로는 표시할 수 없습니다. neode.sk에서 NeoDesk 패키지를 설치하거나 로그인 화면을 X11로 전환하세요."),
         ("nd-login-screen-off", "이 컴퓨터의 로그인 화면에 대한 액세스가 꺼져 있습니다. 누군가 로그인한 후에 연결할 수 있습니다."),

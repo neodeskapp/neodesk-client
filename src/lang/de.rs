@@ -869,6 +869,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-open-system-settings", "Systemeinstellungen öffnen"),
         ("nd-home-daemon", "Installiere den Hintergrunddienst, damit sich andere auch verbinden können, wenn niemand angemeldet ist."),
         ("nd-companion-daemon", "Installiere den Hintergrunddienst, damit sich der Support auch verbinden kann, wenn niemand angemeldet ist, und sich die App selbst aktualisiert."),
+        ("nd-tray-missing", "GNOME zeigt das NeoDesk-Tray-Symbol und sein Menü nur mit der Erweiterung AppIndicator an. Installiere sie, um beides zu nutzen."),
         ("nd-login-screen-portable", "Der Anmeldebildschirm dieses Computers läuft unter Wayland. Damit man ihn erreicht, bevor sich jemand anmeldet, installiere das NeoDesk-Paket: Diese portable Version kann den Anmeldebildschirm nicht zeigen."),
         ("nd-login-screen-no-drm", "Der Anmeldebildschirm dieses Computers läuft unter Wayland, und diese NeoDesk-Version kann ihn nicht zeigen. Installiere das NeoDesk-Paket von neode.sk oder stell den Anmeldebildschirm auf X11 um."),
         ("nd-login-screen-off", "Der Zugriff auf den Anmeldebildschirm ist auf diesem Computer ausgeschaltet. Andere können sich verbinden, sobald sich jemand angemeldet hat."),

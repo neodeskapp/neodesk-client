@@ -931,6 +931,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-open-system-settings", "Atvērt sistēmas iestatījumus"),
         ("nd-home-daemon", "Instalējiet fona servisu, lai citi varētu izveidot savienojumu arī tad, kad neviens nav pierakstījies."),
         ("nd-companion-daemon", "Instalējiet fona servisu, lai atbalsts varētu izveidot savienojumu arī tad, kad neviens nav pierakstījies, un šī lietotne atjauninātos pati."),
+        ("nd-tray-missing", "GNOME rāda NeoDesk paplātes ikonu un tās izvēlni tikai ar paplašinājumu AppIndicator. Instalējiet to, lai tos izmantotu."),
         ("nd-login-screen-portable", "Šī datora pierakstīšanās ekrāns darbojas ar Wayland. Lai tam piekļūtu, pirms kāds pierakstās, instalējiet NeoDesk pakotni: šī portatīvā versija nevar rādīt pierakstīšanās ekrānu."),
         ("nd-login-screen-no-drm", "Šī datora pierakstīšanās ekrāns darbojas ar Wayland, un šī NeoDesk versija to nevar parādīt. Instalējiet NeoDesk pakotni no neode.sk vai pārslēdziet pierakstīšanās ekrānu uz X11."),
         ("nd-login-screen-off", "Piekļuve šī datora pierakstīšanās ekrānam ir izslēgta. Citi var izveidot savienojumu, kad kāds ir pierakstījies."),

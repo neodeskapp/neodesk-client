@@ -923,6 +923,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-open-system-settings", "Buka Pengaturan Sistem"),
         ("nd-home-daemon", "Instal layanan latar belakang agar orang lain dapat terhubung saat tidak ada yang masuk."),
         ("nd-companion-daemon", "Instal layanan latar belakang agar dukungan dapat terhubung saat tidak ada yang masuk dan aplikasi ini memperbarui dirinya sendiri."),
+        ("nd-tray-missing", "GNOME hanya menampilkan ikon baki NeoDesk dan menunya dengan ekstensi AppIndicator. Pasang ekstensi itu untuk menggunakannya."),
         ("nd-login-screen-portable", "Layar masuk komputer ini berjalan di Wayland. Untuk menjangkaunya sebelum ada yang masuk, instal paket NeoDesk: versi portabel ini tidak dapat menampilkan layar masuk."),
         ("nd-login-screen-no-drm", "Layar masuk komputer ini berjalan di Wayland, dan build NeoDesk ini tidak dapat menampilkannya. Instal paket NeoDesk dari neode.sk, atau alihkan layar masuk ke X11."),
         ("nd-login-screen-off", "Akses ke layar masuk komputer ini dimatikan. Orang lain dapat terhubung setelah seseorang masuk."),

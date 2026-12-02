@@ -762,3 +762,8 @@ const kNdMacPermissionsDocs = 'getting-started/connect-a-client/macos-permission
 
 /// The client's page on SELinux, for the card Home shows where it is on.
 const kNdSelinuxDocs = 'getting-started/connect-a-client/selinux';
+
+/// GNOME's extension that shows tray icons, named in the home page's notice
+/// on GNOME without it.
+const kGnomeAppIndicatorExtensionUrl =
+    'https://extensions.gnome.org/extension/615/appindicator-support/';

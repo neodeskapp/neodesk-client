@@ -867,6 +867,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-open-system-settings", "Mở Cài đặt hệ thống"),
         ("nd-home-daemon", "Cài dịch vụ nền để người khác kết nối được cả khi không có ai đăng nhập."),
         ("nd-companion-daemon", "Cài đặt dịch vụ nền để bộ phận hỗ trợ có thể kết nối khi không có ai đăng nhập và ứng dụng này tự cập nhật."),
+        ("nd-tray-missing", "GNOME chỉ hiển thị biểu tượng khay NeoDesk và menu của nó khi có tiện ích mở rộng AppIndicator. Hãy cài đặt tiện ích này để sử dụng."),
         ("nd-login-screen-portable", "Màn hình đăng nhập của máy tính này chạy trên Wayland. Để truy cập nó trước khi có người đăng nhập, hãy cài gói NeoDesk: phiên bản di động này không hiển thị được màn hình đăng nhập."),
         ("nd-login-screen-no-drm", "Màn hình đăng nhập của máy tính này chạy trên Wayland, và bản NeoDesk này không hiển thị được nó. Hãy cài gói NeoDesk từ neode.sk, hoặc chuyển màn hình đăng nhập sang X11."),
         ("nd-login-screen-off", "Quyền truy cập màn hình đăng nhập của máy tính này đang tắt. Người khác kết nối được khi đã có người đăng nhập."),

@@ -867,6 +867,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-open-system-settings", "Rendszerbeállítások megnyitása"),
         ("nd-home-daemon", "Telepítse a háttérszolgáltatást, hogy mások akkor is kapcsolódhassanak, amikor senki sincs bejelentkezve."),
         ("nd-companion-daemon", "Telepítse a háttérszolgáltatást, hogy a támogatás akkor is kapcsolódhasson, amikor senki sincs bejelentkezve, és az alkalmazás magától frissüljön."),
+        ("nd-tray-missing", "A GNOME csak az AppIndicator bővítménnyel mutatja a NeoDesk tálcaikonját és menüjét. Telepítse a használatukhoz."),
         ("nd-login-screen-portable", "A számítógép bejelentkezési képernyője Waylanden fut. Ha bejelentkezés előtt is el szeretné érni, telepítse a NeoDesk csomagot: ez a hordozható verzió nem tudja megjeleníteni a bejelentkezési képernyőt."),
         ("nd-login-screen-no-drm", "A számítógép bejelentkezési képernyője Waylanden fut, és ez a NeoDesk-változat nem tudja megjeleníteni. Telepítse a NeoDesk csomagot a neode.sk oldalról, vagy állítsa át a bejelentkezési képernyőt X11-re."),
         ("nd-login-screen-off", "A számítógép bejelentkezési képernyőjének elérése ki van kapcsolva. Mások akkor kapcsolódhatnak, ha valaki már bejelentkezett."),

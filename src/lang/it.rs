@@ -867,6 +867,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-open-system-settings", "Apri Impostazioni di Sistema"),
         ("nd-home-daemon", "Installa il servizio in background, così gli altri possono connettersi anche quando nessuno ha effettuato l'accesso."),
         ("nd-companion-daemon", "Installa il servizio in background, così l'assistenza può connettersi anche quando nessuno ha effettuato l'accesso e questa app si aggiorna da sola."),
+        ("nd-tray-missing", "GNOME mostra l’icona di NeoDesk nell’area di notifica e il suo menu solo con l’estensione AppIndicator. Installala per usarli."),
         ("nd-login-screen-portable", "La schermata di accesso di questo computer usa Wayland. Per raggiungerla prima che qualcuno acceda, installa il pacchetto NeoDesk: questa versione portatile non può mostrare la schermata di accesso."),
         ("nd-login-screen-no-drm", "La schermata di accesso di questo computer usa Wayland e questa build di NeoDesk non può mostrarla. Installa il pacchetto NeoDesk da neode.sk oppure passa la schermata di accesso a X11."),
         ("nd-login-screen-off", "L'accesso alla schermata di accesso di questo computer è disattivato. Gli altri possono connettersi quando qualcuno ha effettuato l'accesso."),

@@ -931,6 +931,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-open-system-settings", "Otvori sistemske postavke"),
         ("nd-home-daemon", "Instalirajte pozadinski servis da bi drugi mogli da se povežu i kad niko nije prijavljen."),
         ("nd-companion-daemon", "Instalirajte pozadinski servis da bi podrška mogla da se poveže i kad niko nije prijavljen i da bi se ova aplikacija sama ažurirala."),
+        ("nd-tray-missing", "GNOME prikazuje NeoDesk ikonu u sistemskoj traci i njen meni samo sa proširenjem AppIndicator. Instalirajte ga da biste ih koristili."),
         ("nd-login-screen-portable", "Ekran za prijavu na ovom računaru radi na Wayland-u. Da biste mu pristupili pre nego što se iko prijavi, instalirajte NeoDesk paket: ova prenosiva verzija ne može da prikaže ekran za prijavu."),
         ("nd-login-screen-no-drm", "Ekran za prijavu na ovom računaru radi na Wayland-u, a ova verzija programa NeoDesk ne može da ga prikaže. Instalirajte NeoDesk paket sa neode.sk ili prebacite ekran za prijavu na X11."),
         ("nd-login-screen-off", "Pristup ekranu za prijavu na ovom računaru je isključen. Drugi mogu da se povežu kad se neko prijavi."),

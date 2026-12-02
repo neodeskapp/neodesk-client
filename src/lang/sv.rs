@@ -867,6 +867,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-open-system-settings", "Öppna Systeminställningar"),
         ("nd-home-daemon", "Installera bakgrundstjänsten så att andra kan ansluta när ingen är inloggad."),
         ("nd-companion-daemon", "Installera bakgrundstjänsten så att supporten kan ansluta när ingen är inloggad och så att appen uppdaterar sig själv."),
+        ("nd-tray-missing", "GNOME visar NeoDesk-ikonen i aktivitetsfältet och dess meny bara med tillägget AppIndicator. Installera det för att använda dem."),
         ("nd-login-screen-portable", "Inloggningsskärmen på den här datorn körs på Wayland. Installera NeoDesk-paketet för att nå den innan någon har loggat in. Den här portabla versionen kan inte visa inloggningsskärmen."),
         ("nd-login-screen-no-drm", "Inloggningsskärmen på den här datorn körs på Wayland, och den här versionen av NeoDesk kan inte visa den. Installera NeoDesk-paketet från neode.sk eller ställ om inloggningsskärmen till X11."),
         ("nd-login-screen-off", "Åtkomst till inloggningsskärmen på den här datorn är avstängd. Andra kan ansluta när någon har loggat in."),

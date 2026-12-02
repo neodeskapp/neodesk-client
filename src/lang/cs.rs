@@ -867,6 +867,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-open-system-settings", "Otevřít Nastavení systému"),
         ("nd-home-daemon", "Nainstalujte službu na pozadí, aby se ostatní mohli připojit, i když nikdo není přihlášený."),
         ("nd-companion-daemon", "Nainstalujte službu na pozadí, aby se podpora mohla připojit, i když nikdo není přihlášený, a aby se tato aplikace aktualizovala sama."),
+        ("nd-tray-missing", "GNOME zobrazuje ikonu NeoDesk v oznamovací oblasti a její nabídku jen s rozšířením AppIndicator. Nainstalujte ho, abyste je mohli používat."),
         ("nd-login-screen-portable", "Přihlašovací obrazovka tohoto počítače běží na Waylandu. Abyste se k ní dostali dřív, než se někdo přihlásí, nainstalujte balíček NeoDesk: tato přenosná verze přihlašovací obrazovku zobrazit neumí."),
         ("nd-login-screen-no-drm", "Přihlašovací obrazovka tohoto počítače běží na Waylandu a toto sestavení NeoDesk ji zobrazit neumí. Nainstalujte balíček NeoDesk z neode.sk, nebo přepněte přihlašovací obrazovku na X11."),
         ("nd-login-screen-off", "Přístup k přihlašovací obrazovce tohoto počítače je vypnutý. Ostatní se mohou připojit, až se někdo přihlásí."),

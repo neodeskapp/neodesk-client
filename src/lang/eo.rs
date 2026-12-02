@@ -867,6 +867,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-open-system-settings", "Malfermi sistemajn agordojn"),
         ("nd-home-daemon", "Instalu la fonan servon, por ke aliaj povu konekti, kiam neniu estas ensalutinta."),
         ("nd-companion-daemon", "Instalu la fonan servon, por ke la subteno povu konekti, kiam neniu estas ensalutinta, kaj ĉi tiu aplikaĵo ĝisdatigu sin mem."),
+        ("nd-tray-missing", "GNOME montras la pletan piktogramon de NeoDesk kaj ĝian menuon nur kun la etendaĵo AppIndicator. Instalu ĝin por uzi ilin."),
         ("nd-login-screen-portable", "La ensaluta ekrano de ĉi tiu komputilo funkcias per Wayland. Por atingi ĝin antaŭ ol iu ensalutas, instalu la NeoDesk-pakaĵon: ĉi tiu portebla versio ne povas montri la ensalutan ekranon."),
         ("nd-login-screen-no-drm", "La ensaluta ekrano de ĉi tiu komputilo funkcias per Wayland, kaj ĉi tiu versio de NeoDesk ne povas montri ĝin. Instalu la NeoDesk-pakaĵon de neode.sk aŭ ŝanĝu la ensalutan ekranon al X11."),
         ("nd-login-screen-off", "Aliro al la ensaluta ekrano de ĉi tiu komputilo estas malŝaltita. Aliaj povas konekti, kiam iu jam ensalutis."),

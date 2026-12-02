@@ -867,6 +867,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-open-system-settings", "Ava süsteemiseaded"),
         ("nd-home-daemon", "Installi taustateenus, et teised saaksid ühenduse luua ka siis, kui keegi pole sisse loginud."),
         ("nd-companion-daemon", "Installi taustateenus, et tugi saaks ühenduse luua ka siis, kui keegi pole sisse loginud, ja see rakendus uuendaks end ise."),
+        ("nd-tray-missing", "GNOME näitab NeoDeski salve ikooni ja selle menüüd ainult laiendusega AppIndicator. Paigalda see, et neid kasutada."),
         ("nd-login-screen-portable", "Selle arvuti sisselogimisekraan töötab Waylandiga. Et sellele enne sisselogimist ligi pääseda, installi NeoDeski pakett: see kaasaskantav versioon ei saa sisselogimisekraani näidata."),
         ("nd-login-screen-no-drm", "Selle arvuti sisselogimisekraan töötab Waylandiga ja see NeoDeski versioon ei saa seda näidata. Installi NeoDeski pakett aadressilt neode.sk või lülita sisselogimisekraan X11 peale."),
         ("nd-login-screen-off", "Juurdepääs selle arvuti sisselogimisekraanile on välja lülitatud. Teised saavad ühenduse luua, kui keegi on sisse loginud."),
