@@ -5,8 +5,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:get/get.dart' show Obx;
 import 'package:flutter_hbb/common.dart' show translate;
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
+import 'package:flutter_hbb/models/server_sign_out.dart';
 import 'package:flutter_hbb/onboarding/joining_view.dart' show formatNdId;
 
 /// Two columns: this computer (392) and connect (the rest), 48 apart.
@@ -964,6 +966,32 @@ class PairingQrCard extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// The notice that the server ended the app's sign-in above the computer
+/// lists, for an app without Home's left column (outgoing only), where it
+/// shows otherwise. Nothing while [show] is false or the sign-in didn't end.
+class ConnectSignedOutNotice extends StatelessWidget {
+  const ConnectSignedOutNotice(
+      {super.key,
+      required this.show,
+      required this.signOut,
+      required this.onSignIn});
+
+  final bool show;
+  final ServerSignOut signOut;
+  final VoidCallback onSignIn;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!show) return const SizedBox.shrink();
+    return Obx(() => signOut.ended.value
+        ? Padding(
+            padding: const EdgeInsets.only(top: 16),
+            child: SignedOutNotice(onSignIn: onSignIn, onClose: signOut.clear),
+          )
+        : const SizedBox.shrink());
   }
 }
 
