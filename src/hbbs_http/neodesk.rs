@@ -397,6 +397,11 @@ lazy_static::lazy_static! {
 /// Makes the next sync tick ask for the enrollment, unless the device is
 /// approved already: the signal server took the device's key, so it was
 /// approved and its token is ready.
+/// Whether the server approved this device the last time it answered.
+pub(crate) fn enrollment_approved() -> bool {
+    LocalConfig::get_option(OPTION_ENROLLMENT_STATUS) == "approved"
+}
+
 fn enrollment_due_now() {
     if LocalConfig::get_option(OPTION_ENROLLMENT_STATUS) != "approved" {
         *LAST_ENROLLMENT_POLL.lock().unwrap() = None;
