@@ -49,6 +49,16 @@ LEGACY_APP_NAMES = {
 }
 
 
+# The Companion's MSI: its install-time file says companion=Y
+# (InstallConfig.cpp). Desktop's MSI writes the same file without it, so
+# SERVER= only presets Desktop's server.
+COMPANION_APP_NAMES = ("NeoDesk Companion", "NeoDesk Support Agent")
+
+
+def is_companion_app(app_name):
+    return app_name in COMPANION_APP_NAMES
+
+
 def legacy_app_name(app_name, given=None):
     if given:
         return given
@@ -298,6 +308,9 @@ def gen_pre_vars(args, dist_dir):
             # A value without spaces, so the wxs files' <?if?> compares no
             # app name.
             f'{indent}<?define HasLegacyProduct="{"yes" if legacy != args.app_name else "no"}" ?>\n',
+            # yes for the Companion's MSI (is_companion_app), as a value
+            # without spaces for the wxs files' <?if?>.
+            f'{indent}<?define Companion="{"yes" if is_companion_app(args.app_name) else "no"}" ?>\n',
             f'{indent}<?define BuildDir="{dist_dir}" ?>\n',
             f'{indent}<?define BuildDate="{g_build_date}" ?>\n',
             "\n",

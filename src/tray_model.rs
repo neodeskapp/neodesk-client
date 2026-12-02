@@ -393,6 +393,30 @@ pub fn server_name(custom_rendezvous_server: &str, api_server: &str) -> String {
     host.to_owned()
 }
 
+/// The home page's notice that this desktop shows no tray icon, so the
+/// tray menu can't be reached: a translation key, or empty for none. Only
+/// for an installed app, which starts the tray, when the tray isn't turned
+/// off ([hidden]), on GNOME ([current_desktop] is XDG_CURRENT_DESKTOP),
+/// which shows tray icons only with the AppIndicator extension. The
+/// extension, like every desktop with a tray of this kind, runs the
+/// StatusNotifierWatcher; [watcher] asks the session bus for it.
+#[allow(dead_code)]
+pub fn tray_missing_notice(
+    hidden: bool,
+    installed: bool,
+    current_desktop: &str,
+    watcher: impl FnOnce() -> bool,
+) -> &'static str {
+    let gnome = current_desktop
+        .split(':')
+        .any(|d| d.trim().eq_ignore_ascii_case("gnome"));
+    if hidden || !installed || !gnome || watcher() {
+        ""
+    } else {
+        "nd-tray-missing"
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -803,5 +827,23 @@ mod tests {
         }
         // "Settings" is RustDesk's own key, translated everywhere.
         assert!(has(DE, "Settings", true));
+    }
+
+    #[test]
+    fn gnome_without_the_extension_gets_the_tray_notice() {
+        let none = || false;
+        let running = || true;
+        assert_eq!(tray_missing_notice(false, true, "GNOME", none), "nd-tray-missing");
+        assert_eq!(tray_missing_notice(false, true, "ubuntu:GNOME", none), "nd-tray-missing");
+        // The extension runs the watcher: the icon shows.
+        assert_eq!(tray_missing_notice(false, true, "GNOME", running), "");
+        // Ubuntu's own GNOME ships the extension, KDE and others have a tray.
+        assert_eq!(tray_missing_notice(false, true, "ubuntu:GNOME", running), "");
+        assert_eq!(tray_missing_notice(false, true, "KDE", none), "");
+        assert_eq!(tray_missing_notice(false, true, "XFCE", none), "");
+        assert_eq!(tray_missing_notice(false, true, "", none), "");
+        // No tray to miss: turned off, or a portable app that starts none.
+        assert_eq!(tray_missing_notice(true, true, "GNOME", none), "");
+        assert_eq!(tray_missing_notice(false, false, "GNOME", none), "");
     }
 }

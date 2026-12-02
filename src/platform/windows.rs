@@ -1873,7 +1873,13 @@ fn announce_marker_font() {
 }
 
 pub fn install_me(options: &str, path: String, silent: bool, debug: bool) -> ResultType<()> {
-    install_me_with(options, path, silent, debug, &[])
+    // A setup file with a join invite hands on the invite's server as the
+    // MSI's SERVER= does (neodeskapp/neodesk#437)
+    let files: Vec<(&str, String)> = crate::onboard::setup_file_install_file()
+        .map(|file| (crate::onboard::install_file::FILE_NAME, file.render()))
+        .into_iter()
+        .collect();
+    install_me_with(options, path, silent, debug, &files)
 }
 
 /// [`install_me`] with `files` (name and text) written into the install
@@ -2017,6 +2023,18 @@ if exist \"{tmp_path}\\{app_name} Tray.lnk\" del /f /q \"{tmp_path}\\{app_name} 
         ));
     }
 
+    // Desktop's install-time file (a setup file's join invite) presets the
+    // server in this config too, as the license below does, so the window
+    // the install starts sees it at once; the install's --import-config
+    // presets it in the service's (onboard/companion.rs). The Companion's
+    // file is left to the service.
+    for (name, text) in files {
+        if *name == crate::onboard::install_file::FILE_NAME {
+            crate::onboard::companion::apply_server_preset_of(
+                &crate::onboard::install_file::InstallFile::parse(text),
+            );
+        }
+    }
     // potential bug here: if run_cmd cancelled, but config file is changed.
     if let Some(lic) = get_license() {
         Config::set_option("key".into(), lic.key);

@@ -645,7 +645,7 @@ abstract class BasePeerCard extends StatelessWidget {
   MenuEntryBase<String> _transferFileAction(BuildContext context) {
     return _connectCommonAction(
       context,
-      translate('Transfer file'),
+      connectWayLabel(ConnectWay.files),
       isFileTransfer: true,
     );
   }
@@ -654,7 +654,7 @@ abstract class BasePeerCard extends StatelessWidget {
   MenuEntryBase<String> _viewCameraAction(BuildContext context) {
     return _connectCommonAction(
       context,
-      translate('View camera'),
+      connectWayLabel(ConnectWay.camera),
       isViewCamera: true,
     );
   }
@@ -663,7 +663,7 @@ abstract class BasePeerCard extends StatelessWidget {
   MenuEntryBase<String> _terminalAction(BuildContext context) {
     return _connectCommonAction(
       context,
-      tr('nd-beta', [translate('Terminal')]),
+      connectWayLabel(ConnectWay.terminal),
       isTerminal: true,
     );
   }
@@ -681,7 +681,7 @@ abstract class BasePeerCard extends StatelessWidget {
   MenuEntryBase<String> _tcpTunnelingAction(BuildContext context) {
     return _connectCommonAction(
       context,
-      translate('TCP tunneling'),
+      connectWayLabel(ConnectWay.tunnel),
       isTcpTunneling: true,
     );
   }

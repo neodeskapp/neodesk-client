@@ -2820,6 +2820,12 @@ pub fn main_get_common(key: String) -> String {
         return crate::platform::linux::login_screen_notice().to_owned();
         #[cfg(not(target_os = "linux"))]
         return "".to_owned();
+    } else if key == "tray-notice" {
+        // A translation key, or empty: what the home page says about a desktop without a tray.
+        #[cfg(target_os = "linux")]
+        return crate::platform::linux::tray_notice().to_owned();
+        #[cfg(not(target_os = "linux"))]
+        return "".to_owned();
     } else if key == "transfer-job-id" {
         return hbb_common::fs::get_next_job_id().to_string();
     } else if key == "is-remote-modify-enabled-by-control-permissions" {
