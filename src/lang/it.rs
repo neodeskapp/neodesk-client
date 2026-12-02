@@ -917,7 +917,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-qs-consent-intro", "Se lo consenti, {} può:"),
         ("nd-qs-can-see", "Vedere il tuo schermo"),
         ("nd-qs-can-use", "Usare mouse e tastiera"),
-        ("nd-qs-consent-after", "Puoi interrompere in qualsiasi momento con Interrompi in alto sullo schermo."),
+        ("nd-qs-consent-after", "Puoi interrompere in qualsiasi momento con Ferma in alto sullo schermo."),
         ("nd-qs-origin", "Link da {}"),
         ("nd-allow", "Consenti"),
         ("nd-qs-not-expecting", "Non te lo aspettavi? Fai clic su Rifiuta."),
@@ -973,7 +973,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-cm-bar-tunnel", "{} è collegato al tuo computer tramite un tunnel TCP"),
         ("nd-cm-bar-expand", "Mostra dettagli"),
         ("nd-cm-bar-collapse", "Mostra come barra"),
-        ("nd-stop", "Interrompi"),
+        ("nd-stop", "Ferma"),
         ("nd-qs-chat-with", "Chat con {}"),
         ("nd-set-up", "Configura"),
         ("nd-join-link-title", "Unirsi a {}?"),
@@ -1590,5 +1590,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-title", "Connettiti al tuo team di supporto"),
         ("nd-rcv-setup-lead", "Incolla il link di invito o il codice che ti ha dato il tuo team di supporto. Dopo potrà aiutarti su questo computer."),
         ("nd-rcv-setup-done-lead", "{} può aiutarti su questo computer quando ne hai bisogno. In questa finestra puoi scrivergli o segnalare un problema."),
+        ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "L'organizzazione di questo computer richiede che la persona al computer consenta ogni sessione. Collegati senza password e attendi che accetti."),
     ].iter().cloned().collect();
 }

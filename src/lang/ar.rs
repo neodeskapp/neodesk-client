@@ -919,7 +919,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-qs-can-use", "استخدام الماوس ولوحة المفاتيح"),
         ("nd-qs-consent-after", "يمكنك الإيقاف في أي وقت بزر «إيقاف» أعلى الشاشة."),
         ("nd-qs-origin", "رابط من {}"),
-        ("nd-allow", "السماح"),
+        ("nd-allow", "سماح"),
         ("nd-qs-not-expecting", "لم تكن تتوقع هذا؟ انقر «رفض»."),
         ("nd-qs-waiting-title", "بانتظار اتصال {}"),
         ("nd-qs-asking-title", "يطلب {} الاتصال"),
@@ -932,7 +932,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-refused-other-machine", "هناك كمبيوتر آخر يستخدم معرّف هذا الكمبيوتر على هذا الخادم. اطلب من مسؤول الخادم حذف الجهاز القديم."),
         ("nd-refused-key-changed", "تغيّر مفتاح هذا الكمبيوتر منذ آخر انضمام. اطلب من مسؤول الخادم اعتماد المفتاح الجديد."),
         ("nd-refused-join-proof", "انضم معرّف هذا الكمبيوتر من قبل، وهذا الإصدار من NeoDesk لا يستطيع إثبات أنه الكمبيوتر نفسه. حدّث NeoDesk وافتح الرابط مرة أخرى، أو اطلب من مسؤول الخادم حذف الجهاز القديم."),
-        ("nd-qs-asking-line", "أجب في النافذة الأخرى: «السماح» يتيح له الدخول، و«رفض» يمنعه."),
+        ("nd-qs-asking-line", "أجب في النافذة الأخرى: «سماح» يتيح له الدخول، و«رفض» يمنعه."),
         ("nd-cm-from-console", "من وحدة تحكم الويب في NeoDesk"),
         ("nd-cm-unknown-caller", "شخص غير معروف"),
         ("nd-cm-not-confirmed", "لم يؤكد الخادم هوية هذا الشخص"),
@@ -1590,5 +1590,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-title", "اتصل بفريق الدعم"),
         ("nd-rcv-setup-lead", "الصق رابط الدعوة أو الرمز الذي أعطاك إياه فريق الدعم. بعد ذلك يمكنهم مساعدتك على هذا الكمبيوتر."),
         ("nd-rcv-setup-done-lead", "يمكن لـ {} مساعدتك على هذا الكمبيوتر عند الحاجة. في هذه النافذة يمكنك مراسلتهم أو الإبلاغ عن مشكلة."),
+        ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "تشترط مؤسسة هذا الكمبيوتر أن يسمح الشخص الموجود عند الكمبيوتر بكل جلسة. اتصل بدون كلمة مرور وانتظر حتى يقبل."),
     ].iter().cloned().collect();
 }

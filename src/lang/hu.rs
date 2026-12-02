@@ -1590,5 +1590,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-title", "Kapcsolódás az ügyfélszolgálathoz"),
         ("nd-rcv-setup-lead", "Illessze be az ügyfélszolgálattól kapott meghívólinket vagy kódot. Ezután segíthetnek Önnek ezen a számítógépen."),
         ("nd-rcv-setup-done-lead", "Ha szükséges, {} segíthet Önnek ezen a számítógépen. Ebben az ablakban írhat nekik, vagy jelezhet egy problémát."),
+        ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "A számítógép szervezete megköveteli, hogy a gépnél ülő minden munkamenetet engedélyezzen. Csatlakozzon jelszó nélkül, és várja meg, amíg elfogadja."),
     ].iter().cloned().collect();
 }

@@ -1590,5 +1590,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-title", "Підключіться до служби підтримки"),
         ("nd-rcv-setup-lead", "Вставте посилання-запрошення або код, які вам дала служба підтримки. Після цього вона зможе допомагати вам на цьому компʼютері."),
         ("nd-rcv-setup-done-lead", "{} може допомогти вам на цьому компʼютері, коли це буде потрібно. У цьому вікні можна написати їм або повідомити про проблему."),
+        ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "Організація цього компʼютера вимагає, щоб людина за ним дозволяла кожен сеанс. Підключіться без пароля й зачекайте, поки вона прийме."),
     ].iter().cloned().collect();
 }

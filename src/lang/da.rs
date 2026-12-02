@@ -74,7 +74,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Wrong Password", "Forkert kodeord"),
         ("nd-password-changed-title", "Adgangskoden er ændret"),
         ("nd-password-changed-text", "Adgangskoden på den anden computer blev ændret, mens forbindelsen var afbrudt. Indtast den nye adgangskode for at forbinde igen."),
-        ("nd-remote-paused", "Den anden computer er sat på pause og accepterer ikke forbindelser lige nu. Bed personen ved den om at vælge \"Acceptér forbindelser\" i NeoDesk."),
+        ("nd-remote-paused", "Den anden computer er sat på pause og accepterer ikke forbindelser lige nu. Bed personen ved den om at vælge \"Tag imod forbindelser\" i NeoDesk."),
         ("Do you want to enter again?", "Vil du forbinde igen?"),
         ("Connection Error", "Forbindelsesfejl"),
         ("nd-report-abuse", "Anmeld misbrug"),
@@ -1333,9 +1333,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-installed-unknown", "NeoDesk er installeret på denne computer, men versionen kan ikke læses. Denne fil ændrer intet."),
         ("nd-open-installed", "Åbn NeoDesk"),
         ("nd-tray-status-paused", "Sat på pause. Accepterer ikke forbindelser"),
-        ("nd-tray-accept", "Acceptér forbindelser"),
+        ("nd-tray-accept", "Tag imod forbindelser"),
         ("nd-home-status-paused", "Sat på pause. Denne computer accepterer ikke forbindelser lige nu."),
-        ("nd-home-accept", "Acceptér forbindelser"),
+        ("nd-home-accept", "Tag imod forbindelser"),
         ("nd-devices-no-service", "NeoDesk-tjenesten kører ikke på denne computer, så listen over computere kan ikke indlæses. Start tjenesten, og klik så på Prøv igen."),
         ("nd-devices-envelope-rejected", "Serveren tog ikke imod denne computers signerede anmodning om listen over computere. Du er stadig logget ind. Klik på Prøv igen om lidt."),
         ("nd-chat-title", "Chat med support"),
@@ -1590,5 +1590,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-title", "Opret forbindelse til dit supportteam"),
         ("nd-rcv-setup-lead", "Indsæt det invitationslink eller den kode, du har fået af dit supportteam. Derefter kan de hjælpe dig på denne computer."),
         ("nd-rcv-setup-done-lead", "{} kan hjælpe dig på denne computer, når du har brug for det. I dette vindue kan du skrive til dem eller melde et problem."),
+        ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "Denne computers organisation kræver, at personen ved computeren tillader hver session. Opret forbindelse uden adgangskode, og vent på, at vedkommende accepterer."),
     ].iter().cloned().collect();
 }
