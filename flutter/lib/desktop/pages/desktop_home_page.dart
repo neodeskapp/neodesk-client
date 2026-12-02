@@ -366,6 +366,18 @@ class _DesktopHomePageState extends State<DesktopHomePage>
             help: tr('nd-help'),
             link: ndDocsUrl(kNdLinuxLoginScreenDocs)));
       }
+      // GNOME shows no tray icon without the AppIndicator extension, and
+      // nothing else says the app has a tray menu (tray_model.rs).
+      const keyShowTrayTip = 'show-tray-missing-tip';
+      final trayNotice = bind.mainGetCommonSync(key: 'tray-notice');
+      if (trayNotice.isNotEmpty &&
+          bind.mainGetLocalOption(key: keyShowTrayTip) != 'N') {
+        cards.add(notice(tr(trayNotice),
+            tone: NdTone.info,
+            help: tr('nd-help'),
+            link: kGnomeAppIndicatorExtensionUrl,
+            closeOption: keyShowTrayTip));
+      }
       return cards;
     }
     return [];
