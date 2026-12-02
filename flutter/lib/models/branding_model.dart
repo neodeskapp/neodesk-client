@@ -8,10 +8,11 @@ import 'package:get/get.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
-const int kBrandingLogoMaxBytes = 512 * 1024;
+/// The server's limit for the logo, 512 kB (512,000 bytes).
+const int kBrandingLogoMaxBytes = 512000;
 
 /// The server's limit for the icon, checked again when the file is read.
-const int kBrandingIconMaxBytes = 512 * 1024;
+const int kBrandingIconMaxBytes = 512000;
 const _pngSignature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const String kBrandingLogoFileName = 'neodesk_branding_logo';
 

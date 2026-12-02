@@ -8,7 +8,7 @@ use std::{
 };
 
 /// The most output a result carries: the last 64 KiB
-pub const MAX_OUTPUT: usize = 64 * 1024;
+pub const MAX_OUTPUT: usize = 64_000;
 /// How long the readers may take after the program ended. A program it
 /// started in the background can keep the pipes open for good.
 const DRAIN_WAIT: Duration = Duration::from_secs(2);

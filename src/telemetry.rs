@@ -29,8 +29,11 @@ lazy_static::lazy_static! {
 
 const MAX_PROCESS_ROWS: usize = 500;
 const MAX_DIRECTORY_ROWS: usize = 500;
-const MAX_COMMAND_OUTPUT: usize = 16 * 1024;
-const MAX_FILE_READ: usize = 1024 * 1024;
+const MAX_COMMAND_OUTPUT: usize = 16_000;
+/// A file read takes at most 1 MB and 64 kB without a length, decimal as
+/// the server's limits (1 MB is 1,000,000 bytes).
+const MAX_FILE_READ: usize = 1_000_000;
+const DEFAULT_FILE_READ: usize = 64_000;
 const HARDWARE_COLLECTION_INTERVAL: Duration = Duration::from_secs(3600);
 const TELEMETRY_SEQUENCE: &str = "neodesk-telemetry-sequence";
 const TELEMETRY_RESPONSE_SEQUENCE: &str = "neodesk-telemetry-response-sequence";
@@ -977,7 +980,7 @@ fn read_file(args: &Value) -> Value {
     let requested = args
         .get("length_bytes")
         .and_then(Value::as_u64)
-        .unwrap_or(64 * 1024)
+        .unwrap_or(DEFAULT_FILE_READ as u64)
         .min(MAX_FILE_READ as u64) as usize;
     let bytes = match fs::read(&path) {
         Ok(bytes) => bytes,
@@ -1205,6 +1208,27 @@ pub fn process_commands(commands: &[Value]) -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A file read takes the server's decimal limits: 1 MB at most and
+    /// 64 kB without a length (1,000,000 and 64,000 bytes).
+    #[test]
+    fn file_reads_take_the_servers_decimal_limits() {
+        let Some(home) = home_directory() else {
+            return;
+        };
+        let path = home.join(format!(".neodesk-read-test-{}", std::process::id()));
+        fs::write(&path, vec![b'x'; 1_100_000]).unwrap();
+        let read = |args: Value| {
+            let answer = read_file(&args);
+            let data = answer["data"]["data"].as_str().unwrap_or_default().to_string();
+            STANDARD.decode(data).unwrap().len()
+        };
+        let asked = read(json!({"path": path.to_string_lossy(), "length_bytes": 1_048_576}));
+        let default = read(json!({"path": path.to_string_lossy()}));
+        let _ = fs::remove_file(&path);
+        assert_eq!(asked, 1_000_000);
+        assert_eq!(default, 64_000);
+    }
 
     fn reading(at: Instant, cpu: Option<f32>, network: &[(&str, u64, u64)]) -> UsageReading {
         UsageReading {

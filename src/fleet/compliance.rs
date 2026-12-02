@@ -13,7 +13,7 @@ use super::process;
 
 /// The software list stays under this many bytes of JSON, so the result
 /// fits the server's limit for one command result
-const MAX_SOFTWARE_BYTES: usize = 160 * 1024;
+const MAX_SOFTWARE_BYTES: usize = 160_000;
 
 lazy_static::lazy_static! {
     static ref SCAN_LOCK: Mutex<()> = Mutex::new(());
@@ -789,6 +789,6 @@ mod tests {
                     && check["detail"].is_string()
             );
         }
-        assert!(result.to_string().len() < 256 * 1024);
+        assert!(result.to_string().len() < 256_000);
     }
 }

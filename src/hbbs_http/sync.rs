@@ -26,9 +26,10 @@ const TIME_CONN: Duration = Duration::from_secs(3);
 /// again. The server answers so while the device waits for its approval.
 const SYSINFO_NOT_FOUND_RETRY: Duration = Duration::from_secs(60);
 /// Bytes of finished fleet results one heartbeat carries. The server takes
-/// 512 KiB of telemetry and 256 KiB per result.
+/// 512 kB of telemetry and 256 kB per result (decimal: 512,000 and 256,000
+/// bytes).
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
-const FLEET_RESULTS_BUDGET: usize = 300 * 1024;
+const FLEET_RESULTS_BUDGET: usize = 300_000;
 
 fn telemetry_interval(device_id: &str) -> Duration {
     let jitter = device_id.bytes().fold(0_u64, |value, byte| {

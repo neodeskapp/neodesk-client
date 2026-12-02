@@ -85,8 +85,9 @@ const CHAT_OFF_RETRY: u32 = 600;
 /// How long to wait for a server that is starting when it named no time.
 const STARTING_RETRY: u32 = 5;
 
-/// The largest file of the chat (PROTOCOL.md section 6).
-pub const MAX_FILE_BYTES: u64 = 50 << 20;
+/// The largest file of the chat (PROTOCOL.md section 6): 50 MB, decimal as
+/// the server's limit.
+pub const MAX_FILE_BYTES: u64 = 50_000_000;
 
 /// [`NdChat::Uploaded`] for a file over [`MAX_FILE_BYTES`].
 const TOO_LARGE: u16 = 413;
@@ -1182,6 +1183,13 @@ pub mod window {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A chat file is at most the server's 50 MB, 50,000,000 bytes: a
+    /// larger one would be sent and refused.
+    #[test]
+    fn the_largest_file_is_the_servers() {
+        assert_eq!(MAX_FILE_BYTES, 50_000_000);
+    }
 
     #[test]
     fn a_late_welcome_moves_its_server_time_on() {
