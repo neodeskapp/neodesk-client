@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_hbb/common.dart' show translate;
+import 'package:flutter/services.dart';
+import 'package:flutter_hbb/common.dart' show ServerConfig, translate;
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
 
 import 'docs_server.dart';
@@ -96,6 +97,47 @@ class _SetupByHandDialogState extends State<SetupByHandDialog> {
   /// saves it (L468).
   String? _insecure;
 
+  /// Why the clipboard held no configuration, after Import.
+  String? _pasteError;
+
+  /// Fills the fields from a configuration string on the clipboard, as an
+  /// admin copies it from another computer's Set up by hand or the server
+  /// prints it. Save still checks and saves them.
+  Future<void> _paste() async {
+    final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text?.trim();
+    if (!mounted) return;
+    if (text == null || text.isEmpty) {
+      setState(() => _pasteError = translate('Clipboard is empty'));
+      return;
+    }
+    ServerConfig? config;
+    try {
+      config = ServerConfig.decode(text);
+    } catch (_) {}
+    if (config == null || config.idServer.trim().isEmpty) {
+      setState(() => _pasteError = translate('Invalid server configuration'));
+      return;
+    }
+    setState(() {
+      _id.text = config!.idServer.trim();
+      _key.text = config.key.trim();
+      _relay.text = config.relayServer.trim();
+      _api.text = config.apiServer.trim();
+      _more = _relay.text.isNotEmpty || _api.text.isNotEmpty;
+      _errors = const HandSetupErrors();
+      _insecure = null;
+      _pasteError = null;
+    });
+  }
+
+  /// The fields as a configuration string, for Export.
+  String _configText() => ServerConfig(
+        idServer: _id.text,
+        relayServer: _relay.text,
+        apiServer: _api.text,
+        key: _key.text,
+      ).encode();
+
   /// A typed address on plain HTTP: one the setup didn't have before.
   String? _typedPlainHttp() {
     final before = {
@@ -189,6 +231,24 @@ class _SetupByHandDialogState extends State<SetupByHandDialog> {
       children: [
         Text(tr('nd-hand-text'), style: t.body.copyWith(
             fontSize: 15, height: 22 / 15, color: context.nd.textMuted)),
+        ValueListenableBuilder<TextEditingValue>(
+          valueListenable: _id,
+          builder: (context, id, _) => Wrap(spacing: 8, runSpacing: 8, children: [
+            NdButton(
+              label: translate('Import server config'),
+              size: NdButtonSize.sm,
+              onPressed: enabled ? _paste : null,
+            ),
+            if (id.text.trim().isNotEmpty)
+              NdCopyButton(
+                value: _configText,
+                label: translate('Export Server Config'),
+                copiedLabel: translate('Copied'),
+              ),
+          ]),
+        ),
+        if (_pasteError != null)
+          NdNotice(tone: NdTone.danger, text: _pasteError!),
         NdField(
           label: tr('nd-hand-server'),
           hint: tr('nd-hand-server-hint'),
