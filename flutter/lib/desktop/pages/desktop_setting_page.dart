@@ -309,14 +309,17 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
     final query = q.trim().toLowerCase();
     final hits = <SettingsSearchHit>[];
     final system = _system;
+    final recordingsFolder =
+        isWeb ? '' : bind.mainVideoSaveDirectory(root: false);
     for (final e in kSettingsIndex) {
       final key = _keyOfGroup(e.group);
       if (key == null || !DesktopSettingPage.tabKeys.contains(key)) continue;
       if (!settingsEntryShows(e, system)) continue;
       final label = translate(e.label);
-      final desc = translateOrNull(settingsEntryDesc(e,
-              permanentPasswordSet: _passwordSet.value)) ??
-          '';
+      final desc = settingsEntryText(e,
+          permanentPasswordSet: _passwordSet.value,
+          translate: translate,
+          recordingsFolder: recordingsFolder);
       if (!label.toLowerCase().contains(query) &&
           !desc.toLowerCase().contains(query)) {
         continue;
