@@ -1145,7 +1145,7 @@ async fn handle(data: Data, stream: &mut Connection, peer: &Peer) {
             }
             Some(data) => {
                 if !peer.may_change_locked() {
-                    peer.refused("the proxy");
+                    peer.refused("a change to the proxy");
                     return;
                 }
                 let _nat = CheckTestNatType::new();
@@ -1251,7 +1251,7 @@ async fn handle(data: Data, stream: &mut Connection, peer: &Peer) {
             }
             Some(value) => {
                 if crate::settings_lock::is_locked_config(&name) && !peer.may_change_locked() {
-                    peer.refused(&name);
+                    peer.refused(&format!("a change to {name}"));
                     // The writes that wait for an answer hear the refusal
                     if name == "permanent-password" || name == keys::OPTION_2FA {
                         allow_err!(
@@ -1348,7 +1348,10 @@ async fn handle(data: Data, stream: &mut Connection, peer: &Peer) {
                         &Config::get_options(),
                     );
                     if !kept.is_empty() {
-                        peer.refused(&format!("the locked options {}", kept.join(", ")));
+                        peer.refused(&format!(
+                            "a change to the locked options {}",
+                            kept.join(", ")
+                        ));
                     }
                 }
                 let _chk = CheckIfRestart::new();
@@ -1381,7 +1384,7 @@ async fn handle(data: Data, stream: &mut Connection, peer: &Peer) {
         Data::SyncConfig(Some(configs)) => {
             // The whole config, the locked settings with it
             if !peer.may_change_locked() {
-                peer.refused("the config");
+                peer.refused("a change to the whole config");
                 allow_err!(stream.send(&Data::SyncConfig(None)).await);
                 return;
             }

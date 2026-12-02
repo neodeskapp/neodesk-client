@@ -75,7 +75,7 @@ impl Peer {
     /// Logs a locked change the peer may not make.
     pub(crate) fn refused(&self, what: &str) {
         log::warn!(
-            "Kept {what}: the process {:?} that changed it is not unlocked (neither elevated nor unlocked with Unlock)",
+            "Refused {what} from the process {:?}: it is neither elevated nor unlocked",
             self.pid
         );
     }
@@ -176,7 +176,7 @@ pub(crate) async fn serve(request: SettingsLock, stream: &mut Connection, peer: 
             } else if peer.privileged {
                 unlock(pid, peer.pid)
             } else {
-                peer.refused("the lock");
+                peer.refused("unlocking another process");
                 false
             }
         }

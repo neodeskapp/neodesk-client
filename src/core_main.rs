@@ -514,12 +514,12 @@ pub fn core_main() -> Option<CoreMainAction> {
         } else if args[0] == "--unlock-settings" {
             // Unlock with administrator rights: the window starts this
             // elevated with its process ID, and the service lets that
-            // window change the locked settings (neodeskapp/neodesk#439)
+            // window change the locked settings once it sees this process
+            // is elevated (neodeskapp/neodesk#439)
             let pid = args.get(1).and_then(|pid| pid.parse::<u32>().ok());
-            let unlocked = is_root()
-                && pid.map_or(false, |pid| {
-                    matches!(crate::ipc::unlock_process(pid), Ok(true))
-                });
+            let unlocked = pid.map_or(false, |pid| {
+                matches!(crate::ipc::unlock_process(pid), Ok(true))
+            });
             std::process::exit(if unlocked { 0 } else { 1 });
         } else if args[0] == "--import-config" {
             if args.len() == 2 {
