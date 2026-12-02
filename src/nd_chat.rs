@@ -1,5 +1,5 @@
 //! The computer's chat with the console's support staff (the console's
-//! chat protocol, version 2: neodesk-server/console/routes/chat/PROTOCOL.md).
+//! chat protocol, version 3: neodesk-server/console/routes/chat/PROTOCOL.md).
 //!
 //! The device token stays in the process that keeps it: the one that runs
 //! the sync loop and the IPC server. That process holds one chat socket for
@@ -123,7 +123,7 @@ pub(crate) fn access() -> Option<Access> {
     })
 }
 
-/// `{api}/ws/chat/<device id>?v=2` with ws for http and wss for https.
+/// `{api}/ws/chat/<device id>?v=3` with ws for http and wss for https.
 pub fn socket_url(api: &str, device_id: &str) -> Option<String> {
     let mut url = url::Url::parse(api).ok()?;
     let scheme = match url.scheme() {
@@ -136,7 +136,7 @@ pub fn socket_url(api: &str, device_id: &str) -> Option<String> {
         .ok()?
         .pop_if_empty()
         .extend(["ws", "chat", device_id]);
-    url.set_query(Some("v=2"));
+    url.set_query(Some("v=3"));
     Some(url.into())
 }
 
@@ -359,7 +359,7 @@ const REFUSAL_HELD: Duration = Duration::from_secs(600);
 /// How long a refusal stands before the server is asked again. 401 comes
 /// from a server whose API port has no chat route (its auth layer refuses
 /// the device token), 403 from a refused token, 404 from a console without
-/// chat of version 2; chat off names its own wait; anything else (a busy
+/// chat of version 3; chat off names its own wait; anything else (a busy
 /// or failing server) stands only for a moment, so two callers asking
 /// together cause one upgrade.
 fn kept_for(why: &NdChat) -> Duration {
@@ -533,10 +533,16 @@ pub fn welcome_now(text: &str, since: Duration) -> String {
     let Ok(mut welcome) = serde_json::from_str::<serde_json::Value>(text) else {
         return text.to_owned();
     };
-    let Some(time) = welcome["server_time"].as_i64() else {
+    let Some(time) = welcome["server_time"]
+        .as_str()
+        .and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok())
+    else {
         return text.to_owned();
     };
-    welcome["server_time"] = serde_json::json!(time + since.as_millis() as i64);
+    let now = time.with_timezone(&chrono::Utc)
+        + chrono::Duration::milliseconds(since.as_millis() as i64);
+    welcome["server_time"] =
+        serde_json::json!(now.to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
     welcome.to_string()
 }
 
@@ -823,7 +829,7 @@ pub(crate) async fn client(
 
 /// The tray's membership: frames feed `chat`, its notifications go to
 /// `notify`, `report` hears of every change. A socket whose first frame
-/// shows a server without chat of version 2 is left with
+/// shows a server without chat of version 3 is left with
 /// [`crate::tray_chat::NOT_CHAT`].
 pub(crate) async fn hold(
     postfix: &str,
@@ -1178,18 +1184,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_late_welcome_moves_its_server_time_on() {
+        let w = welcome_now(
+            r#"{"type":"welcome","v":3,"server_time":"2026-12-02T14:03:05.123Z"}"#,
+            Duration::from_millis(1500),
+        );
+        let v: serde_json::Value = serde_json::from_str(&w).unwrap();
+        assert_eq!(v["server_time"], "2026-12-02T14:03:06.623Z");
+        // A number (version 2's welcome) is passed on as it came.
+        let old = r#"{"type":"welcome","v":2,"server_time":1000000}"#;
+        assert_eq!(welcome_now(old, Duration::from_millis(1500)), old);
+    }
+
+    #[test]
     fn the_socket_address_follows_the_api_server() {
         assert_eq!(
             socket_url("https://nd.example.com", "900100001").as_deref(),
-            Some("wss://nd.example.com/ws/chat/900100001?v=2")
+            Some("wss://nd.example.com/ws/chat/900100001?v=3")
         );
         assert_eq!(
             socket_url("http://10.0.0.5:21114/", "900100001").as_deref(),
-            Some("ws://10.0.0.5:21114/ws/chat/900100001?v=2")
+            Some("ws://10.0.0.5:21114/ws/chat/900100001?v=3")
         );
         assert_eq!(
             socket_url("https://nd.example.com/desk", "a b/c").as_deref(),
-            Some("wss://nd.example.com/desk/ws/chat/a%20b%2Fc?v=2")
+            Some("wss://nd.example.com/desk/ws/chat/a%20b%2Fc?v=3")
         );
         assert_eq!(socket_url("ftp://nd.example.com", "1"), None);
         assert_eq!(socket_url("", "1"), None);
@@ -1434,7 +1453,7 @@ mod tests {
                                 return;
                             }
                             socket
-                                .send(Message::text("{\"type\":\"welcome\",\"v\":2,\"server_time\":1000000}"))
+                                .send(Message::text("{\"type\":\"welcome\",\"v\":3,\"server_time\":\"1970-01-01T00:16:40.000Z\"}"))
                                 .await
                                 .unwrap();
                             while let Some(Ok(message)) = socket.next().await {
@@ -1509,14 +1528,14 @@ mod tests {
         sender.send(Out::Frame("{\"type\":\"bye\"}".to_owned())).ok();
         let status = relay.join().unwrap();
         assert_eq!(status, (0, 0), "the socket closed by the server ends with 0");
-        assert_eq!(frames.lock().unwrap().as_slice(), ["{\"type\":\"welcome\",\"v\":2,\"server_time\":1000000}"]);
+        assert_eq!(frames.lock().unwrap().as_slice(), ["{\"type\":\"welcome\",\"v\":3,\"server_time\":\"1970-01-01T00:16:40.000Z\"}"]);
         assert_eq!(
             got.lock().unwrap().as_slice(),
             ["{\"type\":\"read\"}", "{\"type\":\"bye\"}"]
         );
         {
             let seen = seen.lock().unwrap();
-            assert_eq!(seen[0].0, format!("/ws/chat/{device_id}?v=2"));
+            assert_eq!(seen[0].0, format!("/ws/chat/{device_id}?v=3"));
             assert_eq!(seen[0].1, "Bearer chat-test-token");
         }
 
@@ -1550,7 +1569,9 @@ mod tests {
         let welcome: serde_json::Value =
             serde_json::from_str(&frames.lock().unwrap()[0]).unwrap();
         assert_eq!(welcome["type"], "welcome");
-        let server_time = welcome["server_time"].as_i64().unwrap();
+        let server_time = chrono::DateTime::parse_from_rfc3339(welcome["server_time"].as_str().unwrap())
+            .unwrap()
+            .timestamp_millis();
         assert!(
             (1_001_400..1_010_000).contains(&server_time),
             "a window that joins later gets the server's time of now, not of the welcome: {server_time}"

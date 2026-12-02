@@ -109,7 +109,7 @@ Map<String, dynamic> file(String name, int size, {bool picture = false}) => {
       'id': (name.hashCode.toRadixString(16) * 8).substring(0, 32).padRight(32, '0'),
       'name': name,
       'type': picture ? 'image/png' : 'application/pdf',
-      'size': size,
+      'size_bytes': size,
       if (picture) 'width': 800,
       if (picture) 'height': 600,
       'url': '/api/chat/files/x',

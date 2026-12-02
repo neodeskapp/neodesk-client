@@ -85,14 +85,14 @@ class FakeConsole implements CompanionBackend {
                     'id': 16,
                     'name': 'computer-info.json',
                     'type': 'application/json',
-                    'size': 912,
+                    'size_bytes': 912,
                     'comment_id': null
                   },
                   {
                     'id': 17,
                     'name': 'screen-2026-11-27-101500.png',
                     'type': 'image/png',
-                    'size': 482113,
+                    'size_bytes': 482113,
                     'comment_id': null
                   },
                 ],

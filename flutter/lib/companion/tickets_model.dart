@@ -187,7 +187,7 @@ class NdTicketFile {
       id: id,
       name: _str(v['name']),
       type: _str(v['type']),
-      size: _int(v['size']) ?? 0,
+      size: _int(v['size_bytes']) ?? 0,
       commentId: _int(v['comment_id']),
     );
   }

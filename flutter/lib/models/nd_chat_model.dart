@@ -1,5 +1,5 @@
 // The computer's own chat with the console's support staff: the chat
-// protocol of version 2 as the console's PROTOCOL.md describes it for a
+// protocol of version 3 as the console's PROTOCOL.md describes it for a
 // computer (sections 1, 3 to 10). The model holds the conversation, talks
 // to the socket and decides what the window shows; the window
 // (desktop/pages/nd_chat_page.dart) only draws it.
@@ -180,7 +180,7 @@ class NdChatMessage {
     if (a is List) {
       for (final f in a.whereType<Map>()) {
         files.add(NdChatFile(_str(f['id']), _str(f['name']), _str(f['type']),
-            _int(f['size']) ?? 0, _int(f['width']), _int(f['height'])));
+            _int(f['size_bytes']) ?? 0, _int(f['width']), _int(f['height'])));
       }
     }
     final deleted = v['deleted'] == true;
@@ -193,7 +193,7 @@ class NdChatMessage {
               _str(reply['preview']), reply['deleted'] == true)
           : null,
       files: deleted ? const [] : files,
-      createdAt: _int(v['created_at']) ?? 0,
+      createdAt: _ms(v['created_at']) ?? 0,
       edited: v['edited_at'] != null,
       deleted: deleted,
       reactions: reactions,
@@ -229,6 +229,11 @@ int? _int(Object? v) {
   if (v is String) return int.tryParse(v);
   return null;
 }
+
+/// A time of the protocol, RFC 3339 in UTC ("2026-12-02T14:03:05.123Z"),
+/// as milliseconds since the epoch.
+int? _ms(Object? v) =>
+    v is String ? DateTime.tryParse(v)?.millisecondsSinceEpoch : null;
 
 /// Orders message ids: they are decimal numbers in strings, a higher one is
 /// newer.
@@ -344,7 +349,7 @@ class NdChatModel extends ChangeNotifier {
   final _tooLate = <String>{};
   final _notMine = <String>{};
 
-  /// The open socket's first frame was not a welcome of version 2: the
+  /// The open socket's first frame was not a welcome of version 3: the
   /// server has no chat for computers.
   bool _noChatServer = false;
 
@@ -538,8 +543,8 @@ class NdChatModel extends ChangeNotifier {
     } catch (_) {
       v = null;
     }
-    if (!connected && !(v is Map && v['type'] == 'welcome' && v['v'] == 2)) {
-      // An older server ignores v=2 and speaks version 1.
+    if (!connected && !(v is Map && v['type'] == 'welcome' && v['v'] == 3)) {
+      // An older server doesn't know v=3 and speaks version 1.
       _noChatServer = true;
       socket.close();
       return;
@@ -598,7 +603,7 @@ class NdChatModel extends ChangeNotifier {
     _startTries = 0;
     final id = _str(v['device_id']);
     if (id.isNotEmpty) deviceId = id;
-    final serverTime = _int(v['server_time']);
+    final serverTime = _ms(v['server_time']);
     if (serverTime != null) {
       _skew = serverTime - _now().millisecondsSinceEpoch;
     }
@@ -810,7 +815,7 @@ class NdChatModel extends ChangeNotifier {
   // ---------------------------------------------------------------- writing
 
   /// [text] cut to [kNdChatMaxText] characters; a frame with that much
-  /// text always fits in a frame of version 2.
+  /// text always fits in a frame of version 3.
   static String _fit(String text) {
     if (text.runes.length <= kNdChatMaxText) return text;
     return String.fromCharCodes(text.runes.take(kNdChatMaxText));
