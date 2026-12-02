@@ -6,6 +6,8 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart';
+import 'package:flutter_hbb/common/widgets/dialog.dart';
+import 'package:flutter_hbb/common/widgets/nd/nd.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures.dart';
@@ -18,7 +20,8 @@ Widget _box(String title, String text) => Builder(
         mainWindow(const SizedBox.expand()),
         CustomAlertDialog(
           title: null,
-          content: msgboxContent('re-input-password', title, text),
+          content: msgboxContent(
+              wrongPasswordIconType('re-input-password', title), title, text),
           actions: [
             dialogButton('Cancel', onPressed: () {}, isOutline: true),
             dialogButton('Retry', onPressed: () {}),
@@ -38,8 +41,20 @@ void main() {
             'connection was down. Enter the new password to connect again.'),
         findsOneWidget);
     expect(find.text('Wrong password'), findsNothing);
+    // Nobody typed a wrong password: no red error icon
+    expect(find.byIcon(NdIcons.info), findsOneWidget);
+    expect(find.byIcon(NdIcons.cancel), findsNothing);
     await shot(tester, 'password-changed', b);
     // The dialog asks for focus on a zero timer at each build.
+    await tester.pump(Duration.zero);
+  });
+
+  testWidgets('a wrong password keeps the red icon', (tester) async {
+    await pumpScreen(tester,
+        _box('Wrong Password', 'Do you want to enter again?'),
+        size: mainSize);
+    expect(find.byIcon(NdIcons.cancel), findsOneWidget);
+    expect(find.byIcon(NdIcons.info), findsNothing);
     await tester.pump(Duration.zero);
   });
 
