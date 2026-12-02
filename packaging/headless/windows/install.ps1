@@ -13,9 +13,12 @@ the program and keeps the ID and the join.
   .\install.ps1                                      install or update
   .\install.ps1 -Join "<invite link or code>" [-ShellUser <account>] [-AllowRootShell]
   .\install.ps1 -Enroll -Server <host[:port]> -Key <key> -Token <token> [-Api <url>] [-Group <folder>] [-ShellUser <account>]
-  .\install.ps1 -Uninstall
+  .\install.ps1 -Uninstall [-KeepData]
 
 Without -ShellUser the shell runs as the account that runs this script.
+-Uninstall also removes ProgramData\NeoDesk Headless with the ID, the join
+and the logs, so a reinstall starts as a new device. With -KeepData they
+stay, and a reinstall comes back with the same ID.
 #>
 [CmdletBinding(DefaultParameterSetName = 'Install')]
 param(
@@ -28,13 +31,16 @@ param(
     [Parameter(ParameterSetName = 'Enroll')][string]$Group,
     [Parameter(ParameterSetName = 'Join')][Parameter(ParameterSetName = 'Enroll')][string]$ShellUser,
     [Parameter(ParameterSetName = 'Join')][Parameter(ParameterSetName = 'Enroll')][switch]$AllowRootShell,
-    [Parameter(ParameterSetName = 'Uninstall', Mandatory = $true)][switch]$Uninstall
+    [Parameter(ParameterSetName = 'Uninstall', Mandatory = $true)][switch]$Uninstall,
+    [Parameter(ParameterSetName = 'Uninstall')][switch]$KeepData
 )
 
 $ErrorActionPreference = 'Stop'
 $service = 'NeoDesk Headless'
 $dir = Join-Path $env:ProgramFiles 'NeoDesk Headless'
 $exe = Join-Path $dir 'neodesk.exe'
+# The service's config (ID, join), install-time file and logs
+$data = Join-Path $env:ProgramData 'NeoDesk Headless'
 
 $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
@@ -62,7 +68,19 @@ if ($Uninstall) {
         & sc.exe delete $service | Out-Null
     }
     if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
-    Write-Output 'NeoDesk Headless is removed. Remove the device under Devices in the console too.'
+    if ($KeepData) {
+        Write-Output "NeoDesk Headless is removed. Its ID and join stay in $data for a reinstall."
+        exit 0
+    }
+    if (Test-Path $data) {
+        try {
+            Remove-Item -Recurse -Force $data
+        } catch {
+            Write-Error "NeoDesk Headless is removed, but $data could not be: $_"
+            exit 1
+        }
+    }
+    Write-Output 'NeoDesk Headless is removed with its ID. Remove the device under Devices in the console too.'
     exit 0
 }
 
