@@ -224,6 +224,40 @@ fn an_embedded_build_needs_a_newer_version() {
 }
 
 #[test]
+fn rollback_requires_the_exact_signed_transition() {
+    use sha2::{Digest, Sha256};
+    let k = keys();
+    let manifest = embedded_manifest("0.0.14", "prof1");
+    let sig = signature(&manifest, &k.secret);
+    let hint = Hint {
+        kind: "embedded".into(),
+        version: "0.0.14".into(),
+        base: "/api/companion-update/embedded/prof1.generation/".into(),
+        from: "0.0.15".into(),
+        manifest_sha256: format!("{:x}", Sha256::digest(&manifest)),
+        rollback: true,
+    };
+    let package = |hint: &Hint, running: &str, profile: &str, sig: &[u8]| {
+        package_for_hint(
+            hint, "windows", Kind::Embedded, &manifest, sig, &k.public,
+            running, Some(profile), "x86_64", "portable",
+        )
+    };
+    assert_eq!(package(&hint, "0.0.15", "prof1", &sig).unwrap().version, "0.0.14");
+    assert!(package(&hint, "0.0.16", "prof1", &sig).is_err());
+    assert!(package(&hint, "0.0.15", "prof2", &sig).is_err());
+    assert!(package(&hint, "0.0.15", "prof1", b"invalid").is_err());
+    for bad in [
+        Hint { rollback: false, ..hint.clone() },
+        Hint { manifest_sha256: String::new(), ..hint.clone() },
+        Hint { manifest_sha256: "wrong digest".into(), ..hint.clone() },
+        Hint { version: "0.0.13".into(), ..hint },
+    ] {
+        assert!(package(&bad, "0.0.15", "prof1", &sig).is_err());
+    }
+}
+
+#[test]
 fn the_compiled_in_keys_are_the_servers() {
     // the console's companionreleases.DefaultPublicKey
     assert_eq!(COMPANION_RELEASE_PUBLIC_KEY, "q/rt2VD4w5uQuSMp4C02Q+dHKfICxbEvsDPHYFPqV34=");
@@ -242,7 +276,10 @@ fn a_hint_names_a_path_of_the_kind() {
         Some(Hint {
             kind: "generic".into(),
             version: "0.0.15".into(),
-            base: "/api/companion-update/generic/companion-v0.0.15/".into()
+            base: "/api/companion-update/generic/companion-v0.0.15/".into(),
+            from: String::new(),
+            manifest_sha256: String::new(),
+            rollback: false,
         })
     );
     assert!(hint(

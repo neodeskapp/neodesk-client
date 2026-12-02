@@ -467,6 +467,12 @@ pub enum Data {
     /// A NeoDesk API call another process has the server process seal, send
     /// and open, for the calls of hbbs_http/sealed_calls.rs only (L500, L507).
     SealedCall(SealedCall),
+    #[cfg(target_os = "macos")]
+    CompanionUpdateCheck(String),
+    #[cfg(target_os = "macos")]
+    CompanionUpdateAnswer(Result<String, String>),
+    #[cfg(target_os = "macos")]
+    CompanionUpdateFailure(String),
     /// The device's secrets an older version left in the person's profile,
     /// handed to the process that holds them (L442), see
     /// [`settle_device_secrets`].
@@ -1117,6 +1123,17 @@ async fn handle(data: Data, stream: &mut Connection, peer: &Peer) {
                     .send(&Data::SealedCall(SealedCall::Answer(answer)))
                     .await
             );
+        }
+        #[cfg(target_os = "macos")]
+        Data::CompanionUpdateCheck(key) if stream.peer_uid() == Some(0) => {
+            let answer = crate::updater::companion::answer_root_update_check(&key)
+                .await
+                .map_err(|err| err.to_string());
+            allow_err!(stream.send(&Data::CompanionUpdateAnswer(answer)).await);
+        }
+        #[cfg(target_os = "macos")]
+        Data::CompanionUpdateFailure(digest) if stream.peer_uid() == Some(0) => {
+            crate::updater::companion::note_update_failure(digest);
         }
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         Data::NdChat(request) => crate::nd_chat::serve(request, stream).await,

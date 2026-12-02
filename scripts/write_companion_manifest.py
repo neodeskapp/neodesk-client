@@ -49,6 +49,7 @@ def build_manifest(folder: Path, version: str, commit: str) -> dict:
         })
     if not assets:
         raise SystemExit(f"no Companion packages in {folder}")
+    rollout_protocol = Path(__file__).resolve().parents[1] / "res/neodesk/companion-rollout-protocol"
     return {
         "schema_version": 1,
         "sku": SKU,
@@ -57,6 +58,7 @@ def build_manifest(folder: Path, version: str, commit: str) -> dict:
         "generic": True,
         "source_commit": commit,
         "external_config": False,
+        "rollout_protocol": int(rollout_protocol.read_text().strip()),
         "assets": assets,
     }
 
