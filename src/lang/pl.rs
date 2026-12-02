@@ -1106,7 +1106,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Deny LAN discovery", "Inne komputery w tej sieci nie widzą tego komputera na liście."),
         ("nd-desc:keep-awake-during-incoming-sessions-label", "Ten komputer nie przechodzi w stan uśpienia, gdy ktoś jest połączony."),
         ("nd-desc:Unlock with PIN", "Odblokowywanie tych ustawień kodem PIN zamiast uprawnień administratora."),
-        ("nd-desc:Change ID", "418 205 739. Zmieniaj je tylko na prośbę administratora."),
+        ("nd-desc:Change ID", "Zmieniaj je tylko na prośbę administratora."),
         ("nd-desc:Socks5/Http(s) Proxy", "Łączenie przez serwer proxy SOCKS5 lub HTTP."),
         ("nd-desc:Use WebSocket", "Dla sieci, które blokują zwykłe porty. Sesje idą wtedy zawsze przez serwer pośredniczący."),
         ("nd-desc:Disable UDP", "Bez użycia UDP. Spróbuj, gdy połączenia ciągle się zrywają."),

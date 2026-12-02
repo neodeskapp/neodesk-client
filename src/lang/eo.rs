@@ -1042,7 +1042,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Deny LAN discovery", "Aliaj komputiloj en ĉi tiu reto ne listigas ĉi tiun."),
         ("nd-desc:keep-awake-during-incoming-sessions-label", "Ĉi tiu komputilo ne ekdormas, dum iu estas konektita."),
         ("nd-desc:Unlock with PIN", "Malŝlosi ĉi tiujn agordojn per PIN anstataŭ per administrantaj rajtoj."),
-        ("nd-desc:Change ID", "418 205 739. Ŝanĝu ĝin nur se via administranto petas tion."),
+        ("nd-desc:Change ID", "Ŝanĝu ĝin nur se via administranto petas tion."),
         ("nd-desc:Socks5/Http(s) Proxy", "Konekti tra prokurilo SOCKS5 aŭ HTTP."),
         ("nd-desc:Use WebSocket", "Por retoj, kiuj blokas la kutimajn pordojn. Sesioj tiam ĉiam iras tra la relajsa servilo."),
         ("nd-desc:Disable UDP", "Ne uzi UDP. Provu tion, kiam konektoj ofte rompiĝas."),

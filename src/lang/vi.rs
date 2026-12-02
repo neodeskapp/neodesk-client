@@ -1042,7 +1042,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Deny LAN discovery", "Các máy tính khác trong mạng này sẽ không thấy máy tính này trong danh sách."),
         ("nd-desc:keep-awake-during-incoming-sessions-label", "Máy tính này không chuyển sang chế độ ngủ khi có người đang kết nối."),
         ("nd-desc:Unlock with PIN", "Mở khóa các cài đặt này bằng mã PIN thay vì quyền quản trị viên."),
-        ("nd-desc:Change ID", "418 205 739. Chỉ đổi khi quản trị viên yêu cầu."),
+        ("nd-desc:Change ID", "Chỉ đổi khi quản trị viên yêu cầu."),
         ("nd-desc:Socks5/Http(s) Proxy", "Kết nối qua proxy SOCKS5 hoặc HTTP."),
         ("nd-desc:Use WebSocket", "Dành cho các mạng chặn những cổng thông thường. Khi đó phiên luôn đi qua máy chủ chuyển tiếp."),
         ("nd-desc:Disable UDP", "Không dùng UDP. Hãy thử khi kết nối hay bị rớt."),

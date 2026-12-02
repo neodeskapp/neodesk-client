@@ -1106,7 +1106,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Deny LAN discovery", "Aquest ordinador no apareix a la llista dels altres ordinadors d'aquesta xarxa."),
         ("nd-desc:keep-awake-during-incoming-sessions-label", "Aquest ordinador no entra en repòs mentre hi ha algú connectat."),
         ("nd-desc:Unlock with PIN", "Desbloca aquesta configuració amb un PIN en lloc de drets d'administrador."),
-        ("nd-desc:Change ID", "418 205 739. Canvieu-la només si us ho demana el vostre administrador."),
+        ("nd-desc:Change ID", "Canvieu-la només si us ho demana el vostre administrador."),
         ("nd-desc:Socks5/Http(s) Proxy", "Connecta a través d'un servidor intermediari SOCKS5 o HTTP."),
         ("nd-desc:Use WebSocket", "Per a xarxes que bloquegen els ports habituals. Llavors les sessions sempre passen pel servidor repetidor."),
         ("nd-desc:Disable UDP", "No utilitza UDP. Proveu-ho si les connexions es tallen sovint."),

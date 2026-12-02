@@ -1042,7 +1042,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Deny LAN discovery", "Drugi računalniki v tem omrežju ne vidijo tega računalnika."),
         ("nd-desc:keep-awake-during-incoming-sessions-label", "Ta računalnik ne preide v stanje spanja, dokler je nekdo povezan."),
         ("nd-desc:Unlock with PIN", "Te nastavitve odklenite s PIN-om namesto s skrbniškimi pravicami."),
-        ("nd-desc:Change ID", "418 205 739. Spremenite ga samo, če vam to naroči skrbnik."),
+        ("nd-desc:Change ID", "Spremenite ga samo, če vam to naroči skrbnik."),
         ("nd-desc:Socks5/Http(s) Proxy", "Povezava prek posredniškega strežnika SOCKS5 ali HTTP."),
         ("nd-desc:Use WebSocket", "Za omrežja, ki blokirajo običajna vrata. Seje nato vedno potekajo prek posredniškega strežnika."),
         ("nd-desc:Disable UDP", "Brez UDP. Poskusite to, če se povezave kar naprej prekinjajo."),

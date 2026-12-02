@@ -1106,7 +1106,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Deny LAN discovery", "Andre datamaskiner på dette nettverket viser ikke denne."),
         ("nd-desc:keep-awake-during-incoming-sessions-label", "Denne datamaskinen går ikke i dvale mens noen er tilkoblet."),
         ("nd-desc:Unlock with PIN", "Lås opp disse innstillingene med en PIN i stedet for administratorrettigheter."),
-        ("nd-desc:Change ID", "418 205 739. Endre den bare hvis administratoren din ber deg om det."),
+        ("nd-desc:Change ID", "Endre den bare hvis administratoren din ber deg om det."),
         ("nd-desc:Socks5/Http(s) Proxy", "Koble til via en SOCKS5- eller HTTP-proxy."),
         ("nd-desc:Use WebSocket", "For nettverk som blokkerer de vanlige portene. Sesjoner går da alltid via reléserveren."),
         ("nd-desc:Disable UDP", "Ikke bruk UDP. Prøv dette når tilkoblinger stadig brytes."),

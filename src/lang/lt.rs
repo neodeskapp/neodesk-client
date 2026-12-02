@@ -1042,7 +1042,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Deny LAN discovery", "Kiti šio tinklo kompiuteriai nerodo šio kompiuterio sąraše."),
         ("nd-desc:keep-awake-during-incoming-sessions-label", "Šis kompiuteris neužmiega, kol kas nors prisijungęs."),
         ("nd-desc:Unlock with PIN", "Atrakinti šiuos nustatymus PIN kodu, o ne administratoriaus teisėmis."),
-        ("nd-desc:Change ID", "418 205 739. Keiskite jį tik tada, jei to paprašys administratorius."),
+        ("nd-desc:Change ID", "Keiskite jį tik tada, jei to paprašys administratorius."),
         ("nd-desc:Socks5/Http(s) Proxy", "Jungtis per SOCKS5 arba HTTP tarpinį serverį."),
         ("nd-desc:Use WebSocket", "Tinklams, kurie blokuoja įprastus prievadus. Tada seansai visada eina per perdavimo serverį."),
         ("nd-desc:Disable UDP", "Nenaudoti UDP. Išbandykite, jei ryšys vis nutrūksta."),

@@ -1042,7 +1042,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Deny LAN discovery", "Осы желідегі басқа компьютерлер бұл компьютерді тізімде көрсетпейді."),
         ("nd-desc:keep-awake-during-incoming-sessions-label", "Біреу қосылып тұрғанда бұл компьютер ұйқыға кетпейді."),
         ("nd-desc:Unlock with PIN", "Бұл орнатпаларды әкімші құқықтарының орнына PIN арқылы ашу."),
-        ("nd-desc:Change ID", "418 205 739. Оны әкімшіңіз сұраса ғана өзгертіңіз."),
+        ("nd-desc:Change ID", "Оны әкімшіңіз сұраса ғана өзгертіңіз."),
         ("nd-desc:Socks5/Http(s) Proxy", "SOCKS5 немесе HTTP прокси арқылы қосылу."),
         ("nd-desc:Use WebSocket", "Әдеттегі порттарды бұғаттайтын желілерге арналған. Бұл кезде сеанстар әрқашан relay сервері арқылы өтеді."),
         ("nd-desc:Disable UDP", "UDP қолданбау. Қосылымдар үзіле берсе, осыны көріңіз."),

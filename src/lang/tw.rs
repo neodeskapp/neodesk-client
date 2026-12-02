@@ -1042,7 +1042,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Deny LAN discovery", "這個網路上的其他電腦不會列出這台電腦。"),
         ("nd-desc:keep-awake-during-incoming-sessions-label", "有人連線時，這台電腦不會進入睡眠。"),
         ("nd-desc:Unlock with PIN", "用 PIN 碼解鎖這些設定，不需要系統管理員權限。"),
-        ("nd-desc:Change ID", "418 205 739。只有在管理員要求時才變更。"),
+        ("nd-desc:Change ID", "只有在管理員要求時才變更。"),
         ("nd-desc:Socks5/Http(s) Proxy", "透過 SOCKS5 或 HTTP 代理伺服器連線。"),
         ("nd-desc:Use WebSocket", "適用於封鎖一般連接埠的網路。工作階段會一律透過中繼伺服器。"),
         ("nd-desc:Disable UDP", "不使用 UDP。連線經常中斷時可以試試看。"),

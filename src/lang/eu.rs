@@ -1042,7 +1042,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Deny LAN discovery", "Sare honetako beste ordenagailuek ez dute hau zerrendan erakusten."),
         ("nd-desc:keep-awake-during-incoming-sessions-label", "Ordenagailu hau ez da lokartzen norbait konektatuta dagoen bitartean."),
         ("nd-desc:Unlock with PIN", "Desblokeatu ezarpen hauek PIN batekin, administratzaile-eskubideen ordez."),
-        ("nd-desc:Change ID", "418 205 739. Aldatu administratzaileak eskatzen badizu bakarrik."),
+        ("nd-desc:Change ID", "Aldatu administratzaileak eskatzen badizu bakarrik."),
         ("nd-desc:Socks5/Http(s) Proxy", "Konektatu SOCKS5 edo HTTP proxy baten bidez."),
         ("nd-desc:Use WebSocket", "Ohiko atakak blokeatzen dituzten sareetarako. Orduan saioak beti igorpen-zerbitzaritik igarotzen dira."),
         ("nd-desc:Disable UDP", "Ez erabili UDP. Probatu hau konexioak behin eta berriz eteten badira."),

@@ -1042,7 +1042,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Deny LAN discovery", "คอมพิวเตอร์เครื่องอื่นในเครือข่ายนี้จะไม่เห็นเครื่องนี้ในรายการ"),
         ("nd-desc:keep-awake-during-incoming-sessions-label", "คอมพิวเตอร์เครื่องนี้จะไม่เข้าสู่โหมดสลีประหว่างที่มีคนเชื่อมต่ออยู่"),
         ("nd-desc:Unlock with PIN", "ปลดล็อกการตั้งค่าเหล่านี้ด้วย PIN แทนสิทธิ์ผู้ดูแลระบบ"),
-        ("nd-desc:Change ID", "418 205 739 เปลี่ยนเฉพาะเมื่อผู้ดูแลระบบของคุณขอให้เปลี่ยน"),
+        ("nd-desc:Change ID", "เปลี่ยนเฉพาะเมื่อผู้ดูแลระบบของคุณขอให้เปลี่ยน"),
         ("nd-desc:Socks5/Http(s) Proxy", "เชื่อมต่อผ่านพรอกซี SOCKS5 หรือ HTTP"),
         ("nd-desc:Use WebSocket", "สำหรับเครือข่ายที่บล็อกพอร์ตปกติ เซสชันจะผ่านเซิร์ฟเวอร์ Relay เสมอ"),
         ("nd-desc:Disable UDP", "ไม่ใช้ UDP ลองตัวเลือกนี้เมื่อการเชื่อมต่อหลุดบ่อย"),

@@ -1126,7 +1126,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Deny LAN discovery", "اس نیٹ ورک کے دوسرے کمپیوٹرز اسے اپنی فہرست میں نہیں دکھاتے۔"),
         ("nd-desc:keep-awake-during-incoming-sessions-label", "جب کوئی کنیکٹ ہو تو یہ کمپیوٹر سلیپ میں نہیں جاتا۔"),
         ("nd-desc:Unlock with PIN", "یہ ترتیبات ایڈمنسٹریٹر کے اختیارات کے بجائے PIN سے ان لاک کریں۔"),
-        ("nd-desc:Change ID", "418 205 739۔ اسے صرف تب بدلیں جب آپ کا ایڈمن کہے۔"),
+        ("nd-desc:Change ID", "اسے صرف تب بدلیں جب آپ کا ایڈمن کہے۔"),
         ("nd-desc:Socks5/Http(s) Proxy", "SOCKS5 یا HTTP پراکسی کے ذریعے کنیکٹ کریں۔"),
         ("nd-desc:Use WebSocket", "ان نیٹ ورکس کے لیے جو عام پورٹس بلاک کرتے ہیں۔ اس صورت میں سیشن ہمیشہ ریلے سرور سے گزرتے ہیں۔"),
         ("nd-desc:Disable UDP", "UDP استعمال نہ کریں۔ اگر کنکشن بار بار ٹوٹتے ہوں تو اسے آزمائیں۔"),
