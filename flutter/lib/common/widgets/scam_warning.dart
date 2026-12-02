@@ -11,6 +11,7 @@ import 'package:flutter_hbb/common.dart' show translate;
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd_dialog_host.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
+import 'package:flutter_hbb/models/server_model.dart' show ClientType;
 
 /// The local options that say the person understood a warning
 /// (scam_guard.rs SESSION_SEEN and PASSWORD_SEEN).
@@ -64,15 +65,36 @@ bool scamWarningBeforePasswordDue({
 }) =>
     !managed && !quickSupport && !alreadySet && !seen;
 
-/// The warning: its title and text in the danger tone.
+/// The key of the warning's text for a session of [type]: what whoever
+/// connects can do in it. The password dialog and the Android card say
+/// 'nd-scam-text', the text of a session that shows and controls the screen.
+String scamWarningTextKey(ClientType type) {
+  switch (type) {
+    case ClientType.file:
+      return 'nd-scam-text-files';
+    case ClientType.camera:
+      return 'nd-scam-text-camera';
+    case ClientType.terminal:
+      return 'nd-scam-text-terminal';
+    case ClientType.portForward:
+      return 'nd-scam-text-port-forward';
+    case ClientType.remote:
+      return 'nd-scam-text';
+  }
+}
+
+/// The warning for a session of [type]: its title and text in the danger
+/// tone.
 class NdScamWarning extends StatelessWidget {
-  const NdScamWarning({super.key});
+  const NdScamWarning({super.key, this.type = ClientType.remote});
+
+  final ClientType type;
 
   @override
   Widget build(BuildContext context) => NdNotice(
         tone: NdTone.danger,
         title: tr('nd-scam-title'),
-        text: tr('nd-scam-text'),
+        text: tr(scamWarningTextKey(type)),
       );
 }
 

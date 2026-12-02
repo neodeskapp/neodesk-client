@@ -72,6 +72,7 @@ Set<String> _literals(String code) {
 }
 
 void main() {
+  privacyModeMethodTests();
   final code = _securityPageCode();
   final security = kSettingsIndex.where((e) => e.group == 'security').toList();
 
@@ -139,5 +140,28 @@ void main() {
       for (final e in advanced)
         if (!names.contains(e.section)) '${e.label} in ${e.section}',
     ], isEmpty, reason: 'sections the Advanced page does not have');
+  });
+}
+
+// neodeskapp/neodesk#434: Privacy mode method sat on Advanced under "New
+// sessions you start", as if it set how the other computer blacks out. It
+// is this computer's own setting and sits under "Black out your screen".
+void privacyModeMethodTests() {
+  const method = 'nd-set-row-privacy-mode-method';
+
+  test('Privacy mode method follows Black out your screen on Security', () {
+    final code = _securityPageCode();
+    final perms = code.substring(code.indexOf("'Enable privacy mode'"),
+        code.indexOf("'Enable remote configuration modification'"));
+    expect(perms, contains('privacyModeMethod('));
+    expect(code, contains("'$method'"));
+    expect(_literals(_advancedPageCode()), isNot(contains(method)));
+  });
+
+  test('search lists Privacy mode method under Permissions', () {
+    final i = kSettingsIndex.indexWhere((e) => e.label == method);
+    final e = kSettingsIndex[i];
+    expect('${e.group} ${e.section}', 'security Permissions');
+    expect(kSettingsIndex[i - 1].label, 'Enable privacy mode');
   });
 }

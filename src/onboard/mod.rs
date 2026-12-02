@@ -26,6 +26,7 @@ mod grants;
 mod http;
 pub(crate) mod install_file;
 mod join;
+mod join_rights;
 mod link;
 pub mod companion;
 pub(crate) mod companion_policy;
@@ -602,6 +603,38 @@ pub fn pending_join_deep_link() -> Option<String> {
         return None;
     }
     invite.deep_link()
+}
+
+/// The install-time file the installer of a setup file with a join invite
+/// writes (neodeskapp/neodesk#437): the invite's server, as Desktop's MSI
+/// writes SERVER=. The installer runs as administrator, so the computer
+/// moves to that server with the install, and the join that follows asks
+/// for no Unlock. None without a join invite.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn setup_file_install_file() -> Option<install_file::InstallFile> {
+    let pending = PENDING.lock().unwrap();
+    invite_install_file(pending.as_ref()?)
+}
+
+/// [`setup_file_install_file`] for `invite`: the console's host as the ID
+/// server, the console as the API and the console. The join fills in the
+/// rest.
+fn invite_install_file(invite: &Invite) -> Option<install_file::InstallFile> {
+    if invite.kind != Some(Kind::Join) {
+        return None;
+    }
+    let console = invite.console.as_ref()?;
+    let host = if console.host.contains(':') {
+        format!("[{}]", console.host)
+    } else {
+        console.host.clone()
+    };
+    Some(install_file::InstallFile {
+        server: host,
+        api: console.base(),
+        console: console.base(),
+        ..Default::default()
+    })
 }
 
 /// Starts what the file name asked for, once the server runs: a quick
@@ -1706,6 +1739,10 @@ pub fn core_main_hook(args: &[String]) -> Option<Option<CoreMainAction>> {
         }
         Some(Kind::Support) => Some(start_quick_support_process(invite)),
         _ if args[0] == "--join" => {
+            if let Some(refusal) = cli_join_refusal(&invite) {
+                say_to(&refusal, true);
+                std::process::exit(1);
+            }
             // NeoDesk Headless: who the shell runs as (A283)
             if crate::headless::ENABLED {
                 let invoking = crate::headless::invoking_user();
@@ -1759,6 +1796,28 @@ fn say_to(text: &str, error: bool) {
 fn exit_with(err: &OnboardError, server: &str) -> ! {
     say_to(&err.message(server), true);
     std::process::exit(1);
+}
+
+/// Why a `--join` may not move this computer to the invite's server: an
+/// installed computer that has a server joins another one only with
+/// administrator rights, as the Server page asks for them (join_rights.rs).
+/// A bare code goes to the console of the earlier join.
+fn cli_join_refusal(invite: &Invite) -> Option<String> {
+    let installed = crate::platform::is_installed();
+    let admin = crate::core_main::is_root();
+    if !installed || admin {
+        return None;
+    }
+    let current = crate::ipc::get_options()
+        .get(config::keys::OPTION_CUSTOM_RENDEZVOUS_SERVER)
+        .cloned()
+        .unwrap_or_default();
+    let host = invite
+        .console
+        .clone()
+        .or_else(known_console)
+        .map(|c| c.host_port());
+    join_rights::join_refusal(installed, admin, &current, host.as_deref())
 }
 
 /// `--join` with a join link or code: joins, prints the result and exits.

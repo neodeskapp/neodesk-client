@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
 import 'package:flutter_hbb/common/widgets/custom_password.dart';
+import 'package:flutter_hbb/common/widgets/login.dart' show loginDialog;
 import 'package:flutter_hbb/common/widgets/scam_warning.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/pages/connection_page.dart';
@@ -119,7 +120,10 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         final updateUrl = stateGlobal.updateUrl.value;
         final branding = BrandingModel.current;
         final company = branding.companyName.value.trim();
+        final signOut = gFFI.userModel.serverSignOut;
         final notices = <Widget>[
+          if (signOut.ended.value)
+            SignedOutNotice(onSignIn: loginDialog, onClose: signOut.clear),
           buildUpdateNotice(updateUrl),
           buildPresetPasswordWarning(),
           ...buildHelpNotices(),
@@ -365,6 +369,18 @@ class _DesktopHomePageState extends State<DesktopHomePage>
             tone: NdTone.info,
             help: tr('nd-help'),
             link: ndDocsUrl(kNdLinuxLoginScreenDocs)));
+      }
+      // GNOME shows no tray icon without the AppIndicator extension, and
+      // nothing else says the app has a tray menu (tray_model.rs).
+      const keyShowTrayTip = 'show-tray-missing-tip';
+      final trayNotice = bind.mainGetCommonSync(key: 'tray-notice');
+      if (trayNotice.isNotEmpty &&
+          bind.mainGetLocalOption(key: keyShowTrayTip) != 'N') {
+        cards.add(notice(tr(trayNotice),
+            tone: NdTone.info,
+            help: tr('nd-help'),
+            link: kGnomeAppIndicatorExtensionUrl,
+            closeOption: keyShowTrayTip));
       }
       return cards;
     }
