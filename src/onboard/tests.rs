@@ -2300,3 +2300,36 @@ fn session_rules_come_from_the_policys_features_and_ip_ranges() {
     assert_eq!(broken.off, vec!["enable-audio"]);
     assert!(!broken.allows_ip(ip("10.0.0.1")));
 }
+
+#[test]
+fn a_setup_file_with_a_join_invite_hands_its_server_on() {
+    // A reinstall from an invite's setup file on a computer that was on
+    // another server (neodeskapp/neodesk#437): the installer, which runs as
+    // administrator, presets the invite's server as SERVER= does, so the
+    // join that follows asks for no Unlock
+    let invite = super::link::parse_file_name("NeoDesk-Setup-desk.example.com_8443-ABCDEF23.exe").unwrap();
+    let file = super::invite_install_file(&invite).expect("an install-time file");
+    assert!(!file.companion, "the setup file makes a Companion");
+    assert_eq!(file.server, "desk.example.com");
+    assert_eq!(file.console, "https://desk.example.com:8443");
+    assert!(!file.has_secrets());
+
+    let old = "10.0.0.5:21116";
+    let link_host = invite.console.as_ref().unwrap().host_port();
+    assert!(super::join_rights::join_refusal(true, false, old, Some(&link_host)).is_some());
+    let (changes, _) = super::companion::preset_changes(&file, false, "").expect("a preset");
+    let server = changes
+        .iter()
+        .find(|(key, _)| *key == hbb_common::config::keys::OPTION_CUSTOM_RENDEZVOUS_SERVER)
+        .map(|(_, value)| value.clone())
+        .unwrap();
+    assert_eq!(
+        super::join_rights::join_refusal(true, false, &server, Some(&link_host)),
+        None,
+        "the join after the install still needs Unlock"
+    );
+
+    // A quick support file hands nothing on
+    let support = super::link::parse_file_name("NeoDesk-QuickSupport-desk.example.com-ABCDEF23.exe").unwrap();
+    assert_eq!(super::invite_install_file(&support), None);
+}

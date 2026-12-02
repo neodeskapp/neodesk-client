@@ -605,6 +605,38 @@ pub fn pending_join_deep_link() -> Option<String> {
     invite.deep_link()
 }
 
+/// The install-time file the installer of a setup file with a join invite
+/// writes (neodeskapp/neodesk#437): the invite's server, as Desktop's MSI
+/// writes SERVER=. The installer runs as administrator, so the computer
+/// moves to that server with the install, and the join that follows asks
+/// for no Unlock. None without a join invite.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn setup_file_install_file() -> Option<install_file::InstallFile> {
+    let pending = PENDING.lock().unwrap();
+    invite_install_file(pending.as_ref()?)
+}
+
+/// [`setup_file_install_file`] for `invite`: the console's host as the ID
+/// server, the console as the API and the console. The join fills in the
+/// rest.
+fn invite_install_file(invite: &Invite) -> Option<install_file::InstallFile> {
+    if invite.kind != Some(Kind::Join) {
+        return None;
+    }
+    let console = invite.console.as_ref()?;
+    let host = if console.host.contains(':') {
+        format!("[{}]", console.host)
+    } else {
+        console.host.clone()
+    };
+    Some(install_file::InstallFile {
+        server: host,
+        api: console.base(),
+        console: console.base(),
+        ..Default::default()
+    })
+}
+
 /// Starts what the file name asked for, once the server runs: a quick
 /// support session, or a join when the client runs without installing.
 pub fn start_pending() {
