@@ -2084,10 +2084,8 @@ async fn handle_service_sync(data: Data, stream: &mut Connection, peer: &Peer) {
         Data::SyncConfig(Some(configs)) => {
             let (mut config, mut config2) = *configs;
             let _chk = CheckIfRestart::new();
-            // A root service without a config yet takes the first one
-            // (the macOS first start, see sync_and_watch_config_dir)
             let mut kept = Vec::new();
-            if !peer.may_change_locked() && !Config::get().is_empty() {
+            if !peer.may_change_locked() {
                 kept = crate::settings_lock::keep_locked_options(
                     &mut config2.options,
                     &Config::get_options(),
@@ -3885,7 +3883,6 @@ pub(crate) mod device_key_tests {
         let _files = ConfigFilesGuard::new();
         let postfix = ipc_lock::TEST_SERVICE_POSTFIX;
         ipc_lock::forget_unlocked();
-        own_key_pair();
         Config::set_id("123456789");
         let mut options = Config::get_options();
         options.insert("enable-keyboard".to_owned(), "N".to_owned());
