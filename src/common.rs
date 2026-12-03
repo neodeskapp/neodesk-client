@@ -1912,6 +1912,17 @@ pub async fn post_request_sync(url: String, body: String, header: &str) -> Resul
     post_request(url, body, header).await
 }
 
+/// [`post_request_with_status`] for callers outside a runtime: the request
+/// as it is, never sealed, with the answer's status.
+#[tokio::main(flavor = "current_thread")]
+pub async fn post_request_with_status_sync(
+    url: String,
+    body: String,
+    header: &str,
+) -> ResultType<(u16, String)> {
+    post_request_with_status(url, body, header).await
+}
+
 #[async_recursion]
 async fn get_http_response_async(
     url: &str,

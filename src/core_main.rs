@@ -667,96 +667,38 @@ pub fn core_main() -> Option<CoreMainAction> {
                 let pos = args.iter().position(|x| x == "--token").unwrap_or(max);
                 if pos < max {
                     let token = args[pos + 1].to_owned();
-                    let id = crate::ipc::get_id();
-                    let uuid = crate::encode64(hbb_common::get_uuid());
-                    let get_value = |c: &str| {
-                        let pos = args.iter().position(|x| x == c).unwrap_or(max);
-                        if pos < max {
-                            Some(args[pos + 1].to_owned())
-                        } else {
-                            None
-                        }
+                    let assignments = match crate::cli_assign::assignments(&args) {
+                        Ok(list) => list,
+                        Err(message) => cli_refuse(&message),
                     };
-                    let user_name = get_value("--user_name");
-                    let strategy_name = get_value("--strategy_name");
-                    let address_book_name = get_value("--address_book_name");
-                    let address_book_tag = get_value("--address_book_tag");
-                    let address_book_alias = get_value("--address_book_alias");
-                    let address_book_password = get_value("--address_book_password");
-                    let address_book_note = get_value("--address_book_note");
-                    let device_group_name = get_value("--device_group_name");
-                    let note = get_value("--note");
-                    let device_username = get_value("--device_username");
-                    let device_name = get_value("--device_name");
-                    let mut body = serde_json::json!({
-                        "id": id,
-                        "uuid": uuid,
-                    });
+                    let url = crate::cli_assign::url(
+                        &crate::ui_interface::get_api_server(),
+                        &crate::ipc::get_id(),
+                    );
                     let header = "Authorization: Bearer ".to_owned() + &token;
-                    if user_name.is_none()
-                        && strategy_name.is_none()
-                        && address_book_name.is_none()
-                        && device_group_name.is_none()
-                        && note.is_none()
-                        && device_username.is_none()
-                        && device_name.is_none()
-                    {
-                        println!(
-                            r#"At least one of the following options is required:
-  --user_name
-  --strategy_name
-  --address_book_name
-  --device_group_name
-  --note
-  --device_username
-  --device_name"#
-                        );
-                    } else {
-                        if let Some(name) = user_name {
-                            body["user_name"] = serde_json::json!(name);
-                        }
-                        if let Some(name) = strategy_name {
-                            body["strategy_name"] = serde_json::json!(name);
-                        }
-                        if let Some(name) = address_book_name {
-                            body["address_book_name"] = serde_json::json!(name);
-                            if let Some(name) = address_book_tag {
-                                body["address_book_tag"] = serde_json::json!(name);
+                    for (kind, value) in assignments {
+                        let body = serde_json::json!({ "type": kind, "value": value });
+                        // An operator's call, not the computer's: sent as it
+                        // is, without the device envelope
+                        match crate::common::post_request_with_status_sync(
+                            url.clone(),
+                            body.to_string(),
+                            &header,
+                        ) {
+                            Ok((200, _)) => {}
+                            Ok((status, text)) => {
+                                let error = serde_json::from_str::<serde_json::Value>(&text)
+                                    .ok()
+                                    .and_then(|v| v["error"].as_str().map(str::to_owned))
+                                    .unwrap_or(text);
+                                cli_refuse(&format!(
+                                    "{kind}: the server answered {status}: {error}"
+                                ));
                             }
-                            if let Some(name) = address_book_alias {
-                                body["address_book_alias"] = serde_json::json!(name);
-                            }
-                            if let Some(name) = address_book_password {
-                                body["address_book_password"] = serde_json::json!(name);
-                            }
-                            if let Some(name) = address_book_note {
-                                body["address_book_note"] = serde_json::json!(name);
-                            }
-                        }
-                        if let Some(name) = device_group_name {
-                            body["device_group_name"] = serde_json::json!(name);
-                        }
-                        if let Some(name) = note {
-                            body["note"] = serde_json::json!(name);
-                        }
-                        if let Some(name) = device_username {
-                            body["device_username"] = serde_json::json!(name);
-                        }
-                        if let Some(name) = device_name {
-                            body["device_name"] = serde_json::json!(name);
-                        }
-                        let url = crate::ui_interface::get_api_server() + "/api/devices/cli";
-                        match crate::post_request_sync(url, body.to_string(), &header) {
-                            Err(err) => println!("{}", err),
-                            Ok(text) => {
-                                if text.is_empty() {
-                                    println!("Done.");
-                                } else {
-                                    println!("{}", text);
-                                }
-                            }
+                            Err(err) => cli_refuse(&format!("{kind}: {err}")),
                         }
                     }
+                    println!("Done.");
                 } else {
                     println!("Add --token <token>.");
                 }
