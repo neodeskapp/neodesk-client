@@ -16,6 +16,7 @@ pub mod pairing;
 pub mod pairing_proof;
 pub mod record_upload;
 pub mod recording_rule;
+mod refusal_report;
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub mod resource_policy;
 pub mod seal_sequence;
