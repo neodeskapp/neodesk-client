@@ -380,6 +380,12 @@ pub enum HandOver {
     /// The answer: the public key (base64) of the process that holds the
     /// device's secrets, once it holds them.
     Held(String),
+    /// The ID and settings of a profile that still holds the device's key,
+    /// sent by the person's server process on Linux and macOS before the
+    /// secrets themselves. A root service that has no key yet takes them
+    /// with the key ([`take_profile_settings`]); any other keeps its own.
+    /// No answer.
+    Settings(Box<(Config, Config2)>),
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -831,7 +837,9 @@ pub async fn start(postfix: &str) -> ResultType<()> {
                                             &data,
                                             Data::SyncConfig(_)
                                                 | Data::SyncServiceConfig(None)
-                                                | Data::HandOverSecrets(HandOver::Secrets(_))
+                                                | Data::HandOverSecrets(
+                                                    HandOver::Secrets(_) | HandOver::Settings(_)
+                                                )
                                                 | Data::ResourcePolicyToken(_)
                                         ) {
                                             handle_service_sync(data, &mut stream, &peer).await;
@@ -2138,7 +2146,8 @@ pub async fn sealed_call(
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn is_service_sync_postfix(postfix: &str) -> bool {
     #[cfg(test)]
-    if postfix == ipc_lock::TEST_SERVICE_POSTFIX {
+    if postfix == ipc_lock::TEST_SERVICE_POSTFIX || postfix == ipc_lock::TEST_SESSION_HOST_POSTFIX
+    {
         return true;
     }
     postfix == crate::POSTFIX_SERVICE
@@ -2191,6 +2200,12 @@ async fn handle_service_sync(data: Data, stream: &mut Connection, peer: &Peer) {
             };
             Data::HandOverSecrets(HandOver::Held(public_key))
         }
+        Data::HandOverSecrets(HandOver::Settings(configs)) if peer.is_service_peer() => {
+            let (config, config2) = *configs;
+            let _chk = CheckIfRestart::new();
+            take_profile_settings(config, config2);
+            return;
+        }
         Data::ResourcePolicyToken(token) if peer.is_service_peer() => {
             crate::hbbs_http::resource_policy::take_service_token(token);
             return;
@@ -2198,6 +2213,41 @@ async fn handle_service_sync(data: Data, stream: &mut Connection, peer: &Peer) {
         _ => return,
     };
     allow_err!(stream.send(&response).await);
+}
+
+/// The root service's side of [`HandOver::Settings`] on Linux and macOS:
+/// takes the ID and settings of the profile that hands over its key, only
+/// while this service has no key itself. That is a root service without a
+/// config of its own: on a Mac that comes from 1.5.0, whose root service
+/// never started, or one whose config was removed. Its server process takes
+/// the root service's whole config, so without this it would take an empty
+/// one over its own and the computer would lose its server
+/// (neodeskapp/neodesk#642). What this service has set itself stays: its
+/// options, proxy, unlock PIN and stored password. No secret comes this
+/// way; the key pair, the stored password and the secret options are
+/// handed over as [`HandOver::Secrets`].
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn take_profile_settings(config: Config, mut config2: Config2) -> bool {
+    if !Config::holds_secrets()
+        || Config::secrets_in_memory()
+        || Config::get_existing_key_pair().is_some()
+    {
+        return false;
+    }
+    if !config.id.is_empty() {
+        Config::set_id(&config.id);
+    }
+    let own_socks = Config::get_socks();
+    config2.options.extend(Config2::get().options);
+    // Keeps this service's secret options and unlock PIN
+    Config2::set_from_other_process(config2);
+    if own_socks.is_some() {
+        Config::set_socks(own_socks);
+    }
+    log::info!(
+        "Took the ID and settings of the profile that hands over the device key: this service had no config of its own"
+    );
+    true
 }
 
 /// The holder's side of [`Data::HandOverSecrets`]: takes each secret only
@@ -3973,6 +4023,93 @@ pub(crate) mod device_key_tests {
 
         let answers = ask(postfix, &[request(&Data::SyncServiceConfig(None))]);
         assert!(answers.map_or(true, |answers| answers.is_empty()));
+    }
+
+    /// A root service without a config of its own: on a Mac that comes from
+    /// 1.5.0 its server process took that empty config over its own, and
+    /// the computer lost its server (neodeskapp/neodesk#642). The requests
+    /// are the ones the server process sends at its start (server.rs,
+    /// sync_and_watch_config_dir) from a profile that still holds the key.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn a_root_service_without_a_config_takes_the_settings_that_come_with_the_key() {
+        const SERVER: &str = "custom-rendezvous-server";
+        let _lock = lock();
+        let _files = ConfigFilesGuard::new();
+        let postfix = ipc_lock::TEST_SESSION_HOST_POSTFIX;
+        // The root service at its first start: an ID it made, one setting
+        // an administrator gave it, no key
+        own_key_pair();
+        Config::set_permanent_password("");
+        Config2::set(Config2::default());
+        Config::set_option("enable-keyboard".to_owned(), "N".to_owned());
+        Config::set_id("111111111");
+        Config::set(Config::get_for_other_process());
+        write_key_pair_to_file(&(Vec::new(), Vec::new()));
+        Config::set_holds_secrets(true);
+        assert!(
+            Config::get_existing_key_pair().is_none(),
+            "the test's root service has a key"
+        );
+        start_test_listener(postfix);
+
+        // The profile of the person's server process, from an older version
+        let profile_key = test_key_pair();
+        let profile = |id: &str, server: &str| {
+            let config: Config = serde_json::from_value(serde_json::json!({ "id": id })).unwrap();
+            let mut config2 = Config2::default();
+            config2
+                .options
+                .insert(SERVER.to_owned(), server.to_owned());
+            config2
+                .options
+                .insert("enable-keyboard".to_owned(), "Y".to_owned());
+            request(&Data::HandOverSecrets(HandOver::Settings(Box::new((
+                config, config2,
+            )))))
+        };
+        let secrets = config::ProfileSecrets {
+            key_pair: Some(profile_key.clone()),
+            permanent_password: None,
+            options: HashMap::new(),
+        };
+        let answers = ask(
+            postfix,
+            &[
+                profile("987654321", "desk.example.com"),
+                request(&Data::HandOverSecrets(HandOver::Secrets(Box::new(secrets)))),
+                request(&Data::SyncServiceConfig(None)),
+            ],
+        )
+        .expect("the test IPC server answers");
+        // What the server process takes as its config
+        let (config, config2) = match answer_of(answers.last()) {
+            Some(Data::SyncServiceConfig(Some(configs))) => *configs,
+            _ => panic!("the root service did not answer with its config"),
+        };
+        assert_eq!(
+            config2.options.get(SERVER).map(String::as_str),
+            Some("desk.example.com"),
+            "the server process lost its server"
+        );
+        assert_eq!(config.id, "987654321", "the computer got another ID");
+        assert!(
+            Config::get_key_pair() == profile_key,
+            "the root service did not take the profile's key"
+        );
+        assert_eq!(Config::get_option(SERVER), "desk.example.com");
+        assert_eq!(Config::get_id(), "987654321");
+        assert_eq!(
+            Config::get_option("enable-keyboard"),
+            "N",
+            "a setting the root service had was replaced"
+        );
+
+        // With a key, the root service keeps its ID and settings
+        ask(postfix, &[profile("222222222", "other.example.com")])
+            .expect("the test IPC server answers");
+        assert_eq!(Config::get_option(SERVER), "desk.example.com");
+        assert_eq!(Config::get_id(), "987654321");
     }
 
     /// The root service on Linux took the whole config of any

@@ -852,6 +852,20 @@ async fn sync_and_watch_config_dir(sync_done_tx: Option<tokio::sync::oneshot::Se
         if let Ok(mut conn) = crate::ipc::connect_service(1000).await {
             if private {
                 if let Some(secrets) = Config::secrets_in_files() {
+                    // A profile that still holds the device's key hands its
+                    // ID and settings over first: a root service without a
+                    // config of its own takes them with the key, so the
+                    // config it answers with below keeps the server the
+                    // computer belongs to (neodeskapp/neodesk#642)
+                    if secrets.key_pair.is_some() {
+                        let settings = Data::HandOverSecrets(crate::ipc::HandOver::Settings(
+                            Box::new((Config::get(), Config2::get())),
+                        ));
+                        if conn.send(&settings).await.is_err() {
+                            hbb_common::sleep(CONFIG_SYNC_INTERVAL_SECS).await;
+                            continue;
+                        }
+                    }
                     let handover =
                         Data::HandOverSecrets(crate::ipc::HandOver::Secrets(Box::new(secrets)));
                     if conn.send(&handover).await.is_err()
