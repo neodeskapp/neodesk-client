@@ -83,7 +83,6 @@ const kSettingsIndex = <SettingsIndexEntry>[
   SettingsIndexEntry('general', 'nd-sec-sessions-you-start', 'Open connection in new tab', 'nd-desc:Open connection in new tab', 'switch', true, '', [], ''),
   SettingsIndexEntry('general', 'nd-sec-sessions-you-start', 'Confirm before closing multiple tabs', 'nd-desc:Confirm before closing multiple tabs', 'switch', true, '', [], ''),
   SettingsIndexEntry('general', 'nd-sec-sessions-you-start', 'keep-awake-during-outgoing-sessions-label', 'nd-desc:keep-awake-during-outgoing-sessions-label', 'switch', true, '', [], ''),
-  SettingsIndexEntry('general', 'nd-sec-sessions-you-start', 'note-at-conn-end-tip', 'nd-desc:note-at-conn-end-tip', 'switch', false, '', [], ''),
   SettingsIndexEntry('general', 'nd-sec-recording', 'Automatically record outgoing sessions', 'nd-desc:Automatically record outgoing sessions', 'switch', false, '', [], ''),
   SettingsIndexEntry('general', 'nd-sec-recording', 'Automatically record incoming sessions', 'nd-desc:Automatically record incoming sessions', 'switch', false, '', [], ''),
   SettingsIndexEntry('general', 'nd-sec-recording', 'nd-set-row-recordings-folder', 'nd-desc:nd-set-row-recordings-folder', 'button', false, 'Change', [], ''),

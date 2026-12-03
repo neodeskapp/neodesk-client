@@ -500,8 +500,6 @@ impl sciter::EventHandler for SciterSession {
     }
 
     sciter::dispatch_script_call! {
-        fn get_audit_server(String);
-        fn send_note(String);
         fn is_xfce();
         fn get_id();
         fn get_default_pi();

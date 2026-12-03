@@ -1675,7 +1675,6 @@ class _DisplayMenuState extends State<_DisplayMenu> {
       }
       final screenshot = take(['Take screenshot', 'Taking screenshot']);
       final switchSides = take(['Switch Sides']);
-      final note = take(['Note']);
       final refresh = take(['Refresh']);
       final openAs = _openAsLabels
           .map((l) => take([l]))
@@ -1803,7 +1802,6 @@ class _DisplayMenuState extends State<_DisplayMenu> {
             menuChildren: openAs.map((e) => item(e)).toList(),
           ),
         Divider(),
-        if (note != null) item(note, label: tr('nd-tb-note')),
         if (refresh != null) item(refresh, label: tr('nd-tb-refresh')),
         if (isDefaultConn) _KeyboardMenu(id: id, ffi: ffi).viewMode(),
         Obx(() => CkbMenuButton(
@@ -3074,12 +3072,7 @@ class _CloseMenu extends StatelessWidget {
       label: tr('nd-tb-end'),
       showLabel: showLabel,
       danger: true,
-      onPressed: () async {
-        if (await showConnEndAuditDialogCloseCanceled(ffi: ffi)) {
-          return;
-        }
-        closeConnection(id: id);
-      },
+      onPressed: () => closeConnection(id: id),
     );
   }
 }

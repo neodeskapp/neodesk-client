@@ -68,8 +68,6 @@ pub struct Session<T: InvokeUiSession> {
     // Indicate whether the session is reconnected.
     // Used to auto start file transfer after reconnection.
     pub reconnect_count: Arc<AtomicUsize>,
-    pub last_audit_note: Arc<Mutex<String>>,
-    pub audit_guid: Arc<Mutex<String>>,
 }
 
 #[derive(Clone)]
@@ -580,27 +578,6 @@ impl<T: InvokeUiSession> Session<T> {
         lc.mark_restarting_remote_device();
         let msg = lc.restart_remote_device();
         self.send(Data::Message(msg));
-    }
-
-    pub fn get_audit_server(&self, typ: String) -> String {
-        if LocalConfig::get_option("access_token").is_empty() {
-            return "".to_owned();
-        }
-        crate::get_audit_server(
-            Config::get_option("api-server"),
-            Config::get_option("custom-rendezvous-server"),
-            typ,
-        )
-    }
-
-    pub fn send_note(&self, note: String) {
-        let url = self.get_audit_server("conn".to_string());
-        let id = self.get_id();
-        let session_id = self.lc.read().unwrap().session_id;
-        *self.last_audit_note.lock().unwrap() = note.clone();
-        std::thread::spawn(move || {
-            send_note(url, id, session_id, note);
-        });
     }
 
     #[cfg(not(feature = "flutter"))]
@@ -1841,9 +1818,6 @@ impl<T: InvokeUiSession> Interface for Session<T> {
             );
         }
         self.update_privacy_mode();
-        // Clear audit_guid when connection is established successfully
-        *self.audit_guid.lock().unwrap() = String::new();
-        *self.last_audit_note.lock().unwrap() = String::new();
         // Save recent peers, then push event to flutter. So flutter can refresh peer page.
         self.lc.write().unwrap().handle_peer_info(&pi);
         self.set_peer_info(&pi);
@@ -2087,8 +2061,44 @@ async fn start_one_port_forward<T: InvokeUiSession>(
     log::info!("port forward (:{}) exit", port);
 }
 
-#[tokio::main(flavor = "current_thread")]
-async fn send_note(url: String, id: String, sid: u64, note: String) {
-    let body = serde_json::json!({ "id": id, "session_id": sid, "note": note });
-    allow_err!(crate::post_request(url, body.to_string(), "").await);
+#[cfg(test)]
+mod session_notes {
+    /// A NeoDesk server keeps no session notes: no route answers the
+    /// active-connection query, PUT /api/audit or a note posted to
+    /// /api/audit/conn by the controlling side (neodeskapp/neodesk#553).
+    /// Nothing in the app may send one.
+    #[test]
+    fn no_session_note_is_sent() {
+        let calls = [
+            ["conn", "/active"].concat(),
+            ["/api/", "audit'"].concat(),
+            ["send", "_note"].concat(),
+        ];
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let mut stack = vec![root.join("src"), root.join("flutter").join("lib")];
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    stack.push(path);
+                    continue;
+                }
+                let code = path
+                    .extension()
+                    .map_or(false, |e| e == "rs" || e == "dart" || e == "tis");
+                let name = path.to_string_lossy();
+                if !code || name.contains("generated_bridge") || name.contains("bridge_generated") {
+                    continue;
+                }
+                let text = std::fs::read_to_string(&path).unwrap();
+                for call in &calls {
+                    assert!(
+                        !text.contains(call.as_str()),
+                        "{} sends a session note ({call})",
+                        path.display()
+                    );
+                }
+            }
+        }
+    }
 }
