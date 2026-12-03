@@ -4134,10 +4134,12 @@ mod tests {
                         body.len()
                     )
                 };
-                stream.write_all(answer.as_bytes()).unwrap();
+                // Noted before the answer goes out: the test reads the
+                // requests as soon as the last answer is in
                 if seen.send(request).is_err() {
                     break;
                 }
+                stream.write_all(answer.as_bytes()).unwrap();
             }
         });
 
