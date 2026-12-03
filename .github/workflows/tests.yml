@@ -31,8 +31,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
+      # Removing them takes two minutes, so it runs beside the next steps;
+      # the build needs the space only later.
       - name: Maximize build space
-        run: sudo rm -rf /opt/ghc /usr/local/lib/android /usr/share/dotnet
+        run: nohup sudo rm -rf /opt/ghc /usr/local/lib/android /usr/share/dotnet >/dev/null 2>&1 &
 
       - name: Checkout source code
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -66,9 +68,13 @@ jobs:
         with:
           toolchain: ${{ env.TEST_RUST_VERSION }}
 
+      # Saved by main only. A cache a branch or a pull request saves is one
+      # only it can read, and at 1.9 GB each they pushed the caches of the
+      # release builds out of the repository's 10 GB.
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
         with:
           prefix-key: tests-linux
+          save-if: ${{ github.ref_name == github.event.repository.default_branch }}
 
       - name: hbb_common
         run: cargo test --locked -p hbb_common --lib
