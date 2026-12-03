@@ -704,9 +704,13 @@ mod tests {
         }
     }
 
-    /// A sysfs tree in a temporary directory, removed when dropped.
+    /// A sysfs tree in a temporary directory, removed when dropped. It
+    /// links devices as sysfs does, so it and its tests need Unix (this
+    /// file also builds for NeoDesk Headless on Windows).
+    #[cfg(unix)]
     struct Sysfs(std::path::PathBuf);
 
+    #[cfg(unix)]
     impl Sysfs {
         fn new(name: &str) -> Self {
             let dir =
@@ -730,6 +734,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     impl Drop for Sysfs {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
@@ -805,6 +810,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn a_disk_on_a_usb_interface_is_found_through_partitions_and_mapped_devices() {
         let sys = Sysfs::new("usb");
         // An internal NVMe disk with a partition
@@ -845,6 +851,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn luks_is_found_under_lvm_and_every_device_of_a_mapping_must_have_it() {
         let sys = Sysfs::new("crypt");
         let mapping = |name: &str, dev: &str, uuid: &str, slaves: &[&std::path::Path]| {
