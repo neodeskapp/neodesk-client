@@ -34,10 +34,23 @@ pub(crate) const TEST_LOCKED_POSTFIX: &str = "_nd_settings_lock";
 #[cfg(test)]
 pub(crate) const TEST_SERVICE_POSTFIX: &str = "_nd_settings_lock_service";
 
+/// The listener of the tests that is the root service at `_service` for a
+/// peer it started: the person's server process.
+#[cfg(test)]
+pub(crate) const TEST_SESSION_HOST_POSTFIX: &str = "_nd_session_host_service";
+
 impl Peer {
     /// The peer of a connection to the listener of `postfix`.
     #[allow(unused_variables)]
     pub(crate) fn of(stream: &Connection, postfix: &str) -> Self {
+        #[cfg(test)]
+        if postfix == TEST_SESSION_HOST_POSTFIX {
+            return Self {
+                pid: stream.peer_pid(),
+                holds_lock: true,
+                privileged: true,
+            };
+        }
         #[cfg(test)]
         if postfix == TEST_LOCKED_POSTFIX || postfix == TEST_SERVICE_POSTFIX {
             return Self {
