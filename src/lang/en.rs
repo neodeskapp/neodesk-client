@@ -1240,5 +1240,14 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-title", "Connect to your support team"),
         ("nd-rcv-setup-lead", "Paste the invite link or code your support team gave you. After that they can help you on this computer."),
         ("nd-rcv-setup-done-lead", "{} can help you on this computer when you need it. In this window you can write to them or report a problem."),
+        ("nd-restart-notice-back", "{} is back online."),
+        ("nd-restart-mail-no-address", "You won't get an email because your account has no email address."),
+        ("nd-restart-mail-off", "You won't get an email because the server doesn't send email."),
+        ("nd-restart-mail-unavailable", "You won't get an email because the server can't be reached or is too old."),
+        ("nd-restart-mail-not-allowed", "You won't get an email because your account may not get emails about that computer."),
+        ("nd-restart-mail-sign-in", "You won't get an email because the server didn't accept your sign-in. Sign in again."),
+        ("nd-restart-mail-other", "You won't get an email about this restart."),
+        ("nd-restart-notice-hint", "You get a notification when their computer is back online."),
+        ("nd-restart-notice-mail", "Also send me an email"),
     ].iter().cloned().collect();
 }

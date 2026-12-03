@@ -1587,5 +1587,14 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-lead", "Prilepite povezavo s povabilom ali kodo, ki vam jo je dala ekipa za podporo. Nato vam bo lahko pomagala na tem računalniku."),
         ("nd-rcv-setup-done-lead", "{} vam lahko pomaga na tem računalniku, ko to potrebujete. V tem oknu jim lahko pišete ali prijavite težavo."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "Organizacija tega računalnika zahteva, da oseba za računalnikom dovoli vsako sejo. Povežite se brez gesla in počakajte, da jo sprejme."),
+        ("nd-restart-notice-back", "{} je spet na spletu."),
+        ("nd-restart-mail-no-address", "Ne boste dobili e-pošte, ker vaš račun nima e-poštnega naslova."),
+        ("nd-restart-mail-off", "Ne boste dobili e-pošte, ker strežnik ne pošilja e-pošte."),
+        ("nd-restart-mail-unavailable", "Ne boste dobili e-pošte, ker strežnik ni dosegljiv ali je prestar."),
+        ("nd-restart-mail-not-allowed", "Ne boste dobili e-pošte, ker vaš račun ne sme prejemati e-pošte o tem računalniku."),
+        ("nd-restart-mail-sign-in", "Ne boste dobili e-pošte, ker strežnik ni sprejel vaše prijave. Znova se prijavite."),
+        ("nd-restart-mail-other", "Za ta ponovni zagon ne boste dobili e-pošte."),
+        ("nd-restart-notice-hint", "Ko bo drugi računalnik spet na spletu, boste dobili obvestilo."),
+        ("nd-restart-notice-mail", "Pošlji mi tudi e-pošto"),
     ].iter().cloned().collect();
 }

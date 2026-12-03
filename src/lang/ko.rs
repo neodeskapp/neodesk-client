@@ -1587,5 +1587,14 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-lead", "지원팀에게 받은 초대 링크나 코드를 붙여넣으세요. 그러면 지원팀이 이 컴퓨터에서 도움을 드릴 수 있습니다."),
         ("nd-rcv-setup-done-lead", "필요할 때 {}에서 이 컴퓨터로 도움을 드릴 수 있습니다. 이 창에서 지원팀에 메시지를 보내거나 문제를 알릴 수 있습니다."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "이 컴퓨터의 조직은 컴퓨터 앞에 있는 사람이 세션마다 허용하도록 요구합니다. 비밀번호 없이 연결하고 상대방이 수락할 때까지 기다리세요."),
+        ("nd-restart-notice-back", "{}이(가) 다시 온라인 상태입니다."),
+        ("nd-restart-mail-no-address", "계정에 이메일 주소가 없어서 이메일을 받을 수 없습니다."),
+        ("nd-restart-mail-off", "서버가 이메일을 보내지 않아서 이메일을 받을 수 없습니다."),
+        ("nd-restart-mail-unavailable", "서버에 연결할 수 없거나 서버가 너무 오래되어 이메일을 받을 수 없습니다."),
+        ("nd-restart-mail-not-allowed", "계정에 해당 컴퓨터에 대한 이메일을 받을 권한이 없어서 이메일을 받을 수 없습니다."),
+        ("nd-restart-mail-sign-in", "서버가 로그인을 받아들이지 않아서 이메일을 받을 수 없습니다. 다시 로그인하세요."),
+        ("nd-restart-mail-other", "이번 다시 시작에 대한 이메일은 받을 수 없습니다."),
+        ("nd-restart-notice-hint", "원격 컴퓨터가 다시 온라인 상태가 되면 알림을 받습니다."),
+        ("nd-restart-notice-mail", "이메일로도 알려 주세요"),
     ].iter().cloned().collect();
 }

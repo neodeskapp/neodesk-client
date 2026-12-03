@@ -577,7 +577,16 @@ impl<T: InvokeUiSession> Session<T> {
         let mut lc = self.lc.write().unwrap();
         lc.mark_restarting_remote_device();
         let msg = lc.restart_remote_device();
+        let id = lc.get_id().to_owned();
+        let alias = lc.get_option("alias");
+        let hostname = lc
+            .peer_info
+            .as_ref()
+            .map(|pi| pi.hostname.clone())
+            .unwrap_or_default();
+        drop(lc);
         self.send(Data::Message(msg));
+        crate::restart_notice::restart_sent(&id, &alias, &hostname);
     }
 
     #[cfg(not(feature = "flutter"))]

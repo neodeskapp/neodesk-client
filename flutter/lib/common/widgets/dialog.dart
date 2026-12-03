@@ -21,6 +21,7 @@ import 'address_book.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd_icons.dart';
 import 'package:flutter_hbb/common/nd_format.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd_field.dart' show ndNamedField;
+import 'package:flutter_hbb/common/widgets/nd/nd_controls.dart' show NdCheckbox;
 
 void clientClose(SessionID sessionId, FFI ffi) async {
   msgBox(sessionId, 'info', 'Close', 'Are you sure to close the connection?',
@@ -1407,33 +1408,85 @@ void showWaitAcceptDialog(SessionID sessionId, String type, String title,
 
 void showRestartRemoteDevice(PeerInfo pi, String id, SessionID sessionId,
     OverlayDialogManager dialogManager) async {
-  final res = await dialogManager
-      .show<bool>((setState, close, context) => CustomAlertDialog(
-            title: Row(children: [
-              Icon(NdIcons.warning, color: context.nd.danger, size: 28),
-              Flexible(
-                  child: Text(translate("Restart remote device"))
-                      .paddingOnly(left: 10)),
-            ]),
-            content: Text(
-                "${translate('Are you sure you want to restart')} \n${pi.username}@${pi.hostname}($id) ?"),
-            actions: [
-              dialogButton(
-                "Cancel",
-                icon: Icon(NdIcons.close),
-                onPressed: close,
-                isOutline: true,
-              ),
-              dialogButton(
-                "OK",
-                icon: Icon(NdIcons.check),
-                onPressed: () => close(true),
-              ),
-            ],
-            onCancel: close,
-            onSubmit: () => close(true),
-          ));
+  final res = await dialogManager.show<bool>(restartRemoteDeviceDialogBuilder(
+    peer: '${pi.username}@${pi.hostname}($id)',
+    signedIn: bind.mainGetLocalOption(key: 'access_token').isNotEmpty,
+    mail: bind.mainGetLocalOption(key: kOptionNdRestartNotifyMail) == 'Y',
+    storeMail: (mail) => bind.mainSetLocalOption(
+        key: kOptionNdRestartNotifyMail, value: mail ? 'Y' : ''),
+  ));
+  // The Rust side reads the stored choice when it sends the restart.
   if (res == true) bind.sessionRestartRemoteDevice(sessionId: sessionId);
+}
+
+/// The confirm dialog of "Restart remote device". It says that a
+/// notification comes when the device is back online; signed in to the
+/// server ([signedIn]), it also offers an email, ticked when the last
+/// choice ([mail]) was to get one. OK stores the choice with [storeMail]
+/// and closes with true.
+DialogBuilder restartRemoteDeviceDialogBuilder({
+  required String peer,
+  required bool signedIn,
+  required bool mail,
+  required Future<void> Function(bool mail) storeMail,
+}) {
+  var sendMail = mail;
+  return (setState, close, context) {
+    submit() async {
+      if (signedIn) await storeMail(sendMail);
+      close(true);
+    }
+
+    return CustomAlertDialog(
+      title: Row(children: [
+        Icon(NdIcons.warning, color: context.nd.danger, size: 28),
+        Flexible(
+            child: Text(translate("Restart remote device"))
+                .paddingOnly(left: 10)),
+      ]),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text("${translate('Are you sure you want to restart')} \n$peer ?"),
+          const SizedBox(height: 12),
+          Text(translate('nd-restart-notice-hint')),
+          if (signedIn) ...[
+            const SizedBox(height: 12),
+            NdCheckbox(
+              value: sendMail,
+              label: translate('nd-restart-notice-mail'),
+              onChanged: (v) => setState(() => sendMail = v),
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        dialogButton(
+          "Cancel",
+          icon: Icon(NdIcons.close),
+          onPressed: close,
+          isOutline: true,
+        ),
+        dialogButton(
+          "OK",
+          icon: Icon(NdIcons.check),
+          onPressed: submit,
+        ),
+      ],
+      onCancel: close,
+      onSubmit: submit,
+    );
+  };
+}
+
+/// The text of a restart notice from src/restart_notice.rs, an event
+/// {"key": "nd-restart-...", "device": "<name>"}; null for anything else.
+String? restartNoticeText(Map<String, dynamic> evt) {
+  final key = evt['key'];
+  if (key is! String || !key.startsWith('nd-restart-')) return null;
+  final device = evt['device'];
+  return translate(key).replaceFirst('{}', device is String ? device : '');
 }
 
 showSetOSPassword(

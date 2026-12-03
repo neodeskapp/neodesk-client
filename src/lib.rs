@@ -94,6 +94,8 @@ mod updater;
 mod ui_cm_interface;
 mod ui_interface;
 mod ui_session_interface;
+mod restart_notice;
+mod restart_watch;
 
 mod hbbs_http;
 #[cfg(not(target_os = "ios"))]

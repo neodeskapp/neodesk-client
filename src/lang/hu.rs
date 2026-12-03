@@ -1587,5 +1587,14 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-lead", "Illessze be az ügyfélszolgálattól kapott meghívólinket vagy kódot. Ezután segíthetnek Önnek ezen a számítógépen."),
         ("nd-rcv-setup-done-lead", "Ha szükséges, {} segíthet Önnek ezen a számítógépen. Ebben az ablakban írhat nekik, vagy jelezhet egy problémát."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "A számítógép szervezete megköveteli, hogy a gépnél ülő minden munkamenetet engedélyezzen. Csatlakozzon jelszó nélkül, és várja meg, amíg elfogadja."),
+        ("nd-restart-notice-back", "{} újra online."),
+        ("nd-restart-mail-no-address", "Nem kap e-mailt, mert a fiókjához nem tartozik e-mail-cím."),
+        ("nd-restart-mail-off", "Nem kap e-mailt, mert a kiszolgáló nem küld e-mailt."),
+        ("nd-restart-mail-unavailable", "Nem kap e-mailt, mert a kiszolgáló nem érhető el, vagy túl régi."),
+        ("nd-restart-mail-not-allowed", "Nem kap e-mailt, mert a fiókja nem kaphat e-mailt erről a számítógépről."),
+        ("nd-restart-mail-sign-in", "Nem kap e-mailt, mert a kiszolgáló nem fogadta el a bejelentkezését. Jelentkezzen be újra."),
+        ("nd-restart-mail-other", "Erről az újraindításról nem kap e-mailt."),
+        ("nd-restart-notice-hint", "Értesítést kap, amikor a másik számítógép újra online lesz."),
+        ("nd-restart-notice-mail", "E-mailt is kérek"),
     ].iter().cloned().collect();
 }

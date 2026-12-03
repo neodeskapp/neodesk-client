@@ -1587,5 +1587,14 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-lead", "Ielīmējiet uzaicinājuma saiti vai kodu, ko jums iedeva atbalsta komanda. Pēc tam tā varēs jums palīdzēt šajā datorā."),
         ("nd-rcv-setup-done-lead", "{} var jums palīdzēt šajā datorā, kad tas būs vajadzīgs. Šajā logā varat viņiem rakstīt vai ziņot par problēmu."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "Šī datora organizācija pieprasa, lai persona pie datora atļautu katru sesiju. Savienojieties bez paroles un gaidiet, līdz tā pieņem."),
+        ("nd-restart-notice-back", "{} atkal ir tiešsaistē."),
+        ("nd-restart-mail-no-address", "Jūs nesaņemsiet e-pastu, jo jūsu kontam nav e-pasta adreses."),
+        ("nd-restart-mail-off", "Jūs nesaņemsiet e-pastu, jo serveris nesūta e-pastus."),
+        ("nd-restart-mail-unavailable", "Jūs nesaņemsiet e-pastu, jo serveris nav sasniedzams vai ir pārāk vecs."),
+        ("nd-restart-mail-not-allowed", "Jūs nesaņemsiet e-pastu, jo jūsu konts nedrīkst saņemt e-pastus par šo datoru."),
+        ("nd-restart-mail-sign-in", "Jūs nesaņemsiet e-pastu, jo serveris nepieņēma jūsu pierakstīšanos. Pierakstieties vēlreiz."),
+        ("nd-restart-mail-other", "Par šo restartēšanu jūs nesaņemsiet e-pastu."),
+        ("nd-restart-notice-hint", "Jūs saņemsiet paziņojumu, kad otrs dators atkal būs tiešsaistē."),
+        ("nd-restart-notice-mail", "Nosūtīt man arī e-pastu"),
     ].iter().cloned().collect();
 }

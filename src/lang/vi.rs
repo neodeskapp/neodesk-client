@@ -1587,5 +1587,14 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-lead", "Dán liên kết mời hoặc mã mà đội hỗ trợ đã gửi cho bạn. Sau đó, họ có thể hỗ trợ bạn trên máy tính này."),
         ("nd-rcv-setup-done-lead", "{} có thể hỗ trợ bạn trên máy tính này khi bạn cần. Trong cửa sổ này, bạn có thể nhắn tin cho họ hoặc báo cáo sự cố."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "Tổ chức của máy tính này yêu cầu người ở máy cho phép từng phiên. Hãy kết nối không dùng mật khẩu và chờ họ chấp nhận."),
+        ("nd-restart-notice-back", "{} đã trực tuyến trở lại."),
+        ("nd-restart-mail-no-address", "Bạn sẽ không nhận được email vì tài khoản của bạn không có địa chỉ email."),
+        ("nd-restart-mail-off", "Bạn sẽ không nhận được email vì máy chủ không gửi email."),
+        ("nd-restart-mail-unavailable", "Bạn sẽ không nhận được email vì không kết nối được máy chủ hoặc máy chủ quá cũ."),
+        ("nd-restart-mail-not-allowed", "Bạn sẽ không nhận được email vì tài khoản của bạn không được nhận email về máy tính đó."),
+        ("nd-restart-mail-sign-in", "Bạn sẽ không nhận được email vì máy chủ không chấp nhận lần đăng nhập của bạn. Hãy đăng nhập lại."),
+        ("nd-restart-mail-other", "Bạn sẽ không nhận được email về lần khởi động lại này."),
+        ("nd-restart-notice-hint", "Bạn sẽ nhận được thông báo khi máy tính của họ trực tuyến trở lại."),
+        ("nd-restart-notice-mail", "Gửi cho tôi cả email"),
     ].iter().cloned().collect();
 }

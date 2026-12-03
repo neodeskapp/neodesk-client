@@ -4359,9 +4359,27 @@ pub mod peer_online {
         connect_tcp(online_server, CONNECT_TIMEOUT).await
     }
 
+    /// The online state of `ids` from the rendezvous server, as
+    /// (online, offline). Unlike [`query_online_states`], a query that
+    /// can't reach the server is an error, not "all offline".
+    pub async fn query_online_states_checked(
+        ids: &Vec<String>,
+        timeout: std::time::Duration,
+    ) -> ResultType<(Vec<String>, Vec<String>)> {
+        query_online_states_inner(ids, timeout, true).await
+    }
+
     async fn query_online_states_(
         ids: &Vec<String>,
         timeout: std::time::Duration,
+    ) -> ResultType<(Vec<String>, Vec<String>)> {
+        query_online_states_inner(ids, timeout, false).await
+    }
+
+    async fn query_online_states_inner(
+        ids: &Vec<String>,
+        timeout: std::time::Duration,
+        checked: bool,
     ) -> ResultType<(Vec<String>, Vec<String>)> {
         let mut msg_out = RendezvousMessage::new();
         msg_out.set_online_request(OnlineRequest {
@@ -4374,6 +4392,9 @@ pub mod peer_online {
             Ok(s) => s,
             Err(e) => {
                 log::debug!("Failed to create peers online stream, {e}");
+                if checked {
+                    bail!("no online stream: {e}");
+                }
                 return Ok((vec![], ids.clone()));
             }
         };
@@ -4383,6 +4404,9 @@ pub mod peer_online {
         // An established connection was aborted by the software in your host machine. (os error 10053)
         if let Err(e) = socket.send(&msg_out).await {
             log::debug!("Failed to send peers online states query, {e}");
+            if checked {
+                bail!("online query not sent: {e}");
+            }
             return Ok((vec![], ids.clone()));
         }
         // Retry for 2 times to get the online response
@@ -4394,6 +4418,9 @@ pub mod peer_online {
                 match msg_in.union {
                     Some(rendezvous_message::Union::OnlineResponse(online_response)) => {
                         let states = online_response.states;
+                        if states.len() * 8 < ids.len() {
+                            bail!("online response too short");
+                        }
                         let mut onlines = Vec::new();
                         let mut offlines = Vec::new();
                         for i in 0..ids.len() {

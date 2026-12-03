@@ -100,6 +100,10 @@ NOT_TEXT = {
     "nd-companion-just-installed": "onboard/mod.rs OPTION_JUST_INSTALLED, local option",
     "nd-scam-warning-session": "onboard/scam_guard.rs SESSION_SEEN, local option",
     "nd-scam-warning-password": "onboard/scam_guard.rs PASSWORD_SEEN, local option",
+    "nd-restart-notify-mail": "kOptionNdRestartNotifyMail / restart_notice.rs OPTION_MAIL, local option",
+    # Global event of the restart notice (src/restart_notice.rs EVENT,
+    # kEventNdRestartNotice).
+    "nd-restart-notice": "global event name",
     # IPC message name (src/ipc.rs IPC_TICKETS_UNREAD).
     "nd-tickets-unread": "IPC name",
     # Version tag of the enrollment proof (src/hbbs_http/enrollment.rs).
@@ -122,6 +126,9 @@ NOT_TEXT_HEADS = {
     "nd-chat-download:",
     "nd-tickets-request:",
     "nd-tickets-download:",
+    # restartNoticeText (dialog.dart) takes only keys of the restart notice;
+    # Rust names them (restart_notice.rs, restart_watch.rs).
+    "nd-restart-",
 }
 
 

@@ -1587,5 +1587,14 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-lead", "Įklijuokite kvietimo nuorodą arba kodą, kurį gavote iš pagalbos komandos. Tada ji galės jums padėti šiame kompiuteryje."),
         ("nd-rcv-setup-done-lead", "{} gali jums padėti šiame kompiuteryje, kai prireiks. Šiame lange galite jiems parašyti arba pranešti apie problemą."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "Šio kompiuterio organizacija reikalauja, kad prie kompiuterio esantis žmogus leistų kiekvieną seansą. Prisijunkite be slaptažodžio ir palaukite, kol jis priims."),
+        ("nd-restart-notice-back", "{} vėl prisijungęs."),
+        ("nd-restart-mail-no-address", "Negausite el. laiško, nes jūsų paskyroje nėra el. pašto adreso."),
+        ("nd-restart-mail-off", "Negausite el. laiško, nes serveris nesiunčia el. laiškų."),
+        ("nd-restart-mail-unavailable", "Negausite el. laiško, nes serveris nepasiekiamas arba per senas."),
+        ("nd-restart-mail-not-allowed", "Negausite el. laiško, nes jūsų paskyrai negalima gauti el. laiškų apie tą kompiuterį."),
+        ("nd-restart-mail-sign-in", "Negausite el. laiško, nes serveris nepriėmė jūsų prisijungimo. Prisijunkite iš naujo."),
+        ("nd-restart-mail-other", "Apie šį paleidimą iš naujo el. laiško negausite."),
+        ("nd-restart-notice-hint", "Gausite pranešimą, kai nuotolinis kompiuteris vėl bus prisijungęs."),
+        ("nd-restart-notice-mail", "Taip pat atsiųsti man el. laišką"),
     ].iter().cloned().collect();
 }

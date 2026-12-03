@@ -1581,5 +1581,14 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-title", ""),
         ("nd-rcv-setup-lead", ""),
         ("nd-rcv-setup-done-lead", ""),
+        ("nd-restart-notice-back", ""),
+        ("nd-restart-mail-no-address", ""),
+        ("nd-restart-mail-off", ""),
+        ("nd-restart-mail-unavailable", ""),
+        ("nd-restart-mail-not-allowed", ""),
+        ("nd-restart-mail-sign-in", ""),
+        ("nd-restart-mail-other", ""),
+        ("nd-restart-notice-hint", ""),
+        ("nd-restart-notice-mail", ""),
     ].iter().cloned().collect();
 }

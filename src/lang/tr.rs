@@ -1587,5 +1587,14 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-lead", "Destek ekibinizden aldığınız davet bağlantısını veya kodu yapıştırın. Bundan sonra size bu bilgisayarda yardımcı olabilirler."),
         ("nd-rcv-setup-done-lead", "{} gerektiğinde bu bilgisayarda size yardımcı olabilir. Bu pencerede onlara yazabilir veya bir sorun bildirebilirsiniz."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "Bu bilgisayarın kuruluşu, bilgisayarın başındaki kişinin her oturuma izin vermesini gerektiriyor. Parola olmadan bağlanın ve kişinin kabul etmesini bekleyin."),
+        ("nd-restart-notice-back", "{} yeniden çevrimiçi."),
+        ("nd-restart-mail-no-address", "E-posta almayacaksınız çünkü hesabınızda e-posta adresi yok."),
+        ("nd-restart-mail-off", "E-posta almayacaksınız çünkü sunucu e-posta göndermiyor."),
+        ("nd-restart-mail-unavailable", "E-posta almayacaksınız çünkü sunucuya ulaşılamıyor veya sunucu çok eski."),
+        ("nd-restart-mail-not-allowed", "E-posta almayacaksınız çünkü hesabınızın bu bilgisayar hakkında e-posta almasına izin verilmiyor."),
+        ("nd-restart-mail-sign-in", "E-posta almayacaksınız çünkü sunucu oturum açmanızı kabul etmedi. Yeniden giriş yapın."),
+        ("nd-restart-mail-other", "Bu yeniden başlatma için e-posta almayacaksınız."),
+        ("nd-restart-notice-hint", "Diğer bilgisayar yeniden çevrimiçi olduğunda bildirim alırsınız."),
+        ("nd-restart-notice-mail", "Bana e-posta da gönder"),
     ].iter().cloned().collect();
 }
