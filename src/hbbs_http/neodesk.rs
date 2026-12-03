@@ -445,7 +445,17 @@ pub(crate) fn record_enrollment_answer(
         enrollment::TokenChange::Clear => enrollment::clear_token(),
     }
     if status != "rejected" {
-        note_enrollment_standing(status, "");
+        note_enrollment_standing(status, "", device_id);
+    }
+}
+
+/// The server answered a heartbeat that it has no device under this ID (it
+/// was deleted in the console): an approved device asks its registration's
+/// status at the next sync tick instead of at its next token check, so Home
+/// shows the code to add it again within seconds.
+pub(crate) fn note_server_lacks_device() {
+    if enrollment_approved() {
+        *LAST_ENROLLMENT_POLL.lock().unwrap() = None;
     }
 }
 
@@ -457,9 +467,15 @@ fn store_standing(standing: String) {
     }
 }
 
-fn note_enrollment_standing(status: &str, message: &str) {
+fn note_enrollment_standing(status: &str, message: &str, device_id: &str) {
     let stored = Config::get_option(enrollment::OPTION_STANDING);
-    store_standing(enrollment::Standing::after_enrollment(&stored, status, message));
+    let server = Config::get_option("api-server");
+    store_standing(enrollment::Standing::after_enrollment(
+        &stored,
+        status,
+        message,
+        (device_id, &server),
+    ));
 }
 
 /// Notes the `error` of a heartbeat answer (BANNED for a banned device).
@@ -542,7 +558,7 @@ fn log_rejection(answer: &Value) {
 fn note_rejection(answer: &Value) {
     if enrollment::answer_status(answer) == "rejected" {
         let message = answer.get("message").and_then(Value::as_str).unwrap_or("");
-        note_enrollment_standing("rejected", message);
+        note_enrollment_standing("rejected", message, "");
     }
 }
 

@@ -431,6 +431,9 @@ async fn start_hbbs_sync_async() {
                             }
                         }
                         crate::hbbs_http::neodesk::note_heartbeat_error(rsp.get("error").and_then(Value::as_str));
+                        if rsp.get("enrollment").and_then(Value::as_str) == Some("unknown") {
+                            crate::hbbs_http::neodesk::note_server_lacks_device();
+                        }
                         if rsp.remove("sysinfo").is_some() {
                             info_uploaded.uploaded = false;
                             info_uploaded.not_found = None;

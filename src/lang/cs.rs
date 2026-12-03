@@ -1410,6 +1410,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-support-setup-error-unreachable", "NeoDesk se k této adrese nemůže připojit. Zkontrolujte adresu a připojení k internetu a zkuste to znovu."),
         ("nd-home-support-setup-error-not-neodesk", "Server na této adrese neodpověděl jako server NeoDesk. Zeptejte se svého týmu podpory, zda je adresa správná."),
         ("nd-home-pairing-title", "Váš tým podpory přidá tento počítač v konzoli NeoDesk pomocí tohoto kódu."),
+        ("nd-home-pairing-show", "Zobrazit kód pro přidání tohoto počítače"),
+        ("nd-home-pairing-hide", "Skrýt kód"),
         ("nd-home-preset-password-check-failed", "NeoDesk nemohl ověřit heslo, se kterým byl tento počítač nainstalován. Pokud to přetrvává, restartujte NeoDesk."),
         ("nd-window-file-transfer", "Přenos souborů - {}"),
         ("nd-window-view-camera", "Kamera - {}"),

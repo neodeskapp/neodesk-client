@@ -41,6 +41,25 @@ class HomeStatusFacts {
   final bool noServer;
 }
 
+/// The server on the status line, as people know it: the support team's
+/// name when the server's branding gives one ([company]), else the host of
+/// the API server [apiServer] (the console's address), else the host of the
+/// ID server [idServer], which is often a relay host people never see.
+/// Without scheme, path or port.
+String homeServerName(
+    {required String apiServer, required String idServer, String company = ''}) {
+  final name = company.trim();
+  if (name.isNotEmpty && name.toLowerCase() != 'neodesk') return name;
+  var host = apiServer.trim();
+  if (host.isEmpty) host = idServer.trim();
+  host = host.replaceFirst(RegExp(r'^[a-z]+://'), '');
+  final slash = host.indexOf('/');
+  if (slash > 0) host = host.substring(0, slash);
+  final colon = host.lastIndexOf(':');
+  if (colon > 0 && !host.contains(']')) host = host.substring(0, colon);
+  return host;
+}
+
 Map<String, dynamic> _standingOf(String raw) {
   try {
     final value = jsonDecode(raw);

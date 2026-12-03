@@ -1474,6 +1474,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-support-setup-error-unreachable", "NeoDesk tidak dapat menghubungi alamat ini. Periksa alamatnya dan koneksi internet Anda, lalu coba lagi."),
         ("nd-home-support-setup-error-not-neodesk", "Server di alamat ini tidak menjawab seperti server NeoDesk. Tanyakan kepada tim dukungan Anda apakah alamatnya sudah benar."),
         ("nd-home-pairing-title", "Tim dukungan Anda menambahkan komputer ini di konsol NeoDesk dengan kode ini."),
+        ("nd-home-pairing-show", "Tampilkan kode untuk menambahkan komputer ini"),
+        ("nd-home-pairing-hide", "Sembunyikan kode"),
         ("nd-home-preset-password-check-failed", "NeoDesk tidak dapat memeriksa kata sandi yang dipakai saat komputer ini diinstal. Jika ini terus terjadi, mulai ulang NeoDesk."),
         ("nd-window-file-transfer", "Transfer file - {}"),
         ("nd-window-view-camera", "Kamera - {}"),

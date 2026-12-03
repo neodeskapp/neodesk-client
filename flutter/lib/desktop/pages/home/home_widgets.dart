@@ -2,6 +2,7 @@
 // app and the screenshot tests draw the same thing.
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -928,6 +929,74 @@ class SupportSetupCard extends StatelessWidget {
                 )),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// Whether the server has this computer as an added device, from the
+/// option neodesk-device-standing ([standing]): its last enrollment answer
+/// approved the computer's ID [deviceId] while the API server was
+/// [apiServer], and nothing it said since (waiting for approval, removed,
+/// blocked, its key not taken) takes that back. A computer moved to another
+/// server has another API server, so it is not added there. An app that
+/// never heard an approval (an older server, a first start) has none in
+/// the option, so the code to add it shows.
+bool serverHasComputer(String standing,
+    {required String deviceId, required String apiServer}) {
+  Map<String, dynamic> said = const {};
+  try {
+    final value = jsonDecode(standing);
+    if (value is Map<String, dynamic>) said = value;
+  } catch (_) {}
+  final id = deviceId.replaceAll(RegExp(r'\s'), '');
+  String text(String key) => (said[key] as String? ?? '').trim();
+  return id.isNotEmpty &&
+      text('added_id') == id &&
+      apiServer.trim().isNotEmpty &&
+      text('added_server') == apiServer.trim() &&
+      said['banned'] != true &&
+      text('enrollment').isEmpty &&
+      text('signal').isEmpty;
+}
+
+/// The Companion's pairing code on Home: the card [card] while the server
+/// doesn't have this computer ([added] false). Once it has, a link shows
+/// the code again on purpose (to move the computer to another folder or
+/// organization), and a second one hides it.
+class PairingSection extends StatelessWidget {
+  const PairingSection({
+    super.key,
+    required this.added,
+    required this.shown,
+    required this.card,
+    required this.onShow,
+    required this.onHide,
+  });
+
+  final bool added;
+  final bool shown;
+  final Widget card;
+  final VoidCallback onShow;
+  final VoidCallback onHide;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!added) return card;
+    if (shown) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          card,
+          NdButton.link(label: tr('nd-home-pairing-hide'), onPressed: onHide),
+        ],
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 2),
+      child: Center(
+        child: NdButton.link(
+            label: tr('nd-home-pairing-show'), onPressed: onShow),
       ),
     );
   }

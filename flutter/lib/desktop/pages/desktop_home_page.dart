@@ -72,6 +72,14 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   var _genericSetupMessage = '';
   bool _joinFlowOpen = false;
 
+  /// The option neodesk-device-standing, which says whether the server has
+  /// this computer as an added device (serverHasComputer).
+  final _standing = ''.obs;
+
+  /// The code to add this computer shows on purpose although the server has
+  /// the computer already.
+  final _pairingShown = false.obs;
+
   final RxBool _block = false.obs;
 
   final GlobalKey _childKey = GlobalKey();
@@ -128,8 +136,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           buildPresetPasswordWarning(),
           ...buildHelpNotices(),
           if (isGenericSupport) buildGenericSupportSetup(context),
-          if (isIncomingOnly && !isGenericSupport)
-            buildGenericPairingQr(context),
+          if (isIncomingOnly && !isGenericSupport) buildPairing(context),
         ];
         final onlyClick = model.approveMode == 'click';
         final permanentOnly =
@@ -396,6 +403,25 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     );
   }
 
+  /// The code to add this computer while the server doesn't have it, else
+  /// a link that shows it on purpose.
+  Widget buildPairing(BuildContext context) {
+    final server = bind.mainGetOptionSync(key: 'api-server').trim();
+    final deviceId = pairingDeviceId(
+        gFFI.serverModel.serverId.text, gFFI.serverModel.emptyIdShow);
+    if (server.isEmpty || deviceId.isEmpty) return const SizedBox.shrink();
+    final added =
+        serverHasComputer(_standing.value, deviceId: deviceId, apiServer: server);
+    final card = buildGenericPairingQr(context);
+    return PairingSection(
+      added: added,
+      shown: _pairingShown.value,
+      card: card,
+      onShow: () => _pairingShown.value = true,
+      onHide: () => _pairingShown.value = false,
+    );
+  }
+
   Widget buildGenericPairingQr(BuildContext context) {
     final server = bind.mainGetOptionSync(key: 'api-server').trim();
     final deviceId = pairingDeviceId(
@@ -474,6 +500,8 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     super.initState();
     _updateTimer = periodic_immediate(const Duration(seconds: 1), () async {
       await gFFI.serverModel.fetchID();
+      final standing = bind.mainGetOptionSync(key: 'neodesk-device-standing');
+      if (_standing.value != standing) _standing.value = standing;
       final error = await bind.mainGetError();
       if (systemError != error) {
         systemError = error;

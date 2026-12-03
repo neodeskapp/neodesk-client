@@ -1474,6 +1474,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-support-setup-error-unreachable", "NeoDesk nevar sasniegt šo adresi. Pārbaudiet adresi un interneta savienojumu un mēģiniet vēlreiz."),
         ("nd-home-support-setup-error-not-neodesk", "Serveris šajā adresē neatbildēja kā NeoDesk serveris. Pajautājiet atbalsta komandai, vai adrese ir pareiza."),
         ("nd-home-pairing-title", "Ar šo kodu jūsu atbalsta komanda pievieno šo datoru NeoDesk konsolē."),
+        ("nd-home-pairing-show", "Rādīt kodu šī datora pievienošanai"),
+        ("nd-home-pairing-hide", "Paslēpt kodu"),
         ("nd-home-preset-password-check-failed", "NeoDesk nevarēja pārbaudīt paroli, ar kuru šis dators tika instalēts. Ja tas atkārtojas, restartējiet NeoDesk."),
         ("nd-window-file-transfer", "Failu pārsūtīšana - {}"),
         ("nd-window-view-camera", "Kamera - {}"),

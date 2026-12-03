@@ -339,6 +339,14 @@ pub struct Standing {
     /// The server's message with a rejected enrollment.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub reason: String,
+    /// The device ID the server last approved, with [`Self::added_server`]:
+    /// the server has this computer as an added device while both match the
+    /// computer's ID and API server. Home hides the code to add it then.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub added_id: String,
+    /// The option api-server when the server approved [`Self::added_id`].
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub added_server: String,
     /// What the signal server last answered to this device's key:
     /// "pending" (not approved yet) or "refused" (it keeps another key for
     /// this ID, or keeps the device out); empty once it took the key.
@@ -368,9 +376,21 @@ impl Standing {
         standing.write()
     }
 
-    /// The stored standing after an enrollment answer.
-    pub fn after_enrollment(stored: &str, status: &str, message: &str) -> String {
+    /// The stored standing after an enrollment answer. `added` is the
+    /// device ID and the option api-server the request went out with; an
+    /// "approved" answer notes them, any other forgets them.
+    pub fn after_enrollment(
+        stored: &str,
+        status: &str,
+        message: &str,
+        added: (&str, &str),
+    ) -> String {
         let mut standing = Self::read(stored);
+        (standing.added_id, standing.added_server) = if status == "approved" {
+            (added.0.trim().to_owned(), added.1.trim().to_owned())
+        } else {
+            (String::new(), String::new())
+        };
         standing.enrollment = match status {
             "pending" | "rejected" => status.to_owned(),
             _ => String::new(),
@@ -408,7 +428,7 @@ mod tests {
     #[test]
     fn the_standing_says_why_the_server_refuses_this_device() {
         let read = |stored: &str| serde_json::from_str::<Value>(stored).unwrap();
-        let removed = Standing::after_enrollment("", "rejected", "Device has been removed");
+        let removed = Standing::after_enrollment("", "rejected", "Device has been removed", NONE);
         assert_eq!(
             read(&removed),
             json!({"enrollment": "rejected", "reason": "Device has been removed"})
@@ -419,13 +439,49 @@ mod tests {
             json!({"banned": true, "enrollment": "rejected", "reason": "Device has been removed"})
         );
         assert_eq!(Standing::after_heartbeat(&banned, None), removed);
-        assert_eq!(Standing::after_enrollment(&removed, "approved", ""), "");
         assert_eq!(
-            read(&Standing::after_enrollment("", "pending", "")),
+            Standing::after_enrollment(&removed, "approved", "", NONE),
+            ""
+        );
+        assert_eq!(
+            read(&Standing::after_enrollment("", "pending", "", NONE)),
             json!({"enrollment": "pending"})
         );
         assert_eq!(Standing::after_heartbeat("", None), "");
         assert_eq!(Standing::after_heartbeat("not json", Some("OTHER")), "");
+    }
+
+    const NONE: (&str, &str) = ("", "");
+
+    /// An approval notes the ID and server it was for, so Home can tell the
+    /// computer is in the console; anything else the server says (waiting,
+    /// removed, unknown) forgets it.
+    #[test]
+    fn the_standing_notes_which_id_and_server_approved_the_device() {
+        // Nothing to say is stored as an empty option
+        let read = |stored: &str| serde_json::from_str::<Value>(stored).unwrap_or(json!({}));
+        let added = ("418205739", "https://desk.example.com");
+        let approved = Standing::after_enrollment("", "approved", "", added);
+        assert_eq!(
+            read(&approved),
+            json!({"added_id": "418205739", "added_server": "https://desk.example.com"})
+        );
+        // The token check every ten minutes says the same
+        assert_eq!(
+            Standing::after_enrollment(&approved, "approved", "", added),
+            approved
+        );
+        for status in ["unknown", "pending", "rejected"] {
+            let after = read(&Standing::after_enrollment(&approved, status, "", added));
+            assert!(after.get("added_id").is_none(), "{status}: {after}");
+            assert!(after.get("added_server").is_none(), "{status}: {after}");
+        }
+        // A heartbeat or the signal server's answer leaves it alone
+        assert_eq!(
+            read(&Standing::after_register_pk(&approved, "ok")),
+            read(&approved)
+        );
+        assert_eq!(Standing::after_heartbeat(&approved, None), approved);
     }
 
     #[test]
@@ -445,7 +501,7 @@ mod tests {
         assert_eq!(Standing::after_register_pk(&refused, "uuid_mismatch"), refused);
         // An enrollment answer leaves the key's answer alone.
         assert_eq!(
-            read(&Standing::after_enrollment(&refused, "approved", "")),
+            read(&Standing::after_enrollment(&refused, "approved", "", NONE)),
             json!({"signal": "refused"})
         );
     }

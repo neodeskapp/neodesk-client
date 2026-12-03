@@ -1487,6 +1487,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-support-setup-error-unreachable", ""),
         ("nd-home-support-setup-error-not-neodesk", ""),
         ("nd-home-pairing-title", ""),
+        ("nd-home-pairing-show", ""),
+        ("nd-home-pairing-hide", ""),
         ("nd-home-preset-password-check-failed", ""),
         ("nd-window-file-transfer", ""),
         ("nd-window-view-camera", ""),

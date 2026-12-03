@@ -13,6 +13,7 @@ import 'package:flutter_hbb/models/state_model.dart';
 import 'package:get/get.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:flutter_hbb/models/peer_model.dart';
+import 'package:flutter_hbb/models/branding_model.dart';
 
 import '../../common.dart';
 import '../../common/formatter/id_formatter.dart';
@@ -61,19 +62,27 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
     super.dispose();
   }
 
-  /// The server this computer reports to, as people know it.
+  /// The server this computer reports to, as people know it
+  /// ([homeServerName]): the support team's name from the server's
+  /// branding, else the console's host.
   static String serverName() {
-    var host = bind.mainGetOptionSync(key: 'custom-rendezvous-server').trim();
-    if (host.isEmpty) {
-      host = bind.mainGetOptionSync(key: 'api-server').trim();
-    }
-    host = host.replaceFirst(RegExp(r'^[a-z]+://'), '');
-    final slash = host.indexOf('/');
-    if (slash > 0) host = host.substring(0, slash);
-    final colon = host.lastIndexOf(':');
-    if (colon > 0 && !host.contains(']')) host = host.substring(0, colon);
-    return host;
+    final branding = BrandingModel.current;
+    final company = branding.source.value == kBrandingSourceServer &&
+            branding.mode.value.trim().toLowerCase() != 'neodesk'
+        ? branding.companyName.value
+        : '';
+    return homeServerName(
+      apiServer: bind.mainGetOptionSync(key: 'api-server'),
+      idServer: bind.mainGetOptionSync(key: 'custom-rendezvous-server'),
+      company: company,
+    );
   }
+
+  /// The server's address alone, which tells whether one is set up.
+  static String serverHost() => homeServerName(
+        apiServer: bind.mainGetOptionSync(key: 'api-server'),
+        idServer: bind.mainGetOptionSync(key: 'custom-rendezvous-server'),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -87,7 +96,7 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
           reason: _statusReason.value,
           standing: _standing.value,
           serviceStopped: _svcStopped.value,
-          noServer: server.isEmpty && _svcIsUsingPublicServer.value,
+          noServer: serverHost().isEmpty && _svcIsUsingPublicServer.value,
         ),
         onTurnOn: () => start_service(true),
         onSetUp: onUsePublicServerGuide,
