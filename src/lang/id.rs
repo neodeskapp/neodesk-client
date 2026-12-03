@@ -1587,5 +1587,12 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-lead", "Tempel tautan undangan atau kode dari tim dukungan Anda. Setelah itu, mereka dapat membantu Anda di komputer ini."),
         ("nd-rcv-setup-done-lead", "{} dapat membantu Anda di komputer ini saat Anda membutuhkannya. Di jendela ini Anda dapat mengirim pesan kepada mereka atau melaporkan masalah."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "Organisasi komputer ini mengharuskan orang di komputer itu mengizinkan setiap sesi. Hubungkan tanpa kata sandi dan tunggu sampai mereka menerima."),
+        ("nd-restart-notice-back", "{} kembali online."),
+        ("nd-restart-mail-no-address", "Anda tidak akan mendapat email karena akun Anda tidak punya alamat email."),
+        ("nd-restart-mail-off", "Anda tidak akan mendapat email karena server tidak mengirim email."),
+        ("nd-restart-mail-unavailable", "Anda tidak akan mendapat email karena server tidak dapat dijangkau atau terlalu usang."),
+        ("nd-restart-mail-not-allowed", "Anda tidak akan mendapat email karena akun Anda tidak boleh menerima email tentang komputer itu."),
+        ("nd-restart-mail-sign-in", "Anda tidak akan mendapat email karena server tidak menerima login Anda. Masuk lagi."),
+        ("nd-restart-mail-other", "Anda tidak akan mendapat email tentang mulai ulang ini."),
     ].iter().cloned().collect();
 }

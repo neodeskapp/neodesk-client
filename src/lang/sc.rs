@@ -1587,5 +1587,12 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-lead", "Incolla su ligàmene o su còdighe de cumbidu chi t'at dadu s'assistèntzia tua. A pustis ti podent agiudare in custu elaboradore."),
         ("nd-rcv-setup-done-lead", "{} ti podet agiudare in custu elaboradore cando nde tenes bisòngiu. In custa ventana lis podes iscrìere o sinnalare unu problema."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "S'organizatzione de custu elaboradore pedit chi sa persone a s'elaboradore permitat cada sessione. Connete·ti sena crae e iseta chi l'atzetet."),
+        ("nd-restart-notice-back", "{} est torra in lìnia."),
+        ("nd-restart-mail-no-address", "No as a retzire nissuna e-mail, ca su contu tuo no at un'indiritzu de posta eletrònica."),
+        ("nd-restart-mail-off", "No as a retzire nissuna e-mail, ca su serbidore no imbiat e-mails."),
+        ("nd-restart-mail-unavailable", "No as a retzire nissuna e-mail, ca su serbidore no est atzessìbile o est tropu betzu."),
+        ("nd-restart-mail-not-allowed", "No as a retzire nissuna e-mail, ca su contu tuo non podet retzire e-mails subra de cuss'elaboradore."),
+        ("nd-restart-mail-sign-in", "No as a retzire nissuna e-mail, ca su serbidore no at atzetadu s'intrada tua. Torra a intrare."),
+        ("nd-restart-mail-other", "No as a retzire nissuna e-mail pro custa torrada a aviare."),
     ].iter().cloned().collect();
 }

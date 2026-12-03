@@ -1587,5 +1587,12 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-lead", "Itsatsi zure laguntza-taldeak emandako gonbidapen-esteka edo kodea. Ondoren, ordenagailu honetan lagundu ahal izango dizute."),
         ("nd-rcv-setup-done-lead", "{}(e)k ordenagailu honetan lagun zaitzake behar duzunean. Leiho honetan idatz diezaiokezu edo arazo baten berri eman."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "Ordenagailu honen erakundeak eskatzen du ordenagailuan dagoen pertsonak saio bakoitza baimentzea. Konektatu pasahitzik gabe eta itxaron onartu arte."),
+        ("nd-restart-notice-back", "{} berriro linean dago."),
+        ("nd-restart-mail-no-address", "Ez duzu mezu elektronikorik jasoko, zure kontuak helbide elektronikorik ez duelako."),
+        ("nd-restart-mail-off", "Ez duzu mezu elektronikorik jasoko, zerbitzariak ez duelako mezu elektronikorik bidaltzen."),
+        ("nd-restart-mail-unavailable", "Ez duzu mezu elektronikorik jasoko, zerbitzaria eskuragarri ez dagoelako edo zaharregia delako."),
+        ("nd-restart-mail-not-allowed", "Ez duzu mezu elektronikorik jasoko, zure kontuak ezin duelako ordenagailu horri buruzko mezurik jaso."),
+        ("nd-restart-mail-sign-in", "Ez duzu mezu elektronikorik jasoko, zerbitzariak ez duelako zure saio-hasiera onartu. Hasi saioa berriro."),
+        ("nd-restart-mail-other", "Ez duzu berrabiarazte honi buruzko mezu elektronikorik jasoko."),
     ].iter().cloned().collect();
 }

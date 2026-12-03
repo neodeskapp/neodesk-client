@@ -1587,5 +1587,12 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-lead", "Lim inn invitasjonslenken eller koden du fikk fra supportteamet ditt. Etterpå kan de hjelpe deg på denne datamaskinen."),
         ("nd-rcv-setup-done-lead", "{} kan hjelpe deg på denne datamaskinen når du trenger det. I dette vinduet kan du skrive til dem eller melde fra om et problem."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "Organisasjonen til denne datamaskinen krever at personen ved datamaskinen tillater hver sesjon. Koble til uten passord, og vent til vedkommende godtar."),
+        ("nd-restart-notice-back", "{} er på nett igjen."),
+        ("nd-restart-mail-no-address", "Du får ingen e-post fordi kontoen din ikke har en e-postadresse."),
+        ("nd-restart-mail-off", "Du får ingen e-post fordi serveren ikke sender e-post."),
+        ("nd-restart-mail-unavailable", "Du får ingen e-post fordi serveren ikke kan nås eller er for gammel."),
+        ("nd-restart-mail-not-allowed", "Du får ingen e-post fordi kontoen din ikke kan få e-post om den datamaskinen."),
+        ("nd-restart-mail-sign-in", "Du får ingen e-post fordi serveren ikke godtok innloggingen din. Logg inn på nytt."),
+        ("nd-restart-mail-other", "Du får ingen e-post om denne omstarten."),
     ].iter().cloned().collect();
 }

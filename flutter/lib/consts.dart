@@ -191,6 +191,12 @@ const String kOptionUpdateChannel = "update-channel";
 const String kOptionAllowAutoUpdate = "allow-auto-update";
 /// The options the server's strategy manages, comma separated (A267).
 const String kOptionServerManaged = "nd-server-managed";
+/// "Y" when the operator asked for an email once a device they restarted
+/// is back online (restart dialog, src/restart_notice.rs).
+const String kOptionNdRestartNotifyMail = "nd-restart-notify-mail";
+/// Global event from src/restart_notice.rs: a restarted device is back
+/// online, or no email will come.
+const String kEventNdRestartNotice = "nd-restart-notice";
 const String kOptionAllowRemoveWallpaper = "allow-remove-wallpaper";
 const String kOptionStopService = "stop-service";
 const String kOptionDirectxCapture = "enable-directx-capture";

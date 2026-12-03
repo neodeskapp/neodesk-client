@@ -1587,5 +1587,12 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-lead", "Қолдау қызметіңіз берген шақыру сілтемесін немесе кодты қойыңыз. Осыдан кейін олар осы компьютерде сізге көмектесе алады."),
         ("nd-rcv-setup-done-lead", "Қажет кезде {} осы компьютерде сізге көмектесе алады. Осы терезеде оларға жаза аласыз немесе мәселе туралы хабарлай аласыз."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "Бұл компьютердің ұйымы компьютер басындағы адамның әр сеансқа рұқсат беруін талап етеді. Құпия сөзсіз қосылып, оның қабылдауын күтіңіз."),
+        ("nd-restart-notice-back", "{} қайта желіде."),
+        ("nd-restart-mail-no-address", "Сіз хат алмайсыз, себебі тіркелгіңізде электрондық пошта мекенжайы жоқ."),
+        ("nd-restart-mail-off", "Сіз хат алмайсыз, себебі сервер пошта жібермейді."),
+        ("nd-restart-mail-unavailable", "Сіз хат алмайсыз, себебі сервер қолжетімсіз немесе тым ескі."),
+        ("nd-restart-mail-not-allowed", "Сіз хат алмайсыз, себебі тіркелгіңізге бұл компьютер туралы хат алуға рұқсат жоқ."),
+        ("nd-restart-mail-sign-in", "Сіз хат алмайсыз, себебі сервер кіруіңізді қабылдамады. Қайта кіріңіз."),
+        ("nd-restart-mail-other", "Бұл қайта іске қосу туралы хат алмайсыз."),
     ].iter().cloned().collect();
 }

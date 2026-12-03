@@ -1587,5 +1587,12 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-lead", "Επικολλήστε τον σύνδεσμο πρόσκλησης ή τον κωδικό που σας έδωσε η ομάδα υποστήριξης. Μετά θα μπορούν να σας βοηθούν σε αυτόν τον υπολογιστή."),
         ("nd-rcv-setup-done-lead", "Από {} μπορούν να σας βοηθήσουν σε αυτόν τον υπολογιστή όποτε το χρειαστείτε. Σε αυτό το παράθυρο μπορείτε να τους γράψετε ή να αναφέρετε ένα πρόβλημα."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "Ο οργανισμός αυτού του υπολογιστή απαιτεί το άτομο που τον χρησιμοποιεί να επιτρέπει κάθε συνεδρία. Συνδεθείτε χωρίς κωδικό πρόσβασης και περιμένετε να την αποδεχτεί."),
+        ("nd-restart-notice-back", "Ο υπολογιστής {} είναι ξανά συνδεδεμένος."),
+        ("nd-restart-mail-no-address", "Δεν θα λάβετε email, επειδή ο λογαριασμός σας δεν έχει διεύθυνση email."),
+        ("nd-restart-mail-off", "Δεν θα λάβετε email, επειδή ο διακομιστής δεν στέλνει email."),
+        ("nd-restart-mail-unavailable", "Δεν θα λάβετε email, επειδή ο διακομιστής δεν είναι προσβάσιμος ή είναι πολύ παλιός."),
+        ("nd-restart-mail-not-allowed", "Δεν θα λάβετε email, επειδή ο λογαριασμός σας δεν επιτρέπεται να λαμβάνει email για εκείνον τον υπολογιστή."),
+        ("nd-restart-mail-sign-in", "Δεν θα λάβετε email, επειδή ο διακομιστής δεν δέχτηκε τη σύνδεσή σας. Συνδεθείτε ξανά."),
+        ("nd-restart-mail-other", "Δεν θα λάβετε email για αυτή την επανεκκίνηση."),
     ].iter().cloned().collect();
 }

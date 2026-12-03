@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common/theme/nd_theme.dart';
+import 'package:flutter_hbb/common/widgets/dialog.dart' show restartNoticeText;
 import 'package:flutter_hbb/common/widgets/overlay.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd_window.dart' show tr;
 import 'package:flutter_hbb/desktop/pages/desktop_tab_page.dart';
@@ -702,6 +703,19 @@ _registerEventHandler() {
     platformFFI.registerEventHandler(
         'client_branding', 'client_branding', (_) async {
       BrandingModel.current.load();
+    });
+  }
+  // A device the operator restarted is back online, or the server sends
+  // no email about it (src/restart_notice.rs).
+  if ((isDesktop && desktopType == DesktopType.main) || isMobile) {
+    platformFFI.registerEventHandler(
+        kEventNdRestartNotice, kEventNdRestartNotice, (evt) async {
+      if (evt['activated'] == true) {
+        windowOnTop(null);
+        return;
+      }
+      final text = restartNoticeText(evt);
+      if (text != null) showToast(text, timeout: const Duration(seconds: 6));
     });
   }
   if (isAndroid) {

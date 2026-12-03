@@ -1436,6 +1436,15 @@ void showRestartRemoteDevice(PeerInfo pi, String id, SessionID sessionId,
   if (res == true) bind.sessionRestartRemoteDevice(sessionId: sessionId);
 }
 
+/// The text of a restart notice from src/restart_notice.rs, an event
+/// {"key": "nd-restart-...", "device": "<name>"}; null for anything else.
+String? restartNoticeText(Map<String, dynamic> evt) {
+  final key = evt['key'];
+  if (key is! String || !key.startsWith('nd-restart-')) return null;
+  final device = evt['device'];
+  return translate(key).replaceFirst('{}', device is String ? device : '');
+}
+
 showSetOSPassword(
   SessionID sessionId,
   bool login,

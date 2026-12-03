@@ -1587,5 +1587,12 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-lead", "Pega el enlace o el código de invitación que te dio tu servicio de soporte. Después podrán ayudarte en este equipo."),
         ("nd-rcv-setup-done-lead", "Desde {} pueden ayudarte en este equipo cuando lo necesites. En esta ventana puedes escribirles o informar de un problema."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "La organización de este equipo exige que la persona que lo usa permita cada sesión. Conéctate sin contraseña y espera a que la acepte."),
+        ("nd-restart-notice-back", "{} vuelve a estar en línea."),
+        ("nd-restart-mail-no-address", "No recibirás ningún correo porque tu cuenta no tiene dirección de correo electrónico."),
+        ("nd-restart-mail-off", "No recibirás ningún correo porque el servidor no envía correos."),
+        ("nd-restart-mail-unavailable", "No recibirás ningún correo porque no se puede conectar con el servidor o es demasiado antiguo."),
+        ("nd-restart-mail-not-allowed", "No recibirás ningún correo porque tu cuenta no puede recibir correos sobre ese equipo."),
+        ("nd-restart-mail-sign-in", "No recibirás ningún correo porque el servidor no aceptó tu inicio de sesión. Vuelve a iniciar sesión."),
+        ("nd-restart-mail-other", "No recibirás ningún correo sobre este reinicio."),
     ].iter().cloned().collect();
 }
