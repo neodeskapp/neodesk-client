@@ -997,7 +997,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-tb-sound-clipboard", "आवाज़ और क्लिपबोर्ड"),
         ("nd-tb-their-computer", "उनका कंप्यूटर"),
         ("nd-tb-open-as", "इस रूप में खोलें"),
-        ("nd-tb-note", "नोट जोड़ें…"),
         ("nd-tb-refresh", "स्क्रीन रिफ्रेश करें"),
         ("nd-tb-keep-open", "टूलबार खुला रखें"),
         ("nd-cm-request-title", "{} इस कंप्यूटर से जुड़ना चाहते हैं"),

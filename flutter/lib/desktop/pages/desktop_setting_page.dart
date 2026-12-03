@@ -519,20 +519,6 @@ class _GeneralState extends State<_General> {
             _OptionCheckBox(context, 'keep-awake-during-outgoing-sessions-label',
                 kOptionKeepAwakeDuringOutgoingSessions,
                 isServer: false),
-            if (!bind.isDisableAccount())
-              _OptionCheckBox(
-                context,
-                'note-at-conn-end-tip',
-                kOptionAllowAskForNoteAtEndOfConnection,
-                isServer: false,
-                optSetter: (key, value) async {
-                  if (value && !gFFI.userModel.isLogin) {
-                    final res = await loginDialog();
-                    if (res != true) return;
-                  }
-                  await mainSetLocalBoolOption(key, value);
-                },
-              ),
           ]));
         }
         break;

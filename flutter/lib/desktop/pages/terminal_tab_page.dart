@@ -4,7 +4,6 @@ import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
-import 'package:flutter_hbb/common/widgets/dialog.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/models/state_model.dart';
 import 'package:flutter_hbb/desktop/widgets/tabbar_widget.dart';
@@ -92,7 +91,7 @@ class _TerminalTabPageState extends State<TerminalTabPage> {
   }
 
   /// Unified tab close handler for all close paths (button, shortcut, programmatic).
-  /// Shows audit dialog, cleans up session if not persistent, then removes the UI tab.
+  /// Cleans up the session if not persistent, then removes the UI tab.
   Future<void> _closeTab(String tabKey) async {
     // Idempotency guard: skip if already closing this tab
     if (_closingTabs.contains(tabKey)) return;
@@ -102,8 +101,6 @@ class _TerminalTabPageState extends State<TerminalTabPage> {
       // Snapshot peerTabCount BEFORE any await to avoid race with concurrent
       // _closeAllTabs clearing tabController (which would make the live count
       // drop to 0 and incorrectly trigger session persistence).
-      // Note: the snapshot may become stale if other individual tabs are closed
-      // during the audit dialog, but this is an acceptable trade-off.
       int? snapshotPeerTabCount;
       final parsed = _parseTabKey(tabKey);
       if (parsed != null) {
@@ -112,13 +109,6 @@ class _TerminalTabPageState extends State<TerminalTabPage> {
           final p = _parseTabKey(t.key);
           return p != null && p.$1 == peerId;
         }).length;
-      }
-
-      if (await desktopTryShowTabAuditDialogCloseCancelled(
-        id: tabKey,
-        tabController: tabController,
-      )) {
-        return;
       }
 
       // Close terminal session if not in persistent mode.
@@ -599,12 +589,6 @@ class _TerminalTabPageState extends State<TerminalTabPage> {
   Future<bool> handleWindowCloseButton() async {
     final connLength = tabController.state.value.tabs.length;
     if (connLength == 1) {
-      if (await desktopTryShowTabAuditDialogCloseCancelled(
-        id: tabController.state.value.tabs[0].key,
-        tabController: tabController,
-      )) {
-        return false;
-      }
     }
     if (connLength <= 1) {
       await _closeAllTabs();

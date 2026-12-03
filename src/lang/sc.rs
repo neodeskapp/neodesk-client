@@ -997,7 +997,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-tb-sound-clipboard", "Sonu e punta de billete"),
         ("nd-tb-their-computer", "S'àteru elaboradore"),
         ("nd-tb-open-as", "Aberi comente"),
-        ("nd-tb-note", "Annanghe una nota…"),
         ("nd-tb-refresh", "Annoa s'ischermu"),
         ("nd-tb-keep-open", "Mantene aberta s'istanga de trastes"),
         ("nd-cm-request-title", "{} si bolet connètere a custu elaboradore"),

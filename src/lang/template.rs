@@ -1055,7 +1055,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-tb-sound-clipboard", ""),
         ("nd-tb-their-computer", ""),
         ("nd-tb-open-as", ""),
-        ("nd-tb-note", ""),
         ("nd-tb-refresh", ""),
         ("nd-tb-keep-open", ""),
         ("nd-cm-request-title", ""),

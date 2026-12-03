@@ -997,7 +997,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-tb-sound-clipboard", "ஒலி மற்றும் கிளிப்போர்டு"),
         ("nd-tb-their-computer", "அவர்களின் கணினி"),
         ("nd-tb-open-as", "இவ்வாறு திற"),
-        ("nd-tb-note", "குறிப்பு சேர்…"),
         ("nd-tb-refresh", "திரையைப் புதுப்பி"),
         ("nd-tb-keep-open", "கருவிப்பட்டியைத் திறந்தே வை"),
         ("nd-cm-request-title", "{} இந்தக் கணினியுடன் இணைய விரும்புகிறார்"),

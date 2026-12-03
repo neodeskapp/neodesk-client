@@ -997,7 +997,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-tb-sound-clipboard", "Hang és vágólap"),
         ("nd-tb-their-computer", "A másik számítógép"),
         ("nd-tb-open-as", "Megnyitás mint"),
-        ("nd-tb-note", "Megjegyzés…"),
         ("nd-tb-refresh", "Képernyő frissítése"),
         ("nd-tb-keep-open", "Eszköztár nyitva tartása"),
         ("nd-cm-request-title", "{} kapcsolódni szeretne ehhez a számítógéphez"),

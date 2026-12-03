@@ -1061,7 +1061,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-tb-sound-clipboard", "소리 및 클립보드"),
         ("nd-tb-their-computer", "원격 컴퓨터"),
         ("nd-tb-open-as", "다음으로 열기"),
-        ("nd-tb-note", "노트 추가…"),
         ("nd-tb-refresh", "화면 새로 고침"),
         ("nd-tb-keep-open", "도구 모음 항상 표시"),
         ("nd-cm-request-title", "{}이(가) 이 컴퓨터에 연결하려고 합니다"),
