@@ -1034,6 +1034,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-cm-bar-tunnel", ""),
         ("nd-cm-bar-expand", ""),
         ("nd-recording-recorded", ""),
+        ("nd-recording-refused-title", ""),
         ("nd-cm-bar-collapse", ""),
         ("nd-stop", ""),
         ("nd-qs-chat-with", ""),

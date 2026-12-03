@@ -475,6 +475,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-cm-bar-tunnel", "{} is connected to your computer through a TCP tunnel"),
         ("nd-cm-bar-expand", "Show details"),
         ("nd-recording-recorded", "This session is recorded."),
+        ("nd-recording-refused-title", "Recording can't start"),
         ("nd-cm-bar-collapse", "Show as a bar"),
         ("nd-stop", "Stop"),
         ("nd-qs-chat-with", "Chat with {}"),

@@ -61,7 +61,8 @@ const RULE_TTL: Duration = Duration::from_secs(15 * 60);
 const FRESH_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The refusal a caller sees when a recording can't start and the server gave
-/// no reason.
+/// no reason. Every refusal starts with nd_login_error::RECORDING_REFUSAL,
+/// which the viewer titles by.
 pub const CANT_RECORD: &str =
     "This session must be recorded, and the recording can't start. Ask an administrator to check the recording storage.";
 
@@ -167,7 +168,11 @@ pub(crate) fn refusal(rule: Option<&Rule>, computer_allows: bool) -> Option<Stri
     Some(if rule.reason_text.is_empty() {
         CANT_RECORD.to_owned()
     } else {
-        format!("This session must be recorded, and the recording can't start: {}", rule.reason_text)
+        format!(
+            "{}the recording can't start: {}",
+            crate::nd_login_error::RECORDING_REFUSAL,
+            rule.reason_text
+        )
     })
 }
 

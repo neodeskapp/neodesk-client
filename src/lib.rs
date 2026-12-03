@@ -70,6 +70,7 @@ mod nd_screenshot;
 mod nd_tickets;
 #[cfg(not(target_os = "ios"))]
 mod nd_device_password;
+mod nd_login_error;
 mod lang;
 mod own_name;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]

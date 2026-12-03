@@ -1575,6 +1575,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-scam-text-terminal", "Không ai từ ngân hàng, Microsoft hay công an yêu cầu truy cập từ xa. Nếu ai đó gọi điện và bảo bạn cài ứng dụng này hoặc cho họ kết nối, hãy cúp máy. Người kết nối có thể chạy lệnh trên thiết bị của bạn."),
         ("nd-scam-text-port-forward", "Không ai từ ngân hàng, Microsoft hay công an yêu cầu truy cập từ xa. Nếu ai đó gọi điện và bảo bạn cài ứng dụng này hoặc cho họ kết nối, hãy cúp máy. Người kết nối có thể truy cập các chương trình trên thiết bị và trong mạng của bạn."),
         ("nd-recording-recorded", "Phiên này đang được ghi lại."),
+        ("nd-recording-refused-title", "Không thể bắt đầu ghi"),
         ("nd-rcv-setup-title", "Kết nối với đội hỗ trợ của bạn"),
         ("nd-rcv-setup-lead", "Dán liên kết mời hoặc mã mà đội hỗ trợ đã gửi cho bạn. Sau đó, họ có thể hỗ trợ bạn trên máy tính này."),
         ("nd-rcv-setup-done-lead", "{} có thể hỗ trợ bạn trên máy tính này khi bạn cần. Trong cửa sổ này, bạn có thể nhắn tin cho họ hoặc báo cáo sự cố."),

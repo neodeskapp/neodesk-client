@@ -1575,6 +1575,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-scam-text-terminal", "은행, Microsoft, 경찰은 원격 접속을 요청하지 않습니다. 누군가 전화로 이 앱을 설치하거나 연결을 허용해 달라고 했다면 전화를 끊으세요. 연결한 사람은 기기에서 명령을 실행할 수 있습니다."),
         ("nd-scam-text-port-forward", "은행, Microsoft, 경찰은 원격 접속을 요청하지 않습니다. 누군가 전화로 이 앱을 설치하거나 연결을 허용해 달라고 했다면 전화를 끊으세요. 연결한 사람은 기기와 네트워크의 프로그램에 접근할 수 있습니다."),
         ("nd-recording-recorded", "이 세션은 녹화되고 있습니다."),
+        ("nd-recording-refused-title", "녹화를 시작할 수 없음"),
         ("nd-rcv-setup-title", "지원팀에 연결"),
         ("nd-rcv-setup-lead", "지원팀에게 받은 초대 링크나 코드를 붙여넣으세요. 그러면 지원팀이 이 컴퓨터에서 도움을 드릴 수 있습니다."),
         ("nd-rcv-setup-done-lead", "필요할 때 {}에서 이 컴퓨터로 도움을 드릴 수 있습니다. 이 창에서 지원팀에 메시지를 보내거나 문제를 알릴 수 있습니다."),
