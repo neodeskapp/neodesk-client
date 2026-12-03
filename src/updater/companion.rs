@@ -6,8 +6,8 @@
 //! sealed heartbeat. The server's sealed answer says where the newest
 //! version's files are (`companion_update: {kind, version, base}`). The
 //! Companion then downloads `manifest.json` and `manifest.sig` from there
-//! and checks them with a key compiled into it, so the server can't hand out
-//! a binary of its own or an older one:
+//! and checks them with a key compiled into it. Only a rollout authorization
+//! in a sealed server response can permit installing an older version.
 //!
 //! - generic (the GitHub-built Companion, `NEODESK_GENERIC_SUPPORT`): the
 //!   Companion release key, over the release's manifest as it was signed;
@@ -21,15 +21,9 @@
 //! run, Linux and a Companion with a custom.txt (the generator's old download
 //! mode) don't.
 //!
-//! On macOS the root service (the LaunchDaemon the Companion's window or
-//! `--install-service` installs) updates the Companion, as it does Desktop.
-//! It doesn't see the heartbeat's answer, which the person's process gets,
-//! so it loads the newest manifest of its kind from the API address of its
-//! settings itself ([`root_update_base`]: `generic/latest/`, or the
-//! profile's `embedded/<profile>/`) and takes it only when it is newer. The
-//! same keys check it, so nothing the person can change gets past them. A
-//! generic release's dmg or an embedded build's tar.gz is installed the way
-//! Desktop's dmg is (`update_from_dmg_as_root`).
+//! The macOS LaunchDaemon gets its offer via the device's server process.
+//! Root verifies the server signature and decrypts the answer with its own
+//! one-time key before using it.
 
 #![cfg_attr(not(any(target_os = "windows", target_os = "macos")), allow(dead_code))]
 
@@ -56,6 +50,8 @@ const CUSTOM_CLIENT_PUBLIC_KEY: &str = include_str!("../../res/neodesk/custom-cl
 /// The generic Companion's own version (0.0.15), which the release workflow
 /// sets; the binary otherwise carries Desktop's Cargo version.
 const GENERIC_COMPANION_VERSION: Option<&str> = option_env!("NEODESK_COMPANION_VERSION");
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+const ROLLOUT_PROTOCOL: &str = include_str!("../../res/neodesk/companion-rollout-protocol");
 
 /// Keys of an embedded build's signed config: the Companion release it was
 /// built at and the profile it belongs to (the console's generator adds
@@ -163,15 +159,45 @@ pub(crate) fn add_heartbeat_fields(heartbeat: &mut Value) {
         if kind == Kind::Embedded {
             heartbeat["companion_bundle"] = json!(own_bundle().unwrap_or_default());
         }
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        {
+            heartbeat["companion_rollout_protocol"] = json!(ROLLOUT_PROTOCOL.trim().parse::<u32>().unwrap_or(0));
+            heartbeat["companion_platform"] = json!(std::env::consts::OS);
+            heartbeat["companion_arch"] = json!(super::current_update_arch());
+            #[cfg(target_os = "windows")]
+            let format = windows_format(kind);
+            #[cfg(target_os = "macos")]
+            let format = macos_format(kind);
+            heartbeat["companion_format"] = json!(format);
+            let failed = FAILED_MANIFEST.lock().unwrap();
+            if !failed.is_empty() {
+                heartbeat["companion_failed_manifest"] = json!(*failed);
+            }
+        }
     }
 }
 
-/// Where the server says the newest version is.
+#[cfg(target_os = "windows")]
+fn windows_format(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Generic if crate::platform::is_msi_installed().unwrap_or(false) => "msi",
+        Kind::Generic => "exe",
+        Kind::Embedded => "portable",
+    }
+}
+
+/// Where the server says the update is.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Hint {
     pub kind: String,
     pub version: String,
     pub base: String,
+    #[serde(default)]
+    pub from: String,
+    #[serde(default)]
+    pub manifest_sha256: String,
+    #[serde(default)]
+    pub rollback: bool,
 }
 
 #[derive(Default)]
@@ -181,10 +207,21 @@ struct HintState {
     /// The API address that answered, and its hint.
     api: String,
     hint: Option<Hint>,
+    received_at: Option<std::time::Instant>,
 }
 
 lazy_static::lazy_static! {
     static ref HINT: Mutex<HintState> = Mutex::new(HintState::default());
+    static ref FAILED_MANIFEST: Mutex<String> = Mutex::new(String::new());
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+pub(crate) fn note_update_failure(digest: String) {
+    if digest.is_empty()
+        || (digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit()))
+    {
+        *FAILED_MANIFEST.lock().unwrap() = digest;
+    }
 }
 
 /// The hint of a sealed heartbeat answer, if it is one for `kind` with a
@@ -215,6 +252,7 @@ pub(crate) fn note_heartbeat_answer(api: &str, update: Option<&Value>) {
     state.answered = true;
     state.api = api.trim_end_matches('/').to_owned();
     state.hint = parse_hint(update, kind);
+    state.received_at = Some(std::time::Instant::now());
 }
 
 /// The URL of a file of an update.
@@ -343,6 +381,7 @@ pub(crate) fn key_for(kind: Kind) -> ResultType<[u8; 32]> {
 ///   signed name), and higher than `running` ("" is lower than any);
 /// - the package is Windows's, of `arch` and `format`, with a plain name, a
 ///   SHA-256 and a size.
+#[cfg(test)]
 pub fn verified_package(
     kind: Kind,
     manifest: &[u8],
@@ -364,6 +403,7 @@ pub fn verified_package(
 /// is no update (None) instead of an error: the root service of a macOS
 /// Companion loads the newest manifest each time, without a hint of the
 /// server's.
+#[cfg(any(target_os = "macos", test))]
 pub fn verified_package_on(
     platform: &str,
     kind: Kind,
@@ -375,6 +415,24 @@ pub fn verified_package_on(
     arch: &str,
     format: &str,
 ) -> ResultType<Option<Package>> {
+    let package = checked_package(platform, kind, manifest, signature, key, bundle, arch, format)?;
+    let new = Version::parse(&package.version).expect("checked package version");
+    if Version::parse(running).is_some_and(|current| new <= current) {
+        return Ok(None);
+    }
+    Ok(Some(package))
+}
+
+fn checked_package(
+    platform: &str,
+    kind: Kind,
+    manifest: &[u8],
+    signature: &[u8],
+    key: &[u8; 32],
+    bundle: Option<&str>,
+    arch: &str,
+    format: &str,
+) -> ResultType<Package> {
     verify_signature(manifest, signature, key)?;
     let parsed: Manifest = hbb_common::serde_json::from_slice(manifest)
         .map_err(|e| anyhow!("the manifest is not valid: {e}"))?;
@@ -416,19 +474,51 @@ pub fn verified_package_on(
             .ok_or_else(|| anyhow!("the update names no version"))?,
         (None, Kind::Embedded) => bail!("the update names no version"),
     };
-    let new = Version::parse(&version).ok_or_else(|| anyhow!("the update's version is not valid"))?;
-    if let Some(current) = Version::parse(running) {
-        if new <= current {
-            return Ok(None);
-        }
-    }
-    Ok(Some(Package {
+    Version::parse(&version).ok_or_else(|| anyhow!("the update's version is not valid"))?;
+    Ok(Package {
         name: asset.name.clone(),
         version,
         sha256: asset.sha256.to_ascii_lowercase(),
         size: asset.size,
         format: asset.format.clone(),
-    }))
+    })
+}
+
+// Accept an older package only for an exact, manifest-bound transition
+// authorized by the paired server.
+fn package_for_hint(
+    hint: &Hint,
+    platform: &str,
+    kind: Kind,
+    manifest: &[u8],
+    signature: &[u8],
+    key: &[u8; 32],
+    running: &str,
+    bundle: Option<&str>,
+    arch: &str,
+    format: &str,
+) -> ResultType<Package> {
+    use sha2::{Digest, Sha256};
+    let package = checked_package(platform, kind, manifest, signature, key, bundle, arch, format)?;
+    let new = Version::parse(&package.version).expect("checked package version");
+    let current = Version::parse(running);
+    let managed = !hint.manifest_sha256.is_empty();
+    if managed
+        && (hint.from != running
+            || hint.version != package.version
+            || hint.manifest_sha256 != format!("{:x}", Sha256::digest(manifest)))
+    {
+        bail!("the signed manifest is not the Companion rollout target");
+    }
+    let allowed = if hint.rollback {
+        managed && format != "msi" && current.is_some_and(|v| new < v)
+    } else {
+        current.map_or(true, |v| new > v)
+    };
+    if !allowed {
+        bail!("the Companion update version is not authorized");
+    }
+    Ok(package)
 }
 
 /// Where the root service of a macOS Companion loads its update from, below
@@ -490,6 +580,11 @@ pub(crate) fn check_and_install(kind: Kind) -> ResultType<()> {
         if !state.answered {
             bail!("the server has not answered a sealed heartbeat yet");
         }
+        if state.hint.as_ref().is_some_and(|hint| !hint.manifest_sha256.is_empty())
+            && !state.received_at.is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(900))
+        {
+            bail!("the Companion rollout needs a fresh heartbeat");
+        }
         (state.api.clone(), state.hint.clone())
     };
     if kind == Kind::Embedded {
@@ -500,15 +595,31 @@ pub(crate) fn check_and_install(kind: Kind) -> ResultType<()> {
         log::debug!("No Companion update.");
         return Ok(());
     };
-    let manifest = super::artifact::fetch_update_file(&update_url(&api, &hint.base, "manifest.json"))?;
-    let signature = super::artifact::fetch_update_file(&update_url(&api, &hint.base, "manifest.sig"))?;
-    let update_msi = kind == Kind::Generic && crate::platform::is_msi_installed().unwrap_or(false);
-    let format = match kind {
-        Kind::Generic if update_msi => "msi",
-        Kind::Generic => "exe",
-        Kind::Embedded => "portable",
-    };
-    let package = verified_package(
+    let result = install_windows_offer(kind, &api, &hint);
+    match result {
+        Ok(true) => {
+            note_update_failure(String::new());
+            Ok(())
+        }
+        Ok(false) => bail!("the Companion update waits for a new check"),
+        Err(err) => {
+            note_update_failure(hint.manifest_sha256);
+            Err(err)
+        }
+    }
+}
+
+// False means the device needs to retry because the environment changed
+// after the download. That is a deferral, rather than a failed install.
+#[cfg(target_os = "windows")]
+fn install_windows_offer(kind: Kind, api: &str, hint: &Hint) -> ResultType<bool> {
+    use hbb_common::log;
+    let manifest = super::artifact::fetch_update_file(&update_url(api, &hint.base, "manifest.json"))?;
+    let signature = super::artifact::fetch_update_file(&update_url(api, &hint.base, "manifest.sig"))?;
+    let format = windows_format(kind);
+    let package = package_for_hint(
+        hint,
+        "windows",
         kind,
         &manifest,
         &signature,
@@ -522,21 +633,31 @@ pub(crate) fn check_and_install(kind: Kind) -> ResultType<()> {
     let file_path = std::env::temp_dir().join(&package.name);
     super::download::ensure_verified_update_artifact(
         super::download::Source::Server,
-        &update_url(&api, &hint.base, &package.name),
+        &update_url(api, &hint.base, &package.name),
         &file_path,
         package.size,
         &package.sha256,
     )?;
     if !super::has_no_active_conns() {
-        bail!("a session started during the download; the update waits");
+        return Ok(false);
+    }
+    if !hint.manifest_sha256.is_empty() {
+        let state = HINT.lock().unwrap();
+        if state.api != api || state.hint.as_ref() != Some(hint)
+            || !state.received_at.is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(900))
+        {
+            return Ok(false);
+        }
     }
     match kind {
         Kind::Generic => {
-            super::update_new_version(update_msi, &package.version, &file_path, &package.sha256);
-            Ok(())
+            if !super::update_new_version(format == "msi", &package.version, &file_path, &package.sha256) {
+                bail!("the Companion installer could not start");
+            }
         }
-        Kind::Embedded => install_embedded(&file_path, &package),
+        Kind::Embedded => install_embedded(&file_path, &package)?,
     }
+    Ok(true)
 }
 
 /// The folder an embedded update is unpacked into: inside the install
@@ -648,6 +769,85 @@ fn root_api() -> String {
     api.trim_end_matches('/').to_owned()
 }
 
+/// Send a signed check on behalf of the local LaunchDaemon. It chooses the
+/// response key, while this process supplies the installed Companion's
+/// identity, profile and version and the paired server's address.
+#[cfg(target_os = "macos")]
+pub(crate) async fn answer_root_update_check(response_key: &str) -> ResultType<String> {
+    use hbb_common::{config::Config, sodiumoxide::crypto::box_};
+    let response_key = box_::PublicKey(decode_key(response_key)?);
+    let api = root_api();
+    if api.is_empty() || companion_update_kind().is_none() {
+        bail!("there is no paired installed Companion");
+    }
+    let id = Config::get_id();
+    let uuid = crate::encode64(hbb_common::get_uuid());
+    let mut payload = json!({"id": id, "uuid": uuid, "companion_update_check": true});
+    add_heartbeat_fields(&mut payload);
+    let (key_id, public_key) = crate::hbbs_http::neodesk::fetch_telemetry_server_key().await?;
+    let envelope = crate::telemetry::seal_payload_with_response_key(
+        &payload, &key_id, &public_key, &id, Some(&response_key),
+    )
+    .map_err(|err| anyhow!(err))?;
+    let request = json!({"id": id, "uuid": uuid, "neodesk_envelope": envelope});
+    crate::post_request(format!("{api}/api/heartbeat"), request.to_string(), "").await
+}
+
+#[cfg(target_os = "macos")]
+#[derive(Debug, PartialEq, Eq)]
+enum RootDecision {
+    Legacy,
+    Offer(Option<Hint>),
+}
+
+#[cfg(target_os = "macos")]
+async fn root_update_decision(kind: Kind) -> ResultType<RootDecision> {
+    use crate::ipc::{connect_for_uid, Data};
+    use hbb_common::sodiumoxide::crypto::box_;
+    hbb_common::sodiumoxide::init().map_err(|_| anyhow!("failed to initialize sodiumoxide"))?;
+    let mut decision = None;
+    for uid in crate::platform::get_logged_in_uids() {
+        let (public, secret) = box_::gen_keypair();
+        let mut conn = connect_for_uid(1_000, uid, "").await?;
+        conn.send(&Data::CompanionUpdateCheck(STANDARD.encode(public.0))).await?;
+        let Some(Data::CompanionUpdateAnswer(answer)) = conn.next_timeout(15_000).await? else {
+            bail!("the Companion device process did not return an update decision");
+        };
+        let response: Value = hbb_common::serde_json::from_str(&answer.map_err(|err| anyhow!(err))?)?;
+        let envelope = response.get("neodesk_envelope").ok_or_else(|| anyhow!("the update decision was not sealed"))?;
+        let payload = crate::telemetry::open_response_with_key(envelope, Some(&secret))
+            .map_err(|err| anyhow!(err))?;
+        let next = if payload.get("companion_update_check") == Some(&Value::Bool(true)) {
+            let offer = payload.get("companion_update");
+            let hint = parse_hint(offer, kind);
+            if offer.is_some() && hint.is_none() {
+                bail!("the server returned an invalid Companion update");
+            }
+            RootDecision::Offer(hint)
+        } else {
+            RootDecision::Legacy
+        };
+        if decision.as_ref().is_some_and(|prior| prior != &next) {
+            bail!("Companion update decisions differ between signed-in users");
+        }
+        decision = Some(next);
+    }
+    decision.ok_or_else(|| anyhow!("the Companion device process is unavailable"))
+}
+
+#[cfg(target_os = "macos")]
+async fn report_root_update_result(hint: Option<&Hint>, failed: bool) {
+    let Some(hint) = hint.filter(|hint| !hint.manifest_sha256.is_empty()) else {
+        return;
+    };
+    let digest = if failed { hint.manifest_sha256.clone() } else { String::new() };
+    for uid in crate::platform::get_logged_in_uids() {
+        if let Ok(mut conn) = crate::ipc::connect_for_uid(1_000, uid, "").await {
+            let _ = conn.send(&crate::ipc::Data::CompanionUpdateFailure(digest.clone())).await;
+        }
+    }
+}
+
 /// Looks for an update of this Companion as the macOS root service and
 /// installs it: the newest manifest of its kind from its server, checked as
 /// on Windows, the package downloaded into `dir` (a folder only root can
@@ -660,47 +860,78 @@ pub(crate) fn check_and_install_as_root(kind: Kind, dir: &std::path::Path) -> Re
         log::info!("[root-update] The Companion has no server to update from.");
         return Ok(false);
     }
-    let Some(base) = root_update_base(kind, own_bundle().as_deref()) else {
-        bail!("the embedded Companion names no profile");
+    let runtime = hbb_common::tokio::runtime::Runtime::new()?;
+    let decision = runtime.block_on(root_update_decision(kind))?;
+    let (base, hint) = match &decision {
+        RootDecision::Offer(Some(hint)) => (hint.base.clone(), Some(hint)),
+        RootDecision::Offer(None) => return Ok(false),
+        RootDecision::Legacy => (
+            root_update_base(kind, own_bundle().as_deref())
+                .ok_or_else(|| anyhow!("the embedded Companion names no profile"))?,
+            None,
+        ),
     };
-    let Some(manifest) = super::artifact::fetch_update_file_if_there(&update_url(&api, &base, "manifest.json"))? else {
-        log::info!("[root-update] The server has no Companion update.");
+    let staged = stage_root_update(kind, dir, &api, &base, hint);
+    if staged.is_err() {
+        runtime.block_on(report_root_update_result(hint, true));
+    }
+    let Some(path) = staged? else {
         return Ok(false);
     };
-    let signature = super::artifact::fetch_update_file(&update_url(&api, &base, "manifest.sig"))?;
-    let Some(package) = verified_package_on(
-        "macos",
-        kind,
-        &manifest,
-        &signature,
-        &key_for(kind)?,
-        &running_version(kind),
-        own_bundle().as_deref(),
-        super::current_update_arch(),
-        macos_format(kind),
-    )?
-    else {
-        log::info!("[root-update] The Companion runs the newest version.");
-        return Ok(false);
+    if !super::has_no_active_conns_ipc() {
+        bail!("[root-update] a session started during the download; the update waits");
+    }
+    if hint.is_some_and(|hint| !hint.manifest_sha256.is_empty())
+        && runtime.block_on(root_update_decision(kind))? != decision
+    {
+        bail!("the Companion rollout changed during the download");
+    }
+    let installed = crate::platform::update_companion_as_root(&path.to_string_lossy(), kind == Kind::Embedded);
+    runtime.block_on(report_root_update_result(hint, installed.is_err()));
+    installed?;
+    Ok(true)
+}
+
+#[cfg(target_os = "macos")]
+fn stage_root_update(
+    kind: Kind,
+    dir: &std::path::Path,
+    api: &str,
+    base: &str,
+    hint: Option<&Hint>,
+) -> ResultType<Option<std::path::PathBuf>> {
+    let Some(manifest) = super::artifact::fetch_update_file_if_there(&update_url(api, base, "manifest.json"))? else {
+        if hint.is_some_and(|hint| !hint.manifest_sha256.is_empty()) {
+            bail!("the Companion rollout manifest is unavailable");
+        }
+        return Ok(None);
     };
-    log::info!("[root-update] Companion update {} found: {}", package.version, package.name);
+    let signature = super::artifact::fetch_update_file(&update_url(api, base, "manifest.sig"))?;
+    let key = key_for(kind)?;
+    let running = running_version(kind);
+    let bundle = own_bundle();
+    let arch = super::current_update_arch();
+    let format = macos_format(kind);
+    let package = if let Some(hint) = hint {
+        package_for_hint(hint, "macos", kind, &manifest, &signature, &key, &running, bundle.as_deref(), arch, format)?
+    } else {
+        let Some(package) = verified_package_on(
+            "macos", kind, &manifest, &signature, &key, &running, bundle.as_deref(), arch, format,
+        )? else {
+            return Ok(None);
+        };
+        package
+    };
+    hbb_common::log::info!("[root-update] Companion update {} found: {}", package.version, package.name);
     let file_path = dir.join(&package.name);
     super::download::ensure_verified_update_artifact(
         super::download::Source::Server,
-        &update_url(&api, &base, &package.name),
+        &update_url(api, base, &package.name),
         &file_path,
         package.size,
         &package.sha256,
     )?;
-    if !super::has_no_active_conns_ipc() {
-        bail!("[root-update] a session started during the download; the update waits");
-    }
-    let path = file_path.to_string_lossy();
-    match kind {
-        Kind::Generic => crate::platform::update_companion_as_root(&path, false)?,
-        Kind::Embedded => crate::platform::update_companion_as_root(&path, true)?,
-    }
-    Ok(true)
+    Ok(Some(file_path))
 }
 
 #[cfg(test)]

@@ -353,7 +353,7 @@ fn verified_update_path(
 }
 
 #[cfg(target_os = "windows")]
-fn update_new_version(update_msi: bool, version: &str, file_path: &PathBuf, expected_sha256: &str) {
+fn update_new_version(update_msi: bool, version: &str, file_path: &PathBuf, expected_sha256: &str) -> bool {
     log::debug!(
         "New version is downloaded, update begin, update msi: {update_msi}, version: {version}, file: {:?}",
         file_path.to_str()
@@ -364,13 +364,14 @@ fn update_new_version(update_msi: bool, version: &str, file_path: &PathBuf, expe
                 let Some((update_file, update_path)) =
                     verified_update_path(p, expected_sha256, "msi", file_path)
                 else {
-                    return;
+                    return false;
                 };
                 let result = crate::platform::update_me_msi(&update_path, expected_sha256, true);
                 update_file.cleanup();
                 match result {
                     Ok(_) => {
                         log::debug!("New version \"{}\" updated.", version);
+                        return true;
                     }
                     Err(e) => {
                         log::error!(
@@ -385,7 +386,7 @@ fn update_new_version(update_msi: bool, version: &str, file_path: &PathBuf, expe
                 let Some((update_file, update_path)) =
                     verified_update_path(p, expected_sha256, "exe", file_path)
                 else {
-                    return;
+                    return false;
                 };
                 let custom_client_staging_dir = if crate::is_custom_client() {
                     let custom_client_staging_dir =
@@ -399,7 +400,7 @@ fn update_new_version(update_msi: bool, version: &str, file_path: &PathBuf, expe
                         );
                         update_file.cleanup();
                         remove_update_file(file_path);
-                        return;
+                        return false;
                     }
                     Some(custom_client_staging_dir)
                 } else {
@@ -440,6 +441,7 @@ fn update_new_version(update_msi: bool, version: &str, file_path: &PathBuf, expe
                     update_file.cleanup();
                     remove_update_file(file_path);
                 }
+                return update_launched;
             }
         } else {
             log::error!(
@@ -455,6 +457,7 @@ fn update_new_version(update_msi: bool, version: &str, file_path: &PathBuf, expe
             file_path.display()
         );
     }
+    false
 }
 
 /// Queries all active connections (remote, file-transfer, port-forward, camera, terminal)

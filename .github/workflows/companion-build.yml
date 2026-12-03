@@ -81,6 +81,7 @@ jobs:
     runs-on: ubuntu-22.04
     outputs:
       platforms: ${{ steps.targets.outputs.platforms }}
+      rollout_protocol: ${{ steps.rollout.outputs.protocol }}
     env:
       NEODESK_SUPPORT_CONFIG_B64: ${{ inputs.config_b64 }}
     steps:
@@ -96,6 +97,16 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.client_commit }}
+      - name: Read the update protocol supported by this source
+        id: rollout
+        shell: bash
+        run: |
+          protocol=0
+          if [[ -f res/neodesk/companion-rollout-protocol ]]; then
+            protocol="$(cat res/neodesk/companion-rollout-protocol)"
+          fi
+          [[ "$protocol" =~ ^[0-9]+$ ]]
+          echo "protocol=$protocol" >> "$GITHUB_OUTPUT"
       - name: Set the console's signing key
         if: inputs.signing_public_key != ''
         env:
@@ -200,6 +211,7 @@ jobs:
       - name: Package the embedded Companion
         shell: bash
         env:
+          ROLLOUT_PROTOCOL: ${{ needs.validate.outputs.rollout_protocol }}
           GENERATION_ID: ${{ inputs.generation_id }}
           CLIENT_COMMIT: ${{ inputs.client_commit }}
           PLATFORMS: ${{ needs.validate.outputs.platforms }}
@@ -286,6 +298,7 @@ jobs:
               "client_commit": os.environ["CLIENT_COMMIT"],
               "assets": assets,
               "external_config": False,
+              "rollout_protocol": int(os.environ["ROLLOUT_PROTOCOL"]),
           }
           (root / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
           PY

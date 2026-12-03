@@ -372,7 +372,9 @@ async fn start_hbbs_sync_async() {
                 }
                 let mut request = v.clone();
                 let telemetry_base = url.trim_end_matches("/api/heartbeat");
-                let use_secure_request = telemetry_due || secure_command_poll;
+                let use_secure_request = telemetry_due
+                    || secure_command_poll
+                    || v.get("companion_rollout_protocol").is_some();
                 if use_secure_request {
                     match crate::hbbs_http::neodesk::fetch_telemetry_server_key().await {
                         Ok((key_id, public_key)) => {

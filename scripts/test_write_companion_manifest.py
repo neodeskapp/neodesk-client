@@ -27,6 +27,7 @@ class WriteCompanionManifest(unittest.TestCase):
         self.assertEqual(manifest["sku"], "neodesk-companion")
         self.assertIs(manifest["generic"], True)
         self.assertIs(manifest["external_config"], False)
+        self.assertEqual(manifest["rollout_protocol"], 1)
         by_name = {a["name"]: a for a in manifest["assets"]}
         self.assertEqual(set(by_name), {"NeoDesk-Companion-0.0.15-x64.msi", "NeoDesk-Companion-0.0.15-x64.exe"})
         self.assertEqual(by_name["NeoDesk-Companion-0.0.15-x64.exe"]["size"], 4)
