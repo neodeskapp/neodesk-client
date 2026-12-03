@@ -426,6 +426,22 @@ fn next_sequence() -> Result<u64, String> {
     Ok(sequence)
 }
 
+/// `--import-config`: the service's counter goes up to the last number of
+/// the profile whose config is `profile_config`, whose key pair the service
+/// takes (hbbs_http/seal_sequence.rs `carry`).
+pub fn carry_sequence_from_profile(profile_config: &std::path::Path) {
+    let app = config::APP_NAME.read().unwrap().clone();
+    match crate::hbbs_http::seal_sequence::carry(
+        profile_config,
+        &sequence_file(),
+        &app,
+        TELEMETRY_SEQUENCE,
+    ) {
+        Ok(sequence) => log::info!("import config: sealed requests continue above {sequence}"),
+        Err(err) => log::error!("import config: sequence counter unavailable: {err}"),
+    }
+}
+
 fn sequence_file() -> PathBuf {
     Config::path(format!("{}_sequence", *config::APP_NAME.read().unwrap()))
 }

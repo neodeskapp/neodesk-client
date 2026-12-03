@@ -42,6 +42,65 @@ pub fn next(file: &Path, floor: u64) -> io::Result<u64> {
     Ok(next)
 }
 
+/// Raises the counter in `file` to at least `at_least`, under the same lock
+/// as [`next`], and returns the number it holds then. A counter above it
+/// stays as it is.
+pub fn raise(file: &Path, at_least: u64) -> io::Result<u64> {
+    if let Some(dir) = file.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let _lock = Lock::take(&with_suffix(file, ".lock"))?;
+    let stored = read(file);
+    if stored >= at_least {
+        return Ok(stored);
+    }
+    let fresh = with_suffix(file, ".new");
+    {
+        let mut out = open_private(&fresh, true)?;
+        out.write_all(at_least.to_string().as_bytes())?;
+        out.sync_all()?;
+    }
+    fs::rename(&fresh, file)?;
+    Ok(at_least)
+}
+
+/// `--import-config`: the service takes the key pair of the profile whose
+/// config is `profile_config` (the person's, which a run before the
+/// install used), and with it the profile's numbers. The service's counter
+/// `counter` goes up to the last number the profile took, so the server,
+/// which took that number with this key, doesn't read the service's next
+/// sealed requests as replays. Returns the counter's number.
+pub fn carry(profile_config: &Path, counter: &Path, app: &str, option: &str) -> io::Result<u64> {
+    let last = profile_config
+        .parent()
+        .map_or(0, |dir| last_in_folder(dir, app, option));
+    raise(counter, last)
+}
+
+/// The last number a config folder's app took: the higher of its counter
+/// file `<app>_sequence` and the copy in its local config `<app>_local.toml`
+/// (option `option`), where older versions counted. 0 when neither has one.
+pub fn last_in_folder(dir: &Path, app: &str, option: &str) -> u64 {
+    let local = fs::read_to_string(dir.join(format!("{app}_local.toml"))).unwrap_or_default();
+    read(&dir.join(format!("{app}_sequence"))).max(option_number(&local, option))
+}
+
+/// The number of `option` in the text of a local config (TOML, the options
+/// as `name = "value"` lines), 0 when it has none.
+fn option_number(toml: &str, option: &str) -> u64 {
+    toml.lines()
+        .filter_map(|line| line.split_once('='))
+        .find(|(name, _)| name.trim().trim_matches(|c| c == '"' || c == '\'') == option)
+        .and_then(|(_, value)| {
+            value
+                .trim()
+                .trim_matches(|c| c == '"' || c == '\'')
+                .parse()
+                .ok()
+        })
+        .unwrap_or(0)
+}
+
 /// The number stored in `file`, 0 when there is none.
 pub fn read(file: &Path) -> u64 {
     fs::read_to_string(file)
@@ -243,6 +302,62 @@ mod tests {
         }
         assert_eq!(seen.len(), 400);
         assert_eq!(read(&file), 400);
+    }
+
+    /// The Companion ran from the download first: as the person, with its
+    /// config in the person's profile, it sealed heartbeats up to 57. The
+    /// install hands its key to the service, which counts in its own
+    /// folder. Carried over, the service's first number is above 57, so the
+    /// server doesn't read its heartbeats as replays.
+    #[test]
+    fn the_service_continues_above_the_portable_run() {
+        let profile = temp_counter("profile");
+        fs::write(&profile, "57").unwrap();
+        let config = profile.with_file_name("NeoDesk Desktop.toml");
+        let service = temp_counter("service");
+        let option = "neodesk-telemetry-sequence";
+        assert_eq!(
+            carry(&config, &service, "NeoDesk Desktop", option).unwrap(),
+            57
+        );
+        assert_eq!(next(&service, 0).unwrap(), 58);
+        // A profile without numbers leaves the service's counter alone
+        let empty = temp_counter("empty").with_file_name("NeoDesk Desktop.toml");
+        assert_eq!(
+            carry(&empty, &service, "NeoDesk Desktop", option).unwrap(),
+            58
+        );
+    }
+
+    /// An older version counted in the local config only.
+    #[test]
+    fn the_local_config_of_an_older_version_counts_too() {
+        let profile = temp_counter("older");
+        let dir = profile.parent().unwrap();
+        fs::write(
+            dir.join("NeoDesk Desktop_local.toml"),
+            "remote_id = \"\"\n\n[options]\nneodesk-telemetry-sequence = \"1674\"\nother = \"9999\"\n",
+        )
+        .unwrap();
+        fs::write(&profile, "12").unwrap();
+        assert_eq!(
+            last_in_folder(dir, "NeoDesk Desktop", "neodesk-telemetry-sequence"),
+            1674
+        );
+        assert_eq!(
+            last_in_folder(dir, "NeoDesk Companion", "neodesk-telemetry-sequence"),
+            0
+        );
+    }
+
+    /// A service that counted further already keeps its number.
+    #[test]
+    fn raising_never_moves_the_counter_back() {
+        let service = temp_counter("ahead");
+        fs::write(&service, "900").unwrap();
+        assert_eq!(raise(&service, 57).unwrap(), 900);
+        assert_eq!(read(&service), 900);
+        assert_eq!(raise(&service, 0).unwrap(), 900);
     }
 
     const CHILD_FILE: &str = "NEODESK_SEQ_TEST_FILE";
