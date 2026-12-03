@@ -23,6 +23,10 @@ concurrency:
 
 env:
   TEST_RUST_VERSION: "1.97.1"
+  # No debug info in the test builds: they compile and link faster, and
+  # the Rust cache is half the size. A failing test still names its file
+  # and line.
+  CARGO_PROFILE_DEV_DEBUG: "0"
   FLUTTER_VERSION: "3.24.5"
 
 jobs:
@@ -75,6 +79,13 @@ jobs:
         with:
           prefix-key: tests-linux
           save-if: ${{ github.ref_name == github.event.repository.default_branch }}
+
+      # The portable package's file table (libs/portable/generate.py)
+      - name: Portable packer
+        run: |
+          python3 -m venv "${RUNNER_TEMP}/packer-venv"
+          "${RUNNER_TEMP}/packer-venv/bin/pip" install --disable-pip-version-check -q -r libs/portable/requirements.txt
+          "${RUNNER_TEMP}/packer-venv/bin/python" libs/portable/test_generate.py
 
       - name: hbb_common
         run: cargo test --locked -p hbb_common --lib

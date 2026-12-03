@@ -3,6 +3,7 @@
 import os
 import optparse
 import subprocess
+from concurrent.futures import ProcessPoolExecutor
 from hashlib import md5
 import brotli
 import datetime
@@ -22,34 +23,47 @@ def normalize(path: str) -> str:
     return path.lower()
 
 
-def generate_md5_table(folder: str, level, exclude: str = None) -> dict:
-    res: dict = dict()
+def compress_file(path: str, level: int) -> tuple:
+    with open(path, "rb") as f:
+        content = f.read()
+    md5_code = md5(content).hexdigest().encode(encoding=encoding)
+    return (brotli.compress(content, quality=level), md5_code)
+
+
+def generate_md5_table(folder: str, level, exclude: str = None, jobs: int = None) -> dict:
+    """Compress every file below folder. The files are compressed side by
+    side in `jobs` processes (default: one per CPU); the table keeps the
+    order of the walk and the same bytes as with one process."""
     skip = normalize(exclude) if exclude else None
     excluded = False
+    paths = []
     # os.curdir is the literal ".", so restoring it left us inside `folder`.
     curdir = os.getcwd()
     os.chdir(folder)
-    for root, _, files in os.walk('.'):
-        # remove ./
-        for f in files:
-            md5_generator = md5()
-            full_path = os.path.join(root, f)
-            if skip and normalize(full_path) == skip:
-                print(f"Excluding {full_path}...")
-                excluded = True
-                continue
-            print(f"Processing {full_path}...")
-            f = open(full_path, "rb")
-            content = f.read()
-            content_compressed = brotli.compress(
-                content, quality=level)
-            md5_generator.update(content)
-            md5_code = md5_generator.hexdigest().encode(encoding=encoding)
-            res[full_path] = (content_compressed, md5_code)
-    os.chdir(curdir)
-    if skip and not excluded:
-        raise ValueError(f"excluded file was not found in {folder}: {exclude}")
-    return res
+    try:
+        for root, _, files in os.walk('.'):
+            # remove ./
+            for f in files:
+                full_path = os.path.join(root, f)
+                if skip and normalize(full_path) == skip:
+                    print(f"Excluding {full_path}...")
+                    excluded = True
+                    continue
+                print(f"Processing {full_path}...")
+                paths.append(full_path)
+        if skip and not excluded:
+            raise ValueError(f"excluded file was not found in {folder}: {exclude}")
+        jobs = max(1, min(jobs or os.cpu_count() or 1, len(paths) or 1))
+        absolute = [os.path.abspath(path) for path in paths]
+        levels = [level] * len(paths)
+        if jobs == 1:
+            entries = list(map(compress_file, absolute, levels))
+        else:
+            with ProcessPoolExecutor(max_workers=jobs) as pool:
+                entries = list(pool.map(compress_file, absolute, levels))
+    finally:
+        os.chdir(curdir)
+    return dict(zip(paths, entries))
 
 
 def write_package_metadata(md5_table: dict, output_folder: str, exe: str):
