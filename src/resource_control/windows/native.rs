@@ -77,6 +77,28 @@ impl System for LocalMachine {
         matches!(open(key, KEY_READ), Ok(Some(_)))
     }
 
+    fn subkeys(&self, key: &str) -> Result<Vec<String>, String> {
+        let Some(key) = open(key, KEY_READ).map_err(|err| err.to_string())? else {
+            return Ok(Vec::new());
+        };
+        key.enum_keys()
+            .map(|entry| entry.map_err(|err| err.to_string()))
+            .collect()
+    }
+
+    fn delete_key(&mut self, key: &str) -> Result<(), String> {
+        let (parent, name) = key.rsplit_once('\\').ok_or("no parent key")?;
+        let Some(parent) = open(parent, KEY_READ | KEY_SET_VALUE).map_err(|err| err.to_string())?
+        else {
+            return Ok(());
+        };
+        // Not recursive: a key that got values or subkeys meanwhile stays
+        match parent.delete_subkey_with_flags(name, KEY_WOW64_64KEY) {
+            Err(err) if err.kind() != io::ErrorKind::NotFound => Err(format!("{key}: {err}")),
+            _ => Ok(()),
+        }
+    }
+
     fn names(&self, key: &str) -> Result<Vec<String>, String> {
         let Some(key) = open(key, KEY_READ).map_err(|err| err.to_string())? else {
             return Ok(Vec::new());
