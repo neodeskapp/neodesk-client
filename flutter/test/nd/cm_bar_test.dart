@@ -47,13 +47,21 @@ const _windowSize = Size(760, 600);
 Client _client(int id, String name, String peerId,
     {bool authorized = true,
     bool vouched = false,
+    String namedVia = '',
     bool file = false,
     bool disconnected = false}) {
   final c = Client(id, authorized, file, false, name, peerId, true, true, true);
   c.vouched = vouched;
+  c.namedVia = namedVia;
   c.disconnected = disconnected;
   return c;
 }
+
+/// A browser session of the web console that came in with the device
+/// password the console stored, whose caller the server named afterwards
+/// (#673).
+final _olga = _client(1, 'Olga Operator', 'neodesk-web-k2j4h8',
+    namedVia: 'console');
 
 /// The quick support supporter the server named (the redeem answer or a
 /// vouched click).
@@ -96,7 +104,7 @@ Widget _bar(List<Client> clients, VoidCallback expand,
 /// The card: one tab label per person, then the selected one's header, its
 /// tabs and the switches, and the control that collapses it.
 Widget _card(List<Client> clients, VoidCallback? collapse,
-        {bool quickSupport = true}) =>
+        {bool quickSupport = true, String? note}) =>
     Builder(builder: (context) {
       final people = cmBarPeople(clients, quickSupport: quickSupport);
       return NdWindowFrame(
@@ -132,7 +140,8 @@ Widget _card(List<Client> clients, VoidCallback? collapse,
                   children: [
                     CmHeader(
                         name: people.isEmpty ? 'Mara Jensen' : people.first,
-                        subtitle: cmConnectedFor(const Duration(minutes: 4))),
+                        subtitle: cmConnectedFor(const Duration(minutes: 4)),
+                        note: note),
                     // As server_page.dart's card
                     if (clients.any((c) => c.recorded && !c.disconnected)) ...[
                       const SizedBox(height: 16),
@@ -581,5 +590,78 @@ void main() {
         size: cmCardSize, brightness: b, accent: fernAccent);
     expect(find.text('This session is recorded.'), findsOneWidget);
     await shot(tester, 'client-cm-card-recorded', b);
+  });
+
+  // #673: the server names the caller of a password login afterwards. The
+  // bar and the card show that name; it is never a vouch.
+  test('a caller the server named after a password login is shown by name',
+      () {
+    useLanguage('en');
+    expect(cmBarPeople([_olga], quickSupport: false), ['Olga Operator']);
+    expect(
+        cmBarText(cmBarPeople([_olga], quickSupport: false)).sentence,
+        'Olga Operator is viewing and controlling your computer');
+    expect(cmTabLabel(_olga, quickSupport: false), 'Olga Operator');
+    CmCaller of(String via) => cmCaller(
+        name: 'Olga Operator',
+        peerId: 'neodesk-web-k2j4h8',
+        vouched: false,
+        namedVia: via,
+        quickSupport: false,
+        offersAllow: false);
+    expect(of('console').unknown, isFalse);
+    expect(cmConfirmedLine(of('console'), vouched: false, named: true),
+        'From the NeoDesk web console');
+    expect(cmConfirmedLine(of('desktop'), vouched: false, named: true),
+        'From NeoDesk Desktop');
+    // No name from the server: what the window says today
+    final unnamed = _client(2, 'Olga Operator', 'neodesk-web-k2j4h8');
+    expect(cmBarPeople([unnamed], quickSupport: false), ['Someone unknown']);
+    expect(cmConfirmedLine(of(''), vouched: false, named: false), isNull);
+  });
+
+  test('a named caller is no vouched caller (#673)', () {
+    // What the connection manager sends for a named caller
+    final sent = Client.fromJson(_olga.toJson());
+    expect(sent.namedVia, 'console');
+    expect(sent.vouched, isFalse);
+    // Allow in quick support and everything else that asks whether the
+    // server vouched see nobody vouched
+    expect(cmOffersAllow('password', vouched: sent.vouched), isFalse);
+    final caller = cmCaller(
+        name: sent.name,
+        peerId: sent.peerId,
+        vouched: sent.vouched,
+        namedVia: sent.namedVia,
+        quickSupport: false,
+        offersAllow: false);
+    expect(cmConfirmedLine(caller, vouched: sent.vouched), isNull);
+  });
+
+  forBothThemes('a password session the server named, bar and card',
+      (tester, b) async {
+    final caller = cmCaller(
+        name: _olga.name,
+        peerId: _olga.peerId,
+        vouched: _olga.vouched,
+        namedVia: _olga.namedVia,
+        quickSupport: false,
+        offersAllow: false);
+    await pumpScreen(tester, _bar([_olga], () {}, quickSupport: false),
+        size: cmBarSize, brightness: b, accent: fernAccent);
+    expect(find.textContaining('Olga Operator', findRichText: true),
+        findsOneWidget);
+    await shot(tester, 'client-cm-bar-named', b);
+    await pumpScreen(
+        tester,
+        _card([_olga], () {},
+            quickSupport: false,
+            note: cmConfirmedLine(caller,
+                vouched: _olga.vouched, named: _olga.namedVia.isNotEmpty)),
+        size: cmCardSize,
+        brightness: b,
+        accent: fernAccent);
+    expect(find.text('From the NeoDesk web console'), findsOneWidget);
+    await shot(tester, 'client-cm-card-named', b);
   });
 }

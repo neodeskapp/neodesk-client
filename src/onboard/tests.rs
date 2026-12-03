@@ -2345,3 +2345,100 @@ fn a_setup_file_with_a_join_invite_hands_its_server_on() {
     let support = super::link::parse_file_name("NeoDesk-QuickSupport-desk.example.com-ABCDEF23.exe").unwrap();
     assert_eq!(super::invite_install_file(&support), None);
 }
+
+/// The answer of `POST /api/nd/session/caller` as the server sends it for a
+/// caller let in with the device password (#673).
+fn named(device_id: &str, session: &str, helper: &str, via: &str) -> Value {
+    json!({"success": true, "confirmed": true, "device_id": device_id, "session": session,
+        "helper": helper, "helper_username": "e2e_operator", "via": via})
+}
+
+/// Only a password login through the relay with the caller secret asks who
+/// the caller is (#673); a login without a password is the vouch checks'.
+#[test]
+fn only_a_relayed_password_login_with_the_secret_asks_for_the_callers_name() {
+    use super::password_caller::check_of;
+    let relay = Some("6f1c2a9e-relay");
+    let check = check_of(true, true, "s3cr3t", relay).unwrap();
+    assert_eq!((check.session.as_str(), check.secret.as_str()), ("6f1c2a9e-relay", "s3cr3t"));
+    assert_eq!(check_of(true, false, "s3cr3t", relay), None, "no password");
+    assert_eq!(check_of(false, true, "s3cr3t", relay), None, "not encrypted");
+    assert_eq!(check_of(true, true, "", relay), None, "no secret");
+    assert_eq!(check_of(true, true, "s3cr3t", None), None, "a direct connection");
+    assert_eq!(check_of(true, true, "not base64!", relay), None, "a secret of the wrong shape");
+}
+
+/// The server's answer names the caller only for this device and this relay
+/// session; a refusal and every other answer name nobody (#673).
+#[test]
+fn the_password_caller_is_named_only_by_an_answer_for_this_connection() {
+    use super::named_caller::{NamedCaller, Via};
+    use super::password_caller::named_of;
+    let (me, relay) = ("123456789", "6f1c2a9e-relay");
+    assert_eq!(
+        named_of(&caller_answer(200, named(me, relay, "Olga Operator", "console")), me, relay),
+        Some(NamedCaller { name: "Olga Operator".to_owned(), avatar: None, via: Via::Console })
+    );
+    assert_eq!(
+        named_of(&caller_answer(200, named(me, relay, "Olga Operator", "desktop")), me, relay).map(|n| n.via),
+        Some(Via::Desktop)
+    );
+    let mut with_picture = named(me, relay, "Olga Operator", "console");
+    with_picture["helper_avatar"] = json!("data:image/png;base64,iVBORw0K");
+    assert_eq!(
+        named_of(&caller_answer(200, with_picture), me, relay).and_then(|n| n.avatar).as_deref(),
+        Some("data:image/png;base64,iVBORw0K")
+    );
+    for (why, answer) in [
+        ("another device", caller_answer(200, named("987654321", relay, "Olga Operator", "console"))),
+        ("another relay session", caller_answer(200, named(me, "other-relay", "Olga Operator", "console"))),
+        ("no name", caller_answer(200, named(me, relay, " ", "console"))),
+        (
+            "not confirmed",
+            caller_answer(200, json!({"success": true, "confirmed": false, "device_id": me, "session": relay, "helper": "x"})),
+        ),
+        // The vouch routes' answer is no answer of this route
+        ("a vouch", caller_answer(200, vouched(me, relay, "Olga Operator"))),
+        ("too late", caller_answer(409, json!({"error": "not_confirmed", "reason": "too_late"}))),
+        ("already used", caller_answer(409, json!({"error": "not_confirmed", "reason": "already_used"}))),
+        ("a server without the route", caller_answer(404, Value::Null)),
+    ] {
+        assert_eq!(named_of(&answer, me, relay), None, "{why}");
+    }
+}
+
+/// The question goes to the route with the device token, the relay session
+/// and the caller secret; a slow server names nobody in time (#673).
+#[test]
+fn the_password_caller_is_asked_with_the_device_token() {
+    use super::password_caller::{ask, PATH};
+    let (me, relay) = ("123456789", "6f1c2a9e-relay");
+    let server = FakeConsole::start(move |request| {
+        if request.path == PATH
+            && request.bearer() == Some("devtok")
+            && request.headers.get("x-device-id").map(String::as_str) == Some(me)
+            && request.body == json!({"session": relay, "secret": "s3cr3t"})
+        {
+            (200, named(me, relay, "Olga Operator", "console"))
+        } else {
+            (409, json!({"error": "not_confirmed", "reason": "wrong_secret"}))
+        }
+    });
+    let check = |secret: &str| caller::CallerCheck { session: relay.to_owned(), secret: secret.to_owned() };
+    let wait = Duration::from_secs(5);
+    assert_eq!(
+        block_on(ask(&server.console(), "devtok", me, &check("s3cr3t"), wait)).map(|n| n.name).as_deref(),
+        Some("Olga Operator")
+    );
+    assert_eq!(server.requests_to(PATH).len(), 1);
+    assert_eq!(block_on(ask(&server.console(), "devtok", me, &check("guessed"), wait)), None);
+    assert_eq!(block_on(ask(&server.console(), "other", me, &check("s3cr3t"), wait)), None);
+
+    let slow = FakeConsole::start(move |_| {
+        std::thread::sleep(Duration::from_millis(1500));
+        (200, named(me, relay, "Olga Operator", "console"))
+    });
+    let start = Instant::now();
+    assert_eq!(block_on(ask(&slow.console(), "devtok", me, &check("s3cr3t"), Duration::from_millis(300))), None);
+    assert!(start.elapsed() < Duration::from_millis(1200), "{:?}", start.elapsed());
+}

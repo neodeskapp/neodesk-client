@@ -847,6 +847,12 @@ class Client {
   /// Companion (A279): 'console', 'desktop' or empty.
   String vouchedVia = '';
 
+  /// The caller got in with the device password and the server named it
+  /// afterwards (#673): 'console', 'desktop' or empty, and name is the
+  /// server's name for it. Shown like a vouched caller's name, never a
+  /// vouch: [vouched] stays false and decides everything else.
+  String namedVia = '';
+
   /// The organization's policy asks the person for every session
   /// (ask_always): Allow whatever the approve mode.
   bool askAlways = false;
@@ -889,6 +895,7 @@ class Client {
     incomingVoiceCall = json['incoming_voice_call'];
     vouched = json['vouched'] == true;
     vouchedVia = json['vouched_via'] is String ? json['vouched_via'] : '';
+    namedVia = json['named_via'] is String ? json['named_via'] : '';
     askAlways = json['ask_always'] == true;
     scamWarning = json['scam_warning'] == true;
     recorded = json['recorded'] == true;
@@ -919,6 +926,7 @@ class Client {
     data['incoming_voice_call'] = incomingVoiceCall;
     data['vouched'] = vouched;
     data['vouched_via'] = vouchedVia;
+    data['named_via'] = namedVia;
     data['ask_always'] = askAlways;
     data['scam_warning'] = scamWarning;
     data['recorded'] = recorded;
