@@ -956,6 +956,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-dur-sec", "{} წმ"),
         ("nd-qs-feedback-title", "როგორ ჩაიარა?"),
         ("nd-qs-feedback-optional", "არასავალდებულო"),
+        ("nd-qs-more-below", "მეტი ქვემოთ"),
         ("nd-qs-feedback-send", "გამოხმაურების გაგზავნა"),
         ("nd-qs-feedback-thanks", "მადლობა გამოხმაურებისთვის."),
         ("nd-qs-feedback-failed", "გამოხმაურება ვერ გაიგზავნა. სცადეთ ხელახლა."),

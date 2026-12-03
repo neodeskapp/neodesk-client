@@ -335,12 +335,14 @@ class _QuickSupportViewState extends State<QuickSupportView> {
               const SizedBox(height: 16),
               Text(tr('nd-qs-ended-lead', [short, companyOrServer]),
                   style: lead),
-              if (s.sessionLength != null) ...[
+              // The questions come before the summary, so they are in view
+              // in the fixed window (#576)
+              if (s.sessionLength != null && !asks) ...[
                 const SizedBox(height: 20),
                 SessionSummary(state: s),
               ],
               if (asks) ...[
-                const SizedBox(height: 32),
+                const SizedBox(height: 28),
                 Text(tr('nd-qs-feedback-title'),
                     style: t.heading.copyWith(fontSize: 17)),
                 const SizedBox(height: 16),
@@ -353,6 +355,10 @@ class _QuickSupportViewState extends State<QuickSupportView> {
                   const SizedBox(height: 16),
                   NdNotice(
                       text: tr('nd-qs-feedback-failed'), tone: NdTone.danger),
+                ],
+                if (s.sessionLength != null) ...[
+                  const SizedBox(height: 32),
+                  SessionSummary(state: s),
                 ],
               ],
               if (s.feedbackState == FeedbackState.sent) ...[
@@ -442,13 +448,7 @@ class _QuickSupportViewState extends State<QuickSupportView> {
                 logo: widget.logo),
             const SizedBox(height: 24),
           ],
-          Expanded(
-            child: SingleChildScrollView(
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: body),
-            ),
-          ),
+          Expanded(child: QuickSupportScrollArea(children: body)),
           const SizedBox(height: 16),
           if (primary != null) primary,
           if (primary != null && secondary != null) const SizedBox(height: 10),
@@ -461,6 +461,98 @@ class _QuickSupportViewState extends State<QuickSupportView> {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// The middle of a quick support screen, between the header and the
+/// buttons. The window has a fixed size, so with the feedback form or large
+/// text it can hold more than fits: then a "More below" button at its foot
+/// shows that there is more and scrolls to it, so nobody has to know to
+/// scroll (#576).
+class QuickSupportScrollArea extends StatefulWidget {
+  const QuickSupportScrollArea({super.key, required this.children});
+
+  final List<Widget> children;
+
+  @override
+  State<QuickSupportScrollArea> createState() => _QuickSupportScrollAreaState();
+}
+
+class _QuickSupportScrollAreaState extends State<QuickSupportScrollArea> {
+  final _scroll = ScrollController();
+  var _more = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_check);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _check());
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _check() {
+    if (!mounted || !_scroll.hasClients) return;
+    final p = _scroll.position;
+    final more = p.hasContentDimensions && p.extentAfter > 1;
+    if (more != _more) setState(() => _more = more);
+  }
+
+  /// Most of a screen further down, keeping a line of what was in view.
+  void _down() {
+    final p = _scroll.position;
+    _scroll.animateTo(
+        (p.pixels + p.viewportDimension * 0.75).clamp(0.0, p.maxScrollExtent),
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = context.nd.bg;
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: (_) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _check());
+        return false;
+      },
+      child: Stack(children: [
+        SingleChildScrollView(
+          controller: _scroll,
+          child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: widget.children),
+        ),
+        if (_more)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: Container(
+              key: const ValueKey('qs-more-below'),
+              padding: const EdgeInsets.only(top: 20),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [bg.withOpacity(0), bg],
+                  stops: const [0, 0.45],
+                ),
+              ),
+              child: NdButton(
+                label: tr('nd-qs-more-below'),
+                trailingIcon: NdIcons.expandMore,
+                size: NdButtonSize.sm,
+                onPressed: _down,
+              ),
+            ),
+          ),
+      ]),
     );
   }
 }

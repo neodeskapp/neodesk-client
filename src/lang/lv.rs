@@ -1020,6 +1020,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-dur-sec", "{} s"),
         ("nd-qs-feedback-title", "Kā gāja?"),
         ("nd-qs-feedback-optional", "neobligāti"),
+        ("nd-qs-more-below", "Vairāk zemāk"),
         ("nd-qs-feedback-send", "Sūtīt atsauksmi"),
         ("nd-qs-feedback-thanks", "Paldies par atsauksmi."),
         ("nd-qs-feedback-failed", "Jūsu atsauksmi neizdevās nosūtīt. Mēģiniet vēlreiz."),

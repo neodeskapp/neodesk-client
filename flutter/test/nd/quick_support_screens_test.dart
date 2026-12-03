@@ -499,6 +499,77 @@ void main() {
     expect(find.text('How happy are you with the help?'), findsOneWidget);
   });
 
+  // Every question of the feedback form can be reached in the fixed
+  // window without knowing to scroll: it is in view, or "More below" shows
+  // at the foot of the screen and brings it into view. At the normal text
+  // size the questions come before the summary and fit (#576).
+  for (final lang in ['en', 'de', 'fi']) {
+    for (final scale in [1.0, 1.5, 2.0]) {
+      testWidgets('every feedback question reachable ($lang, ${scale}x text)',
+          (tester) async {
+        await pumpScreen(
+            tester,
+            Builder(
+                builder: (context) => MediaQuery(
+                    data: MediaQuery.of(context)
+                        .copyWith(textScaler: TextScaler.linear(scale)),
+                    child: _qs(_ended.copyWith(feedback: _form)))),
+            size: qsSize,
+            lang: lang);
+        final area = find
+            .ancestor(
+                of: find.byType(FeedbackStars), matching: find.byType(Scrollable))
+            .first;
+        final cue = find.byKey(const ValueKey('qs-more-below'));
+        // The part of the screen the person sees: the scroll area above the
+        // cue, when it shows
+        Rect seen() {
+          final v = tester.getRect(area);
+          if (cue.evaluate().isEmpty) return v;
+          return Rect.fromLTRB(v.left, v.top, v.right, tester.getRect(cue).top);
+        }
+
+        bool inView(Finder f) {
+          final r = tester.getRect(f);
+          final v = seen();
+          return r.top >= v.top - 0.5 && r.bottom <= v.bottom + 0.5;
+        }
+
+        if (lang == 'en' && scale == 1.5) {
+          await shot(tester, 'client-quick-support-feedback-large-text',
+              Brightness.light);
+        }
+        var presses = 0;
+        for (final (name, question) in [
+          ('the rating', find.byType(FeedbackStars)),
+          ('the text question', find.byType(NdField)),
+        ]) {
+          while (!inView(question)) {
+            expect(cue, findsOneWidget,
+                reason: '$name is out of view and nothing shows there is more');
+            expect(presses, lessThan(10), reason: '$name never comes into view');
+            await tester.tap(find.descendant(
+                of: cue, matching: find.text(tr('nd-qs-more-below'))));
+            await tester.pumpAndSettle();
+            presses++;
+          }
+        }
+        if (lang == 'en' && scale == 1.0) {
+          expect(presses, 0, reason: 'the form fits at the normal text size');
+        }
+        // At the end nothing is left below, so the cue is gone
+        while (cue.evaluate().isNotEmpty && presses < 20) {
+          await tester.tap(find.descendant(
+              of: cue, matching: find.text(tr('nd-qs-more-below'))));
+          await tester.pumpAndSettle();
+          presses++;
+        }
+        expect(cue, findsNothing);
+        expect(find.text(tr('nd-qs-feedback-send')).hitTestable(), findsOneWidget);
+      });
+    }
+  }
+
   test('a session length reads as people say it', () {
     useLanguage('en');
     expect(sessionLengthText(const Duration(seconds: 40)), 'Under a minute');
