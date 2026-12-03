@@ -35,7 +35,26 @@ jobs:
           ref: ${{ inputs.source-ref || github.sha }}
           submodules: recursive
 
+      # The generated files depend on the Rust sources, the Dart packages,
+      # the Flutter version and the generator, and on nothing else, so a run
+      # whose inputs match an earlier one takes its files and skips the rest
+      # of the job. src/lang holds only translation tables. The files are
+      # small; every branch may save them.
+      - name: Restore the generated bridge
+        id: generated
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            src/bridge_generated.rs
+            src/bridge_generated.io.rs
+            flutter/lib/generated_bridge.dart
+            flutter/lib/generated_bridge.freezed.dart
+            flutter/macos/Runner/bridge_generated.h
+            flutter/ios/Runner/bridge_generated.h
+          key: bridge-files-v1-flutter${{ matrix.job.flutter-version }}-frb${{ env.FLUTTER_RUST_BRIDGE_VERSION }}-${{ hashFiles('src/**', '!src/lang/**', 'libs/**/*.rs', 'libs/**/Cargo.toml', 'Cargo.toml', 'Cargo.lock', 'build.rs', 'flutter/pubspec.yaml', 'flutter/pubspec.lock', '.github/patches/**') }}
+
       - name: Install prerequisites
+        if: steps.generated.outputs.cache-hit != 'true'
         run: |
           sudo apt-get install ca-certificates -y
           sudo apt-get update -y
@@ -55,38 +74,46 @@ jobs:
             wget
 
       - name: Install Rust toolchain
+        if: steps.generated.outputs.cache-hit != 'true'
         uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
         with:
           toolchain: ${{ env.RUST_VERSION }}
           targets: ${{ matrix.job.target }}
           components: "rustfmt"
 
-      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+      # cargo-expand and the generator, which cargo install takes three
+      # minutes to build. Two programs of a few MB, in place of a Rust cache
+      # of 0.9 GB per branch.
+      - name: Restore the bridge tools
+        id: tools
+        if: steps.generated.outputs.cache-hit != 'true'
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
-          prefix-key: bridge-${{ matrix.job.os }}
-
-      - name: Cache Bridge
-        id: cache-bridge
-        uses: actions/cache@6f8efc29b200d32929f49075959781ed54ec270c # v3
-        with:
-          path: /tmp/flutter_rust_bridge
-          key: bridge-${{ matrix.job.flutter-version }}
+          path: |
+            ~/.cargo/bin/cargo-expand
+            ~/.cargo/bin/flutter_rust_bridge_codegen
+          key: bridge-tools-${{ matrix.job.os }}-rust${{ env.RUST_VERSION }}-expand${{ env.CARGO_EXPAND_VERSION }}-frb${{ env.FLUTTER_RUST_BRIDGE_VERSION }}
 
       - name: Install flutter
+        if: steps.generated.outputs.cache-hit != 'true'
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           channel: "stable"
           flutter-version: ${{ matrix.job.flutter-version }}
           # No cache: the two SDKs and their pub caches take about 2.8 GB of the
-          # repository's 10 GB, which the vcpkg and Rust caches need more.
+          # repository's 10 GB, which the Rust caches of the builds need more.
           # Downloading Flutter takes about a minute.
           cache: false
 
       - name: Install flutter rust bridge deps
+        if: steps.generated.outputs.cache-hit != 'true'
         shell: bash
         run: |
-          cargo install cargo-expand --version ${{ env.CARGO_EXPAND_VERSION }} --locked
-          cargo install flutter_rust_bridge_codegen --version ${{ env.FLUTTER_RUST_BRIDGE_VERSION }} --features "uuid" --locked
+          if [ ! -x ~/.cargo/bin/cargo-expand ] || [ ! -x ~/.cargo/bin/flutter_rust_bridge_codegen ]; then
+            cargo install cargo-expand --version ${{ env.CARGO_EXPAND_VERSION }} --locked
+            cargo install flutter_rust_bridge_codegen --version ${{ env.FLUTTER_RUST_BRIDGE_VERSION }} --features "uuid" --locked
+          fi
+          cargo expand --version
           if [[ "${{ matrix.job.flutter-version }}" == "3.22.3" ]]; then
             # Default Flutter 3.22.3: extended_text 14 needs a newer Dart, so downgrade for resolution.
             sed -i -e 's/extended_text: 14.0.0/extended_text: 13.0.0/g' flutter/pubspec.yaml
@@ -98,6 +125,7 @@ jobs:
           pushd flutter && flutter pub get && popd
 
       - name: Run flutter rust bridge
+        if: steps.generated.outputs.cache-hit != 'true'
         run: |
           ~/.cargo/bin/flutter_rust_bridge_codegen --rust-input ./src/flutter_ffi.rs --dart-output ./flutter/lib/generated_bridge.dart --c-output ./flutter/macos/Runner/bridge_generated.h
           cp ./flutter/macos/Runner/bridge_generated.h ./flutter/ios/Runner/bridge_generated.h
