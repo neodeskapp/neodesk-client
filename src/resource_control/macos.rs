@@ -9,6 +9,15 @@ extern "C" {
         count: usize,
         optical: bool,
     ) -> i32;
+    fn neodesk_macos_system_disk_on_usb() -> i32;
+}
+
+fn system_disk_on_usb() -> Result<bool, String> {
+    match unsafe { neodesk_macos_system_disk_on_usb() } {
+        0 => Ok(false),
+        1 => Ok(true),
+        _ => Err("Disk Arbitration does not know the disk of /".to_owned()),
+    }
 }
 
 fn state_path() -> std::path::PathBuf {
@@ -74,10 +83,12 @@ pub(super) fn apply(
     let optical = policy
         .rule::<OpticalRule>("optical")
         .filter(|rule| matches!(rule.policy.as_str(), "allowed" | "blocked"));
-    let current_usb = usb
-        .clone()
-        .or_else(|| previous.rule("usb"))
-        .unwrap_or_default();
+    let (current_usb, refused) = super::guard_usb(
+        usb.clone()
+            .or_else(|| previous.rule("usb"))
+            .unwrap_or_default(),
+        system_disk_on_usb,
+    );
     let current_optical = optical
         .clone()
         .or_else(|| previous.rule("optical"))
@@ -146,7 +157,9 @@ pub(super) fn apply(
         if !valid {
             continue;
         }
-        let outcome = if result < 0 {
+        let outcome = if let Some(refused) = refused.as_ref().filter(|_| kind == "usb") {
+            refused.clone()
+        } else if result < 0 {
             Outcome::new(NONCOMPLIANT, "Could not start Disk Arbitration enforcement")
         } else if !saved_ok {
             Outcome::new(

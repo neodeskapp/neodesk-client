@@ -32,6 +32,71 @@ pub trait System {
     /// Authorizes again the USB storage interfaces a block took
     fn reconcile_usb(&mut self, rule: &UsbRule, legacy: bool) -> Result<(), String>;
     fn check_optical(&mut self, blocked: bool) -> Result<(), String>;
+    /// Whether a disk the system runs from is a USB drive
+    fn system_disk_on_usb(&self) -> Result<bool, String>;
+}
+
+/// The mount points a USB storage block must not take away.
+pub const SYSTEM_MOUNTS: [&str; 6] = ["/", "/usr", "/var", "/home", "/boot", "/boot/efi"];
+
+/// The devices of the system's mounts in /proc/self/mountinfo, each as
+/// its major:minor and its mount source.
+pub fn system_mounts(mountinfo: &str) -> Vec<(String, String)> {
+    mountinfo
+        .lines()
+        .filter_map(|line| {
+            let (mount, source) = line.split_once(" - ")?;
+            let fields: Vec<_> = mount.split(' ').collect();
+            let (dev, point) = (fields.get(2)?, fields.get(4)?.replace("\\040", " "));
+            let source = source.split(' ').nth(1)?;
+            SYSTEM_MOUNTS
+                .contains(&point.as_str())
+                .then(|| (dev.to_string(), source.to_owned()))
+        })
+        .collect()
+}
+
+/// Whether the block device `dev` (major:minor) sits on a USB interface,
+/// looked up in the sysfs tree at `sys`. A partition counts as its disk
+/// and a mapped device (LVM, dm-crypt, RAID) as the devices under it. A
+/// device sysfs doesn't know (a file system without one, such as btrfs
+/// subvolumes or tmpfs) is no USB drive.
+pub fn on_usb(sys: &std::path::Path, dev: &str) -> Result<bool, String> {
+    let path = sys.join("dev/block").join(dev);
+    match std::fs::canonicalize(&path) {
+        Ok(path) => block_dir_on_usb(&path, 0),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(err) => Err(format!("{}: {err}", path.display())),
+    }
+}
+
+fn block_dir_on_usb(dir: &std::path::Path, depth: u8) -> Result<bool, String> {
+    if depth > 8 {
+        return Err("The block devices nest too deep".to_owned());
+    }
+    // A partition's directory sits in its disk's
+    let disk = if dir.join("partition").exists() {
+        dir.parent().unwrap_or(dir)
+    } else {
+        dir
+    };
+    if let Ok(slaves) = std::fs::read_dir(disk.join("slaves")) {
+        let mut any = false;
+        for slave in slaves {
+            let slave = slave.map_err(|err| err.to_string())?;
+            let slave = std::fs::canonicalize(slave.path()).map_err(|err| err.to_string())?;
+            any = true;
+            if block_dir_on_usb(&slave, depth + 1)? {
+                return Ok(true);
+            }
+        }
+        if any {
+            return Ok(false);
+        }
+    }
+    Ok(disk
+        .ancestors()
+        .any(|dir| dir.join("bInterfaceClass").is_file()))
 }
 
 /// The two rules the file holds. The backend gets them one at a time.
@@ -114,6 +179,10 @@ impl<S: System> Backend for UdevBackend<S> {
     fn optical(&mut self, rule: &OpticalRule) -> Outcome {
         self.optical = Some(rule.clone());
         Outcome::new(COMPLIANT, "")
+    }
+
+    fn system_disk_on_usb(&mut self) -> Result<bool, String> {
+        self.system.system_disk_on_usb()
     }
 }
 
@@ -354,6 +423,35 @@ impl System for Local {
         Ok(())
     }
 
+    fn system_disk_on_usb(&self) -> Result<bool, String> {
+        use std::os::unix::fs::MetadataExt;
+        let mountinfo = std::fs::read_to_string("/proc/self/mountinfo")
+            .map_err(|err| format!("/proc/self/mountinfo: {err}"))?;
+        let sys = std::path::Path::new("/sys");
+        for (dev, source) in system_mounts(&mountinfo) {
+            if sys.join("dev/block").join(&dev).exists() {
+                if on_usb(sys, &dev)? {
+                    return Ok(true);
+                }
+                continue;
+            }
+            // btrfs and others show a device number of their own; the
+            // source names the disk then
+            if !source.starts_with("/dev/") {
+                continue;
+            }
+            if let Ok(meta) = std::fs::metadata(&source) {
+                let rdev = meta.rdev();
+                let major = ((rdev >> 8) & 0xfff) | ((rdev >> 32) & !0xfff);
+                let minor = (rdev & 0xff) | ((rdev >> 12) & !0xff);
+                if on_usb(sys, &format!("{major}:{minor}"))? {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
     fn check_optical(&mut self, blocked: bool) -> Result<(), String> {
         if !blocked {
             return Ok(());
@@ -434,8 +532,101 @@ mod tests {
         fn check_optical(&mut self, _: bool) -> Result<(), String> {
             Ok(())
         }
+        fn system_disk_on_usb(&self) -> Result<bool, String> {
+            Ok(false)
+        }
     }
 
+    /// A sysfs tree in a temporary directory, removed when dropped.
+    struct Sysfs(std::path::PathBuf);
+
+    impl Sysfs {
+        fn new(name: &str) -> Self {
+            let dir =
+                std::env::temp_dir().join(format!("neodesk-sysfs-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+        /// A block device at `path` under devices/, with major:minor `dev`
+        fn block(&self, path: &str, dev: &str) -> std::path::PathBuf {
+            let dir = self.0.join("devices").join(path);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::create_dir_all(self.0.join("dev/block")).unwrap();
+            std::os::unix::fs::symlink(&dir, self.0.join("dev/block").join(dev)).unwrap();
+            dir
+        }
+        fn file(&self, path: &str, text: &str) {
+            let path = self.0.join("devices").join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+    }
+
+    impl Drop for Sysfs {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn the_system_mounts_are_read_from_mountinfo() {
+        let mountinfo = "\
+22 1 259:2 / / rw,relatime shared:1 - ext4 /dev/nvme0n1p2 rw
+23 22 0:5 / /dev rw shared:2 - devtmpfs udev rw
+24 22 8:17 / /media/stick rw - vfat /dev/sdb1 rw
+25 22 0:33 /@home /home rw - btrfs /dev/sda3 rw
+26 22 8:1 / /boot/efi rw - vfat /dev/sda1 rw
+";
+        assert_eq!(
+            system_mounts(mountinfo),
+            vec![
+                ("259:2".to_owned(), "/dev/nvme0n1p2".to_owned()),
+                ("0:33".to_owned(), "/dev/sda3".to_owned()),
+                ("8:1".to_owned(), "/dev/sda1".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_disk_on_a_usb_interface_is_found_through_partitions_and_mapped_devices() {
+        let sys = Sysfs::new("usb");
+        // An internal NVMe disk with a partition
+        let nvme = sys.block("pci0000:00/0000:00:1d.0/nvme/nvme0/nvme0n1", "259:0");
+        std::fs::create_dir_all(nvme.join("nvme0n1p2")).unwrap();
+        std::fs::write(nvme.join("nvme0n1p2/partition"), "2").unwrap();
+        std::os::unix::fs::symlink(nvme.join("nvme0n1p2"), sys.0.join("dev/block/259:2")).unwrap();
+        // A disk behind a USB storage interface
+        let usb_if = "pci0000:00/0000:00:14.0/usb2/2-1/2-1:1.0";
+        sys.file(&format!("{usb_if}/bInterfaceClass"), "08\n");
+        let sda = sys.block(
+            &format!("{usb_if}/host0/target0:0:0/0:0:0:0/block/sda"),
+            "8:0",
+        );
+        std::fs::create_dir_all(sda.join("sda2")).unwrap();
+        std::fs::write(sda.join("sda2/partition"), "2").unwrap();
+        std::os::unix::fs::symlink(sda.join("sda2"), sys.0.join("dev/block/8:2")).unwrap();
+        // dm-crypt on the USB partition, and LVM on the NVMe one
+        let crypt = sys.block("virtual/block/dm-0", "253:0");
+        std::fs::create_dir_all(crypt.join("slaves")).unwrap();
+        std::os::unix::fs::symlink(sda.join("sda2"), crypt.join("slaves/sda2")).unwrap();
+        let lvm = sys.block("virtual/block/dm-1", "253:1");
+        std::fs::create_dir_all(lvm.join("slaves")).unwrap();
+        std::os::unix::fs::symlink(nvme.join("nvme0n1p2"), lvm.join("slaves/nvme0n1p2")).unwrap();
+
+        for (dev, usb) in [
+            ("259:0", false),
+            ("259:2", false),
+            ("253:1", false),
+            ("8:0", true),
+            ("8:2", true),
+            ("253:0", true),
+            // btrfs and tmpfs device numbers sysfs doesn't know
+            ("0:33", false),
+        ] {
+            assert_eq!(on_usb(&sys.0, dev), Ok(usb), "{dev}");
+        }
+    }
     fn rules(backend: &mut UdevBackend<Fake>, usb: &str, list: &[&str], optical: &str) {
         backend.usb(&UsbRule {
             storage_policy: usb.to_owned(),

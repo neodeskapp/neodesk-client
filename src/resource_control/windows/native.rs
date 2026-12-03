@@ -137,6 +137,84 @@ impl System for LocalMachine {
             .and_then(|key| key.set_value("Changed", &value))
             .map_err(|err| format!("Could not record device policy changes: {err}"))
     }
+
+    fn system_disk_on_usb(&self) -> Result<bool, String> {
+        let drive = std::env::var("SystemDrive")
+            .ok()
+            .filter(|drive| drive.len() == 2 && drive.ends_with(':'))
+            .unwrap_or_else(|| "C:".to_owned());
+        bus_type(&format!(r"\\.\{drive}"))
+            .map(|bus| bus == BUS_TYPE_USB)
+            .map_err(|err| format!("{drive}: {err}"))
+    }
+}
+
+/// STORAGE_BUS_TYPE BusTypeUsb
+const BUS_TYPE_USB: u32 = 7;
+const IOCTL_STORAGE_QUERY_PROPERTY: u32 = 0x002d_1400;
+
+/// STORAGE_PROPERTY_QUERY for StorageDeviceProperty, PropertyStandardQuery
+#[repr(C)]
+struct PropertyQuery {
+    property_id: u32,
+    query_type: u32,
+    additional: [u8; 4],
+}
+
+/// The fixed part of STORAGE_DEVICE_DESCRIPTOR
+#[repr(C)]
+#[derive(Default)]
+struct DeviceDescriptor {
+    version: u32,
+    size: u32,
+    device_type: u8,
+    device_type_modifier: u8,
+    removable_media: u8,
+    command_queueing: u8,
+    vendor_id_offset: u32,
+    product_id_offset: u32,
+    product_revision_offset: u32,
+    serial_number_offset: u32,
+    bus_type: u32,
+    raw_properties_length: u32,
+    raw_device_properties: [u8; 4],
+}
+
+/// The bus the disk of a volume (`\\.\C:`) is attached by.
+fn bus_type(volume: &str) -> io::Result<u32> {
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    // No access rights: the query needs none, and the volume stays as it is
+    let file = std::fs::OpenOptions::new()
+        .access_mode(0)
+        .share_mode(3)
+        .open(volume)?;
+    let query = PropertyQuery {
+        property_id: 0,
+        query_type: 0,
+        additional: [0; 4],
+    };
+    let mut descriptor = DeviceDescriptor::default();
+    let mut returned = 0;
+    let ok = unsafe {
+        winapi::um::ioapiset::DeviceIoControl(
+            file.as_raw_handle().cast(),
+            IOCTL_STORAGE_QUERY_PROPERTY,
+            (&query as *const PropertyQuery).cast_mut().cast(),
+            mem::size_of::<PropertyQuery>() as u32,
+            (&mut descriptor as *mut DeviceDescriptor).cast(),
+            mem::size_of::<DeviceDescriptor>() as u32,
+            &mut returned,
+            ptr::null_mut(),
+        )
+    };
+    if ok == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // Up to and with BusType (offset_of! needs a newer Rust than 1.75)
+    if returned < 32 {
+        return Err(io::Error::other("short storage descriptor"));
+    }
+    Ok(descriptor.bus_type)
 }
 
 fn cm(operation: &str, result: u32) -> Result<(), String> {
