@@ -57,5 +57,5 @@ The second release candidate of NeoDesk Desktop 1.6.0 goes with the NeoDesk serv
 ## Known issues
 
 - The builds for macOS are not notarised, so macOS warns at the first start and asks for the privacy permissions again after each update.
-- On macOS it is not checked yet that the signed-in person's own config file no longer holds the computer's key pair and stored permanent password, as on Linux.
+- On macOS it is not checked yet that the signed-in person's own config file no longer holds the computer's key pair and stored permanent password, as on Linux. The two-factor secret was not part of the check on either system.
 - NeoDesk Desktop and an installed NeoDesk Companion share the computer's ID and the names of their service pipes. Install only one of them on a computer.
