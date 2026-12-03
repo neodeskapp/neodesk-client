@@ -3438,6 +3438,7 @@ pub(crate) mod device_key_tests {
                 key_pair: Some(self.key_pair.clone()),
                 permanent_password: Some(self.password.clone()),
                 options,
+                unlock_pin: None,
             }
         }
     }
@@ -4074,10 +4075,13 @@ pub(crate) mod device_key_tests {
                 config, config2,
             )))))
         };
+        // 1.5.0 kept the unlock PIN in the person's settings only
+        // (neodeskapp/neodesk#680)
         let secrets = config::ProfileSecrets {
             key_pair: Some(profile_key.clone()),
             permanent_password: None,
             options: HashMap::new(),
+            unlock_pin: Some("2468".to_owned()),
         };
         let answers = ask(
             postfix,
@@ -4105,6 +4109,11 @@ pub(crate) mod device_key_tests {
         );
         assert_eq!(Config::get_option(SERVER), "desk.example.com");
         assert_eq!(Config::get_id(), "987654321");
+        assert_eq!(
+            Config::get_unlock_pin(),
+            "2468",
+            "the root service did not take the profile's unlock PIN"
+        );
         assert_eq!(
             Config::get_option("enable-keyboard"),
             "N",
