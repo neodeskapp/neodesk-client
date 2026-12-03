@@ -1460,8 +1460,8 @@ fn own_install_file_of(
 }
 
 /// The local option that makes the installed Companion's window say it is
-/// installed now, once: Install sets it before it opens that window, which
-/// runs as the same person with the same local config.
+/// installed now, once: `--install-companion` sets it before it opens that
+/// window, which runs as the same person with the same local config.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub const OPTION_JUST_INSTALLED: &str = "nd-companion-just-installed";
 
@@ -1502,20 +1502,17 @@ pub fn install_companion() {
     if COMPANION_INSTALLING.swap(true, Ordering::Relaxed) {
         return;
     }
-    let quick = is_quick_support();
     std::thread::spawn(move || {
         #[cfg(windows)]
         {
             let full = FULL_APP_NAME.get().cloned().unwrap_or_else(crate::get_app_name);
             match run_companion_install(&file, &full) {
                 Ok(exe) => {
+                    // The install ends this app's processes, this one too
+                    // as a rule; `--install-companion` opens the installed
+                    // window (open_installed_window). When this one is still
+                    // here it opens it as well, which hands over to that one.
                     log::info!("The Companion is installed at {}", exe.display());
-                    if !quick {
-                        hbb_common::config::LocalConfig::set_option(
-                            OPTION_JUST_INSTALLED.to_owned(),
-                            "Y".to_owned(),
-                        );
-                    }
                     // Or the installed window hands over to this one
                     crate::platform::windows::hide_own_windows();
                     let mut open = std::process::Command::new(&exe);
@@ -1531,7 +1528,7 @@ pub fn install_companion() {
             }
         }
         #[cfg(not(windows))]
-        let _ = (file, quick);
+        let _ = file;
         COMPANION_INSTALLING.store(false, Ordering::Relaxed);
     });
 }
@@ -1590,8 +1587,26 @@ pub fn install_companion_command(args: &[String]) -> Option<Option<CoreMainActio
             log::error!("The Companion was not installed: {err}");
             std::process::exit(1);
         }
+        open_installed_window();
     }
     Some(None)
+}
+
+/// After `--install-companion`: opens the installed Companion's window,
+/// which says once that it is installed ([`OPTION_JUST_INSTALLED`]). This
+/// process is the one the install leaves running; it ends every other
+/// process of the app, the window that asked for the install among them.
+#[cfg(windows)]
+fn open_installed_window() {
+    hbb_common::config::LocalConfig::set_option(OPTION_JUST_INSTALLED.to_owned(), "Y".to_owned());
+    let exe = crate::platform::windows::install_exe_of(&crate::get_app_name());
+    let mut open = std::process::Command::new(&exe);
+    open.env_remove(QUICK_SUPPORT_ENV)
+        .env_remove(crate::common::PORTABLE_APPNAME_RUNTIME_ENV_KEY);
+    match open.spawn() {
+        Ok(_) => log::info!("Opened the installed Companion's window"),
+        Err(err) => log::warn!("The installed Companion's window did not start: {err}"),
+    }
 }
 
 /// Close on the installed Companion's end screen: the window shows its home
