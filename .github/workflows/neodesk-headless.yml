@@ -80,7 +80,12 @@ jobs:
       - name: Install CMake for vcpkg on Linux ARM64
         if: matrix.job.arch == 'aarch64'
         run: |
-          python3 -m pip install --user "cmake==${VCPKG_CMAKE_VERSION}"
+          # PyPI times out now and then, which failed the whole job
+          for attempt in 1 2 3; do
+            python3 -m pip install --user "cmake==${VCPKG_CMAKE_VERSION}" && break
+            [ "${attempt}" -lt 3 ] || exit 1
+            sleep 10
+          done
           echo "$(python3 -m site --user-base)/bin" >> "${GITHUB_PATH}"
 
       - name: Restore vcpkg binary cache
@@ -101,13 +106,25 @@ jobs:
           doNotCache: false
 
       - name: Install vcpkg dependencies
+        id: vcpkg-install
         shell: bash
         run: |
-          $VCPKG_ROOT/vcpkg install --triplet ${{ matrix.job.vcpkg-triplet }} --x-install-root="$VCPKG_ROOT/installed" || {
-            find "${VCPKG_ROOT}/" -name "*.log" -exec sh -c 'echo "== $1"; cat "$1"' _ {} \; ; exit 1; }
+          cached_before="$({ find "${VCPKG_BINCACHE}" -name '*.zip' 2>/dev/null || true; } | wc -l)"
+          status=0
+          $VCPKG_ROOT/vcpkg install --triplet ${{ matrix.job.vcpkg-triplet }} --x-install-root="$VCPKG_ROOT/installed" || status=$?
+          cached_after="$({ find "${VCPKG_BINCACHE}" -name '*.zip' 2>/dev/null || true; } | wc -l)"
+          echo "vcpkg binary cache: ${cached_before} -> ${cached_after} packages"
+          if [ "${cached_after}" -gt "${cached_before}" ]; then
+            echo "built=true" >> "${GITHUB_OUTPUT}"
+          fi
+          if [ "${status}" -ne 0 ]; then
+            find "${VCPKG_ROOT}/" -name "*.log" -exec sh -c 'echo "== $1"; cat "$1"' _ {} \; ; exit 1
+          fi
 
+      # Only when vcpkg built something: every save is an entry of its own,
+      # and a run that restored all its ports has nothing new to keep.
       - name: Save vcpkg binary cache
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.vcpkg-install.outputs.built == 'true' }}
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ${{ env.VCPKG_BINCACHE }}
@@ -242,14 +259,32 @@ jobs:
           vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
           doNotCache: false
 
+      # The host triplet as in the desktop's job: without it vcpkg builds
+      # the host ports a second time for x64-windows, which nothing uses and
+      # the desktop's cache doesn't have.
       - name: Install vcpkg dependencies
+        id: vcpkg-install
         shell: bash
+        env:
+          VCPKG_DEFAULT_HOST_TRIPLET: x64-windows-static
         run: |
-          $VCPKG_ROOT/vcpkg install --triplet x64-windows-static --x-install-root="$VCPKG_ROOT/installed" || {
-            find "${VCPKG_ROOT}/" -name "*.log" -exec sh -c 'echo "== $1"; cat "$1"' _ {} \; ; exit 1; }
+          bincache="$(cygpath -u "${VCPKG_BINCACHE}")"
+          cached_before="$({ find "${bincache}" -name '*.zip' 2>/dev/null || true; } | wc -l)"
+          status=0
+          $VCPKG_ROOT/vcpkg install --triplet x64-windows-static --x-install-root="$VCPKG_ROOT/installed" || status=$?
+          cached_after="$({ find "${bincache}" -name '*.zip' 2>/dev/null || true; } | wc -l)"
+          echo "vcpkg binary cache: ${cached_before} -> ${cached_after} packages"
+          if [ "${cached_after}" -gt "${cached_before}" ]; then
+            echo "built=true" >> "${GITHUB_OUTPUT}"
+          fi
+          if [ "${status}" -ne 0 ]; then
+            find "${VCPKG_ROOT}/" -name "*.log" -exec sh -c 'echo "== $1"; cat "$1"' _ {} \; ; exit 1
+          fi
 
+      # Only when vcpkg built something: every save is an entry of its own,
+      # and a run that restored all its ports has nothing new to keep.
       - name: Save vcpkg binary cache
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.vcpkg-install.outputs.built == 'true' }}
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ${{ env.VCPKG_BINCACHE }}
