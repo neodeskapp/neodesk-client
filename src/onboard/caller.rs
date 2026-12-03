@@ -58,8 +58,10 @@ pub const WAIT: Duration = Duration::from_secs(5);
 const SECRET_MAX_CHARS: usize = 256;
 /// The longest helper name shown, in characters.
 const HELPER_MAX_CHARS: usize = 128;
-/// The longest helper picture taken, as the data URL's characters.
-const AVATAR_MAX_CHARS: usize = 64 * 1024;
+/// The longest helper picture taken: the server's limit for the data URL,
+/// 48 kB, 48,000 bytes with the `data:` prefix (helperAvatarMaxLen in the
+/// server's console/routes/onboard/caller.go). Change both together.
+pub const AVATAR_MAX_BYTES: usize = 48_000;
 
 /// The helper the server vouched for: the name, and the console account's
 /// picture as a data URL when it has one.
@@ -156,10 +158,10 @@ pub fn vouched_helper(answer: &Answer, device_id: &str, session: &str) -> Option
 }
 
 /// The helper's picture in a vouching `answer`: a PNG, JPEG or WebP data
-/// URL of at most [`AVATAR_MAX_CHARS`]. Anything else is no picture.
+/// URL of at most [`AVATAR_MAX_BYTES`]. Anything else is no picture.
 pub fn helper_avatar(answer: &Answer) -> Option<String> {
     let avatar = answer.body.get("helper_avatar")?.as_str()?.trim();
-    if avatar.len() > AVATAR_MAX_CHARS {
+    if avatar.len() > AVATAR_MAX_BYTES {
         return None;
     }
     let data = ["data:image/png;base64,", "data:image/jpeg;base64,", "data:image/webp;base64,"]

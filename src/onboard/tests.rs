@@ -877,7 +877,7 @@ fn the_caller_check_believes_only_an_answer_for_this_connection() {
 }
 
 /// The helper's picture comes with the server's answer: a PNG, JPEG or
-/// WebP data URL of at most 64 KB. Anything else (an address the computer
+/// WebP data URL of at most the server's 48,000 bytes. Anything else (an address the computer
 /// would fetch, another type, a picture too large or not base64) is no
 /// picture, and the helper is still vouched for.
 #[test]
@@ -891,17 +891,29 @@ fn the_caller_check_takes_only_a_small_picture_from_the_server() {
     let png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
     assert_eq!(with(json!(png)), caller::Helper { name: "Olga Operator".to_owned(), avatar: Some(png.to_owned()) });
     assert!(with(json!("data:image/jpeg;base64,/9j/4AAQ")).avatar.is_some());
+    let largest = format!("data:image/png;base64,{}", "A".repeat(48_000 - 22));
+    assert_eq!(largest.len(), 48_000);
+    assert_eq!(with(json!(largest)).avatar, Some(largest.clone()), "a picture at the limit");
     for (why, avatar) in [
         ("an address", json!("https://example.com/olga.png")),
         ("another type", json!("data:image/svg+xml;base64,PHN2Zz4=")),
         ("not base64", json!("data:image/png;base64,<script>")),
         ("empty data", json!("data:image/png;base64,")),
-        ("too large", json!(format!("data:image/png;base64,{}", "A".repeat(64 * 1024)))),
+        ("too large", json!(format!("data:image/png;base64,{}", "A".repeat(48_000 - 21)))),
         ("no text", json!(42)),
     ] {
         assert_eq!(with(avatar).avatar, None, "{why}");
     }
     assert_eq!(caller::vouched(&caller_answer(200, vouched(me, relay, "Olga Operator")), me, relay).unwrap().avatar, None);
+}
+
+/// The server sends a helper picture of at most 48,000 bytes
+/// (helperAvatarMaxLen in the server's console/routes/onboard/caller.go,
+/// pinned there by TestTheHelperPictureLimitIsTheApps). A smaller limit here
+/// drops pictures the server sends; change both sides together.
+#[test]
+fn the_helper_picture_limit_is_the_servers() {
+    assert_eq!(caller::AVATAR_MAX_BYTES, 48_000);
 }
 
 /// The check goes to the console's route with the session token and the
