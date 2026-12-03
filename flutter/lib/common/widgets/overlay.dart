@@ -1,4 +1,3 @@
-import 'package:auto_size_text/auto_size_text.dart';
 import 'package:debounce_throttle/debounce_throttle.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart';
@@ -607,53 +606,66 @@ List<(String, String)> qualityMonitorRows(QualityMonitorData d) {
   ];
 }
 
+/// The quality monitor's panel: a label and a value per row. The label
+/// column takes the width of the longest label, so the labels of every
+/// language show whole at the text size of the rest; only where the panel
+/// reaches its widest do they wrap, between words.
+class QualityMonitorTable extends StatelessWidget {
+  final QualityMonitorData data;
+  const QualityMonitorTable(this.data, {super.key});
+
+  /// The widest the panel grows, padding included, on a large window.
+  static const maxWidth = 360.0;
+
+  @override
+  Widget build(BuildContext context) {
+    // It sits 10 from the session's edge (remote_page.dart).
+    final room = MediaQuery.sizeOf(context).width - 20;
+    return Container(
+      constraints: BoxConstraints(maxWidth: room.clamp(0.0, maxWidth)),
+      padding: const EdgeInsets.all(8),
+      color: MyTheme.canvasColor.withAlpha(150),
+      child: Table(
+        columnWidths: const {
+          0: IntrinsicColumnWidth(),
+          1: FixedColumnWidth(12),
+          // Room for "999.9 Mbit/s", so the panel keeps its width while
+          // the numbers change.
+          2: MaxColumnWidth(IntrinsicColumnWidth(), FixedColumnWidth(96)),
+        },
+        children: [
+          for (final (i, (label, value)) in qualityMonitorRows(data).indexed)
+            TableRow(children: [
+              Text(label,
+                  textAlign: TextAlign.end,
+                  style:
+                      TextStyle(color: ndColors.onCanvas.withOpacity(0.82))),
+              const SizedBox.shrink(),
+              Text(value,
+                  style: TextStyle(
+                      // The delay; the canvas is dark in both themes.
+                      color: i == 2
+                          ? NdTheme.darkColors.success
+                          : ndColors.onCanvas)),
+            ]),
+        ],
+      ),
+    );
+  }
+}
+
 class QualityMonitor extends StatelessWidget {
   final QualityMonitorModel qualityMonitorModel;
   QualityMonitor(this.qualityMonitorModel);
-
-  Widget _row(String info, String? value, {Color? rightColor}) {
-    return Row(
-      children: [
-        Expanded(
-            flex: 8,
-            child: AutoSizeText(info,
-                style: TextStyle(color: ndColors.onCanvas.withOpacity(0.82)),
-                textAlign: TextAlign.right,
-                maxLines: 1)),
-        Spacer(flex: 1),
-        Expanded(
-            flex: 8,
-            child: AutoSizeText(value ?? '',
-                style: TextStyle(color: rightColor ?? ndColors.onCanvas),
-                maxLines: 1)),
-      ],
-    );
-  }
 
   @override
   Widget build(BuildContext context) => ChangeNotifierProvider.value(
       value: qualityMonitorModel,
       child: Consumer<QualityMonitorModel>(
-          builder: (context, qualityMonitorModel, child) => qualityMonitorModel
-                  .show
-              ? Container(
-                  constraints: BoxConstraints(maxWidth: 200),
-                  padding: const EdgeInsets.all(8),
-                  color: MyTheme.canvasColor.withAlpha(150),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      for (final (i, (label, value))
-                          in qualityMonitorRows(qualityMonitorModel.data)
-                              .indexed)
-                        _row(label, value,
-                            // The delay; the canvas is dark in both themes.
-                            rightColor:
-                                i == 2 ? NdTheme.darkColors.success : null),
-                    ],
-                  ),
-                )
-              : const SizedBox.shrink()));
+          builder: (context, qualityMonitorModel, child) =>
+              qualityMonitorModel.show
+                  ? QualityMonitorTable(qualityMonitorModel.data)
+                  : const SizedBox.shrink()));
 }
 
 class BlockableOverlayState extends OverlayKeyState {
