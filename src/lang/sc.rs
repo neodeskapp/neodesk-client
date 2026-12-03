@@ -1575,6 +1575,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-scam-text-terminal", "Nemos de una banca, de Microsoft o de sa politzia pedit atzessu remotu. Si calicunu t'at mutidu e t'at pedidu de installare custa aplicatzione o de ddu lassare connètere, serra sa mutida. Chie si connetet podet esecutare cumandos in su dispositivu tuo."),
         ("nd-scam-text-port-forward", "Nemos de una banca, de Microsoft o de sa politzia pedit atzessu remotu. Si calicunu t'at mutidu e t'at pedidu de installare custa aplicatzione o de ddu lassare connètere, serra sa mutida. Chie si connetet podet lòmpere a sos programmas de su dispositivu tuo e de sa rete tua."),
         ("nd-recording-recorded", "Custa sessione est registrada."),
+        ("nd-recording-refused-title", "Sa registratzione non podet cumintzare"),
         ("nd-rcv-setup-title", "Collega·ti a s'assistèntzia tua"),
         ("nd-rcv-setup-lead", "Incolla su ligàmene o su còdighe de cumbidu chi t'at dadu s'assistèntzia tua. A pustis ti podent agiudare in custu elaboradore."),
         ("nd-rcv-setup-done-lead", "{} ti podet agiudare in custu elaboradore cando nde tenes bisòngiu. In custa ventana lis podes iscrìere o sinnalare unu problema."),

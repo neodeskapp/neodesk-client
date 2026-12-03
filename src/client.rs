@@ -3502,7 +3502,8 @@ pub fn handle_login_error(
         if err.contains(SCRAP_X11_REQUIRED) {
             interface.msgbox("error", "Login Error", err, SCRAP_X11_REF_URL);
         } else {
-            interface.msgbox("error", "Login Error", err, "");
+            // A refusal under the recording rule "always" is no sign-in problem
+            interface.msgbox("error", crate::nd_login_error::title(err), err, "");
         }
         false
     }

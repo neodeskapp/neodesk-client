@@ -1575,6 +1575,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-scam-text-terminal", "Bankadan, Microsoft'tan veya polisten hiç kimse uzaktan erişim istemez. Biri sizi arayıp bu uygulamayı yüklemenizi veya bağlanmasına izin vermenizi istediyse telefonu kapatın. Bağlanan kişi cihazınızda komut çalıştırabilir."),
         ("nd-scam-text-port-forward", "Bankadan, Microsoft'tan veya polisten hiç kimse uzaktan erişim istemez. Biri sizi arayıp bu uygulamayı yüklemenizi veya bağlanmasına izin vermenizi istediyse telefonu kapatın. Bağlanan kişi cihazınızdaki ve ağınızdaki programlara erişir."),
         ("nd-recording-recorded", "Bu oturum kaydediliyor."),
+        ("nd-recording-refused-title", "Kayıt başlatılamıyor"),
         ("nd-rcv-setup-title", "Destek ekibinize bağlanın"),
         ("nd-rcv-setup-lead", "Destek ekibinizden aldığınız davet bağlantısını veya kodu yapıştırın. Bundan sonra size bu bilgisayarda yardımcı olabilirler."),
         ("nd-rcv-setup-done-lead", "{} gerektiğinde bu bilgisayarda size yardımcı olabilir. Bu pencerede onlara yazabilir veya bir sorun bildirebilirsiniz."),
