@@ -164,6 +164,7 @@ jobs:
       upload-tag: ${{ needs.prepare.outputs.tag_name }}
       platforms: ${{ needs.prepare.outputs.platforms }}
       version: ${{ needs.prepare.outputs.version }}
+      require-macos-notarization: ${{ needs.prepare.outputs.publish == 'true' }}
     secrets: inherit
 
   package:
@@ -315,9 +316,54 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  # The macOS files exactly as they are published, on a Mac: Developer ID
+  # signed, notarised and stapled (scripts/macos_codesign.sh verify).
+  # Without the Apple secrets (forks, test copies) there is nothing to
+  # check; a release stops in the build without them.
+  verify-macos:
+    name: Check the macOS packages are notarised
+    needs: [prepare, package]
+    if: always() && needs.package.result == 'success'
+    runs-on: macos-15
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    env:
+      MACOS_SIGN: ${{ secrets.MACOS_P12_BASE64 != '' && secrets.MACOS_NOTARIZE_JSON != '' && 'true' || 'false' }}
+    steps:
+      - name: Checkout
+        if: env.MACOS_SIGN == 'true'
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          sparse-checkout: |
+            scripts/macos_codesign.sh
+            flutter/macos/Runner/Release.entitlements
+          sparse-checkout-cone-mode: false
+      - name: Download packages
+        if: env.MACOS_SIGN == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.prepare.outputs.dist_name }}
+          path: dist
+
+      - name: Check every macOS file
+        if: env.MACOS_SIGN == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(dist/neodesk-*-macos-*.dmg dist/neodesk-*-macos-*-portable.zip)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "No macOS packages in this run"
+            exit 0
+          fi
+          ENTITLEMENTS="${PWD}/flutter/macos/Runner/Release.entitlements" \
+            bash scripts/macos_codesign.sh verify "${files[@]}"
+
   release:
     name: Publish GitHub Release
-    needs: [prepare, package]
+    needs: [prepare, package, verify-macos]
     if: needs.prepare.outputs.publish == 'true'
     runs-on: ubuntu-22.04
     permissions:
