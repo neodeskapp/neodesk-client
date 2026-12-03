@@ -1410,6 +1410,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-support-setup-error-unreachable", "NeoDesk 無法連線到這個位址。檢查位址和您的網路連線後再試一次。"),
         ("nd-home-support-setup-error-not-neodesk", "這個位址的伺服器回應方式不像 NeoDesk 伺服器。向您的支援團隊確認位址是否正確。"),
         ("nd-home-pairing-title", "您的支援團隊會用這組代碼在 NeoDesk 控制台中新增這台電腦。"),
+        ("nd-home-pairing-show", "顯示新增這台電腦的代碼"),
+        ("nd-home-pairing-hide", "隱藏代碼"),
         ("nd-home-preset-password-check-failed", "NeoDesk 無法檢查這台電腦安裝時設定的密碼。如果問題持續發生，重新啟動 NeoDesk。"),
         ("nd-window-file-transfer", "檔案傳輸 - {}"),
         ("nd-window-view-camera", "相機 - {}"),

@@ -1410,6 +1410,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-home-support-setup-error-unreachable", "NeoDesk non resessit a si connètere a custu indiritzu. Controlla s'indiritzu e sa connessione a internet, e a pustis torra a proare."),
         ("nd-home-support-setup-error-not-neodesk", "Su serbidore a custu indiritzu no at rispostu comente unu serbidore NeoDesk. Pedi a s'assistèntzia tua si s'indiritzu est giustu."),
         ("nd-home-pairing-title", "S'assistèntzia tua annanghet custu elaboradore in sa console de NeoDesk cun custu còdighe."),
+        ("nd-home-pairing-show", "Ammustra su còdighe pro agiùnghere custu elaboradore"),
+        ("nd-home-pairing-hide", "Cua su còdighe"),
         ("nd-home-preset-password-check-failed", "NeoDesk no at pòdidu controllare sa crae cun sa cale est istadu installadu custu elaboradore. Si sighit gasi, torra a aviare NeoDesk."),
         ("nd-window-file-transfer", "Tràmuda de documentos - {}"),
         ("nd-window-view-camera", "Càmera - {}"),
