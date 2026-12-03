@@ -5,6 +5,8 @@
 # sets up the service; tested on the runner as SYSTEM and installed once.
 # The same toolchain, vcpkg and Ubuntu 18.04 container as the desktop's
 # Linux job (flutter-build.yml), so the packages run on the same systems.
+# The install job installs the deb and the rpm on current Ubuntu, Debian,
+# Fedora and AlmaLinux (packaging/headless/test-install.sh).
 #
 # Runs on pull requests that touch the headless parts, by hand, and from a
 # release workflow (workflow_call with the version).
@@ -152,6 +154,42 @@ jobs:
           name: neodesk-headless-linux-${{ matrix.job.arch }}
           path: dist/*
           if-no-files-found: error
+
+  # The packages on the systems servers run: apt or dnf installs each with
+  # its dependencies from the distribution's repositories, in a clean
+  # container with systemd, and the service must start and answer --get-id
+  install:
+    name: Install on ${{ matrix.image }} ${{ matrix.arch }}
+    needs: build
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, image: "ubuntu:22.04", package: deb }
+          - { arch: x86_64, image: "ubuntu:24.04", package: deb }
+          - { arch: x86_64, image: "debian:12", package: deb }
+          - { arch: x86_64, image: "debian:13", package: deb }
+          - { arch: x86_64, image: "fedora:latest", package: rpm }
+          - { arch: x86_64, image: "almalinux:9", package: rpm }
+          - { arch: aarch64, image: "ubuntu:24.04", package: deb }
+          - { arch: aarch64, image: "almalinux:9", package: rpm }
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Download the packages
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: neodesk-headless-linux-${{ matrix.arch }}
+          path: dist
+
+      - name: Install and start the service
+        shell: bash
+        run: |
+          pkg="$(ls dist/*.${{ matrix.package }})"
+          bash packaging/headless/test-install.sh "${{ matrix.image }}" "$pkg"
 
   windows:
     name: NeoDesk Headless windows x86_64

@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Installs a NeoDesk Headless package in a clean container of a
+# distribution, as on a server: apt or dnf fetch its dependencies from the
+# distribution's own repositories, with systemd running. Then the neodesk
+# service must run and answer `neodesk --get-id`, and removing the package
+# must stop it.
+#
+#   packaging/headless/test-install.sh <image> <deb or rpm>
+#
+# <image> as docker names it (ubuntu:24.04, debian:12, fedora:41,
+# almalinux:9). Needs docker and a privileged container for systemd.
+set -euo pipefail
+IMAGE="${1:?image}"; PKG="${2:?package}"
+DIR="$(cd "$(dirname "$PKG")" && pwd)"; FILE="$(basename "$PKG")"
+TAG="ndh-test-$$"
+case "$FILE" in
+  *.deb)
+    prepare='export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && apt-get install -y -qq systemd >/dev/null'
+    install="export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && apt-get install -y --no-install-recommends /p/$FILE"
+    remove='apt-get remove -y neodesk-headless' ;;
+  *.rpm)
+    prepare='dnf install -y -q systemd'
+    install="dnf install -y /p/$FILE"
+    remove='dnf remove -y neodesk-headless' ;;
+  *) echo "not a deb or rpm: $FILE" >&2; exit 2 ;;
+esac
+cleanup() {
+  docker rm -f "$TAG" "$TAG-base" >/dev/null 2>&1 || true
+  docker rmi -f "$TAG:base" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+fail() {
+  echo "FAIL $IMAGE $FILE: $*" >&2
+  docker exec "$TAG" systemctl status neodesk --no-pager 2>&1 | tail -20 >&2 || true
+  docker exec "$TAG" journalctl -u neodesk --no-pager 2>&1 | tail -40 >&2 || true
+  exit 1
+}
+
+# The image with systemd, which then runs as the container's first process
+docker run --name "$TAG-base" "$IMAGE" sh -c "$prepare"
+docker commit "$TAG-base" "$TAG:base" >/dev/null
+docker run -d --name "$TAG" --privileged --tmpfs /run --tmpfs /run/lock \
+  -v "$DIR:/p:ro" "$TAG:base" /usr/lib/systemd/systemd >/dev/null
+for _ in $(seq 60); do
+  state="$(docker exec "$TAG" systemctl is-system-running 2>/dev/null || true)"
+  case "$state" in running|degraded) break ;; esac
+  sleep 1
+done
+echo "systemd in $IMAGE: $state"
+
+docker exec "$TAG" sh -c "$install" || fail "the package doesn't install"
+for _ in $(seq 30); do
+  docker exec "$TAG" systemctl is-active --quiet neodesk && break
+  sleep 1
+done
+docker exec "$TAG" systemctl is-active --quiet neodesk || fail "the service isn't active"
+docker exec "$TAG" systemctl is-enabled --quiet neodesk || fail "the service isn't enabled"
+id=""
+for _ in $(seq 30); do
+  id="$(docker exec "$TAG" timeout 20 neodesk --get-id 2>/dev/null | tr -d '[:space:]' || true)"
+  [[ "$id" =~ ^[0-9]{6,}$ ]] && break
+  sleep 2
+done
+[[ "$id" =~ ^[0-9]{6,}$ ]] || fail "neodesk --get-id answered '$id'"
+# Still running after the first seconds: no restart loop
+sleep 5
+docker exec "$TAG" systemctl is-active --quiet neodesk || fail "the service stopped after it started"
+restarts="$(docker exec "$TAG" systemctl show neodesk -p NRestarts --value)"
+[ "${restarts:-0}" = 0 ] || fail "the service restarted $restarts times"
+
+docker exec "$TAG" sh -c "$remove" >/dev/null || fail "the package doesn't remove"
+if docker exec "$TAG" systemctl is-active --quiet neodesk; then fail "the service still runs after the remove"; fi
+echo "OK $IMAGE $FILE: installed, service active, ID $id, removed"

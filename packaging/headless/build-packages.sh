@@ -11,8 +11,8 @@
 #   neodesk-headless-<version>.<x86_64|aarch64>.rpm
 #   neodesk-headless-<version>-linux-<arch>.tar.gz
 # Each installs /usr/bin/neodesk and the neodesk service, which starts at
-# boot. The deb's dependencies are the packages of the libraries the binary
-# links (dpkg -S on ldd's list); rpmbuild finds the rpm's own.
+# boot. The deb depends on the packages of the libraries the binary links
+# (deb_package below); rpmbuild finds the rpm's own, by library name.
 set -euo pipefail
 VERSION="${1:?version}"; ARCH="${2:?arch}"; BIN="${3:?binary}"; OUT="${4:?out dir}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -33,13 +33,48 @@ stage() {
   install -D -m 0644 "$HERE/neodesk.service" "$root/usr/lib/systemd/system/neodesk.service"
 }
 
-# The deb
+# The deb's package for each library the binary links itself (readelf's
+# NEEDED, not ldd's whole tree, which names the build container's own
+# packages). Alternatives cover the names that changed since Ubuntu 18.04:
+# t64 in Ubuntu 24.04 and Debian 13, libgcc-s1 from 20.04 on. A library
+# missing here stops the build, so a new link can't leave the deb without
+# its package.
+deb_package() {
+  case "$1" in
+    libc.so.6|libm.so.6|libdl.so.2|libpthread.so.0|libutil.so.1|librt.so.1|ld-linux-*.so.*) echo "libc6 (>= 2.27)" ;;
+    libgcc_s.so.1) echo "libgcc-s1 | libgcc1" ;;
+    libstdc++.so.6) echo "libstdc++6" ;;
+    libgtk-3.so.0|libgdk-3.so.0) echo "libgtk-3-0t64 | libgtk-3-0" ;;
+    libglib-2.0.so.0|libgobject-2.0.so.0|libgio-2.0.so.0) echo "libglib2.0-0t64 | libglib2.0-0" ;;
+    libgdk_pixbuf-2.0.so.0) echo "libgdk-pixbuf-2.0-0 | libgdk-pixbuf2.0-0" ;;
+    libcairo.so.2) echo "libcairo2" ;;
+    libpulse.so.0|libpulse-simple.so.0) echo "libpulse0" ;;
+    libxkbcommon.so.0) echo "libxkbcommon0" ;;
+    libX11.so.6) echo "libx11-6" ;;
+    libXfixes.so.3) echo "libxfixes3" ;;
+    libXtst.so.6) echo "libxtst6" ;;
+    libxcb.so.1) echo "libxcb1" ;;
+    libxcb-shm.so.0) echo "libxcb-shm0" ;;
+    libxcb-randr.so.0) echo "libxcb-randr0" ;;
+    libgstreamer-1.0.so.0) echo "libgstreamer1.0-0" ;;
+    libgstapp-1.0.so.0|libgstvideo-1.0.so.0) echo "libgstreamer-plugins-base1.0-0" ;;
+    libdbus-1.so.3) echo "libdbus-1-3" ;;
+    *) return 1 ;;
+  esac
+}
+deb_depends() {
+  local lib pkg out=""
+  for lib in $(readelf -d "$1" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'); do
+    pkg="$(deb_package "$lib")" || { echo "build-packages.sh: no deb package for $lib, add it to deb_package" >&2; return 1; }
+    case ", $out, " in *", $pkg, "*) ;; *) out="${out:+$out, }$pkg" ;; esac
+  done
+  echo "$out"
+}
+
 DEB="$WORK/deb"
 stage "$DEB"
 mkdir -p "$DEB/DEBIAN"
-deps="$(ldd "$BIN" | awk '/=> \//{print $3}' | while read -r lib; do
-  dpkg -S "$(readlink -f "$lib")" 2>/dev/null || dpkg -S "$lib" 2>/dev/null || true
-done | cut -d: -f1 | sort -u | grep -v '^libc6$' | paste -sd, - | sed 's/,/, /g')"
+deps="$(deb_depends "$BIN")"
 cat > "$DEB/DEBIAN/control" <<EOF
 Package: neodesk-headless
 Version: $PKG_VERSION
@@ -48,7 +83,7 @@ Maintainer: NeoDesk <hello@neode.sk>
 Homepage: https://neode.sk
 Section: net
 Priority: optional
-Depends: libc6${deps:+, $deps}, systemd
+Depends: $deps, systemd
 Conflicts: neodesk
 Description: NeoDesk Headless, remote shell and files for servers
  The NeoDesk service for computers without a desktop. It joins a NeoDesk
