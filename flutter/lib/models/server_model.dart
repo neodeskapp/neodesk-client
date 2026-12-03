@@ -547,17 +547,17 @@ class ServerModel with ChangeNotifier {
           _clients.add(client);
         } else {
           if (_clients[index].authorized) {
-            _clients[index].privacyMode = client.privacyMode;
+            cmTakeUpdate(_clients[index], client);
             notifyListeners();
             return;
           }
           _clients[index].authorized = true;
-          _clients[index].privacyMode = client.privacyMode;
+          cmTakeUpdate(_clients[index], client);
         }
       } else {
         final index = _clients.indexWhere((c) => c.id == client.id);
         if (index >= 0) {
-          _clients[index].privacyMode = client.privacyMode;
+          cmTakeUpdate(_clients[index], client);
           notifyListeners();
           return;
         }
@@ -800,6 +800,15 @@ class ServerModel with ChangeNotifier {
   }
 }
 
+/// What the connection manager may change on a connection the window
+/// already shows when it sends the connection again (add_connection):
+/// privacy mode, and whether the session is recorded, which the caller can
+/// start and stop at any time.
+void cmTakeUpdate(Client shown, Client update) {
+  shown.privacyMode = update.privacyMode;
+  shown.recorded = update.recorded;
+}
+
 enum ClientType {
   remote,
   file,
@@ -847,7 +856,7 @@ class Client {
   /// (src/onboard/scam_guard.rs). It warns until the person understood it.
   bool scamWarning = false;
   /// The session is recorded: the caller records it, or this computer does
-  /// for the server's recording rule. The bar says so.
+  /// for the server's recording rule. The bar and the card say so.
   bool recorded = false;
 
   RxInt unreadChatMessageCount = 0.obs;
