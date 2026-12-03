@@ -512,6 +512,13 @@ pub struct Connection {
     nd_unattended: Option<crate::onboard::Unattended>,
     #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
     nd_unattended_asked: bool,
+    // A caller let in with the device password whom the server named
+    // afterwards (#673), and whether the server was asked: shown by name,
+    // never vouched (onboard/named_caller.rs)
+    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+    nd_named_caller: Option<crate::onboard::NamedCaller>,
+    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+    nd_named_asked: bool,
     // Privacy mode and blocking input got the defaults of the session's
     // caller (onboard/scam_guard.rs hiding_allowed)
     #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
@@ -735,6 +742,10 @@ impl Connection {
             nd_unattended: None,
             #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
             nd_unattended_asked: false,
+            #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+            nd_named_caller: None,
+            #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+            nd_named_asked: false,
             #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
             nd_hiding_guarded: false,
             nd_shell_run_as: None,
@@ -2606,6 +2617,25 @@ impl Connection {
         self.nd_unattended.is_some()
     }
 
+    /// A caller let in with the device password (#673): asks the server
+    /// once per connection who it is, for the connection window. The name
+    /// is kept apart from a vouched caller (`nd_caller`): it counts for
+    /// nothing the server's vouch decides (onboard/named_caller.rs).
+    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+    async fn nd_name_password_caller(&mut self, has_password: bool, secret: &str) {
+        if self.nd_named_asked || self.nd_caller.is_some() {
+            return;
+        }
+        self.nd_named_asked = true;
+        self.nd_named_caller = crate::onboard::password_caller(
+            self.stream.is_secured(),
+            has_password,
+            secret,
+            self.nd_relay_uuid.as_deref(),
+        )
+        .await;
+    }
+
     /// Privacy mode and blocking the person's input (onboard/scam_guard.rs):
     /// off by default for a caller the server did not vouch for on a device
     /// no server manages, unless the device's option turns them on (the
@@ -2646,28 +2676,37 @@ impl Connection {
         #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
         self.nd_guard_hiding();
         // The connection manager names the caller only when the server
-        // vouched for it, with the server's name for the helper (A271)
+        // vouched for it, with the server's name for the helper (A271) and
+        // its picture from the console, not the one the caller sent; or,
+        // for a password login, when the server named it afterwards (#673),
+        // which vouches for nothing (onboard/named_caller.rs shown)
         #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
-        // and its picture from the console, not the one the caller sent
-        let (name, vouched, avatar) = match &self.nd_caller {
-            Some(helper) => (
-                helper.name.clone(),
-                true,
-                helper.avatar.clone().unwrap_or_default(),
-            ),
-            // Quick support: the one-time password went only to the
-            // supporter the console named when the code was redeemed, so a
-            // connection let in with it is that supporter
-            None => match crate::onboard::supporter_for_password(
-                authorized
-                    && self.conn_audit_primary_auth == ConnAuditPrimaryAuth::TemporaryPassword,
-            ) {
-                Some(supporter) => (supporter, true, String::new()),
-                None => (name, false, self.lr.avatar.clone()),
-            },
+        let (name, vouched, avatar, named_via) = {
+            let vouched = match &self.nd_caller {
+                Some(helper) => Some((
+                    helper.name.clone(),
+                    helper.avatar.clone().unwrap_or_default(),
+                )),
+                // Quick support: the one-time password went only to the
+                // supporter the console named when the code was redeemed, so
+                // a connection let in with it is that supporter
+                None => crate::onboard::supporter_for_password(
+                    authorized
+                        && self.conn_audit_primary_auth
+                            == ConnAuditPrimaryAuth::TemporaryPassword,
+                )
+                .map(|supporter| (supporter, String::new())),
+            };
+            let shown = crate::onboard::named_caller::shown(
+                vouched,
+                self.nd_named_caller.as_ref(),
+                name,
+                self.lr.avatar.clone(),
+            );
+            (shown.name, shown.vouched, shown.avatar, shown.named_via)
         };
         #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
-        let (vouched, avatar) = (false, self.lr.avatar.clone());
+        let (vouched, avatar, named_via) = (false, self.lr.avatar.clone(), String::new());
         // Unattended access (A279): how the server vouched, and for the
         // notification at the start the company of the server's branding
         #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
@@ -2736,6 +2775,7 @@ impl Connection {
             from_switch: self.from_switch,
             vouched,
             vouched_via,
+            named_via,
             unattended,
             ask_always,
             scam_warning,
@@ -3679,6 +3719,11 @@ impl Connection {
                     self.try_start_cm(lr.my_id, lr.my_name, false);
                 } else {
                     self.update_failure_with_scope(failure, true, 0, FailureScope::Default);
+                    // The password was right: who the caller is, for the
+                    // connection window (#673)
+                    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+                    self.nd_name_password_caller(!lr.password.is_empty(), &lr.nd_caller_secret)
+                        .await;
                     if !self.send_logon_response_and_keep_alive().await {
                         return false;
                     }

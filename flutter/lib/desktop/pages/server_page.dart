@@ -257,6 +257,7 @@ List<String> cmBarPeople(Iterable<Client> clients,
             peerId: c.peerId,
             vouched: c.vouched,
             vouchedVia: c.vouchedVia,
+            namedVia: c.namedVia,
             quickSupport: quickSupport,
             offersAllow: false)
         .name);
@@ -293,6 +294,7 @@ String cmTabLabel(Client c, {required bool quickSupport}) => cmCaller(
         peerId: c.peerId,
         vouched: c.vouched,
         vouchedVia: c.vouchedVia,
+        namedVia: c.namedVia,
         quickSupport: quickSupport,
         offersAllow: false)
     .name;
@@ -761,6 +763,7 @@ class _CmCardState extends State<_CmCard> with AutomaticKeepAliveClientMixin {
       peerId: client.peerId,
       vouched: client.vouched,
       vouchedVia: client.vouchedVia,
+      namedVia: client.namedVia,
       quickSupport: bind.mainOnboardIsQuickSupport(),
       offersAllow: cmOffersAllow(Provider.of<ServerModel>(context).approveMode,
           vouched: client.vouched, askAlways: client.askAlways));
@@ -857,7 +860,9 @@ class _CmCardState extends State<_CmCard> with AutomaticKeepAliveClientMixin {
                     subtitle: client.disconnected
                         ? translate('Disconnected')
                         : cmConnectedFor(Duration(seconds: _seconds.value)),
-                    note: cmConfirmedLine(caller, vouched: client.vouched),
+                    note: cmConfirmedLine(caller,
+                        vouched: client.vouched,
+                        named: client.namedVia.isNotEmpty),
                     kind: _kind,
                     avatar: _avatar(name, own: own))),
                 if (client.recorded && !client.disconnected) ...[
