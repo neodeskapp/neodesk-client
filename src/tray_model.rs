@@ -368,12 +368,14 @@ pub fn format_id(id: &str) -> String {
     out
 }
 
-/// The server this computer reports to, as people know it: the ID server,
-/// else the API server, without scheme, path or port (Home's serverName).
+/// The server this computer reports to, as people know it: the API
+/// server, the address of the console, else the ID server, without scheme,
+/// path or port (Home's serverName). The ID server is often a host of its
+/// own, such as relay.example.com, that people never see.
 pub fn server_name(custom_rendezvous_server: &str, api_server: &str) -> String {
-    let mut host = custom_rendezvous_server.trim();
+    let mut host = api_server.trim();
     if host.is_empty() {
-        host = api_server.trim();
+        host = custom_rendezvous_server.trim();
     }
     if let Some(at) = host.find("://") {
         if at > 0 && host[..at].chars().all(|c| c.is_ascii_lowercase()) {
@@ -777,6 +779,11 @@ mod tests {
         assert_eq!(server_name("", "https://lab.example:21114/api"), "lab.example");
         assert_eq!(server_name("[::1]", ""), "[::1]");
         assert_eq!(server_name("", ""), "");
+        // The console's address over the relay's host
+        assert_eq!(
+            server_name("relay.internal.example", "https://internal.example"),
+            "internal.example"
+        );
     }
 
     /// Every text the menu can show is in English and German, and in the
