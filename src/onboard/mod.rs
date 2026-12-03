@@ -1516,6 +1516,8 @@ pub fn install_companion() {
                             "Y".to_owned(),
                         );
                     }
+                    // Or the installed window hands over to this one
+                    crate::platform::windows::hide_own_windows();
                     let mut open = std::process::Command::new(&exe);
                     open.env_remove(QUICK_SUPPORT_ENV)
                         .env_remove(crate::common::PORTABLE_APPNAME_RUNTIME_ENV_KEY);

@@ -3266,6 +3266,27 @@ pub fn set_rdp_window_title(mut child: std::process::Child, name: String) {
     }
 }
 
+/// Hides the windows of this process and clears their titles. A window of
+/// the same app started next finds a window of its name and class and hands
+/// over to it instead of opening (flutter/windows/runner/main.cpp); the
+/// window that runs without installing hides this way before it opens the
+/// installed app and quits.
+pub fn hide_own_windows() {
+    unsafe extern "system" fn hide(hwnd: HWND, own: LPARAM) -> BOOL {
+        let mut process_id = 0;
+        GetWindowThreadProcessId(hwnd, &mut process_id);
+        if process_id as LPARAM == own {
+            ShowWindow(hwnd, SW_HIDE);
+            let empty = [0u16];
+            SetWindowTextW(hwnd, empty.as_ptr());
+        }
+        TRUE
+    }
+    unsafe {
+        EnumWindows(Some(hide), GetCurrentProcessId() as LPARAM);
+    }
+}
+
 fn set_process_rdp_window_title(process_id: DWORD, name: &str) -> io::Result<()> {
     struct Context {
         process_id: DWORD,
