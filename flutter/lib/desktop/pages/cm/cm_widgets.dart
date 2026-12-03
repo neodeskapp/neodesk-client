@@ -113,7 +113,10 @@ class CmCaller {
 /// What the window says about a caller. A caller the server vouched for
 /// (A271) has the helper's name the server gave and "From the NeoDesk web
 /// console", or "From the NeoDesk app" for a signed-in app the server
-/// vouched for on the Companion (A279, [vouchedVia] 'desktop'). Any other caller's ID and name are its own claim: in quick
+/// vouched for on the Companion (A279, [vouchedVia] 'desktop'). A caller
+/// let in with the device password whom the server named afterwards
+/// (#673, [namedVia]) is shown the same way; that name is no vouch, and
+/// nothing else here treats it as one. Any other caller's ID and name are its own claim: in quick
 /// support, and for a caller without a NeoDesk ID, the window calls it
 /// unknown; elsewhere a desktop caller keeps its name and ID as before.
 /// Unconfirmed, the window warns before Allow, and in quick support says
@@ -124,13 +127,20 @@ CmCaller cmCaller(
     required bool vouched,
     required bool quickSupport,
     required bool offersAllow,
-    String vouchedVia = ''}) {
+    String vouchedVia = '',
+    String namedVia = ''}) {
   if (vouched && name.trim().isNotEmpty) {
     return CmCaller(
         name: name,
         line: tr(vouchedVia == 'desktop'
             ? 'nd-cm-from-app'
             : 'nd-cm-from-console'));
+  }
+  if (namedVia.isNotEmpty && name.trim().isNotEmpty) {
+    return CmCaller(
+        name: name,
+        line: tr(
+            namedVia == 'desktop' ? 'nd-cm-from-app' : 'nd-cm-from-console'));
   }
   final warning = offersAllow
       ? tr('nd-cm-unknown-warning')
@@ -152,10 +162,13 @@ CmCaller cmCaller(
 }
 
 /// The line that says the server confirmed who is connected (A271, A279),
-/// shown under the time once the session runs; null for a caller nobody
-/// confirmed.
-String? cmConfirmedLine(CmCaller caller, {required bool vouched}) =>
-    vouched && !caller.unknown && !caller.lineIsId ? caller.line : null;
+/// or named the caller of a password login (#673, [named]), shown under
+/// the time once the session runs; null for a caller nobody confirmed.
+String? cmConfirmedLine(CmCaller caller,
+        {required bool vouched, bool named = false}) =>
+    (vouched || named) && !caller.unknown && !caller.lineIsId
+        ? caller.line
+        : null;
 
 /// Opens the website's abuse page ([kNdAbuseReportUrl]) in the browser.
 /// Nothing about the session or the computer goes along in the URL: the

@@ -28,6 +28,8 @@ pub(crate) mod install_file;
 mod join;
 pub(crate) mod join_rights;
 mod link;
+pub mod named_caller;
+mod password_caller;
 pub mod companion;
 pub(crate) mod companion_policy;
 pub(crate) mod session_policy;
@@ -37,6 +39,7 @@ pub(crate) mod unattended;
 
 pub use caller::{caller_check_of, CallerCheck, Helper};
 pub use unattended::Unattended;
+pub use named_caller::NamedCaller;
 
 use std::{
     sync::{
@@ -1486,6 +1489,24 @@ pub fn click_may_let_in(vouched: bool) -> bool {
 /// it now (A279, [`unattended`]). None keeps the Allow prompt.
 pub async fn unattended_caller(check: &CallerCheck) -> Option<Unattended> {
     unattended::unattended_caller(check).await
+}
+
+/// Who the caller of a login with the right device password is, when the
+/// server names it (#673, the password_caller module): a relayed login with the
+/// caller secret, outside a Get help session (where the one-time password
+/// names the supporter already). The name is shown, never trusted
+/// ([`named_caller`]). None keeps the window's words as before.
+pub async fn password_caller(
+    secured: bool,
+    has_password: bool,
+    secret: &str,
+    relay_session: Option<&str>,
+) -> Option<NamedCaller> {
+    if in_support_session() {
+        return None;
+    }
+    let check = password_caller::check_of(secured, has_password, secret, relay_session)?;
+    password_caller::named_caller(&check).await
 }
 
 /// Whether a login is let in by click only, whatever the approve mode
