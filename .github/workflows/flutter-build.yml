@@ -519,6 +519,7 @@ jobs:
             find "${bincache}" -name '*.zip' | while read -r zip; do
               basename "${zip}" .zip
             done | sort -u > "${RUNNER_TEMP}/vcpkg-have.txt"
+            echo "vcpkg packages: $(wc -l < "${RUNNER_TEMP}/vcpkg-used.txt") installed, $(wc -l < "${RUNNER_TEMP}/vcpkg-have.txt") in the cache folder"
             if [ -n "$(comm -12 "${RUNNER_TEMP}/vcpkg-used.txt" "${RUNNER_TEMP}/vcpkg-have.txt")" ]; then
               find "${bincache}" -name '*.zip' -mtime +14 | while read -r zip; do
                 if ! grep -qxF "$(basename "${zip}" .zip)" "${RUNNER_TEMP}/vcpkg-used.txt"; then
@@ -943,6 +944,7 @@ jobs:
             find "${bincache}" -name '*.zip' | while read -r zip; do
               basename "${zip}" .zip
             done | sort -u > "${RUNNER_TEMP}/vcpkg-have.txt"
+            echo "vcpkg packages: $(wc -l < "${RUNNER_TEMP}/vcpkg-used.txt") installed, $(wc -l < "${RUNNER_TEMP}/vcpkg-have.txt") in the cache folder"
             if [ -n "$(comm -12 "${RUNNER_TEMP}/vcpkg-used.txt" "${RUNNER_TEMP}/vcpkg-have.txt")" ]; then
               find "${bincache}" -name '*.zip' -mtime +14 | while read -r zip; do
                 if ! grep -qxF "$(basename "${zip}" .zip)" "${RUNNER_TEMP}/vcpkg-used.txt"; then
@@ -1257,6 +1259,7 @@ jobs:
             find "${bincache}" -name '*.zip' | while read -r zip; do
               basename "${zip}" .zip
             done | sort -u > "${RUNNER_TEMP}/vcpkg-have.txt"
+            echo "vcpkg packages: $(wc -l < "${RUNNER_TEMP}/vcpkg-used.txt") installed, $(wc -l < "${RUNNER_TEMP}/vcpkg-have.txt") in the cache folder"
             if [ -n "$(comm -12 "${RUNNER_TEMP}/vcpkg-used.txt" "${RUNNER_TEMP}/vcpkg-have.txt")" ]; then
               find "${bincache}" -name '*.zip' -mtime +14 | while read -r zip; do
                 if ! grep -qxF "$(basename "${zip}" .zip)" "${RUNNER_TEMP}/vcpkg-used.txt"; then
