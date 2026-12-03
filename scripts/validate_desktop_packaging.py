@@ -332,11 +332,17 @@ require(".github/actions/sign-windows/action.yml", sign_action, "--name")
 flutter_build = read(".github/workflows/flutter-build.yml")
 require(".github/workflows/flutter-build.yml", flutter_build, "description: ${{ env.WINDOWS_SIGNING_DESCRIPTION }}")
 
-# A signed build signs the app before it is packed and uploaded; signing
-# after the upload left the release with the unsigned dmg.
+# A signed build signs, notarises and checks the app and the dmg before they
+# are packed and uploaded; signing after the upload left the release with
+# the unsigned dmg.
 mac_upload = flutter_build.find("name: neodesk-unsigned-macos-${{ matrix.job.arch }}")
-mac_sign = flutter_build.find("name: Codesign the app")
-if mac_upload < 0 or mac_sign < 0 or mac_sign > mac_upload or "codesign" in flutter_build[mac_upload:flutter_build.find("build-rustdesk-linux:")]:
+mac_sign = flutter_build.find("name: Sign and notarise the app")
+mac_dmg_sign = flutter_build.find('"${SIGN_SCRIPT}" sign-dmg', mac_sign)
+mac_verify = flutter_build.find('"${SIGN_SCRIPT}" verify', mac_sign)
+after_upload = flutter_build[mac_upload:flutter_build.find("build-rustdesk-linux:")]
+if (mac_upload < 0 or mac_sign < 0 or mac_sign > mac_upload or not 0 <= mac_dmg_sign < mac_upload
+        or not 0 <= mac_verify < mac_upload
+        or any(step in after_upload for step in ("sign-app", "sign-dmg", "notarize", "codesign --force"))):
     failures.append(".github/workflows/flutter-build.yml: the macOS app is signed after its artifact is uploaded")
 
 mac_xcconfig = read("flutter/macos/Runner/Configs/AppInfo.xcconfig")
