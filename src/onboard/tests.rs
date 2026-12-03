@@ -1797,6 +1797,7 @@ fn the_start_mode_follows_the_file_name_and_the_config() {
                 hard: &hard,
                 companion_env: None,
                 debug: false,
+                generic_build: false,
                 windows: true,
                 companion_takes: &nobody_takes,
             };
@@ -1830,6 +1831,7 @@ fn the_start_mode_follows_the_file_name_and_the_config() {
                 hard: &hard,
                 companion_env: None,
                 debug: false,
+                generic_build: false,
                 windows: false,
                 companion_takes: &nobody_takes,
             });
@@ -1844,6 +1846,7 @@ fn the_start_mode_follows_the_file_name_and_the_config() {
             hard: &hard,
             companion_env: None,
             debug: false,
+            generic_build: false,
             windows: true,
             companion_takes: &nobody_takes,
         });
@@ -1859,6 +1862,7 @@ fn the_start_mode_follows_the_file_name_and_the_config() {
                 hard: &hard,
                 companion_env: None,
                 debug: false,
+                generic_build: false,
                 windows: true,
                 companion_takes: &nobody_takes,
             });
@@ -1885,6 +1889,7 @@ fn the_start_mode_follows_the_file_name_and_the_config() {
             hard: &hard,
             companion_env: None,
             debug: false,
+            generic_build: false,
             windows: true,
             companion_takes: &own_server,
         });
@@ -1900,6 +1905,7 @@ fn the_start_mode_follows_the_file_name_and_the_config() {
         hard: &none,
         companion_env: Some("1"),
         debug: true,
+        generic_build: false,
         windows: false,
         companion_takes: &nobody_takes,
     });
@@ -2441,4 +2447,264 @@ fn the_password_caller_is_asked_with_the_device_token() {
     let start = Instant::now();
     assert_eq!(block_on(ask(&slow.console(), "devtok", me, &check("s3cr3t"), Duration::from_millis(300))), None);
     assert!(start.elapsed() < Duration::from_millis(1200), "{:?}", start.elapsed());
+}
+
+/// The generic Companion build is the Companion's package installed or not
+/// (#718), and never in quick support.
+#[test]
+fn the_package_is_the_generic_build_or_the_installed_companion_but_never_quick_support() {
+    use super::companion_package;
+    assert!(companion_package(false, true, false), "the generic build before it is installed");
+    assert!(companion_package(true, false, false), "the installed Companion");
+    assert!(companion_package(true, true, false));
+    assert!(!companion_package(false, false, false), "Desktop and incoming-only bundles");
+    assert!(!companion_package(false, true, true), "quick support started from the package");
+    assert!(!companion_package(true, true, true));
+}
+
+/// The generic Companion's program files open the Companion's home on each
+/// system without anything installed (#718): the program .exe, the
+/// portable zip, the app from the dmg and the Linux tar.gz. A support
+/// invite in the file's name or a support link still starts quick support,
+/// and the same files of an incoming-only bundle keep their own window.
+#[test]
+fn the_companions_program_opens_its_home_also_before_it_is_installed() {
+    use super::{start_mode, StartFacts, StartMode::*};
+    // The generic Companion's config, compiled in (common.rs): no
+    // companion=Y, which only the install-time file adds
+    let generic: HashMap<String, String> = [
+        ("app-name", "NeoDesk Companion"),
+        ("conn-type", "incoming"),
+        ("disable-settings", "N"),
+    ]
+    .iter()
+    .map(|(k, v)| (k.to_string(), v.to_string()))
+    .collect();
+    let nobody_takes = |_: &super::Invite| false;
+    const PROGRAM: &str = "NeoDesk-Companion-0.0.16-x64.exe";
+    const TEMP_EXE: &str = r"C:\Users\ana\AppData\Local\Temp\neodesk\neodesk.exe";
+    // (Windows, what was started, the packed file's name)
+    let programs: [(bool, &str, Option<&str>); 8] = [
+        (true, r"C:\Users\ana\Downloads\NeoDesk-Companion-0.0.16-x64.exe", None),
+        (true, TEMP_EXE, Some(PROGRAM)),
+        (true, r"C:\Users\ana\Downloads\NeoDesk-Companion-0.0.16-x64\neodesk.exe", None),
+        (true, r"C:\Program Files\NeoDesk Companion\neodesk.exe", None),
+        (false, "/Volumes/NeoDesk Companion/NeoDesk Companion.app/Contents/MacOS/NeoDesk Companion", None),
+        (false, "/Users/ana/Downloads/NeoDesk Companion.app/Contents/MacOS/NeoDesk Companion", None),
+        (false, "/Applications/NeoDesk Companion.app/Contents/MacOS/NeoDesk Companion", None),
+        (false, "/home/ana/Downloads/NeoDesk-Companion-0.0.16-Linux-x64/usr/share/neodesk/neodesk", None),
+    ];
+    for (windows, exe, packed) in programs {
+        let facts = StartFacts {
+            exe: Some(exe),
+            packed,
+            args: &[],
+            quick_env: false,
+            hard: &generic,
+            companion_env: None,
+            debug: false,
+            generic_build: true,
+            windows,
+            companion_takes: &nobody_takes,
+        };
+        let (mode, invite, _) = start_mode(&facts);
+        assert_eq!(mode, Companion, "{exe}");
+        assert!(invite.is_none(), "{exe}");
+        let (mode, _, _) = start_mode(&StartFacts {
+            generic_build: false,
+            ..facts
+        });
+        assert_eq!(mode, IncomingOnly, "{exe} of an incoming-only bundle");
+        for args in [
+            vec!["neodesk://support/desk.example.com/ABCDEF23".to_owned()],
+            vec!["--join".to_owned(), "https://desk.example.com/s/ABCDEF23".to_owned()],
+        ] {
+            let (mode, invite, _) = start_mode(&StartFacts {
+                args: &args,
+                ..facts
+            });
+            assert_eq!(mode, QuickSupport, "{exe} {args:?}");
+            assert_eq!(invite.map(|i| i.code), Some("ABCDEF23".to_owned()));
+        }
+        let (mode, _, _) = start_mode(&StartFacts {
+            args: &["--cm".to_owned()],
+            quick_env: true,
+            ..facts
+        });
+        assert_eq!(mode, QuickSupport, "--cm of quick support from {exe}");
+        let install = ["--install-companion".to_owned(), "request.txt".to_owned()];
+        let (mode, _, _) = start_mode(&StartFacts {
+            args: &install,
+            ..facts
+        });
+        assert_eq!(mode, Companion, "Install from {exe}");
+    }
+    // A support invite in the name of the Companion's file: quick support,
+    // also through the packer and as a browser's copy
+    for (exe, packed) in [
+        ("NeoDesk-Companion-desk.example.com-ABCDEF23.exe", None),
+        (TEMP_EXE, Some("NeoDesk-Companion-desk.example.com-ABCDEF23.exe")),
+        (r"C:\Users\ana\Downloads\NeoDesk-Companion-desk.lan_http-ABCDEF23 (1).exe", None),
+    ] {
+        let (mode, invite, file_name) = start_mode(&StartFacts {
+            exe: Some(exe),
+            packed,
+            args: &[],
+            quick_env: false,
+            hard: &generic,
+            companion_env: None,
+            debug: false,
+            generic_build: true,
+            windows: true,
+            companion_takes: &nobody_takes,
+        });
+        assert_eq!(mode, QuickSupport, "{exe}");
+        assert_eq!(invite.map(|i| i.code), Some("ABCDEF23".to_owned()), "{exe}");
+        assert!(file_name.is_some(), "{exe}");
+    }
+    // NeoDesk Desktop, also installed by its MSI with SERVER=, whose
+    // install-time file has no companion=Y: Desktop
+    let none = HashMap::new();
+    let (mode, _, _) = start_mode(&StartFacts {
+        exe: Some(r"C:\Program Files\NeoDesk Desktop\neodesk.exe"),
+        packed: None,
+        args: &[],
+        quick_env: false,
+        hard: &none,
+        companion_env: None,
+        debug: false,
+        generic_build: false,
+        windows: true,
+        companion_takes: &nobody_takes,
+    });
+    assert_eq!(mode, Desktop);
+}
+
+/// What the Companion's window says about installing it, on each system.
+#[test]
+fn the_companion_offers_its_install_where_it_can_be_installed() {
+    use super::{install_offer, InstallOffer::*, System::*};
+    // (system, installed here, this is that install, has a server to install for)
+    let cases = [
+        (Windows, false, false, true, Install),
+        (Windows, false, false, false, WhileOpen),
+        (Windows, true, false, true, OpenInstalled),
+        (Windows, true, true, true, Nothing),
+        (MacOs, false, false, true, MoveToApplications),
+        (MacOs, true, true, true, Nothing),
+        (Linux, false, false, true, WhileOpen),
+        (Linux, true, true, true, Nothing),
+    ];
+    for (system, here, this_is_it, can, want) in cases {
+        assert_eq!(
+            install_offer(true, false, system, here, this_is_it, can),
+            want,
+            "{system:?} installed {here} this {this_is_it} server {can}"
+        );
+        assert_eq!(
+            install_offer(true, true, system, here, this_is_it, can),
+            Nothing,
+            "the installed Companion on {system:?}"
+        );
+        assert_eq!(
+            install_offer(false, false, system, here, this_is_it, can),
+            Nothing,
+            "not the Companion on {system:?}"
+        );
+    }
+}
+
+/// Install writes the server the program joined into the install-time file,
+/// as the installer takes it; without a server and key there is nothing to
+/// install for.
+#[test]
+fn install_takes_the_server_the_program_joined() {
+    use super::own_install_file_of;
+    let file = own_install_file_of(
+        " desk.example.com:21116 ",
+        "a2V5PQ==",
+        "https://desk.example.com",
+        "https://desk.example.com:3375",
+    )
+    .expect("a file to install with");
+    assert!(file.companion);
+    assert_eq!(file.server, "desk.example.com:21116");
+    assert_eq!(file.key, "a2V5PQ==");
+    assert_eq!(file.api, "https://desk.example.com");
+    assert_eq!(file.console, "https://desk.example.com:3375");
+    assert!(!file.has_secrets(), "no token, no admission");
+    assert!(own_install_file_of("", "a2V5PQ==", "", "").is_none());
+    assert!(own_install_file_of("desk.example.com", "", "", "").is_none());
+}
+
+/// Resets the generic build of this thread when a test ends.
+struct GenericBuild;
+
+impl GenericBuild {
+    fn set(generic: bool) -> Self {
+        super::GENERIC_BUILD_FOR_TEST.with(|g| g.set(Some(generic)));
+        GenericBuild
+    }
+}
+
+impl Drop for GenericBuild {
+    fn drop(&mut self) {
+        super::GENERIC_BUILD_FOR_TEST.with(|g| g.set(None));
+    }
+}
+
+/// The two meanings of "the Companion" (#718): the package opens the
+/// Companion's window and lets a caller in by a click only; what an
+/// installed, managed computer does stays off until it is installed.
+#[test]
+fn before_it_is_installed_the_companion_takes_a_click_and_nothing_of_a_managed_computer() {
+    use super::companion_policy;
+    let generic = GenericBuild::set(true);
+    assert!(super::is_companion_package());
+    assert!(!super::is_installed_companion());
+    // The Companion's window: no password, only the person's click
+    assert!(super::click_only());
+    assert!(super::refuses_unencrypted(false));
+    assert!(!super::logon_screen_password_allowed(true, true));
+    assert_eq!(
+        super::full_client_approval(),
+        companion_policy::FullClientApproval::AsToday
+    );
+    assert!(super::companion::lifts_pause(super::is_companion_package(), "Y"));
+    // Nothing of an installed, managed computer
+    assert!(!super::relay_only());
+    assert!(super::unattended_line().is_null());
+    assert!(!super::unattended::may_vouch_here(
+        super::is_companion_package(),
+        false,
+        super::is_quick_support(),
+        companion_policy::FullClientApproval::Vouched,
+    ));
+    assert!(companion_policy::telemetry_command_refused(
+        true,
+        super::is_installed_companion(),
+        "fleet.inventory"
+    ));
+    assert!(companion_policy::fleet_refused(true, super::is_installed_companion()));
+    // The same app without the generic build is an incoming-only bundle
+    drop(generic);
+    let _bundle = GenericBuild::set(false);
+    assert!(!super::is_companion_package());
+    assert!(!super::click_only());
+    assert_eq!(super::refuses_unencrypted(false), super::in_support_session());
+    assert!(super::logon_screen_password_allowed(true, true));
+}
+
+/// The state the window reads names the offer: on Linux, where nothing
+/// installs the Companion, it works while its window is open.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_state_of_the_companions_program_names_its_offer() {
+    let generic = GenericBuild::set(true);
+    let state: Value = serde_json::from_str(&super::local_state_json()).unwrap();
+    assert_eq!(state["companionInstall"], "whileOpen");
+    drop(generic);
+    let _bundle = GenericBuild::set(false);
+    let state: Value = serde_json::from_str(&super::local_state_json()).unwrap();
+    assert_eq!(state["companionInstall"], "");
 }

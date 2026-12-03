@@ -53,14 +53,14 @@ DESKTOP_ROWS = {
 COMPANION_ROWS = {
     "windows": (
         ("msi", "pkg-windows-msi", "Installer", "Installs the Companion with its service."),
-        ("exe", "pkg-windows-exe", "Program", "Starts the Companion without installing it."),
-        ("portable", "pkg-windows-portable", "Portable", "Runs without installing."),
+        ("exe", "pkg-windows-exe", "Program", "Starts the Companion right away, Install in it installs it."),
+        ("portable", "pkg-windows-portable", "Portable", "The program in a zip, Install in it installs it."),
     ),
     "macos": (
         ("dmg", "pkg-macos-dmg", "Disk image", "Open it and drag NeoDesk Companion to Applications."),
-        ("portable", "pkg-macos-portable", "Portable", "Runs without installing."),
+        ("portable", "pkg-macos-portable", "Portable", "The app without the disk image. Move it to Applications to install it."),
     ),
-    "linux": (("portable", "pkg-linux-portable", "Portable", "Runs without installing."),),
+    "linux": (("portable", "pkg-linux-portable", "Portable", "Runs without installing, while its window is open."),),
 }
 
 # Under the table of each product

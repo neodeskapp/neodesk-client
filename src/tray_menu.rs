@@ -69,7 +69,7 @@ impl TrayMenu {
                 stop_service: crate::ui_interface::get_builtin_option(
                     config::keys::OPTION_HIDE_STOP_SERVICE,
                 ) != "Y",
-                companion: crate::onboard::is_companion(),
+                companion: crate::onboard::is_companion_package(),
             },
             copied_at: None,
             clipboard: None,
@@ -392,7 +392,7 @@ async fn watch(sender: mpsc::Sender<Report>) {
     let mut options = local_options();
     let mut id = String::new();
     let mut tickets = 0;
-    let companion = crate::onboard::is_companion();
+    let companion = crate::onboard::is_companion_package();
     let mut last: Option<Report> = None;
     loop {
         if let Ok(mut c) = crate::ipc::connect(1000, "").await {

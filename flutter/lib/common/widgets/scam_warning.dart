@@ -23,10 +23,11 @@ const kScamSeenPassword = 'nd-scam-warning-password';
 const kOptionOrgManaged = 'nd-org-managed';
 
 /// Whether an organization's server manages this computer
-/// (onboard/mod.rs device_managed): the Companion, or a full client that
-/// follows its server's device policy.
+/// (onboard/mod.rs device_managed): the installed Companion, or a full
+/// client that follows its server's device policy. The Companion's window
+/// of an app that isn't installed is not a managed computer.
 bool ndDeviceManaged() =>
-    bind.mainOnboardIsCompanion() ||
+    bind.mainGetCommonSync(key: 'nd-device-managed') == 'true' ||
     bind.mainGetOptionSync(key: kOptionOrgManaged) == 'Y';
 
 /// What Settings shows for "Enable privacy mode" and "Enable blocking user

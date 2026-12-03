@@ -12,12 +12,15 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd.dart'
     show
+        NdButton,
         NdPoweredBy,
         NdPoweredByForm,
+        NdSpinner,
         NdTitleBar,
         NdTitleBrand,
         NdWindowControls,
-        NdWindowFrame;
+        NdWindowFrame,
+        tr;
 import 'package:flutter_hbb/common/nd_format.dart';
 import 'package:flutter_hbb/companion/companion_app.dart'
     show kCompanionWindowMinSize, kCompanionWindowSize;
@@ -25,6 +28,7 @@ import 'package:flutter_hbb/desktop/pages/nd_chat_page.dart';
 import 'package:flutter_hbb/models/nd_chat_model.dart';
 import 'package:flutter_hbb/onboarding/onboarding_service.dart';
 import 'package:flutter_hbb/companion/companion_home.dart';
+import 'package:flutter_hbb/companion/companion_install_notice.dart';
 import 'package:flutter_hbb/companion/tickets_model.dart';
 import 'package:flutter_hbb/companion/tickets_view.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -240,9 +244,14 @@ class Home {
   var screenshots = 0;
   bool screenshotFails = false;
 
+  /// The notices above the pages (companion_app.dart puts CompanionNotices
+  /// there); null for none.
+  Widget? notice;
+
   Widget widget() => CompanionHome(
         router: router,
         onboarding: onboarding,
+        notice: notice,
         chat: chatModel,
         company: 'Fernhill Dental',
         poweredBy: NdPoweredBy(onOpen: () {}),
@@ -294,8 +303,11 @@ Future<Home> pumpHome(WidgetTester tester,
     Brightness brightness = Brightness.light,
     String lang = 'en',
     bool framed = false,
-    Size? size}) async {
+    Size? size,
+    double textScale = 1,
+    Widget? Function(Home home)? notice}) async {
   final home = Home(tickets: tickets, area: area);
+  home.notice = notice?.call(home);
   // The screenshots show the window as the app draws it: the title bar
   // with the company's name from the branding, the window's buttons.
   final screen = framed
@@ -313,7 +325,15 @@ Future<Home> pumpHome(WidgetTester tester,
       : home.widget();
   // The window as it opens; the title bar takes 36 of its height
   final window = size ?? kCompanionWindowSize;
-  await pumpScreen(tester, screen,
+  final scaled = textScale == 1
+      ? screen
+      : Builder(
+          builder: (context) => MediaQuery(
+                data: MediaQuery.of(context)
+                    .copyWith(textScaler: TextScaler.linear(textScale)),
+                child: screen,
+              ));
+  await pumpScreen(tester, scaled,
       size: framed ? window : Size(window.width, window.height - 36),
       brightness: brightness,
       lang: lang);
@@ -786,6 +806,140 @@ void main() {
     expect(ndTicketTime(null), isNull);
   });
 
+
+  group('the app started without installing it (#718)', () {
+    /// The Companion's home with the notices companion_app.dart puts above
+    /// it, the core's state saying [offer].
+    Future<(Home, List<String>)> pumpNotInstalled(WidgetTester tester,
+        {CompanionInstall offer = CompanionInstall.install,
+        bool justInstalled = false,
+        String lang = 'en',
+        Brightness brightness = Brightness.light,
+        Size? size,
+        double textScale = 1,
+        CompanionArea area = CompanionArea.help}) async {
+      final calls = <String>[];
+      final home = await pumpHome(tester,
+          framed: true,
+          lang: lang,
+          brightness: brightness,
+          size: size,
+          textScale: textScale,
+          area: area, notice: (home) {
+        home.onboarding.emit(const OnboardingState(phase: OnboardingPhase.joined)
+            .copyWith(companionInstall: offer));
+        return CompanionNotices(
+          onboarding: home.onboarding,
+          justInstalled: justInstalled,
+          onInstalledSeen: () => calls.add('seen'),
+          onOpen: () => calls.add('open'),
+        );
+      });
+      return (home, calls);
+    }
+
+    testWidgets(
+        'Get help, Messages and My tickets show under a notice with Install, and Install goes to the core',
+        (tester) async {
+      final (home, _) = await pumpNotInstalled(tester);
+      expect(find.text(tr('nd-rcv-install-offer')), findsOneWidget);
+      final notice =
+          tester.getRect(find.byKey(const ValueKey('rcv-install-notice')));
+      for (final area in CompanionArea.values) {
+        home.router.go(area);
+        await settle(tester);
+        expect(find.byKey(const ValueKey('rcv-install-notice')), findsOneWidget,
+            reason: 'above ${area.name}');
+        final page = tester.getRect(find.byKey(ValueKey(switch (area) {
+          CompanionArea.help => 'rcv-help',
+          CompanionArea.messages => 'rcv-messages',
+          CompanionArea.tickets => 'rcv-tickets',
+        })));
+        expect(page.top, greaterThanOrEqualTo(notice.bottom),
+            reason: '${area.name} starts under the notice');
+      }
+      expect(navRects(tester), hasLength(3));
+      await tester.tap(find.byKey(const ValueKey('rcv-install')));
+      await settle(tester);
+      expect(home.onboarding.calls, ['installCompanion']);
+      // While it installs the button waits
+      final button =
+          tester.widget<NdButton>(find.byKey(const ValueKey('rcv-install')));
+      expect(button.onPressed, isNull);
+      expect(find.byType(NdSpinner), findsOneWidget);
+      await takeDown(tester);
+    });
+
+    testWidgets('each system says what keeps the computer reachable',
+        (tester) async {
+      for (final (offer, key, button) in [
+        (CompanionInstall.openInstalled, 'nd-rcv-install-open', 'rcv-open-installed'),
+        (CompanionInstall.moveToApplications, 'nd-rcv-install-move', null),
+        (CompanionInstall.whileOpen, 'nd-rcv-install-while-open', null),
+      ]) {
+        final (_, calls) = await pumpNotInstalled(tester, offer: offer);
+        expect(find.text(tr(key)), findsOneWidget, reason: offer.name);
+        expect(find.byKey(const ValueKey('rcv-install')), findsNothing);
+        if (button != null) {
+          await tester.tap(find.byKey(ValueKey(button)));
+          expect(calls, ['open']);
+        } else {
+          expect(
+              find.descendant(
+                  of: find.byKey(const ValueKey('rcv-install-notice')),
+                  matching: find.byType(NdButton)),
+              findsNothing,
+              reason: '${offer.name} has nothing to press');
+        }
+        await takeDown(tester);
+      }
+      // The installed Companion: no notice
+      await pumpNotInstalled(tester, offer: CompanionInstall.none);
+      expect(find.byKey(const ValueKey('rcv-install-notice')), findsNothing);
+      await takeDown(tester);
+    });
+
+    testWidgets('after Install the installed app says so once', (tester) async {
+      final (_, calls) = await pumpNotInstalled(tester,
+          offer: CompanionInstall.none, justInstalled: true);
+      expect(find.text(tr('nd-rcv-installed')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('rcv-installed-close')));
+      await settle(tester);
+      expect(calls, ['seen']);
+      expect(find.text(tr('nd-rcv-installed')), findsNothing);
+      await takeDown(tester);
+    });
+
+    for (final lang in ['en', 'de']) {
+      testWidgets(
+          'in ${lang == 'en' ? 'English' : 'German'}, the smallest window and large text, the notice and the three tabs fit',
+          (tester) async {
+        for (final (size, scale) in [
+          (kCompanionWindowSize, 1.0),
+          (kCompanionWindowMinSize, 1.0),
+          (kCompanionWindowSize, 1.5),
+        ]) {
+          for (final area in CompanionArea.values) {
+            await pumpNotInstalled(tester,
+                lang: lang, size: size, textScale: scale, area: area);
+            expect(tester.takeException(), isNull,
+                reason: '$lang ${area.name} $size x$scale');
+            final shown = shownTexts(tester).join('\n');
+            expect(shown, contains(langTable(lang)['nd-rcv-install-offer']),
+                reason: '$lang ${area.name} $size x$scale');
+            final nav = navRects(tester);
+            expect(nav.last.right, lessThanOrEqualTo(size.width));
+            final install =
+                tester.getRect(find.byKey(const ValueKey('rcv-install')));
+            expect(install.right, lessThanOrEqualTo(size.width),
+                reason: 'Install inside the window');
+            await takeDown(tester);
+          }
+        }
+      });
+    }
+  });
+
   group('screenshots', () {
     forBothThemes('home window', (tester, b) async {
       await showCompanionHelp(tester, brightness: b);
@@ -807,6 +961,43 @@ void main() {
       await settle(tester);
       expect(find.textContaining('Mon to Fri 08:00 to 18:00'), findsOneWidget);
       await shot(tester, 'companion-home-unattended', b);
+      await takeDown(tester);
+    });
+
+    // The program .exe started without installing it (#718)
+    forBothThemes("home window of the app that isn't installed",
+        (tester, b) async {
+      final home = await pumpHome(tester,
+          brightness: b,
+          framed: true, notice: (home) {
+        home.onboarding.emit(const OnboardingState(phase: OnboardingPhase.joined)
+            .copyWith(companionInstall: CompanionInstall.install));
+        return CompanionNotices(onboarding: home.onboarding);
+      });
+      home.openChat();
+      await settle(tester);
+      await shot(tester, 'companion-home-not-installed', b);
+      await takeDown(tester);
+    });
+
+    forBothThemes('home window of the app on a Mac outside Applications',
+        (tester, b) async {
+      await pumpHome(tester, brightness: b, framed: true, notice: (home) {
+        home.onboarding.emit(const OnboardingState(phase: OnboardingPhase.joined)
+            .copyWith(companionInstall: CompanionInstall.moveToApplications));
+        return CompanionNotices(onboarding: home.onboarding);
+      });
+      await shot(tester, 'companion-home-not-installed-mac', b);
+      await takeDown(tester);
+    });
+
+    forBothThemes('home window right after Install', (tester, b) async {
+      await pumpHome(tester, brightness: b, framed: true, notice: (home) {
+        home.onboarding.emit(const OnboardingState(phase: OnboardingPhase.joined));
+        return CompanionNotices(
+            onboarding: home.onboarding, justInstalled: true);
+      });
+      await shot(tester, 'companion-home-installed-now', b);
       await takeDown(tester);
     });
 

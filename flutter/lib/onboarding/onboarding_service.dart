@@ -244,6 +244,27 @@ class UnattendedSchedule {
   int get hashCode => Object.hash(Object.hashAll(days), start, end, allDay);
 }
 
+/// What the Companion's window says about installing it
+/// (src/onboard/mod.rs InstallOffer, `companionInstall` of the core's
+/// state).
+enum CompanionInstall {
+  /// The installed Companion, quick support, or not the Companion.
+  none,
+
+  /// Windows: Install makes this program the installed Companion.
+  install,
+
+  /// Windows: the app is installed on this computer; Open starts it.
+  openInstalled,
+
+  /// macOS: moving the app to Applications installs it.
+  moveToApplications,
+
+  /// It takes connections only while its window is open (Linux, or no
+  /// server to install it for).
+  whileOpen,
+}
+
 class OnboardingState {
   const OnboardingState({
     required this.phase,
@@ -273,6 +294,7 @@ class OnboardingState {
     this.feedbackState = FeedbackState.none,
     this.offerCompanion = false,
     this.companionInstalling = false,
+    this.companionInstall = CompanionInstall.none,
     this.unattended,
   });
 
@@ -348,8 +370,12 @@ class OnboardingState {
   /// (the console allowed it, A277).
   final bool offerCompanion;
 
-  /// Install on that offer runs.
+  /// Install on that offer, or in the Companion's window, runs.
   final bool companionInstalling;
+
+  /// What the Companion's window says about installing it while the app
+  /// runs without being installed.
+  final CompanionInstall companionInstall;
 
   /// The installed Companion: staff may connect without asking (A279), at
   /// any time or on [UnattendedAccess.schedule]; null when they can't.
@@ -390,6 +416,7 @@ class OnboardingState {
     FeedbackState? feedbackState,
     bool? offerCompanion,
     bool? companionInstalling,
+    CompanionInstall? companionInstall,
     UnattendedAccess? unattended,
   }) =>
       OnboardingState(
@@ -420,6 +447,7 @@ class OnboardingState {
         feedbackState: feedbackState ?? this.feedbackState,
         offerCompanion: offerCompanion ?? this.offerCompanion,
         companionInstalling: companionInstalling ?? this.companionInstalling,
+        companionInstall: companionInstall ?? this.companionInstall,
         unattended: unattended ?? this.unattended,
       );
 
@@ -475,7 +503,8 @@ abstract class OnboardingService {
   void dismissSupport() {}
 
   /// Install on the offer after quick support: installs the app with this
-  /// computer's support (A277).
+  /// computer's support (A277). In the Companion's window of the app that
+  /// runs without being installed: installs it with its server and ID.
   void installCompanion() {}
 }
 

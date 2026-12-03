@@ -59,7 +59,7 @@ pub async fn sync() {
     if crate::onboard::is_quick_support() {
         return;
     }
-    let companion = crate::onboard::is_companion();
+    let companion = crate::onboard::is_installed_companion();
     let base = api_base();
     let device_id = Config::get_id();
     let stored = enrollment::StoredToken::load();
@@ -158,7 +158,7 @@ pub(crate) fn take_service_token(offer: ResourcePolicyToken) {
         || offer.device_id != id
         || offer.token.len() > 512
         || !super::neodesk::policy_reader(
-            crate::onboard::is_companion(),
+            crate::onboard::is_installed_companion(),
             &base,
             !offer.token.is_empty(),
         )
