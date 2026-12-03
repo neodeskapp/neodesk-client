@@ -467,6 +467,31 @@ void main() {
     expect(native.calls, ['install companion', 'dismiss support']);
   });
 
+  test("the Companion's install offer comes from the core (#718)", () {
+    for (final (name, want) in [
+      ('install', CompanionInstall.install),
+      ('open', CompanionInstall.openInstalled),
+      ('move', CompanionInstall.moveToApplications),
+      ('whileOpen', CompanionInstall.whileOpen),
+      ('', CompanionInstall.none),
+      ('something new', CompanionInstall.none),
+    ]) {
+      final s = parseOnboardingState(
+          jsonEncode({'phase': 'notSetUp', 'hasServer': true, 'companionInstall': name}));
+      expect(s.companionInstall, want, reason: name);
+    }
+    expect(parseOnboardingState(jsonEncode({'phase': 'notSetUp'})).companionInstall,
+        CompanionInstall.none);
+    // A change of the offer alone reaches the window
+    final native = FakeNative()
+      ..stateMap = {'phase': 'notSetUp', 'hasServer': true, 'companionInstall': 'install'};
+    final service = serviceOf(native);
+    expect(service.current.companionInstall, CompanionInstall.install);
+    native.stateMap = {'phase': 'notSetUp', 'hasServer': true, 'companionInstall': 'open'};
+    service.refresh();
+    expect(service.current.companionInstall, CompanionInstall.openInstalled);
+  });
+
   test("the Companion's unattended access line comes from the core (A279)",
       () async {
     final none = parseOnboardingState(jsonEncode({'phase': 'notSetUp'}));

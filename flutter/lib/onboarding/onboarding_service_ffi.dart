@@ -32,7 +32,7 @@ abstract class OnboardingNative {
   /// filesOpen, quickSupport, hasServer, sessionStarted and sessionEnded
   /// (ms), feedback (id, kind, label, required, long, options),
   /// feedbackState, unattended (null, or schedule: null or days, start,
-  /// end, allDay).
+  /// end, allDay), companionInstall ("", install, open, move, whileOpen).
   String state();
 
   bool isQuickSupport();
@@ -208,6 +208,22 @@ OnboardingError? errorKindOf(String? code) {
   }
 }
 
+/// The core's `companionInstall` (src/onboard/mod.rs InstallOffer).
+CompanionInstall companionInstallOf(Object? name) {
+  switch (name) {
+    case 'install':
+      return CompanionInstall.install;
+    case 'open':
+      return CompanionInstall.openInstalled;
+    case 'move':
+      return CompanionInstall.moveToApplications;
+    case 'whileOpen':
+      return CompanionInstall.whileOpen;
+    default:
+      return CompanionInstall.none;
+  }
+}
+
 /// Reads the core's state JSON. Anything it cannot read is notSetUp.
 OnboardingState parseOnboardingState(String json) {
   final map = _decode(json);
@@ -244,6 +260,7 @@ OnboardingState parseOnboardingState(String json) {
     offerCompanion: (map['offerCompanion'] ?? map['offerReceiver']) == true,
     companionInstalling:
         (map['companionInstalling'] ?? map['receiverInstalling']) == true,
+    companionInstall: companionInstallOf(map['companionInstall']),
     unattended: _unattendedOf(map['unattended']),
   );
 }
@@ -270,6 +287,7 @@ bool _sameState(OnboardingState a, OnboardingState b) =>
     a.feedbackState == b.feedbackState &&
     a.offerCompanion == b.offerCompanion &&
     a.companionInstalling == b.companionInstalling &&
+    a.companionInstall == b.companionInstall &&
     a.unattended == b.unattended &&
     listEquals(a.feedback, b.feedback) &&
     listEquals(a.files, b.files) &&

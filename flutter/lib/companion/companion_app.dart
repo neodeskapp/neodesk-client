@@ -15,6 +15,8 @@ import 'package:flutter_hbb/common/widgets/branding_logo.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
 import 'package:flutter_hbb/models/branding_model.dart';
 import 'package:flutter_hbb/common/widgets/powered_by_badge.dart';
+import 'package:flutter_hbb/desktop/pages/desktop_home_page.dart'
+    show MacPermission, macPermissionToAsk;
 import 'package:flutter_hbb/models/nd_chat_bridge.dart';
 import 'package:flutter_hbb/models/nd_chat_model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
@@ -23,6 +25,7 @@ import 'package:get/get.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'companion_home.dart';
+import 'companion_install_notice.dart';
 import 'companion_links.dart';
 import 'companion_session.dart';
 import 'companion_service_notice.dart';
@@ -237,14 +240,43 @@ class _CompanionWindowState extends State<CompanionWindow> with WindowListener {
           company: company,
           poweredBy: poweredByBadge(),
           poweredByCompact: poweredByBadge(form: NdPoweredByForm.compact),
-          notice: isMacOS && bind.mainIsInstalled()
-              ? CompanionServiceNotice(
+          notice: CompanionNotices(
+            onboarding: widget.onboarding,
+            justInstalled:
+                bind.mainGetLocalOption(key: kOptionJustInstalled) == 'Y',
+            onInstalledSeen: () =>
+                bind.mainSetLocalOption(key: kOptionJustInstalled, value: ''),
+            onOpen: () =>
+                bind.mainSetCommon(key: 'nd-open-installed', value: ''),
+            more: [
+              if (isMacOS)
+                CompanionPermissionNotice<MacPermission>(
+                  missing: () => macPermissionToAsk(
+                    outgoingOnly: false,
+                    incomingOnly: true,
+                    screenRecording: () =>
+                        bind.mainIsCanScreenRecording(prompt: false),
+                    accessibility: () =>
+                        bind.mainIsProcessTrusted(prompt: false),
+                    inputMonitoring: () => true,
+                  ),
+                  textOf: (p) => translate(p == MacPermission.screenRecording
+                      ? 'nd-home-perm-screen'
+                      : 'nd-home-perm-accessibility'),
+                  action: translate('nd-home-open-system-settings'),
+                  ask: (p) => p == MacPermission.screenRecording
+                      ? bind.mainIsCanScreenRecording(prompt: true)
+                      : bind.mainIsProcessTrusted(prompt: true),
+                ),
+              if (isMacOS && bind.mainIsInstalled())
+                CompanionServiceNotice(
                   text: translate('nd-companion-daemon'),
                   action: translate('Install'),
                   installed: () => bind.mainIsInstalledDaemon(prompt: false),
                   install: () => bind.mainIsInstalledDaemon(prompt: true),
-                )
-              : null,
+                ),
+            ],
+          ),
           messages: (_) => _chat.page(
             showClose: false,
             screenshot: () async {
