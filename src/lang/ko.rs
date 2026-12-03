@@ -1020,6 +1020,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-dur-sec", "{}초"),
         ("nd-qs-feedback-title", "어떠셨나요?"),
         ("nd-qs-feedback-optional", "선택 사항"),
+        ("nd-qs-more-below", "아래에 더 있음"),
         ("nd-qs-feedback-send", "의견 보내기"),
         ("nd-qs-feedback-thanks", "의견을 보내 주셔서 감사합니다."),
         ("nd-qs-feedback-failed", "의견을 보내지 못했습니다. 다시 시도하세요."),

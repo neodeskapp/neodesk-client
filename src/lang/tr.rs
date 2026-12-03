@@ -1020,6 +1020,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-dur-sec", "{} sn"),
         ("nd-qs-feedback-title", "Nasıl geçti?"),
         ("nd-qs-feedback-optional", "isteğe bağlı"),
+        ("nd-qs-more-below", "Aşağıda devamı var"),
         ("nd-qs-feedback-send", "Geri bildirim gönder"),
         ("nd-qs-feedback-thanks", "Geri bildiriminiz için teşekkürler."),
         ("nd-qs-feedback-failed", "Geri bildiriminiz gönderilemedi. Tekrar deneyin."),

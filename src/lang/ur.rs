@@ -1040,6 +1040,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-dur-sec", "{} سیکنڈ"),
         ("nd-qs-feedback-title", "سب کیسا رہا؟"),
         ("nd-qs-feedback-optional", "اختیاری"),
+        ("nd-qs-more-below", "مزید نیچے"),
         ("nd-qs-feedback-send", "رائے بھیجیں"),
         ("nd-qs-feedback-thanks", "آپ کی رائے کا شکریہ۔"),
         ("nd-qs-feedback-failed", "آپ کی رائے نہیں پہنچ سکی۔ دوبارہ کوشش کریں۔"),

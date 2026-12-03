@@ -956,6 +956,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-dur-sec", "{} s"),
         ("nd-qs-feedback-title", "Kako je šlo?"),
         ("nd-qs-feedback-optional", "neobvezno"),
+        ("nd-qs-more-below", "Več spodaj"),
         ("nd-qs-feedback-send", "Pošlji mnenje"),
         ("nd-qs-feedback-thanks", "Hvala za vaše mnenje."),
         ("nd-qs-feedback-failed", "Vašega mnenja ni bilo mogoče poslati. Poskusite znova."),

@@ -1020,6 +1020,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-dur-sec", "{} 秒"),
         ("nd-qs-feedback-title", "いかがでしたか？"),
         ("nd-qs-feedback-optional", "任意"),
+        ("nd-qs-more-below", "下に続きがあります"),
         ("nd-qs-feedback-send", "フィードバックを送信"),
         ("nd-qs-feedback-thanks", "フィードバックありがとうございました。"),
         ("nd-qs-feedback-failed", "フィードバックを送信できませんでした。もう一度お試しください。"),
