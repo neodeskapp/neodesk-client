@@ -724,7 +724,7 @@ pub async fn sync_device_policy() {
     if crate::onboard::is_quick_support() {
         return;
     }
-    let companion = crate::onboard::is_companion();
+    let companion = crate::onboard::is_installed_companion();
     let base = api_base();
     let device_id = Config::get_id();
     let stored = enrollment::StoredToken::load();

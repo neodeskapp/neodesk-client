@@ -1285,13 +1285,14 @@ pub fn main_onboard_is_quick_support() -> SyncReturn<bool> {
     SyncReturn(quick)
 }
 
-/// True when this process is the Companion: the app on a supported computer
-/// with one home window (Get help, Messages, My tickets). The signed client
-/// config carries `companion=Y` (or `receiver=Y`); a debug build also takes
-/// NEODESK_COMPANION=1.
+/// True when this process opens the Companion's window: the app on a
+/// supported computer with one home window (Get help, Messages, My
+/// tickets). That is the Companion's package, installed or not
+/// (onboard::is_companion_package); whether an organization manages the
+/// computer is `nd-device-managed` of main_get_common.
 pub fn main_onboard_is_companion() -> SyncReturn<bool> {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    let companion = crate::onboard::is_companion();
+    let companion = crate::onboard::is_companion_package();
     #[cfg(any(target_os = "android", target_os = "ios"))]
     let companion = false;
     SyncReturn(companion)
@@ -2754,6 +2755,12 @@ pub fn main_get_common(key: String) -> String {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     if key == "nd-screenshot" {
         return crate::nd_screenshot::take_json();
+    }
+    // Whether an organization's server manages this computer
+    // (onboard::device_managed), for Settings and the scam warning
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    if key == "nd-device-managed" {
+        return crate::onboard::device_managed().to_string();
     }
     if key == "is-printer-installed" {
         #[cfg(target_os = "windows")]

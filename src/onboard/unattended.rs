@@ -327,7 +327,7 @@ pub async fn ask(
 pub async fn unattended_caller(check: &CallerCheck) -> Option<Unattended> {
     let policy = super::companion::unattended_policy();
     let companion = may_vouch_here(
-        super::is_companion(),
+        super::is_companion_package(),
         super::companion::installed(),
         super::is_quick_support(),
         full_client_approval_of(&policy),

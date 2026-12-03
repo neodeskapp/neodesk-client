@@ -189,7 +189,7 @@ pub(super) fn preset_changes(
 /// person can change it later on the Server page. Runs in the process that
 /// keeps the config; true when it changed the server.
 pub fn apply_server_preset() -> bool {
-    if !Config::holds_secrets() || super::is_companion() {
+    if !Config::holds_secrets() || super::is_companion_package() {
         return false;
     }
     let Some(file) = install_file() else {
@@ -201,7 +201,7 @@ pub fn apply_server_preset() -> bool {
 /// [`apply_server_preset`] with `file` in this process's config: also the
 /// installer's, for the file it writes (platform/windows.rs install_me).
 pub fn apply_server_preset_of(file: &InstallFile) -> bool {
-    if super::is_companion() {
+    if super::is_companion_package() {
         return false;
     }
     let Some((changes, stamp)) = preset_changes(
@@ -280,7 +280,7 @@ pub fn installed() -> bool {
     {
         static INSTALLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         *INSTALLED.get_or_init(|| {
-            super::is_companion() && crate::platform::windows::is_cur_exe_the_installed()
+            super::is_installed_companion() && crate::platform::windows::is_cur_exe_the_installed()
         })
     }
     #[cfg(not(windows))]
@@ -288,7 +288,7 @@ pub fn installed() -> bool {
 }
 
 /// Whether the option stop-service (connections off) is cleared: always on
-/// the Companion. Its window and tray can neither turn connections off nor
+/// the Companion, installed or not. Its window and tray can neither turn connections off nor
 /// on again, so a pause in its config came from somewhere else and nothing
 /// would end it: a quick support session leaves the option set in its config
 /// folder when it ends, and the install after quick support copies that
@@ -300,7 +300,7 @@ pub(crate) fn lifts_pause(companion: bool, stop_service: &str) -> bool {
 /// Clears a pause in the Companion's config ([`lifts_pause`]), in the process
 /// that registers with the server. True when it cleared one.
 pub fn lift_pause() -> bool {
-    if !lifts_pause(super::is_companion(), &Config::get_option("stop-service")) {
+    if !lifts_pause(super::is_companion_package(), &Config::get_option("stop-service")) {
         return false;
     }
     log::info!("The Companion's config had connections turned off; they are on again");
@@ -357,7 +357,7 @@ pub fn service_request(request: &str) -> String {
     let request: Value = serde_json::from_str(request).unwrap_or(Value::Null);
     let flag = |name: &str| request.get(name).and_then(Value::as_bool) == Some(true);
     let ok = |ok: bool| json!({ "ok": ok }).to_string();
-    if !super::is_companion() || super::is_quick_support() || !Config::holds_secrets() {
+    if !super::is_installed_companion() || super::is_quick_support() || !Config::holds_secrets() {
         return ok(false);
     }
     match request.get("do").and_then(Value::as_str) {
@@ -489,7 +489,7 @@ impl support::SupportHost for ServiceHost {
             // the policy was read
             let console_password = crate::nd_device_password::console_password_active();
             for (key, value) in
-                companion_policy::options_after_session_with(saved, super::is_companion(), console_password)
+                companion_policy::options_after_session_with(saved, super::is_installed_companion(), console_password)
             {
                 Config::set_option(key, value);
             }
@@ -503,7 +503,7 @@ impl support::SupportHost for ServiceHost {
 /// None when the answer had none), with every field of the contract.
 pub fn note_access_policy(policy: Option<&Value>) {
     POLICY.lock().unwrap().access = Some(policy.map(unattended::access_policy_of));
-    if !super::is_companion() && !super::is_quick_support() {
+    if !super::is_companion_package() && !super::is_quick_support() {
         note_full_client_approval();
     }
 }

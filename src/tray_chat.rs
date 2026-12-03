@@ -351,7 +351,7 @@ pub fn watch(sender: std::sync::mpsc::Sender<ChatReport>) {
     };
     runtime.block_on(async move {
         let mut chat = TrayChat {
-            companion: crate::onboard::is_companion(),
+            companion: crate::onboard::is_companion_package(),
             ..Default::default()
         };
         let mut last = None;

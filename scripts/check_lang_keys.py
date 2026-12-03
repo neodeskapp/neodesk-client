@@ -76,6 +76,7 @@ NOT_TEXT = {
     "nd-chat-notify": "chat notification switch",
     "nd-installed-standing": "install page asks for the installed client",
     "nd-companion-install": "onboarding installs the Companion",
+    "nd-device-managed": "whether an organization manages the computer",
     "nd-receiver-install": "onboarding installs the Companion (old name)",
     "nd-screenshot": "the Companion takes a screenshot",
     "nd-support-dismiss": "onboarding closes the support window",
@@ -96,6 +97,7 @@ NOT_TEXT = {
     "nd-org-managed": "onboard/mod.rs OPTION_ORG_MANAGED / scam_warning.dart",
     "nd-org-session-rules": "onboard/companion.rs SESSION_RULES_OPTION",
     "nd-install-preset": "onboard/companion.rs PRESET_TAKEN",
+    "nd-companion-just-installed": "onboard/mod.rs OPTION_JUST_INSTALLED, local option",
     "nd-scam-warning-session": "onboard/scam_guard.rs SESSION_SEEN, local option",
     "nd-scam-warning-password": "onboard/scam_guard.rs PASSWORD_SEEN, local option",
     # IPC message name (src/ipc.rs IPC_TICKETS_UNREAD).

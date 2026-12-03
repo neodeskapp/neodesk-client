@@ -299,9 +299,15 @@ const COMPANION_ENV: &str = "NEODESK_COMPANION";
 /// The same variable before the rename.
 const COMPANION_ENV_OLD: &str = "NEODESK_RECEIVER";
 
-/// True when this client is the Companion. A quick support process started
-/// from it (Get help) is quick support, not the Companion.
-pub fn is_companion() -> bool {
+/// True in the installed Companion: `companion=Y` of its install-time file
+/// ([`install_file`]), which only the Companion's MSI and its Install write,
+/// into the app's folder under Program Files, or of a signed config. The
+/// rules of a computer its organization manages follow this, not
+/// [`is_companion_package`]: the relay-only rule, unattended access (A279),
+/// the device policy and the uninstall block, the support sessions in the
+/// service. A quick support process started from it (Get help) is quick
+/// support, not the Companion.
+pub fn is_installed_companion() -> bool {
     let hard = config::HARD_SETTINGS.read().unwrap();
     companion_mode(
         companion_value(&hard),
@@ -309,6 +315,41 @@ pub fn is_companion() -> bool {
         cfg!(debug_assertions),
         is_quick_support(),
     )
+}
+
+/// True when this program is the Companion's package: the installed
+/// Companion, and the generic Companion build started without installing
+/// it (the program .exe, the portable zip, the app from the dmg, the Linux
+/// tar.gz). It opens the Companion's home window and its tray menu, and
+/// gives no way in but the person's click. What only an installed,
+/// managed computer does follows [`is_installed_companion`]. A quick
+/// support process started from it is quick support, not the Companion.
+pub fn is_companion_package() -> bool {
+    companion_package(is_installed_companion(), generic_build(), is_quick_support())
+}
+
+/// Whether this is the generic Companion build
+/// ([`crate::common::is_generic_support_client`]). A test sets it for its
+/// own thread ([`GENERIC_BUILD_FOR_TEST`]).
+fn generic_build() -> bool {
+    #[cfg(test)]
+    if let Some(generic) = GENERIC_BUILD_FOR_TEST.with(std::cell::Cell::get) {
+        return generic;
+    }
+    crate::common::is_generic_support_client()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The generic build for the tests on this thread; None is the build's.
+    pub(crate) static GENERIC_BUILD_FOR_TEST: std::cell::Cell<Option<bool>> =
+        std::cell::Cell::new(None);
+}
+
+/// [`is_companion_package`] for whether this is the installed Companion,
+/// the generic Companion build, and quick support.
+fn companion_package(installed: bool, generic_build: bool, quick: bool) -> bool {
+    !quick && (installed || generic_build)
 }
 
 /// The config's Companion value: `companion`, or `receiver` of a config
@@ -355,11 +396,12 @@ pub enum StartMode {
     /// Desktop's outgoing-only mode (`conn-type` outgoing).
     OutgoingOnly,
     /// An app that only takes connections, without the Companion's home
-    /// window (`conn-type` incoming): the Companion's package before it is
-    /// installed, and incoming-only bundles.
+    /// window (`conn-type` incoming): incoming-only bundles, such as the
+    /// console's embedded builds before an MSI installed them.
     IncomingOnly,
-    /// The installed Companion (`companion=Y`, or `receiver=Y` of a config
-    /// from before the rename).
+    /// The Companion's home window: the generic Companion build, installed
+    /// or not, and the installed Companion (`companion=Y`, or `receiver=Y`
+    /// of a config from before the rename).
     Companion,
     /// A quick support session: started from a quick support file or link.
     QuickSupport,
@@ -380,6 +422,9 @@ pub(crate) struct StartFacts<'a> {
     /// NEODESK_COMPANION (debug builds only).
     pub companion_env: Option<&'a str>,
     pub debug: bool,
+    /// The generic Companion build (NEODESK_GENERIC_SUPPORT): the
+    /// Companion's package also before anything installed it.
+    pub generic_build: bool,
     /// File names carry invites on Windows only.
     pub windows: bool,
     /// Whether the installed Companion runs this support invite itself: a
@@ -395,7 +440,9 @@ pub(crate) fn start_mode(facts: &StartFacts) -> (StartMode, Option<Invite>, Opti
             return StartMode::QuickSupport;
         }
         let companion_value = companion_value(facts.hard);
-        if companion_mode(companion_value, facts.companion_env, facts.debug, false) {
+        if companion_mode(companion_value, facts.companion_env, facts.debug, false)
+            || facts.generic_build
+        {
             return StartMode::Companion;
         }
         match facts.hard.get("conn-type").map(|v| v.trim()) {
@@ -499,6 +546,7 @@ pub fn init_process_mode() {
         hard: &hard,
         companion_env: env.as_deref(),
         debug: cfg!(debug_assertions),
+        generic_build: generic_build(),
         windows: cfg!(windows),
         companion_takes: &companion_takes,
     });
@@ -738,15 +786,17 @@ fn local_state_json() -> String {
     value["companionSession"] = Value::Bool(companion::SESSION.load(Ordering::Relaxed));
     value["offerCompanion"] = Value::Bool(can_offer_companion());
     value["companionInstalling"] = Value::Bool(COMPANION_INSTALLING.load(Ordering::Relaxed));
+    value["companionInstall"] = Value::from(install_offer_now().as_str());
     value["hasServer"] = Value::Bool(has_server());
     value["unattended"] = unattended_line();
     value.to_string()
 }
 
 /// The home window's line about unattended access (A279), in the process
-/// that holds the Companion's policy; null elsewhere.
+/// that holds the installed Companion's policy; null elsewhere, also in the
+/// Companion's package before it is installed, which has none.
 fn unattended_line() -> Value {
-    if !is_companion() {
+    if !is_installed_companion() {
         return Value::Null;
     }
     let local_offset = chrono::Local::now().offset().local_minus_utc();
@@ -758,10 +808,11 @@ fn unattended_line() -> Value {
 }
 
 /// Whether every connection to this computer has to come through the relay:
-/// on the Companion, so that each caller has a relay session the server can
-/// vouch for (A279).
+/// on the installed Companion, so that each caller has a relay session the
+/// server can vouch for (A279). The package before it is installed lets
+/// nobody in unattended, so it connects as any client does.
 pub fn relay_only() -> bool {
-    is_companion()
+    is_installed_companion()
 }
 
 /// True when this client already has an ID server.
@@ -1260,6 +1311,160 @@ fn offer_install_file(console: &Console, redeemed: &support::Redeemed) -> instal
     }
 }
 
+/// What the Companion's window says about installing it, above each page of
+/// its home (`companionInstall` of the state).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum InstallOffer {
+    /// The installed Companion, quick support, or not the Companion.
+    Nothing,
+    /// Windows: Install makes this program the installed Companion of the
+    /// server it joined, with its ID ([`install_companion`]).
+    Install,
+    /// Windows: the Companion is installed on this computer and this is
+    /// another copy of it; Open starts the installed one.
+    OpenInstalled,
+    /// macOS, the app outside Applications: moving it there installs it.
+    /// There the window offers the background service
+    /// (companion_service_notice.dart).
+    MoveToApplications,
+    /// Without a way to install it here (Linux, which has no Companion
+    /// package, or Windows without a server to install it for): it takes
+    /// connections only while its window is open.
+    WhileOpen,
+}
+
+impl InstallOffer {
+    fn as_str(self) -> &'static str {
+        match self {
+            InstallOffer::Nothing => "",
+            InstallOffer::Install => "install",
+            InstallOffer::OpenInstalled => "open",
+            InstallOffer::MoveToApplications => "move",
+            InstallOffer::WhileOpen => "whileOpen",
+        }
+    }
+}
+
+/// The system a process runs on, as [`install_offer`] takes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum System {
+    Windows,
+    MacOs,
+    Linux,
+}
+
+/// The offer of the Companion's package (`package`) on `system`:
+/// - `installed_companion`: this is the installed Companion already;
+/// - `installed_here`: this app is installed on the computer (Windows: in
+///   Program Files; macOS: in Applications; Linux: with its service);
+/// - `this_is_it`: this program is that install;
+/// - `can_install`: it has a server and key to install the Companion for.
+pub(crate) fn install_offer(
+    package: bool,
+    installed_companion: bool,
+    system: System,
+    installed_here: bool,
+    this_is_it: bool,
+    can_install: bool,
+) -> InstallOffer {
+    if !package || installed_companion || this_is_it {
+        return InstallOffer::Nothing;
+    }
+    match system {
+        System::Windows if installed_here => InstallOffer::OpenInstalled,
+        System::Windows if can_install => InstallOffer::Install,
+        System::Windows => InstallOffer::WhileOpen,
+        System::MacOs if installed_here => InstallOffer::Nothing,
+        System::MacOs => InstallOffer::MoveToApplications,
+        System::Linux if installed_here => InstallOffer::Nothing,
+        System::Linux => InstallOffer::WhileOpen,
+    }
+}
+
+/// [`install_offer`] for this process.
+fn install_offer_now() -> InstallOffer {
+    let package = is_companion_package();
+    let installed_companion = is_installed_companion();
+    if !package || installed_companion {
+        return InstallOffer::Nothing;
+    }
+    // Whether the app is installed, read once: the process ends once
+    // Install installed it
+    static INSTALLED: std::sync::OnceLock<(bool, bool)> = std::sync::OnceLock::new();
+    let (installed_here, this_is_it) = *INSTALLED.get_or_init(installed_facts);
+    let system = if cfg!(windows) {
+        System::Windows
+    } else if cfg!(target_os = "macos") {
+        System::MacOs
+    } else {
+        System::Linux
+    };
+    install_offer(
+        package,
+        installed_companion,
+        system,
+        installed_here,
+        this_is_it,
+        own_install_file().is_some(),
+    )
+}
+
+/// Whether this app is installed on the computer, and whether this program
+/// is that install.
+fn installed_facts() -> (bool, bool) {
+    #[cfg(windows)]
+    return (
+        crate::platform::is_installed(),
+        crate::platform::windows::is_cur_exe_the_installed(),
+    );
+    #[cfg(target_os = "macos")]
+    return (crate::platform::is_installed(), crate::platform::is_installed());
+    #[cfg(target_os = "linux")]
+    {
+        let installed = crate::platform::linux::has_installed_service();
+        return (installed, installed);
+    }
+    #[allow(unreachable_code)]
+    (false, false)
+}
+
+/// The install-time file Install writes for the Companion's package that
+/// runs without installing: the server, key, API and console it joined,
+/// with companion=Y. None without a server and key.
+fn own_install_file() -> Option<install_file::InstallFile> {
+    own_install_file_of(
+        &Config::get_option(config::keys::OPTION_CUSTOM_RENDEZVOUS_SERVER),
+        &Config::get_option(config::keys::OPTION_KEY),
+        &Config::get_option(config::keys::OPTION_API_SERVER),
+        &Config::get_option(OPTION_CONSOLE),
+    )
+}
+
+/// [`own_install_file`] for these options. It passes the installer's own
+/// check ([`install_file::offer_request`]), so the install takes it.
+fn own_install_file_of(
+    server: &str,
+    key: &str,
+    api: &str,
+    console: &str,
+) -> Option<install_file::InstallFile> {
+    let file = install_file::InstallFile {
+        companion: true,
+        server: server.trim().to_owned(),
+        key: key.trim().to_owned(),
+        api: api.trim().to_owned(),
+        console: console.trim().to_owned(),
+        ..Default::default()
+    };
+    install_file::offer_request(&file.render())
+}
+
+/// The local option that makes the installed Companion's window say it is
+/// installed now, once: Install sets it before it opens that window, which
+/// runs as the same person with the same local config.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub const OPTION_JUST_INSTALLED: &str = "nd-companion-just-installed";
+
 /// Whether the end screen of quick support offers to keep the app: the
 /// console allowed it, on Windows, and no NeoDesk is installed here.
 fn can_offer_companion() -> bool {
@@ -1276,18 +1481,28 @@ fn can_offer_companion() -> bool {
     false
 }
 
-/// Install on the offer after quick support: installs the Companion from
-/// this file with the session's server and admission, after the person
-/// allowed it in Windows' prompt. Once it is installed its window opens and
-/// this app quits; otherwise the offer stays.
+/// Install, on the offer after quick support or in the window of the
+/// Companion's package that runs without installing ([`install_offer`]):
+/// installs this program as the Companion, after the person allowed it in
+/// Windows' prompt. After quick support it takes the session's server and
+/// admission; the package its own server, and the install keeps its ID and
+/// keys, with which the installed service registers again. Once it is
+/// installed its window opens and this app quits; otherwise the offer stays.
 pub fn install_companion() {
-    if !can_offer_companion() || COMPANION_INSTALLING.swap(true, Ordering::Relaxed) {
-        return;
-    }
-    let Some(file) = OFFER.lock().unwrap().clone() else {
-        COMPANION_INSTALLING.store(false, Ordering::Relaxed);
+    let file = if can_offer_companion() {
+        OFFER.lock().unwrap().clone()
+    } else if install_offer_now() == InstallOffer::Install {
+        own_install_file()
+    } else {
+        None
+    };
+    let Some(file) = file else {
         return;
     };
+    if COMPANION_INSTALLING.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let quick = is_quick_support();
     std::thread::spawn(move || {
         #[cfg(windows)]
         {
@@ -1295,6 +1510,12 @@ pub fn install_companion() {
             match run_companion_install(&file, &full) {
                 Ok(exe) => {
                     log::info!("The Companion is installed at {}", exe.display());
+                    if !quick {
+                        hbb_common::config::LocalConfig::set_option(
+                            OPTION_JUST_INSTALLED.to_owned(),
+                            "Y".to_owned(),
+                        );
+                    }
                     let mut open = std::process::Command::new(&exe);
                     open.env_remove(QUICK_SUPPORT_ENV)
                         .env_remove(crate::common::PORTABLE_APPNAME_RUNTIME_ENV_KEY);
@@ -1308,7 +1529,7 @@ pub fn install_companion() {
             }
         }
         #[cfg(not(windows))]
-        let _ = file;
+        let _ = (file, quick);
         COMPANION_INSTALLING.store(false, Ordering::Relaxed);
     });
 }
@@ -1510,13 +1731,15 @@ pub async fn password_caller(
 }
 
 /// Whether a login is let in by click only, whatever the approve mode
-/// option says: on the Companion outside a Get help session.
+/// option says: on the Companion outside a Get help session, installed or
+/// not. Its window shows no password, and a password left in the config of
+/// an incoming-only app from before would let a caller in unseen.
 pub fn click_only() -> bool {
     #[cfg(not(target_os = "ios"))]
     let console_password = crate::nd_device_password::console_password_active();
     #[cfg(target_os = "ios")]
     let console_password = false;
-    companion_policy::click_only_with(is_companion(), in_support_session(), console_password)
+    companion_policy::click_only_with(is_companion_package(), in_support_session(), console_password)
 }
 
 /// Logs once that a relayed login without a password wasn't asked about
@@ -1529,7 +1752,7 @@ pub fn note_login_without_secret(
     secret: &str,
     relay_session: Option<&str>,
 ) -> bool {
-    let would_ask = is_companion()
+    let would_ask = is_installed_companion()
         || in_support_session()
         || full_client_approval() == companion_policy::FullClientApproval::Vouched;
     if !would_ask
@@ -1542,15 +1765,19 @@ pub fn note_login_without_secret(
 }
 
 /// Whether this process refuses a peer connection that ended its
-/// handshake without encryption: the Companion and a Get help session do.
+/// handshake without encryption: the Companion, installed or not, and a Get
+/// help session do.
 pub fn refuses_unencrypted(secured: bool) -> bool {
-    companion_policy::unencrypted_refused(secured, is_companion(), in_support_session())
+    companion_policy::unencrypted_refused(secured, is_companion_package(), in_support_session())
 }
 
 /// The organization's say about session approval on the full desktop
-/// client; the Companion and quick support keep their own ways.
+/// client; the Companion and quick support keep their own ways. The
+/// Companion's package before it is installed takes none of it either: a
+/// caller the server vouches for gets in without Allow only on the
+/// installed Companion ([`unattended`]).
 pub fn full_client_approval() -> companion_policy::FullClientApproval {
-    if is_companion() || is_quick_support() {
+    if is_companion_package() || is_quick_support() {
         return companion_policy::FullClientApproval::AsToday;
     }
     unattended::full_client_approval_of(&companion::unattended_policy())
@@ -1579,7 +1806,7 @@ pub const OPTION_ORG_MANAGED: &str = "nd-org-managed";
 /// ([`OPTION_ORG_MANAGED`]). A server address typed in by hand makes no
 /// managed device: the computer has to be enrolled first.
 pub fn device_managed() -> bool {
-    is_companion() || Config::get_option(OPTION_ORG_MANAGED) == "Y"
+    is_installed_companion() || Config::get_option(OPTION_ORG_MANAGED) == "Y"
 }
 
 /// Keeps the options only the service writes as the service has them in
@@ -1604,9 +1831,9 @@ pub fn keep_service_options(
 pub const POLICY_PASSWORD_REFUSED: &str = "The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.";
 
 /// Whether the logon screen fallback may take a permanent password: never
-/// on the Companion, which has none (A279).
+/// on the Companion, installed or not, which has none (A279).
 pub fn logon_screen_password_allowed(option_on: bool, on_logon_screen: bool) -> bool {
-    companion_policy::logon_screen_password_allowed(option_on, on_logon_screen, is_companion())
+    companion_policy::logon_screen_password_allowed(option_on, on_logon_screen, is_companion_package())
 }
 
 /// The notification at the start of an unattended session, shown by the

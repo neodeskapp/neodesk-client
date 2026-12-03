@@ -317,7 +317,7 @@ pub fn core_main() -> Option<CoreMainAction> {
                 // The Companion's policy keeps the app on this computer
                 // (onboard/companion_policy.rs); an administrator can still
                 // run the MSI's msiexec /x
-                if crate::onboard::is_companion() && platform::windows::companion_uninstall_blocked() {
+                if crate::onboard::is_installed_companion() && platform::windows::companion_uninstall_blocked() {
                     log::warn!("Removing the app is blocked by the server's policy");
                     return None;
                 }

@@ -212,7 +212,8 @@ pub struct Offers {
     pub settings: bool,
     /// Turning connections off (not with hide-stop-service).
     pub stop_service: bool,
-    /// The Companion (onboard::is_companion): its own short menu.
+    /// The Companion (onboard::is_companion_package): its own short menu,
+    /// which opens the pages of its home window.
     pub companion: bool,
 }
 
