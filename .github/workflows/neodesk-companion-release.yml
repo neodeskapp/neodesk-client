@@ -175,6 +175,17 @@ jobs:
           path: raw/windows-installers
           merge-multiple: true
 
+      # The runner's p7zip 16.02 can't open a signed and stapled dmg.
+      - name: Install 7-Zip
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "${RUNNER_TEMP}"
+          curl -fsSL --retry 3 -o 7z.tar.xz https://github.com/ip7z/7zip/releases/download/26.06/7z2606-linux-x64.tar.xz
+          echo "2b539cf067b2ad48e1baa5093dbaa8818b73542d1222a0ffde9dc5f2922ea62e  7z.tar.xz" | sha256sum -c -
+          mkdir 7zip && tar -xJf 7z.tar.xz -C 7zip
+          echo "${RUNNER_TEMP}/7zip" >> "${GITHUB_PATH}"
+
       - name: Package and validate
         shell: bash
         run: |
@@ -225,7 +236,7 @@ jobs:
             local dmg
             dmg="$(find "$source" -maxdepth 1 -type f -name '*.dmg' -print -quit)"
             test -n "$dmg"
-            7z l "$dmg" > "stage/dmg-${arch}.txt"
+            7zz l "$dmg" > "stage/dmg-${arch}.txt"
             grep -q "NeoDesk Companion.app/Contents/MacOS/NeoDesk Companion" "stage/dmg-${arch}.txt"
             ! grep -qiE 'custom\.txt|\.custom-txt-here' "stage/dmg-${arch}.txt"
             cp "$dmg" "out/NeoDesk-Companion-${version}-macOS-$(label "$arch").dmg"

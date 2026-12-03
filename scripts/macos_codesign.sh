@@ -204,15 +204,30 @@ PY
 }
 
 notarize() {
-  local path="${1:?path}" log id status=0 attempt
+  local path="${1:?path}" log id status=0 attempt start left
   path="${path%/}"
   command -v rcodesign >/dev/null || fail "rcodesign is not installed"
   write_notary_key
   log="$(mktemp "${TMP}/notary.XXXXXX")"
   echo "Sending $(basename "${path}") to Apple's notary service (waiting up to ${NOTARY_MAX_WAIT} s)"
+  start="$(date +%s)"
   rcodesign notary-submit --api-key-file "${NOTARY_KEY_FILE}" --wait \
     --max-wait-seconds "${NOTARY_MAX_WAIT}" "${path}" 2>&1 | tee "${log}" || status=$?
   id="$(sed -n 's/.*submission ID: \([0-9a-fA-F-]\{36\}\).*/\1/p' "${log}" | head -n 1)"
+  # A network error while polling ends rcodesign although Apple goes on
+  # with the submission: wait on it again, up to the same limit in all.
+  for attempt in 1 2 3 4 5; do
+    if [ "${status}" -eq 0 ] || [ -z "${id}" ] || ! grep -q 'error sending request' "${log}"; then
+      break
+    fi
+    left=$((NOTARY_MAX_WAIT - ($(date +%s) - start)))
+    [ "${left}" -gt 0 ] || break
+    echo "Polling Apple failed, waiting on submission ${id} again (attempt ${attempt})"
+    sleep 20
+    status=0
+    rcodesign notary-wait --api-key-file "${NOTARY_KEY_FILE}" --max-wait-seconds "${left}" "${id}" 2>&1 |
+      tee "${log}" || status=$?
+  done
   if [ "${status}" -ne 0 ]; then
     if [ -n "${id}" ]; then
       echo "Apple's log of submission ${id}:"
