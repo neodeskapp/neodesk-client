@@ -3,9 +3,14 @@
 //! A polkit rule also prevents UDisks from mounting optical media on a
 //! desktop user's behalf.
 
-use super::{usb_id, Backend, OpticalRule, Outcome, UsbRule, COMPLIANT, NONCOMPLIANT};
+use super::{
+    usb_id, Backend, OpticalRule, Outcome, UsbRule, UserLimits, COMPLIANT, NONCOMPLIANT,
+    UNSUPPORTED,
+};
 
 pub const RULES_FILE: &str = "/etc/udev/rules.d/72-neodesk-resource-control.rules";
+/// Each user's slice (user-1000.slice and so on) takes this drop-in
+pub const LIMITS_FILE: &str = "/etc/systemd/system/user-.slice.d/72-neodesk-usage-limits.conf";
 const LEGACY_RULES_FILE: &str = "/etc/udev/rules.d/80-neodesk-resource-control.rules";
 const POLKIT_FILE: &str = "/etc/polkit-1/rules.d/00-neodesk-optical.rules";
 const OPTICAL_POLKIT: &str = r#"
@@ -36,6 +41,35 @@ pub trait System {
     fn system_disk_on_usb(&self) -> Result<bool, String>;
     /// Whether the file systems the system runs from sit on dm-crypt
     fn system_disk_encrypted(&self) -> Result<bool, String>;
+    /// Whether systemd runs the system, with cgroup v2 (the unified
+    /// hierarchy) that user slice limits need
+    fn has_systemd(&self) -> bool;
+    /// The number of CPUs, which CPUQuota counts in
+    fn cpus(&self) -> usize;
+    /// systemctl daemon-reload, which applies a changed drop-in to the
+    /// slices that run
+    fn systemd_reload(&mut self) -> Result<(), String>;
+}
+
+/// The drop-in for each user's slice, None for no limits.
+pub fn limits_text(limits: &UserLimits, cpus: usize) -> Option<String> {
+    if !limits.limits() {
+        return None;
+    }
+    let mut out = String::from(
+        "# NeoDesk resource control: each user's CPU and memory, written by NeoDesk\n# from the server's usage limits, removed when they go.\n[Slice]\n",
+    );
+    if let Some(percent) = limits.cpu_percent {
+        // CPUQuota counts one CPU as 100%
+        out.push_str(&format!(
+            "CPUQuota={}%\n",
+            usize::from(percent) * cpus.max(1)
+        ));
+    }
+    if let Some(percent) = limits.memory_percent {
+        out.push_str(&format!("MemoryMax={percent}%\n"));
+    }
+    Some(out)
 }
 
 /// The mount points a USB storage block must not take away.
@@ -222,6 +256,32 @@ impl<S: System> Backend for UdevBackend<S> {
     fn system_disk_encrypted(&mut self) -> Option<Result<bool, String>> {
         Some(self.system.system_disk_encrypted())
     }
+
+    fn user_limits(&mut self, limits: &UserLimits) -> Outcome {
+        let text = limits_text(limits, self.system.cpus());
+        if text.is_some() && !self.system.has_systemd() {
+            return Outcome::new(
+                UNSUPPORTED,
+                "Usage limits need systemd with cgroup v2 on Linux",
+            );
+        }
+        let result = self
+            .set_file(LIMITS_FILE, text.as_deref())
+            .and_then(|changed| {
+                if changed {
+                    self.system.systemd_reload()
+                } else {
+                    Ok(())
+                }
+            });
+        match result {
+            Err(err) => failed(limits.limits(), &err),
+            Ok(()) if limits.limits() => {
+                Outcome::new(COMPLIANT, "CPU and memory limited for each user by systemd")
+            }
+            Ok(()) => Outcome::new(COMPLIANT, ""),
+        }
+    }
 }
 
 impl<S: System> UdevBackend<S> {
@@ -266,7 +326,7 @@ pub fn failed(limits: bool, err: &str) -> Outcome {
     let action = if limits { "enforce" } else { "lift" };
     Outcome::new(
         NONCOMPLIANT,
-        format!("Could not {action} the Linux drive policy: {err}"),
+        format!("Could not {action} the Linux policy: {err}"),
     )
 }
 
@@ -418,7 +478,13 @@ impl System for Local {
     fn remove(&mut self, path: &str) -> Result<(), String> {
         match std::fs::remove_file(path) {
             Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(err.to_string()),
-            _ => Ok(()),
+            _ => {
+                // The drop-in directory NeoDesk made goes when it's empty
+                if path == LIMITS_FILE {
+                    let _ = std::fs::remove_dir(std::path::Path::new(path).parent().unwrap());
+                }
+                Ok(())
+            }
         }
     }
     fn reload(&mut self, usb: &UsbRule) -> Result<(), String> {
@@ -489,6 +555,26 @@ impl System for Local {
                 }
                 _ => {}
             }
+        }
+        Ok(())
+    }
+
+    fn has_systemd(&self) -> bool {
+        std::path::Path::new("/run/systemd/system").is_dir()
+            && std::path::Path::new("/sys/fs/cgroup/cgroup.controllers").is_file()
+    }
+
+    fn cpus(&self) -> usize {
+        std::thread::available_parallelism().map_or(1, |n| n.get())
+    }
+
+    fn systemd_reload(&mut self) -> Result<(), String> {
+        let status = std::process::Command::new("systemctl")
+            .arg("daemon-reload")
+            .status()
+            .map_err(|err| format!("systemctl: {err}"))?;
+        if !status.success() {
+            return Err(format!("systemctl daemon-reload ended with {status}"));
         }
         Ok(())
     }
@@ -573,6 +659,7 @@ mod tests {
     struct Fake {
         files: BTreeMap<String, String>,
         calls: Vec<&'static str>,
+        no_systemd: bool,
     }
 
     impl System for Fake {
@@ -604,6 +691,16 @@ mod tests {
         }
         fn system_disk_encrypted(&self) -> Result<bool, String> {
             Ok(false)
+        }
+        fn has_systemd(&self) -> bool {
+            !self.no_systemd
+        }
+        fn cpus(&self) -> usize {
+            4
+        }
+        fn systemd_reload(&mut self) -> Result<(), String> {
+            self.calls.push("daemon-reload");
+            Ok(())
         }
     }
 
@@ -637,6 +734,53 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn usage_limits_go_into_each_users_slice_and_out_again() {
+        let mut b = UdevBackend::new(Fake::default());
+        let limits = UserLimits {
+            cpu_percent: Some(50),
+            memory_percent: Some(60),
+        };
+        let out = b.user_limits(&limits);
+        assert_eq!(out.state, COMPLIANT, "{out:?}");
+        let text = &b.system.files[LIMITS_FILE];
+        // Half of four CPUs
+        assert!(
+            text.contains("[Slice]\nCPUQuota=200%\nMemoryMax=60%\n"),
+            "{text}"
+        );
+        assert_eq!(b.system.calls, vec!["write", "daemon-reload"]);
+        // The same limits again change nothing
+        b.user_limits(&limits);
+        assert_eq!(b.system.calls.len(), 2);
+        let memory_only = UserLimits {
+            cpu_percent: None,
+            memory_percent: Some(30),
+        };
+        b.user_limits(&memory_only);
+        let text = &b.system.files[LIMITS_FILE];
+        assert!(
+            !text.contains("CPUQuota") && text.contains("MemoryMax=30%"),
+            "{text}"
+        );
+        // No limits: the drop-in goes and systemd reloads
+        let out = b.user_limits(&UserLimits::default());
+        assert_eq!((out.state, out.detail.as_str()), (COMPLIANT, ""));
+        assert!(!b.system.files.contains_key(LIMITS_FILE));
+        assert!(b.system.calls.ends_with(&["remove", "daemon-reload"]));
+        // Nothing to undo: nothing happens
+        b.user_limits(&UserLimits::default());
+        assert!(b.system.calls.ends_with(&["remove", "daemon-reload"]));
+
+        let mut b = UdevBackend::new(Fake {
+            no_systemd: true,
+            ..Fake::default()
+        });
+        assert_eq!(b.user_limits(&limits).state, UNSUPPORTED);
+        assert!(b.system.files.is_empty());
+        assert_eq!(b.user_limits(&UserLimits::default()).state, COMPLIANT);
     }
 
     #[test]
