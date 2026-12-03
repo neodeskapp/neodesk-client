@@ -53,6 +53,13 @@ on:
           and its updates with it. Empty keeps the file in the source.
         type: string
         default: ""
+      require-macos-notarization:
+        description: >-
+          A release: the macOS builds must be Developer ID signed and
+          notarised, so the build fails without the MACOS_* secrets instead
+          of making ad-hoc signed files.
+        type: boolean
+        default: false
 
 env:
   # Keep 1.75 on desktop Flutter/Windows (ABI / historical constraints from upstream).
@@ -71,7 +78,6 @@ env:
   VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
   VCPKG_CMAKE_VERSION: "4.3.0"
   VERSION: "1.6.0"
-  MACOS_P12_BASE64: "${{ secrets.MACOS_P12_BASE64 }}"
   UPLOAD_ARTIFACT: "${{ inputs.upload-artifact }}"
   NEODESK_SUPPORT_CONFIG_B64: "${{ inputs.support-config-b64 }}"
   NEODESK_GENERIC_SUPPORT: "${{ inputs.generic-support && '1' || '' }}"
@@ -217,6 +223,44 @@ jobs:
               for key, value in out.items():
                   fh.write(f"{key}={json.dumps(value)}\n")
                   print(f"{key}: {json.dumps(value, indent=2)}")
+
+      # The macOS builds are Developer ID signed and notarised with all four
+      # MACOS_* secrets and keep the build's ad-hoc signature with none
+      # (forks, test copies). A release needs them; a partial set is a
+      # mistake either way. Checked here, before an hour of macOS builds.
+      - name: Check the Apple signing secrets
+        shell: bash
+        env:
+          MACOS: ${{ steps.plan.outputs.macos }}
+          REQUIRE: ${{ inputs.require-macos-notarization }}
+          HAVE_P12: ${{ secrets.MACOS_P12_BASE64 != '' }}
+          HAVE_P12_PASSWORD: ${{ secrets.MACOS_P12_PASSWORD != '' }}
+          HAVE_IDENTITY: ${{ secrets.MACOS_CODESIGN_IDENTITY != '' }}
+          HAVE_NOTARY_KEY: ${{ secrets.MACOS_NOTARIZE_JSON != '' }}
+        run: |
+          set -euo pipefail
+          if [ "${MACOS}" = "[]" ]; then
+            exit 0
+          fi
+          missing=""
+          for pair in "MACOS_P12_BASE64:${HAVE_P12}" "MACOS_P12_PASSWORD:${HAVE_P12_PASSWORD}" \
+            "MACOS_CODESIGN_IDENTITY:${HAVE_IDENTITY}" "MACOS_NOTARIZE_JSON:${HAVE_NOTARY_KEY}"; do
+            if [ "${pair#*:}" != true ]; then
+              missing="${missing} ${pair%%:*}"
+            fi
+          done
+          if [ -z "${missing}" ]; then
+            echo "The macOS builds are Developer ID signed, notarised and stapled."
+          elif [ "${missing}" = " MACOS_P12_BASE64 MACOS_P12_PASSWORD MACOS_CODESIGN_IDENTITY MACOS_NOTARIZE_JSON" ]; then
+            if [ "${REQUIRE}" = true ]; then
+              echo "::error::A release needs notarised macOS builds, and this repository has none of the secrets MACOS_P12_BASE64, MACOS_P12_PASSWORD, MACOS_CODESIGN_IDENTITY and MACOS_NOTARIZE_JSON."
+              exit 1
+            fi
+            echo "::notice::No Apple signing secrets: the macOS builds keep their ad-hoc signature, which macOS warns about."
+          else
+            echo "::error::Apple signing secrets missing:${missing}. Set all four or none."
+            exit 1
+          fi
 
   generate-bridge:
     needs: [plan]
@@ -672,6 +716,11 @@ jobs:
       fail-fast: false
       matrix:
         job: ${{ fromJSON(needs.plan.outputs.macos) }}
+    env:
+      # Developer ID signing and notarisation (scripts/macos_codesign.sh);
+      # the plan job checked that the four secrets come together.
+      MACOS_SIGN: ${{ secrets.MACOS_P12_BASE64 != '' && secrets.MACOS_NOTARIZE_JSON != '' && 'true' || 'false' }}
+      APP_BUNDLE: ./flutter/build/macos/Build/Products/Release/${{ (inputs.support-config-b64 != '' || inputs.generic-support) && 'NeoDesk Companion' || 'NeoDesk Desktop' }}.app
     steps:
       - name: Checkout source code
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -687,38 +736,46 @@ jobs:
         run: |
           "$(command -v python3 || command -v python)" scripts/set_custom_client_signing_key.py "$SIGNING_PUBLIC_KEY"
 
-      - name: Import the codesign cert
-        if: env.MACOS_P12_BASE64 != null
-        uses: apple-actions/import-codesign-certs@253ddeeac23f2bdad1646faac5c8c2832e800071 # v1
-        with:
-          p12-file-base64: ${{ secrets.MACOS_P12_BASE64 }}
-          p12-password: ${{ secrets.MACOS_P12_PASSWORD }}
-          keychain: rustdesk
-
-      - name: Check sign and import sign key
-        if: env.MACOS_P12_BASE64 != null
+      # The signing script comes from this workflow's commit, so an embedded
+      # build of an older source-ref signs the same way.
+      - name: Fetch the signing script
+        if: env.MACOS_SIGN == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          security default-keychain -s rustdesk.keychain
-          security find-identity -v
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/signing"
+          gh api -H "Accept: application/vnd.github.raw" \
+            "repos/${GITHUB_REPOSITORY}/contents/scripts/macos_codesign.sh?ref=${GITHUB_SHA}" \
+            > "${RUNNER_TEMP}/signing/macos_codesign.sh"
+          echo "SIGN_SCRIPT=${RUNNER_TEMP}/signing/macos_codesign.sh" >> "${GITHUB_ENV}"
 
-      - name: Import notarize key
-        if: env.MACOS_P12_BASE64 != null
-        uses: timheuer/base64-to-file@adaa40c0c581f276132199d4cf60afa07ce60eac # v1.2
-        with:
-          # https://gregoryszorc.com/docs/apple-codesign/stable/apple_codesign_rcodesign.html#notarizing-and-stapling
-          fileName: rustdesk.json
-          fileDir: ${{ github.workspace }}
-          encodedString: ${{ secrets.MACOS_NOTARIZE_JSON }}
+      - name: Set up the signing keychain
+        if: env.MACOS_SIGN == 'true'
+        shell: bash
+        env:
+          MACOS_P12_BASE64: ${{ secrets.MACOS_P12_BASE64 }}
+          MACOS_P12_PASSWORD: ${{ secrets.MACOS_P12_PASSWORD }}
+          MACOS_CODESIGN_IDENTITY: ${{ secrets.MACOS_CODESIGN_IDENTITY }}
+        run: bash "${SIGN_SCRIPT}" keychain
 
-      - name: Install rcodesign tool
-        if: env.MACOS_P12_BASE64 != null
+      # rcodesign talks to Apple's notary service with the App Store Connect
+      # API key in MACOS_NOTARIZE_JSON.
+      - name: Install rcodesign
+        if: env.MACOS_SIGN == 'true'
         shell: bash
         run: |
-          pushd /tmp
-          wget https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.22.0/apple-codesign-0.22.0-macos-universal.tar.gz
-          tar -zxvf apple-codesign-0.22.0-macos-universal.tar.gz
-          mv apple-codesign-0.22.0-macos-universal/rcodesign /usr/local/bin
-          popd
+          set -euo pipefail
+          version=0.29.0
+          sha256=d98372d5524226ccf9dc0eda03d4e4f5826182dabb2fc3f2bd303ed9113a748d
+          cd "${RUNNER_TEMP}"
+          curl -fsSL --retry 3 -o rcodesign.tar.gz \
+            "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F${version}/apple-codesign-${version}-macos-universal.tar.gz"
+          echo "${sha256}  rcodesign.tar.gz" | shasum -a 256 -c -
+          tar -xzf rcodesign.tar.gz
+          sudo install -m 0755 "apple-codesign-${version}-macos-universal/rcodesign" /usr/local/bin/rcodesign
+          rcodesign --version
 
       - name: Install build runtime
         run: |
@@ -879,43 +936,70 @@ jobs:
           fi
           ./build.py --flutter --hwcodec --unix-file-copy-paste ${{ matrix.job.extra-build-args }}
 
-      # With the Apple certificate (MACOS_P12_BASE64) the app is signed before
-      # it goes into the dmg, the tarball and the zip, and the dmg is signed
-      # and notarized; without it all three carry the build's ad-hoc
-      # signature. The artifact keeps its name either way.
-      - name: Codesign the app
-        if: env.MACOS_P12_BASE64 != null && env.UPLOAD_ARTIFACT == 'true'
+      # With the Apple secrets the app is signed with Developer ID from the
+      # inside out, notarised and stapled before it goes into the dmg, the
+      # tar.gz and the zip, and the dmg is signed, notarised and stapled in
+      # turn. Without them all three carry the build's ad-hoc signature. The
+      # artifact keeps its name either way.
+      - name: Sign and notarise the app
+        if: env.MACOS_SIGN == 'true' && env.UPLOAD_ARTIFACT == 'true'
+        shell: bash
+        env:
+          MACOS_CODESIGN_IDENTITY: ${{ secrets.MACOS_CODESIGN_IDENTITY }}
+          MACOS_NOTARIZE_JSON: ${{ secrets.MACOS_NOTARIZE_JSON }}
         run: |
-          security default-keychain -s rustdesk.keychain
-          security unlock-keychain -p ${{ secrets.MACOS_P12_PASSWORD }} rustdesk.keychain
-          codesign --force --options runtime -s ${{ secrets.MACOS_CODESIGN_IDENTITY }} --deep --strict "./flutter/build/macos/Build/Products/Release/${APP_DISPLAY_NAME}.app" -vvv
+          set -euo pipefail
+          bash "${SIGN_SCRIPT}" sign-app "${APP_BUNDLE}" flutter/macos/Runner/Release.entitlements
+          bash "${SIGN_SCRIPT}" notarize "${APP_BUNDLE}"
 
       - name: Create the dmg
         if: env.UPLOAD_ARTIFACT == 'true'
+        shell: bash
+        env:
+          MACOS_CODESIGN_IDENTITY: ${{ secrets.MACOS_CODESIGN_IDENTITY }}
+          MACOS_NOTARIZE_JSON: ${{ secrets.MACOS_NOTARIZE_JSON }}
         run: |
+          set -euo pipefail
           # Patch create-dmg to give more attempts to unmount image
           CREATE_DMG="$(command -v create-dmg)"
           CREATE_DMG="$(readlink -f "$CREATE_DMG")"
           sed -i -e 's/MAXIMUM_UNMOUNTING_ATTEMPTS=3/MAXIMUM_UNMOUNTING_ATTEMPTS=7/' "$CREATE_DMG"
           dmg="neodesk-${{ env.VERSION }}-${{ matrix.job.arch }}.dmg"
-          test -d "./flutter/build/macos/Build/Products/Release/${APP_DISPLAY_NAME}.app"
+          test -d "${APP_BUNDLE}"
           # A file added after signing makes macOS call the download damaged.
-          codesign --verify --deep --strict --verbose=2 "./flutter/build/macos/Build/Products/Release/${APP_DISPLAY_NAME}.app"
-          create-dmg --volname "${APP_DISPLAY_NAME}" --icon "${APP_DISPLAY_NAME}.app" 200 190 --hide-extension "${APP_DISPLAY_NAME}.app" --window-size 800 400 --app-drop-link 600 185 "$dmg" "./flutter/build/macos/Build/Products/Release/${APP_DISPLAY_NAME}.app"
-          if [ -n "${MACOS_P12_BASE64}" ]; then
-            codesign --force --options runtime -s ${{ secrets.MACOS_CODESIGN_IDENTITY }} --deep --strict "$dmg" -vvv
-            rcodesign notary-submit --api-key-path ${{ github.workspace }}/rustdesk.json --staple "$dmg"
+          codesign --verify --deep --strict --verbose=2 "${APP_BUNDLE}"
+          create-dmg --volname "${APP_DISPLAY_NAME}" --icon "${APP_DISPLAY_NAME}.app" 200 190 --hide-extension "${APP_DISPLAY_NAME}.app" --window-size 800 400 --app-drop-link 600 185 "$dmg" "${APP_BUNDLE}"
+          if [ "${MACOS_SIGN}" = true ]; then
+            bash "${SIGN_SCRIPT}" sign-dmg "$dmg"
+            bash "${SIGN_SCRIPT}" notarize "$dmg"
           fi
 
       - name: Pack the macOS app
         if: env.UPLOAD_ARTIFACT == 'true'
+        shell: bash
         run: |
-          tar -C "./flutter/build/macos/Build/Products/Release" \
+          set -euo pipefail
+          # COPYFILE_DISABLE keeps macOS tar from adding ._ files, which
+          # other unpackers turn into files inside the sealed bundle.
+          COPYFILE_DISABLE=1 tar -C "$(dirname "${APP_BUNDLE}")" \
             -czf "neodesk-${{ env.VERSION }}-${{ matrix.job.arch }}-app.tar.gz" \
             "${APP_DISPLAY_NAME}.app"
           # The app alone in a zip, to run it from the Downloads folder without
           # installing. ditto keeps the symlinks and attributes of the bundle.
-          ditto -c -k --keepParent "./flutter/build/macos/Build/Products/Release/${APP_DISPLAY_NAME}.app" \
+          ditto -c -k --keepParent "${APP_BUNDLE}" \
+            "neodesk-${{ env.VERSION }}-${{ matrix.job.arch }}-app.zip"
+
+      # Every file this build hands on: signature and team of each Mach-O,
+      # hardened runtime, entitlements, Gatekeeper's verdict "Notarized
+      # Developer ID" and the stapled ticket, on this runner.
+      - name: Check the signatures and the notarisation
+        if: env.MACOS_SIGN == 'true' && env.UPLOAD_ARTIFACT == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ENTITLEMENTS="${PWD}/flutter/macos/Runner/Release.entitlements" bash "${SIGN_SCRIPT}" verify \
+            "neodesk-${{ env.VERSION }}-${{ matrix.job.arch }}.dmg" \
+            "neodesk-${{ env.VERSION }}-${{ matrix.job.arch }}-app.tar.gz" \
             "neodesk-${{ env.VERSION }}-${{ matrix.job.arch }}-app.zip"
 
       - name: Upload the macOS app artifacts
@@ -927,6 +1011,14 @@ jobs:
             neodesk-${{ env.VERSION }}-${{ matrix.job.arch }}.dmg
             neodesk-${{ env.VERSION }}-${{ matrix.job.arch }}-app.tar.gz
             neodesk-${{ env.VERSION }}-${{ matrix.job.arch }}-app.zip
+
+      - name: Remove the signing keychain and the API key
+        if: always() && env.MACOS_SIGN == 'true'
+        shell: bash
+        run: |
+          if [ -n "${SIGN_SCRIPT:-}" ] && [ -f "${SIGN_SCRIPT}" ]; then
+            bash "${SIGN_SCRIPT}" cleanup
+          fi
 
   build-rustdesk-linux:
     needs: [plan, generate-bridge]

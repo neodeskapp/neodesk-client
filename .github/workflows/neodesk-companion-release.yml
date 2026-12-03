@@ -101,6 +101,7 @@ jobs:
       # MSI updates compare. The Companion's own number is in the file names
       # and compiled in for its updater.
       companion-version: ${{ needs.prepare.outputs.version }}
+      require-macos-notarization: ${{ startsWith(github.ref, 'refs/tags/companion-v') || inputs.publish_release == true }}
     secrets: inherit
 
   package:
@@ -174,6 +175,17 @@ jobs:
           path: raw/windows-installers
           merge-multiple: true
 
+      # The runner's p7zip 16.02 can't open a signed and stapled dmg.
+      - name: Install 7-Zip
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "${RUNNER_TEMP}"
+          curl -fsSL --retry 3 -o 7z.tar.xz https://github.com/ip7z/7zip/releases/download/26.06/7z2606-linux-x64.tar.xz
+          echo "2b539cf067b2ad48e1baa5093dbaa8818b73542d1222a0ffde9dc5f2922ea62e  7z.tar.xz" | sha256sum -c -
+          mkdir 7zip && tar -xJf 7z.tar.xz -C 7zip
+          echo "${RUNNER_TEMP}/7zip" >> "${GITHUB_PATH}"
+
       - name: Package and validate
         shell: bash
         run: |
@@ -224,7 +236,7 @@ jobs:
             local dmg
             dmg="$(find "$source" -maxdepth 1 -type f -name '*.dmg' -print -quit)"
             test -n "$dmg"
-            7z l "$dmg" > "stage/dmg-${arch}.txt"
+            7zz l "$dmg" > "stage/dmg-${arch}.txt"
             grep -q "NeoDesk Companion.app/Contents/MacOS/NeoDesk Companion" "stage/dmg-${arch}.txt"
             ! grep -qiE 'custom\.txt|\.custom-txt-here' "stage/dmg-${arch}.txt"
             cp "$dmg" "out/NeoDesk-Companion-${version}-macOS-$(label "$arch").dmg"
@@ -267,9 +279,54 @@ jobs:
           name: neodesk-companion-generic-${{ github.sha }}
           path: out
 
+  # The macOS files exactly as they are published, on a Mac: Developer ID
+  # signed, notarised and stapled (scripts/macos_codesign.sh verify).
+  # Without the Apple secrets (forks, test copies) there is nothing to
+  # check; a release stops in the build without them.
+  verify-macos:
+    name: Check the macOS packages are notarised
+    needs: [prepare, package]
+    if: always() && needs.package.result == 'success'
+    runs-on: macos-15
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    env:
+      MACOS_SIGN: ${{ secrets.MACOS_P12_BASE64 != '' && secrets.MACOS_NOTARIZE_JSON != '' && 'true' || 'false' }}
+    steps:
+      - name: Checkout
+        if: env.MACOS_SIGN == 'true'
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          sparse-checkout: |
+            scripts/macos_codesign.sh
+            flutter/macos/Runner/Release.entitlements
+          sparse-checkout-cone-mode: false
+      - name: Download packages
+        if: env.MACOS_SIGN == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: neodesk-companion-generic-${{ github.sha }}
+          path: dist
+
+      - name: Check every macOS file
+        if: env.MACOS_SIGN == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(dist/NeoDesk-Companion-*-macOS-*.dmg dist/NeoDesk-Companion-*-macOS-*.tar.gz)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "No macOS packages in this run"
+            exit 0
+          fi
+          ENTITLEMENTS="${PWD}/flutter/macos/Runner/Release.entitlements" \
+            bash scripts/macos_codesign.sh verify "${files[@]}"
+
   release:
     if: startsWith(github.ref, 'refs/tags/companion-v') || inputs.publish_release
-    needs: [prepare, package]
+    needs: [prepare, package, verify-macos]
     runs-on: ubuntu-22.04
     permissions:
       contents: write
