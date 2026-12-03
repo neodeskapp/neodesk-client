@@ -77,6 +77,11 @@ env:
   # vcpkg version: 2026.07.29 — if changed, run `$VCPKG_ROOT/vcpkg x-update-baseline`.
   VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
   VCPKG_CMAKE_VERSION: "4.3.0"
+  # The Rust caches are saved by runs of the default branch only. Runs of
+  # other branches and of tags read them and save none of their own. The
+  # name must not start with RUST or CARGO: the Rust cache puts such
+  # variables into its key, and a branch would never find main's entry.
+  SAVE_BUILD_CACHES: ${{ github.ref_name == github.event.repository.default_branch }}
   VERSION: "1.6.0"
   UPLOAD_ARTIFACT: "${{ inputs.upload-artifact }}"
   NEODESK_SUPPORT_CONFIG_B64: "${{ inputs.support-config-b64 }}"
@@ -124,7 +129,7 @@ jobs:
                   "arch": "aarch64",
                   "flutter-arch": "arm64",
                   "vcpkg-triplet": "arm64-windows-static",
-                  "rust-target-cache": False,
+                  "rust-target-cache": True,
                   # vram is x86/x64-only (NVENC needs CUDA, Intel MediaSDK needs __rdtsc);
                   # no NV/Intel/AMD hardware exists on Windows-on-ARM, so vram stays disabled here.
                   "build-args": "",
@@ -193,9 +198,13 @@ jobs:
               },
           }
 
-          # The repository has 10 GB of cache. A Rust target cache takes 1.3 to
-          # 2.1 GB, so only the builds the console serves first keep one
-          # ("rust-target-cache" above); Windows and Linux arm64 build from scratch.
+          # The repository has 10 GB of cache, and GitHub drops the entries
+          # used least recently once it is full. A Rust target cache takes
+          # 1.3 to 2.1 GB and saves 10 to 40 minutes of a build, so every
+          # build keeps one ("rust-target-cache" above) but Linux arm64,
+          # which no longer fits and builds from scratch. Only the default
+          # branch saves them (SAVE_BUILD_CACHES below): an entry a branch
+          # saves is one only that branch reads.
           families = {"windows": windows, "linux": linux, "macos": macos}
           known = [f"{family}-{arch}" for family, table in families.items() for arch in table]
           requested = os.environ.get("PLATFORMS", "").split() or ["all"]
@@ -267,6 +276,8 @@ jobs:
     uses: ./.github/workflows/bridge.yml
     with:
       matrix: ${{ needs.plan.outputs.bridge }}
+      # The bridge has to come from the sources the build jobs compile.
+      source-ref: ${{ inputs.source-ref }}
 
   build-RustDeskTempTopMostWindow:
     needs: [plan]
@@ -438,17 +449,19 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
 
+      # Without a target cache there is no Rust cache at all: the crate
+      # sources alone took 1.3 GB and saved a minute of downloads.
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+        if: matrix.job.rust-target-cache
         with:
-          # A different key without the targets, so no run keeps restoring an
-          # older entry that has them.
-          prefix-key: ${{ matrix.job.os }}${{ !matrix.job.rust-target-cache && '-registry' || '' }}
-          cache-targets: ${{ matrix.job.rust-target-cache }}
+          prefix-key: ${{ matrix.job.os }}
+          cache-targets: true
+          save-if: ${{ env.SAVE_BUILD_CACHES }}
           # A target cache is saved only by a build that got through. A
           # cancelled or failed run saved a nearly empty target/ before, and
           # every later run with the same Cargo.lock restored that one entry
           # and built all crates again.
-          cache-on-failure: ${{ !matrix.job.rust-target-cache }}
+          cache-on-failure: false
 
       - name: Restore vcpkg binary cache
         id: vcpkg-cache
@@ -826,17 +839,19 @@ jobs:
           targets: ${{ matrix.job.target }}
           components: "rustfmt"
 
+      # Without a target cache there is no Rust cache at all: the crate
+      # sources alone took 1.3 GB and saved a minute of downloads.
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+        if: matrix.job.rust-target-cache
         with:
-          # A different key without the targets, so no run keeps restoring an
-          # older entry that has them.
-          prefix-key: ${{ matrix.job.os }}${{ !matrix.job.rust-target-cache && '-registry' || '' }}
-          cache-targets: ${{ matrix.job.rust-target-cache }}
+          prefix-key: ${{ matrix.job.os }}
+          cache-targets: true
+          save-if: ${{ env.SAVE_BUILD_CACHES }}
           # A target cache is saved only by a build that got through. A
           # cancelled or failed run saved a nearly empty target/ before, and
           # every later run with the same Cargo.lock restored that one entry
           # and built all crates again.
-          cache-on-failure: ${{ !matrix.job.rust-target-cache }}
+          cache-on-failure: false
 
       - name: Restore bridge files
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
@@ -1032,11 +1047,11 @@ jobs:
       matrix:
         job: ${{ fromJSON(needs.plan.outputs.linux) }}
     steps:
+      # Removing the folders takes two to three minutes, so it runs beside
+      # the next steps; the build needs the space only later.
       - name: Maximize build space
         run: |
-          sudo rm -rf /opt/ghc
-          sudo rm -rf /usr/local/lib/android
-          sudo rm -rf /usr/share/dotnet
+          nohup sudo rm -rf /opt/ghc /usr/local/lib/android /usr/share/dotnet >/dev/null 2>&1 &
           sudo apt-get update -y
           sudo apt-get install -y nasm
           if [[ "${{ matrix.job.arch }}" == "x86_64" ]]; then
@@ -1090,6 +1105,7 @@ jobs:
         with:
           prefix-key: linux-${{ matrix.job.target }}
           cache-targets: true
+          save-if: ${{ env.SAVE_BUILD_CACHES }}
           # Saved only by a build that got through, as on Windows and macOS
           cache-on-failure: false
 
