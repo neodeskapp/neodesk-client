@@ -423,9 +423,27 @@ pub fn fleet_refused(incoming_only: bool, companion: bool) -> bool {
     incoming_only && !companion
 }
 
+/// Whether this build is the Companion's package by itself, installed or
+/// not: the generic Companion build (NEODESK_GENERIC_SUPPORT), or a build
+/// with a signed Companion config compiled in (NEODESK_SUPPORT_CONFIG_B64,
+/// the console's embedded builds). Neither carries `companion=Y`, which only
+/// the install-time file of the Companion's install adds.
+pub fn companion_build(generic: bool, embedded_config: bool) -> bool {
+    generic || embedded_config
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The console's embedded Companion builds open the Companion's home
+    /// like the generic build, also before they are installed (#725).
+    #[test]
+    fn the_generic_and_the_embedded_builds_are_the_companions_package() {
+        assert!(companion_build(true, false), "the generic Companion build");
+        assert!(companion_build(false, true), "an embedded build of the console");
+        assert!(!companion_build(false, false), "Desktop and incoming-only bundles");
+    }
 
     /// Berlin without its summer time, and UTC, for tests without a time
     /// zone database (the shared vectors run with the real one).
