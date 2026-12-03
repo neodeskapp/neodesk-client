@@ -1594,5 +1594,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-restart-mail-not-allowed", "Negausite el. laiško, nes jūsų paskyrai negalima gauti el. laiškų apie tą kompiuterį."),
         ("nd-restart-mail-sign-in", "Negausite el. laiško, nes serveris nepriėmė jūsų prisijungimo. Prisijunkite iš naujo."),
         ("nd-restart-mail-other", "Apie šį paleidimą iš naujo el. laiško negausite."),
+        ("nd-restart-notice-hint", "Gausite pranešimą, kai nuotolinis kompiuteris vėl bus prisijungęs."),
+        ("nd-restart-notice-mail", "Taip pat atsiųsti man el. laišką"),
     ].iter().cloned().collect();
 }

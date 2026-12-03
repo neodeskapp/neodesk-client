@@ -1594,5 +1594,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-restart-mail-not-allowed", "您不會收到電子郵件，因為您的帳戶無權接收關於該電腦的電子郵件。"),
         ("nd-restart-mail-sign-in", "您不會收到電子郵件，因為伺服器未接受您的登入。請重新登入。"),
         ("nd-restart-mail-other", "這次重新啟動您不會收到電子郵件。"),
+        ("nd-restart-notice-hint", "對方的電腦重新上線時，您會收到通知。"),
+        ("nd-restart-notice-mail", "同時寄電子郵件給我"),
     ].iter().cloned().collect();
 }

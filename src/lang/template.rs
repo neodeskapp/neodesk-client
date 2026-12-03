@@ -1588,5 +1588,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-restart-mail-not-allowed", ""),
         ("nd-restart-mail-sign-in", ""),
         ("nd-restart-mail-other", ""),
+        ("nd-restart-notice-hint", ""),
+        ("nd-restart-notice-mail", ""),
     ].iter().cloned().collect();
 }

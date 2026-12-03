@@ -1594,5 +1594,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-restart-mail-not-allowed", "לא יישלח אליך אימייל כי לחשבון שלך אסור לקבל אימיילים על המחשב הזה."),
         ("nd-restart-mail-sign-in", "לא יישלח אליך אימייל כי השרת לא קיבל את הכניסה שלך. צריך להיכנס מחדש."),
         ("nd-restart-mail-other", "לא יישלח אליך אימייל על ההפעלה מחדש הזו."),
+        ("nd-restart-notice-hint", "תישלח אליך התראה כשהמחשב השני יחזור להיות מחובר."),
+        ("nd-restart-notice-mail", "לשלוח לי גם אימייל"),
     ].iter().cloned().collect();
 }

@@ -1594,5 +1594,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-restart-mail-not-allowed", "No as a retzire nissuna e-mail, ca su contu tuo non podet retzire e-mails subra de cuss'elaboradore."),
         ("nd-restart-mail-sign-in", "No as a retzire nissuna e-mail, ca su serbidore no at atzetadu s'intrada tua. Torra a intrare."),
         ("nd-restart-mail-other", "No as a retzire nissuna e-mail pro custa torrada a aviare."),
+        ("nd-restart-notice-hint", "As a retzire una notìfica cando s'àteru elaboradore at a èssere torra in lìnia."),
+        ("nd-restart-notice-mail", "Imbiami fintzas una e-mail"),
     ].iter().cloned().collect();
 }
