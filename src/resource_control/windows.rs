@@ -1,4 +1,5 @@
-//! Windows resource control. Blocking USB uses the two storage drivers.
+//! Windows resource control. Blocking USB turns off the two storage
+//! drivers for drives plugged in later and disables the ones in already.
 //! Allowlisting uses layered PnP policy and the USB mass-storage compatible
 //! ID, with higher-priority exceptions for the matching device instances.
 //! CD/DVD access uses Windows Removable Storage Access policy.
@@ -309,10 +310,22 @@ impl<S: System> RegistryBackend<S> {
             return Err("Windows has no USB storage driver to block".to_owned());
         }
         self.clear_pnp_policy()?;
-        Ok(Outcome::new(
-            COMPLIANT,
-            "USB drives plugged in already keep working until they are unplugged",
-        ))
+        // The drivers stay off for drives plugged in later; those in
+        // already go now, and come back when the rule goes
+        let mut in_use = false;
+        for device in self.registry.storage_devices()? {
+            if device.started {
+                in_use |= self.disable(&device).is_err();
+            }
+        }
+        Ok(if in_use {
+            Outcome::new(
+                PARTIAL,
+                "USB storage blocked. A drive in use keeps working until it is unplugged.",
+            )
+        } else {
+            Outcome::new(COMPLIANT, "USB storage blocked")
+        })
     }
 }
 
@@ -365,6 +378,8 @@ mod tests {
         devices: Vec<StorageDevice>,
         rescans: usize,
         fail_set: bool,
+        /// instance IDs whose disable is vetoed (a drive in use)
+        in_use: Vec<String>,
         system_on_usb: bool,
     }
 
@@ -400,6 +415,9 @@ mod tests {
             Ok(self.devices.clone())
         }
         fn disable(&mut self, device: &StorageDevice) -> Result<(), String> {
+            if self.in_use.contains(&device.instance_id) {
+                return Err("vetoed".to_owned());
+            }
             self.devices[device.node as usize].started = false;
             Ok(())
         }
@@ -522,6 +540,43 @@ mod tests {
             assert!(backend.registry.devices[0].started);
             assert_eq!(backend.changed, Changed::default());
         }
+    }
+
+    #[test]
+    fn a_block_takes_drives_plugged_in_already_and_gives_them_back() {
+        let mut backend = setup();
+        let stick = |node: u32, name: &str| StorageDevice {
+            instance_id: format!(r"USB\VID_0781&PID_5583\{name}"),
+            node,
+            started: true,
+            needs_install: false,
+        };
+        backend.registry.devices = vec![stick(0, "IDLE"), stick(1, "BUSY")];
+        backend.registry.in_use = vec![backend.registry.devices[1].instance_id.clone()];
+        let blocked = UsbRule {
+            storage_policy: "blocked".into(),
+            ..UsbRule::default()
+        };
+        let out = backend.usb(&blocked);
+        assert_eq!(out.state, PARTIAL, "{out:?}");
+        assert!(!backend.registry.devices[0].started);
+        assert!(backend.registry.devices[1].started);
+        assert_eq!(
+            backend.registry.get(USB_DRIVERS[0], "Start").unwrap(),
+            Some(Value::Dword(4))
+        );
+        // Once the busy drive is free, the next turn takes it too
+        backend.registry.in_use.clear();
+        assert_eq!(backend.usb(&blocked).state, COMPLIANT);
+        assert!(backend.registry.devices.iter().all(|d| !d.started));
+        // The rule goes: drivers and drives as they were
+        assert_eq!(backend.usb(&UsbRule::default()).state, COMPLIANT);
+        assert!(backend.registry.devices.iter().all(|d| d.started));
+        assert_eq!(
+            backend.registry.get(USB_DRIVERS[0], "Start").unwrap(),
+            Some(Value::Dword(3))
+        );
+        assert_eq!(backend.changed, Changed::default());
     }
 
     #[test]
