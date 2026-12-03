@@ -7,7 +7,10 @@
 //! and then online again: the rendezvous server keeps reporting a device
 //! online for about 30 s after it went away, and a Windows device can
 //! reconnect for a moment before it really reboots, so "online" alone
-//! means nothing.
+//! means nothing. A device still online half an hour after the restart
+//! was sent did not restart: the watch ends, so a later loss of its
+//! network is not taken for the restart. The server decides the same way
+//! for its email.
 //!
 //! This file uses nothing but std, so its tests also run on their own:
 //! `rustc --edition 2021 --test src/restart_watch.rs`.
@@ -20,7 +23,9 @@ pub const FAST_POLL: Duration = Duration::from_secs(5);
 pub const FAST_FOR: Duration = Duration::from_secs(10 * 60);
 /// How often after that.
 pub const SLOW_POLL: Duration = Duration::from_secs(30);
-/// When the watch gives up without a word.
+/// How long after the restart was sent the device may take to go offline.
+pub const DOWN_WITHIN: Duration = Duration::from_secs(30 * 60);
+/// When the watch of a device that went offline gives up without a word.
 pub const GIVE_UP: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// One answer of the rendezvous server about the device.
@@ -39,8 +44,8 @@ pub enum Next {
     Poll(Duration),
     /// Tell the operator the device is back; the watch is over.
     Fire,
-    /// The watch is over without a word: it expired, or a newer restart
-    /// of the same device replaced it.
+    /// The watch is over without a word: it expired, the device stayed
+    /// online, or a newer restart of the same device replaced it.
     Stop,
 }
 
@@ -98,7 +103,8 @@ impl Watches {
         if watch.generation != generation {
             return Next::Stop;
         }
-        if now.saturating_duration_since(watch.started) >= GIVE_UP {
+        let age = now.saturating_duration_since(watch.started);
+        if age >= GIVE_UP || (!watch.seen_offline && age >= DOWN_WITHIN) {
             self.live.remove(id);
             return Next::Stop;
         }
@@ -288,7 +294,28 @@ mod tests {
         let (g, _) = w.start(ID, t0);
         assert_eq!(w.observe(ID, g, Seen::Online, at(t0, 599)), Next::Poll(FAST_POLL));
         assert_eq!(w.observe(ID, g, Seen::Online, at(t0, 600)), Next::Poll(SLOW_POLL));
+        assert_eq!(w.observe(ID, g, Seen::Offline, at(t0, 700)), Next::Poll(SLOW_POLL));
         assert_eq!(w.observe(ID, g, Seen::Failed, at(t0, 3600)), Next::Poll(SLOW_POLL));
+    }
+
+    #[test]
+    fn a_device_that_stays_online_ends_the_watch() {
+        let t0 = Instant::now();
+        let within = DOWN_WITHIN.as_secs();
+        let mut w = Watches::new();
+        let (g, _) = w.start(ID, t0);
+        assert_eq!(w.observe(ID, g, Seen::Online, at(t0, within - 1)), Next::Poll(SLOW_POLL));
+        // Still online after half an hour: it did not restart. Going
+        // offline and coming back later says nothing about the restart.
+        assert_eq!(w.observe(ID, g, Seen::Offline, at(t0, within)), Next::Stop);
+        assert!(!w.watching(ID));
+        assert_eq!(w.observe(ID, g, Seen::Online, at(t0, within + 60)), Next::Stop);
+
+        // One that went offline in time is waited for long after.
+        let (g, _) = w.start(ID, t0);
+        assert_eq!(w.observe(ID, g, Seen::Offline, at(t0, within - 1)), Next::Poll(SLOW_POLL));
+        assert_eq!(w.observe(ID, g, Seen::Offline, at(t0, within * 4)), Next::Poll(SLOW_POLL));
+        assert_eq!(w.observe(ID, g, Seen::Online, at(t0, within * 5)), Next::Fire);
     }
 
     #[test]
