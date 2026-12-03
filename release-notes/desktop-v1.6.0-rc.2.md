@@ -47,10 +47,15 @@ The second release candidate of NeoDesk Desktop 1.6.0 goes with the NeoDesk serv
 - Clearer messages when the server or the other computer can't be reached, when an invite is refused, and when the other side ends the session.
 - The settings commands end with exit code 1 when they change nothing, and `--import-config` needs administrator rights like the others.
 - On GNOME without the AppIndicator extension the app says that the tray icon is missing.
+- On Linux the signed-in person's own config file no longer holds the computer's key pair or the stored permanent password. The root service keeps them, an update takes the old copies out, and the computer keeps its ID and key.
+- `neodesk --assign --token <token>` sets `--strategy_name` and `--note` through the server's assign route, with an administrator's access token. The options a NeoDesk server has no assignment for (`--user_name`, `--address_book_*`, `--device_group_name`, `--device_username`, `--device_name`) are refused with a message.
+- Session notes are gone: the Note entry in the session toolbar, the note at the end of a session and its setting. A NeoDesk server has no place for notes, so none was ever saved.
+- Switch sides no longer posts a grant the server has no route for. Switching sides works as before.
+- The quality monitor is as wide as its longest label, so labels such as "Geschwindigkeit" show in full in every language.
+- A helper's picture may be up to 48,000 bytes, the same limit the server uses.
 
 ## Known issues
 
 - The builds for macOS are not notarised, so macOS warns at the first start and asks for the privacy permissions again after each update.
-- On Linux and macOS, the computer's key, the stored permanent password and the two-factor secret are still in the signed-in person's own config file. On Windows they stay in NeoDesk's service.
-- Session notes, `--assign` and the switch-grant call go to routes the server doesn't have.
-- The German label "Geschwindigkeit" in the quality monitor is cut off.
+- On macOS it is not checked yet that the signed-in person's own config file no longer holds the computer's key pair and stored permanent password, as on Linux. The two-factor secret was not part of the check on either system.
+- NeoDesk Desktop and an installed NeoDesk Companion share the computer's ID and the names of their service pipes. Install only one of them on a computer.

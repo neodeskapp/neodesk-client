@@ -20,9 +20,10 @@ NeoDesk Companion 0.0.15 goes with the NeoDesk server 4.0.0-rc.1. From this vers
 - Button names match the console in every language.
 - A join link that moves the Companion to another server asks for Unlock first, and a failed join keeps the code and says once what to do.
 - Clearer messages when the server can't be reached or an invite is refused.
+- In the quick support window the feedback questions come before the session summary, so they fit the window at normal text size. When a screen has more than fits, a **More below** button shows at its foot and scrolls to the rest.
+- A helper's picture may be up to 48,000 bytes, the same limit the server uses.
 
 ## Known issues
 
 - The installed Companion and NeoDesk Desktop share the names of their service pipes. Install only one of them on a computer.
-- The feedback form's text question is below the fold of the quick support window.
 - The macOS builds are not notarised.
