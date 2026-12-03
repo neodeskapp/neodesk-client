@@ -267,6 +267,8 @@ jobs:
     uses: ./.github/workflows/bridge.yml
     with:
       matrix: ${{ needs.plan.outputs.bridge }}
+      # The bridge has to come from the sources the build jobs compile.
+      source-ref: ${{ inputs.source-ref }}
 
   build-RustDeskTempTopMostWindow:
     needs: [plan]
