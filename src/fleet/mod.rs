@@ -15,7 +15,7 @@ mod process;
 mod resources;
 mod run;
 #[cfg(windows)]
-mod win;
+pub(crate) mod win;
 
 use std::{
     collections::{HashMap, VecDeque},

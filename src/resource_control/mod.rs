@@ -111,6 +111,16 @@ impl OpticalRule {
     }
 }
 
+/// The disk rule. Fields left out allow everything.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct DisksRule {
+    pub readonly: bool,
+    pub encryption_required: bool,
+    pub smart_monitoring: bool,
+    pub hidden_partitions: Vec<String>,
+}
+
 /// What a backend says about one kind of rule.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Outcome {
@@ -143,6 +153,11 @@ pub trait Backend {
     /// storage rule would take away
     fn system_disk_on_usb(&mut self) -> Result<bool, String> {
         Ok(false)
+    }
+    /// Whether the disks the system runs from are encrypted (BitLocker,
+    /// LUKS, FileVault); None where this system can't tell
+    fn system_disk_encrypted(&mut self) -> Option<Result<bool, String>> {
+        None
     }
 }
 
@@ -201,6 +216,71 @@ pub fn nothing_to_do_or(limits: bool, why: &str) -> Outcome {
     }
 }
 
+/// One state for a kind from the outcomes of its parts: not followed when
+/// a part isn't, partly followed when some parts are and others can't be
+/// on this system.
+fn combine(parts: Vec<Outcome>) -> Outcome {
+    let any = |state| parts.iter().any(|part| part.state == state);
+    let state = if any(NONCOMPLIANT) {
+        NONCOMPLIANT
+    } else if any(UNSUPPORTED) {
+        if any(COMPLIANT) {
+            PARTIAL
+        } else {
+            UNSUPPORTED
+        }
+    } else {
+        COMPLIANT
+    };
+    let detail: Vec<_> = parts
+        .iter()
+        .map(|part| part.detail.as_str())
+        .filter(|detail| !detail.is_empty())
+        .collect();
+    Outcome::new(state, detail.join(". "))
+}
+
+pub const ENCRYPTED: &str = "The system disk is encrypted";
+pub const NOT_ENCRYPTED: &str = "The system disk is not encrypted";
+pub const CANT_CHECK_ENCRYPTION: &str = "NeoDesk can't check disk encryption on this system";
+
+/// The disk rule: encryption is checked (NeoDesk doesn't turn it on, the
+/// report says whether the device has it); read-only disks, disk health
+/// and hidden partitions have no backend yet.
+fn disks(rule: &DisksRule, elevated: bool, backend: &mut dyn Backend) -> Outcome {
+    let mut parts = Vec::new();
+    if rule.encryption_required {
+        parts.push(if !elevated {
+            Outcome::new(UNSUPPORTED, NOT_INSTALLED)
+        } else {
+            match backend.system_disk_encrypted() {
+                None => Outcome::new(UNSUPPORTED, CANT_CHECK_ENCRYPTION),
+                Some(Ok(true)) => Outcome::new(COMPLIANT, ENCRYPTED),
+                Some(Ok(false)) => Outcome::new(NONCOMPLIANT, NOT_ENCRYPTED),
+                Some(Err(err)) => Outcome::new(
+                    NONCOMPLIANT,
+                    format!("Could not check disk encryption: {err}"),
+                ),
+            }
+        });
+    }
+    let others: Vec<_> = [
+        (rule.readonly, "read-only disks"),
+        (rule.smart_monitoring, "disk health warnings"),
+        (!rule.hidden_partitions.is_empty(), "hidden partitions"),
+    ]
+    .into_iter()
+    .filter_map(|(on, name)| on.then_some(name))
+    .collect();
+    if !others.is_empty() {
+        parts.push(Outcome::new(
+            UNSUPPORTED,
+            format!("NeoDesk can't enforce {} yet", others.join(", ")),
+        ));
+    }
+    combine(parts)
+}
+
 /// The rules of an answer of GET /api/nd/resource-policy.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Policy {
@@ -241,7 +321,6 @@ impl Policy {
 /// field that differs from the value that allows everything.
 fn other_limits(kind: &str, rule: &Value) -> bool {
     let n = |field: &str| rule.get(field).and_then(Value::as_i64).unwrap_or(0);
-    let on = |field: &str| rule.get(field).and_then(Value::as_bool).unwrap_or(false);
     let listed = |field: &str| {
         rule.get(field)
             .and_then(Value::as_array)
@@ -260,12 +339,6 @@ fn other_limits(kind: &str, rule: &Value) -> bool {
                     .get("power_schedule")
                     .and_then(Value::as_str)
                     .map_or(false, |s| !s.trim().is_empty())
-        }
-        "disks" => {
-            on("readonly")
-                || on("encryption_required")
-                || on("smart_monitoring")
-                || listed("hidden_partitions")
         }
         "quotas" => {
             percent("cpu_limit_percent")
@@ -320,7 +393,11 @@ pub fn apply(
         Some(rule) => put("optical", backend.optical(&rule)),
         None => put("optical", unreadable()),
     }
-    for kind in ["monitors", "disks", "quotas"] {
+    match policy.rule::<DisksRule>("disks") {
+        Some(rule) => put("disks", disks(&rule, elevated, backend)),
+        None => put("disks", unreadable()),
+    }
+    for kind in ["monitors", "quotas"] {
         if let Some(rule) = policy.rules.get(kind) {
             put(
                 kind,
@@ -456,6 +533,7 @@ mod tests {
         calls: Vec<String>,
         /// what system_disk_on_usb answers; None: it fails
         on_usb: Option<bool>,
+        encrypted: Option<Result<bool, String>>,
     }
 
     impl Backend for Fake {
@@ -475,6 +553,10 @@ mod tests {
         fn system_disk_on_usb(&mut self) -> Result<bool, String> {
             self.calls.push("system disk".to_owned());
             self.on_usb.ok_or_else(|| "no sysfs".to_owned())
+        }
+        fn system_disk_encrypted(&mut self) -> Option<Result<bool, String>> {
+            self.calls.push("encryption".to_owned());
+            self.encrypted.clone()
         }
     }
 
@@ -611,6 +693,70 @@ mod tests {
     }
 
     #[test]
+    fn the_disk_rule_reports_whether_the_system_disk_is_encrypted() {
+        let disks = |rule: Value, encrypted: Option<Result<bool, String>>, elevated: bool| {
+            let p = policy(json!({"policy": {"disks": rule}, "updated_at": "t"}));
+            let mut fake = Fake {
+                encrypted,
+                ..fake()
+            };
+            let out = apply(&p, elevated, &mut fake);
+            let asked = fake.calls.iter().any(|call| call == "encryption");
+            (out["disks"].clone(), asked)
+        };
+        let required = json!({"encryption_required": true});
+        let (out, asked) = disks(required.clone(), Some(Ok(true)), true);
+        assert_eq!(
+            (out.state, out.detail.as_str(), asked),
+            (COMPLIANT, ENCRYPTED, true)
+        );
+        let (out, _) = disks(required.clone(), Some(Ok(false)), true);
+        assert_eq!(
+            (out.state, out.detail.as_str()),
+            (NONCOMPLIANT, NOT_ENCRYPTED)
+        );
+        let (out, _) = disks(required.clone(), Some(Err("no BitLocker".into())), true);
+        assert_eq!(out.state, NONCOMPLIANT);
+        assert!(out.detail.ends_with("no BitLocker"), "{out:?}");
+        let (out, _) = disks(required.clone(), None, true);
+        assert_eq!(
+            (out.state, out.detail.as_str()),
+            (UNSUPPORTED, CANT_CHECK_ENCRYPTION)
+        );
+        // Without full rights the check doesn't run
+        let (out, asked) = disks(required, Some(Ok(true)), false);
+        assert_eq!(
+            (out.state, out.detail.as_str(), asked),
+            (UNSUPPORTED, NOT_INSTALLED, false)
+        );
+
+        // Checked encryption beside a part without a backend: partly
+        let both =
+            json!({"encryption_required": true, "readonly": true, "hidden_partitions": ["D:"]});
+        let (out, _) = disks(both.clone(), Some(Ok(true)), true);
+        assert_eq!(out.state, PARTIAL);
+        assert_eq!(
+            out.detail,
+            "The system disk is encrypted. NeoDesk can't enforce read-only disks, hidden partitions yet"
+        );
+        let (out, _) = disks(both, Some(Ok(false)), true);
+        assert_eq!(out.state, NONCOMPLIANT);
+        let (out, asked) = disks(json!({"smart_monitoring": true}), Some(Ok(true)), true);
+        assert_eq!((out.state, asked), (UNSUPPORTED, false));
+        let (out, asked) = disks(
+            json!({"readonly": false, "encryption_required": false, "smart_monitoring": false, "hidden_partitions": []}),
+            Some(Ok(false)),
+            true,
+        );
+        assert_eq!(
+            (out.state, out.detail.as_str(), asked),
+            (COMPLIANT, "", false)
+        );
+        let (out, _) = disks(json!({"readonly": "yes"}), Some(Ok(true)), true);
+        assert_eq!(out.state, NONCOMPLIANT, "a rule that can't be read");
+    }
+
+    #[test]
     fn a_rule_that_cannot_be_read_is_not_followed() {
         let p = policy(json!({"policy": {"usb": {"storage_policy": 3}}, "updated_at": "t1"}));
         let out = apply(&p, true, &mut fake());
@@ -632,9 +778,6 @@ mod tests {
                 json!({"power_schedule": "off:22:00-06:00"}),
                 true,
             ),
-            ("disks", json!({"hidden_partitions": []}), false),
-            ("disks", json!({"hidden_partitions": ["D:"]}), true),
-            ("disks", json!({"readonly": true}), true),
             (
                 "quotas",
                 json!({"cpu_limit_percent": 100, "ram_limit_percent": 100}),

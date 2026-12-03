@@ -147,6 +147,42 @@ impl System for LocalMachine {
             .map(|bus| bus == BUS_TYPE_USB)
             .map_err(|err| format!("{drive}: {err}"))
     }
+
+    fn system_disk_encrypted(&self) -> Result<bool, String> {
+        bitlocker_on()
+    }
+}
+
+/// BitLocker's protection status of the Windows drive, read once in five
+/// minutes at most: the hotplug turns apply the rules more often.
+fn bitlocker_on() -> Result<bool, String> {
+    use std::{
+        sync::Mutex,
+        time::{Duration, Instant},
+    };
+    static LAST: Mutex<Option<(Instant, Result<bool, String>)>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|err| err.into_inner());
+    if let Some((at, result)) = last.as_ref() {
+        if at.elapsed() < Duration::from_secs(300) {
+            return result.clone();
+        }
+    }
+    // ProtectionStatus: 0 off, 1 on, 2 unknown (a locked volume). The
+    // namespace is missing on editions without BitLocker.
+    let result = crate::fleet::win::ps(
+        "$v = Get-CimInstance -Namespace root/cimv2/Security/MicrosoftVolumeEncryption \
+-ClassName Win32_EncryptableVolume -Filter \"DriveLetter='$env:SystemDrive'\" -ErrorAction Stop\n\
+if (-not $v) { throw 'BitLocker does not know the Windows drive' }\n\
+[int]$v.ProtectionStatus",
+    )
+    .and_then(|status| match status.trim() {
+        "1" => Ok(true),
+        "0" => Ok(false),
+        other => Err(format!("BitLocker protection status {other}")),
+    })
+    .map_err(|err| err.lines().next().unwrap_or_default().to_owned());
+    *last = Some((Instant::now(), result.clone()));
+    result
 }
 
 /// STORAGE_BUS_TYPE BusTypeUsb

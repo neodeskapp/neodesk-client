@@ -63,6 +63,8 @@ pub trait System {
     /// Whether the Windows drive sits on a USB disk (Windows To Go, or a
     /// system installed on an external drive)
     fn system_disk_on_usb(&self) -> Result<bool, String>;
+    /// Whether BitLocker protects the Windows drive
+    fn system_disk_encrypted(&self) -> Result<bool, String>;
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
@@ -348,6 +350,10 @@ impl<S: System> Backend for RegistryBackend<S> {
         self.registry.system_disk_on_usb()
     }
 
+    fn system_disk_encrypted(&mut self) -> Option<Result<bool, String>> {
+        Some(self.registry.system_disk_encrypted())
+    }
+
     fn optical(&mut self, rule: &OpticalRule) -> Outcome {
         for name in OPTICAL_VALUES {
             let result = if rule.limits() {
@@ -436,6 +442,9 @@ mod tests {
         }
         fn system_disk_on_usb(&self) -> Result<bool, String> {
             Ok(self.system_on_usb)
+        }
+        fn system_disk_encrypted(&self) -> Result<bool, String> {
+            Ok(false)
         }
     }
 
