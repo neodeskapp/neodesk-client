@@ -51,7 +51,7 @@ jobs:
             flutter/lib/generated_bridge.freezed.dart
             flutter/macos/Runner/bridge_generated.h
             flutter/ios/Runner/bridge_generated.h
-          key: bridge-files-v1-flutter${{ matrix.job.flutter-version }}-frb${{ env.FLUTTER_RUST_BRIDGE_VERSION }}-${{ hashFiles('src/**', '!src/lang/**', 'libs/**/*.rs', 'libs/**/Cargo.toml', 'Cargo.toml', 'Cargo.lock', 'build.rs', 'flutter/pubspec.yaml', 'flutter/pubspec.lock', '.github/patches/**') }}
+          key: bridge-files-v1-flutter${{ matrix.job.flutter-version }}-frb${{ env.FLUTTER_RUST_BRIDGE_VERSION }}-${{ hashFiles('src/**', '!src/lang/**', 'libs/**', 'Cargo.toml', 'Cargo.lock', 'build.rs', 'flutter/pubspec.yaml', 'flutter/pubspec.lock', '.github/patches/**', '.github/workflows/bridge.yml') }}
 
       - name: Install prerequisites
         if: steps.generated.outputs.cache-hit != 'true'
