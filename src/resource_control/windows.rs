@@ -53,6 +53,9 @@ pub trait System {
     fn get(&self, key: &str, name: &str) -> Result<Option<Value>, String>;
     fn names(&self, key: &str) -> Result<Vec<String>, String>;
     fn key_exists(&self, key: &str) -> bool;
+    fn subkeys(&self, key: &str) -> Result<Vec<String>, String>;
+    /// Deletes a key that has no values and no subkeys
+    fn delete_key(&mut self, key: &str) -> Result<(), String>;
     fn set(&mut self, key: &str, name: &str, value: &Value) -> Result<(), String>;
     fn delete(&mut self, key: &str, name: &str) -> Result<(), String>;
     fn storage_devices(&self) -> Result<Vec<StorageDevice>, String>;
@@ -73,6 +76,9 @@ pub struct Changed {
     pub values: BTreeMap<String, (Option<Value>, Value)>,
     #[serde(default)]
     disabled: BTreeSet<String>,
+    /// Keys NeoDesk created for its values, which go once they are empty
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    created: BTreeSet<String>,
 }
 
 pub struct RegistryBackend<S: System> {
@@ -105,8 +111,39 @@ impl<S: System> RegistryBackend<S> {
             .get(&path)
             .map_or(current, |(before, _)| before.clone());
         self.changed.values.insert(path, (before, value.clone()));
+        // The key and the parents of it that aren't there yet
+        let mut missing = key;
+        while !self.registry.key_exists(missing) {
+            self.changed.created.insert(missing.to_owned());
+            match missing.rsplit_once('\\') {
+                Some((parent, _)) => missing = parent,
+                None => break,
+            }
+        }
         self.registry.save(&self.changed)?;
         self.registry.set(key, name, &value)
+    }
+
+    /// Deletes the keys NeoDesk created that are empty now, deepest first.
+    fn prune(&mut self) -> Result<(), String> {
+        let mut keys: Vec<_> = self.changed.created.iter().cloned().collect();
+        keys.sort_by_key(|key| std::cmp::Reverse(key.len()));
+        let before = self.changed.created.len();
+        for key in keys {
+            if self.registry.key_exists(&key) {
+                if !self.registry.names(&key)?.is_empty()
+                    || !self.registry.subkeys(&key)?.is_empty()
+                {
+                    continue;
+                }
+                self.registry.delete_key(&key)?;
+            }
+            self.changed.created.remove(&key);
+        }
+        if self.changed.created.len() != before {
+            self.registry.save(&self.changed)?;
+        }
+        Ok(())
     }
 
     fn restore(&mut self, key: &str, name: &str) -> Result<(), String> {
@@ -121,7 +158,8 @@ impl<S: System> RegistryBackend<S> {
             }
         }
         self.changed.values.remove(&path);
-        self.registry.save(&self.changed)
+        self.registry.save(&self.changed)?;
+        self.prune()
     }
 
     fn restore_drivers(&mut self) -> Result<(), String> {
@@ -387,6 +425,7 @@ mod tests {
         /// instance IDs whose disable is vetoed (a drive in use)
         in_use: Vec<String>,
         system_on_usb: bool,
+        keys: BTreeSet<String>,
     }
 
     impl System for Memory {
@@ -404,13 +443,36 @@ mod tests {
                 .collect())
         }
         fn key_exists(&self, key: &str) -> bool {
-            !self.names(key).unwrap().is_empty()
+            self.keys.contains(key)
+        }
+        fn subkeys(&self, key: &str) -> Result<Vec<String>, String> {
+            let prefix = format!("{key}\\");
+            Ok(self
+                .keys
+                .iter()
+                .filter_map(|k| k.strip_prefix(&prefix))
+                .filter(|name| !name.contains('\\'))
+                .map(str::to_owned)
+                .collect())
+        }
+        fn delete_key(&mut self, key: &str) -> Result<(), String> {
+            assert!(self.names(key)?.is_empty() && self.subkeys(key)?.is_empty());
+            self.keys.remove(key);
+            Ok(())
         }
         fn set(&mut self, key: &str, name: &str, value: &Value) -> Result<(), String> {
             if self.fail_set {
                 return Err("Access denied".to_owned());
             }
             self.values.insert(id(key, name), value.clone());
+            let mut k = key;
+            loop {
+                self.keys.insert(k.to_owned());
+                match k.rsplit_once('\\') {
+                    Some((parent, _)) => k = parent,
+                    None => break,
+                }
+            }
             Ok(())
         }
         fn delete(&mut self, key: &str, name: &str) -> Result<(), String> {
@@ -460,6 +522,15 @@ mod tests {
                 &Value::String("22631".into()),
             )
             .unwrap();
+        // Windows has these keys; their policy subkeys come with policies
+        for key in [
+            "SOFTWARE",
+            r"SOFTWARE\Policies",
+            r"SOFTWARE\Policies\Microsoft",
+            r"SOFTWARE\Policies\Microsoft\Windows",
+        ] {
+            registry.keys.insert(key.to_owned());
+        }
         RegistryBackend {
             registry,
             changed: Changed::default(),
@@ -514,6 +585,19 @@ mod tests {
         assert_eq!(backend.registry.get(DENY_IDS, "1").unwrap(), None);
         assert_eq!(backend.registry.get(ALLOW_INSTANCES, "1").unwrap(), None);
         assert_eq!(backend.changed, Changed::default());
+        // The policy keys NeoDesk made go too; the ones Windows had stay
+        for key in [
+            DENY_IDS,
+            ALLOW_INSTANCES,
+            RESTRICTIONS,
+            r"SOFTWARE\Policies\Microsoft\Windows\DeviceInstall",
+        ] {
+            assert!(!backend.registry.key_exists(key), "{key}");
+        }
+        assert!(backend
+            .registry
+            .key_exists(r"SOFTWARE\Policies\Microsoft\Windows"));
+        assert!(backend.registry.key_exists(USB_DRIVERS[0]));
     }
 
     /// Windows running from a USB disk: neither the drivers nor the
@@ -629,6 +713,30 @@ mod tests {
             backend.registry.get(OPTICAL_POLICY, "Deny_Write").unwrap(),
             Some(Value::Dword(1))
         );
+        // The key was there before NeoDesk, so it stays
+        assert!(backend.registry.key_exists(OPTICAL_POLICY));
+    }
+
+    #[test]
+    fn an_optical_block_leaves_no_policy_key_behind() {
+        let mut backend = setup();
+        let blocked = OpticalRule {
+            policy: "blocked".into(),
+        };
+        assert_eq!(backend.optical(&blocked).state, COMPLIANT);
+        assert!(backend.registry.key_exists(OPTICAL_POLICY));
+        // Reloaded state, as the next service start reads it
+        backend.changed =
+            serde_json::from_str(&serde_json::to_string(&backend.changed).unwrap()).unwrap();
+        assert_eq!(backend.optical(&OpticalRule::default()).state, COMPLIANT);
+        assert!(!backend.registry.key_exists(OPTICAL_POLICY));
+        assert!(!backend
+            .registry
+            .key_exists(r"SOFTWARE\Policies\Microsoft\Windows\RemovableStorageDevices"));
+        assert!(backend
+            .registry
+            .key_exists(r"SOFTWARE\Policies\Microsoft\Windows"));
+        assert_eq!(backend.changed, Changed::default());
     }
 
     #[test]
