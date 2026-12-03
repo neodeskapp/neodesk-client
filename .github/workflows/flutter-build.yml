@@ -1202,7 +1202,12 @@ jobs:
       - name: Install CMake for vcpkg on Linux ARM64
         if: matrix.job.arch == 'aarch64' && env.UPLOAD_ARTIFACT == 'true'
         run: |
-          python3 -m pip install --user "cmake==${VCPKG_CMAKE_VERSION}"
+          # PyPI times out now and then, which failed the whole job
+          for attempt in 1 2 3; do
+            python3 -m pip install --user "cmake==${VCPKG_CMAKE_VERSION}" && break
+            [ "${attempt}" -lt 3 ] || exit 1
+            sleep 10
+          done
           user_base="$(python3 -m site --user-base)"
           "${user_base}/bin/cmake" --version
           echo "${user_base}/bin" >> "${GITHUB_PATH}"

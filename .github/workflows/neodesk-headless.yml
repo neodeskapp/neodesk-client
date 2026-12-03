@@ -80,7 +80,12 @@ jobs:
       - name: Install CMake for vcpkg on Linux ARM64
         if: matrix.job.arch == 'aarch64'
         run: |
-          python3 -m pip install --user "cmake==${VCPKG_CMAKE_VERSION}"
+          # PyPI times out now and then, which failed the whole job
+          for attempt in 1 2 3; do
+            python3 -m pip install --user "cmake==${VCPKG_CMAKE_VERSION}" && break
+            [ "${attempt}" -lt 3 ] || exit 1
+            sleep 10
+          done
           echo "$(python3 -m site --user-base)/bin" >> "${GITHUB_PATH}"
 
       - name: Restore vcpkg binary cache
