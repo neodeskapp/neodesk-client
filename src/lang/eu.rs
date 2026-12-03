@@ -1022,7 +1022,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Open connection in new tab", "Ordenagailu bakoitza leiho bakarreko fitxa batean irekitzen da, bere leihoan beharrean."),
         ("nd-desc:Confirm before closing multiple tabs", "Hainbat saio nahi gabe amaitzea saihesten du."),
         ("nd-desc:keep-awake-during-outgoing-sessions-label", "Ordenagailu hau ez da lokartzen beste bat kontrolatzen duzun bitartean."),
-        ("nd-desc:note-at-conn-end-tip", "Idatzi zer egin duzun. Saioa hasita izan behar duzu."),
         ("nd-desc:Automatically record outgoing sessions", "Zuk hasten duzun saio bakoitzaren bideo bat gordetzen du."),
         ("nd-desc:Automatically record incoming sessions", "Norbait ordenagailu honetara konektatzen den bakoitzean bideo bat gordetzen du."),
         ("nd-desc:Set permanent password", "Ezarri gabe."),

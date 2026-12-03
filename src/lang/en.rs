@@ -521,7 +521,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Open connection in new tab", "Each computer opens as a tab in one window instead of in its own window."),
         ("nd-desc:Confirm before closing multiple tabs", "Stops you from ending several sessions by accident."),
         ("nd-desc:keep-awake-during-outgoing-sessions-label", "This computer doesn't go to sleep while you control another one."),
-        ("nd-desc:note-at-conn-end-tip", "Write down what you did. You need to be signed in."),
         ("nd-desc:Automatically record outgoing sessions", "Saves a video of every session you start."),
         ("nd-desc:Automatically record incoming sessions", "Saves a video whenever someone connects to this computer."),
         ("nd-desc:Set permanent password", "Not set."),

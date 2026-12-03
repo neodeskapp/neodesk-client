@@ -1086,7 +1086,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Open connection in new tab", "각 컴퓨터를 별도 창 대신 한 창의 탭으로 엽니다."),
         ("nd-desc:Confirm before closing multiple tabs", "실수로 여러 세션을 한꺼번에 끝내지 않도록 막아 줍니다."),
         ("nd-desc:keep-awake-during-outgoing-sessions-label", "다른 컴퓨터를 제어하는 동안 이 컴퓨터가 절전 모드로 들어가지 않습니다."),
-        ("nd-desc:note-at-conn-end-tip", "한 작업을 기록합니다. 로그인해야 합니다."),
         ("nd-desc:Automatically record outgoing sessions", "내가 시작하는 모든 세션을 동영상으로 저장합니다."),
         ("nd-desc:Automatically record incoming sessions", "누군가 이 컴퓨터에 연결할 때마다 동영상으로 저장합니다."),
         ("nd-desc:Set permanent password", "설정되지 않았습니다."),

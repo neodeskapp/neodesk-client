@@ -1022,7 +1022,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Open connection in new tab", "हर कंप्यूटर अपनी अलग विंडो के बजाय एक ही विंडो में टैब के रूप में खुलता है।"),
         ("nd-desc:Confirm before closing multiple tabs", "गलती से कई सत्र एक साथ समाप्त होने से बचाता है।"),
         ("nd-desc:keep-awake-during-outgoing-sessions-label", "जब आप किसी दूसरे कंप्यूटर को नियंत्रित करते हैं, तब यह कंप्यूटर स्लीप में नहीं जाता।"),
-        ("nd-desc:note-at-conn-end-tip", "आपने क्या किया, उसे लिख लें। इसके लिए साइन इन होना ज़रूरी है।"),
         ("nd-desc:Automatically record outgoing sessions", "आपके शुरू किए हर सत्र का वीडियो सहेजता है।"),
         ("nd-desc:Automatically record incoming sessions", "जब भी कोई इस कंप्यूटर से जुड़ता है, उसका वीडियो सहेजता है।"),
         ("nd-desc:Set permanent password", "सेट नहीं है।"),

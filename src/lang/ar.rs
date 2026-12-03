@@ -1022,7 +1022,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Open connection in new tab", "يُفتح كل كمبيوتر كلسان في نافذة واحدة بدلًا من نافذة خاصة به."),
         ("nd-desc:Confirm before closing multiple tabs", "يمنعك من إنهاء عدة جلسات عن طريق الخطأ."),
         ("nd-desc:keep-awake-during-outgoing-sessions-label", "لا يدخل هذا الكمبيوتر في وضع السكون أثناء تحكمك في كمبيوتر آخر."),
-        ("nd-desc:note-at-conn-end-tip", "دوّن ما فعلته. يجب أن تكون مسجّلًا الدخول."),
         ("nd-desc:Automatically record outgoing sessions", "يحفظ فيديو لكل جلسة تبدؤها."),
         ("nd-desc:Automatically record incoming sessions", "يحفظ فيديو كلما اتصل أحد بهذا الكمبيوتر."),
         ("nd-desc:Set permanent password", "غير معيّنة."),

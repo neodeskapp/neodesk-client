@@ -1086,7 +1086,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Open connection in new tab", "Katrs dators atveras kā cilne vienā logā, nevis savā atsevišķā logā."),
         ("nd-desc:Confirm before closing multiple tabs", "Pasargā no vairāku sesiju nejaušas aizvēršanas."),
         ("nd-desc:keep-awake-during-outgoing-sessions-label", "Šis dators nepāriet miega režīmā, kamēr jūs vadāt citu datoru."),
-        ("nd-desc:note-at-conn-end-tip", "Uzrakstiet, ko izdarījāt. Darbojas tikai pēc pierakstīšanās."),
         ("nd-desc:Automatically record outgoing sessions", "Saglabā katras jūsu sāktās sesijas video."),
         ("nd-desc:Automatically record incoming sessions", "Saglabā video ikreiz, kad kāds izveido savienojumu ar šo datoru."),
         ("nd-desc:Set permanent password", "Nav iestatīta."),

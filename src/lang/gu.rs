@@ -1086,7 +1086,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Open connection in new tab", "દરેક કમ્પ્યુટર અલગ વિન્ડોને બદલે એક જ વિન્ડોમાં ટેબ તરીકે ખૂલે છે."),
         ("nd-desc:Confirm before closing multiple tabs", "ભૂલથી અનેક સત્રો સમાપ્ત થતાં અટકાવે છે."),
         ("nd-desc:keep-awake-during-outgoing-sessions-label", "તમે બીજું કમ્પ્યુટર નિયંત્રિત કરો ત્યારે આ કમ્પ્યુટર સ્લીપમાં જતું નથી."),
-        ("nd-desc:note-at-conn-end-tip", "તમે શું કર્યું તે લખી રાખો. આ માટે સાઇન ઇન કરેલું હોવું જરૂરી છે."),
         ("nd-desc:Automatically record outgoing sessions", "તમે શરૂ કરો તે દરેક સત્રનો વીડિયો સાચવે છે."),
         ("nd-desc:Automatically record incoming sessions", "કોઈ આ કમ્પ્યુટર સાથે કનેક્ટ કરે ત્યારે દર વખતે વીડિયો સાચવે છે."),
         ("nd-desc:Set permanent password", "સેટ કરેલ નથી."),

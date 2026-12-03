@@ -1022,7 +1022,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Open connection in new tab", "כל מחשב נפתח כלשונית בחלון אחד, במקום בחלון משלו."),
         ("nd-desc:Confirm before closing multiple tabs", "מונע סיום של כמה הפעלות בטעות."),
         ("nd-desc:keep-awake-during-outgoing-sessions-label", "המחשב הזה לא נכנס למצב שינה בזמן שאתה שולט במחשב אחר."),
-        ("nd-desc:note-at-conn-end-tip", "תעד מה עשית. נדרשת כניסה לחשבון."),
         ("nd-desc:Automatically record outgoing sessions", "שומר וידאו של כל הפעלה שאתה מתחיל."),
         ("nd-desc:Automatically record incoming sessions", "שומר וידאו בכל פעם שמישהו מתחבר למחשב הזה."),
         ("nd-desc:Set permanent password", "לא הוגדרה."),

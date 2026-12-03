@@ -1022,7 +1022,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Open connection in new tab", "Minden számítógép egy közös ablak lapjaként nyílik meg, nem külön ablakban."),
         ("nd-desc:Confirm before closing multiple tabs", "Megakadályozza, hogy véletlenül több munkamenetet zárjon be."),
         ("nd-desc:keep-awake-during-outgoing-sessions-label", "A számítógép nem alszik el, amíg Ön egy másikat vezérel."),
-        ("nd-desc:note-at-conn-end-tip", "Jegyezze fel, mit csinált. Ehhez bejelentkezés szükséges."),
         ("nd-desc:Automatically record outgoing sessions", "Videót ment minden munkamenetről, amelyet Ön indít."),
         ("nd-desc:Automatically record incoming sessions", "Videót ment, valahányszor valaki kapcsolódik ehhez a számítógéphez."),
         ("nd-desc:Set permanent password", "Nincs beállítva."),

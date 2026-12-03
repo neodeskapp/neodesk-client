@@ -1022,7 +1022,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Open connection in new tab", "Jokainen tietokone avautuu välilehdeksi samaan ikkunaan eikä omaan ikkunaansa."),
         ("nd-desc:Confirm before closing multiple tabs", "Estää lopettamasta useita istuntoja vahingossa."),
         ("nd-desc:keep-awake-during-outgoing-sessions-label", "Tämä tietokone ei mene lepotilaan, kun ohjaat toista tietokonetta."),
-        ("nd-desc:note-at-conn-end-tip", "Kirjaa ylös, mitä teit. Sinun on oltava kirjautuneena sisään."),
         ("nd-desc:Automatically record outgoing sessions", "Tallentaa videon jokaisesta aloittamastasi istunnosta."),
         ("nd-desc:Automatically record incoming sessions", "Tallentaa videon aina, kun joku muodostaa yhteyden tähän tietokoneeseen."),
         ("nd-desc:Set permanent password", "Ei asetettu."),

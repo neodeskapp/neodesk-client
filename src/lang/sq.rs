@@ -1022,7 +1022,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Open connection in new tab", "Çdo kompjuter hapet si skedë në një dritare, jo në dritaren e vet."),
         ("nd-desc:Confirm before closing multiple tabs", "Ju mbron nga përfundimi aksidental i disa seancave."),
         ("nd-desc:keep-awake-during-outgoing-sessions-label", "Ky kompjuter nuk fle ndërsa kontrolloni një tjetër."),
-        ("nd-desc:note-at-conn-end-tip", "Shkruani çfarë bëtë. Duhet të keni hyrë."),
         ("nd-desc:Automatically record outgoing sessions", "Ruan një video të çdo seance që nisni."),
         ("nd-desc:Automatically record incoming sessions", "Ruan një video sa herë që dikush lidhet me këtë kompjuter."),
         ("nd-desc:Set permanent password", "Nuk është vendosur."),

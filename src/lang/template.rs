@@ -1080,7 +1080,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Open connection in new tab", ""),
         ("nd-desc:Confirm before closing multiple tabs", ""),
         ("nd-desc:keep-awake-during-outgoing-sessions-label", ""),
-        ("nd-desc:note-at-conn-end-tip", ""),
         ("nd-desc:Automatically record outgoing sessions", ""),
         ("nd-desc:Automatically record incoming sessions", ""),
         ("nd-desc:Set permanent password", ""),

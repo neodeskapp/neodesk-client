@@ -1022,7 +1022,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Open connection in new tab", "Ogni elaboradore s'aberit comente ischeda in una ventana ebbia, imbetzes de in una ventana sua."),
         ("nd-desc:Confirm before closing multiple tabs", "Ti impedit de acabare prus sessiones pro errore."),
         ("nd-desc:keep-awake-during-outgoing-sessions-label", "Custu elaboradore non s'addormit cando ses controllende un'àteru."),
-        ("nd-desc:note-at-conn-end-tip", "Iscrie su chi as fatu. Depes èssere intradu."),
         ("nd-desc:Automatically record outgoing sessions", "Sarvat unu vìdeu de ogni sessione chi incumintzas."),
         ("nd-desc:Automatically record incoming sessions", "Sarvat unu vìdeu ogni borta chi calicunu si connetet a custu elaboradore."),
         ("nd-desc:Set permanent password", "No impostada."),

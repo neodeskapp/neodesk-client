@@ -1022,7 +1022,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-desc:Open connection in new tab", "每台電腦都在同一個視窗中以分頁開啟，而不是各自開一個視窗。"),
         ("nd-desc:Confirm before closing multiple tabs", "避免不小心一次結束多個工作階段。"),
         ("nd-desc:keep-awake-during-outgoing-sessions-label", "您控制其他電腦時，這台電腦不會進入睡眠。"),
-        ("nd-desc:note-at-conn-end-tip", "記下您做了什麼。需要先登入。"),
         ("nd-desc:Automatically record outgoing sessions", "將您發起的每個工作階段錄影儲存。"),
         ("nd-desc:Automatically record incoming sessions", "每當有人連線到這台電腦時錄影儲存。"),
         ("nd-desc:Set permanent password", "未設定。"),
