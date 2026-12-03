@@ -6,8 +6,9 @@
 //!   upload, with the device token).
 //! - With "always", the computer records every incoming session itself, and a
 //!   session doesn't start when the server says a recording can't start now
-//!   (`can_record` false): the caller gets the server's reason. When the upload
-//!   breaks off during a session, the sessions end.
+//!   (`can_record` false): the caller gets the server's reason, and the server
+//!   hears of the refusal for its audit log ([`super::refusal_report`]). When
+//!   the upload breaks off during a session, the sessions end.
 //! - "Allow recording session" off on this computer wins: nothing is recorded,
 //!   and the session starts.
 //!
@@ -24,7 +25,7 @@ use hbb_common::{
 };
 use serde::Deserialize;
 
-use super::{create_http_client_async_with_url, enrollment};
+use super::{create_http_client_async_with_url, enrollment, refusal_report};
 
 /// What the server answers.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
@@ -40,6 +41,9 @@ pub struct Rule {
     /// Whether a recording could start now (storage, size cap, key)
     #[serde(default = "yes")]
     pub can_record: bool,
+    /// The code of why it can't (`recording_storage_full`)
+    #[serde(default)]
+    pub reason: String,
     #[serde(default)]
     pub reason_text: String,
 }
@@ -51,6 +55,7 @@ fn yes() -> bool {
 lazy_static::lazy_static! {
     static ref RULE: Mutex<Option<(Instant, Rule)>> = Mutex::new(None);
     static ref LAST_POLL: Mutex<Option<Instant>> = Mutex::new(None);
+    static ref REFUSAL_REPORTS: Mutex<refusal_report::Gate> = Mutex::new(Default::default());
 }
 
 /// How often the sync loop reads the rule.
@@ -202,6 +207,49 @@ pub async fn report_unrecorded() {
     }
 }
 
+/// The report of a session refused by `refusal` (the path and query of
+/// `POST /api/record?type=refused`), so the server writes it to the audit log.
+pub(crate) fn refusal_report_path(rule: Option<&Rule>, computer_allows: bool) -> Option<String> {
+    refusal(rule, computer_allows)?;
+    Some(refusal_report::path(&rule?.reason))
+}
+
+/// Tells the server that a session was refused (see `refusal_report_path`), unless
+/// a report is on its way or one failed a moment ago (`refusal_report::Gate`).
+pub async fn report_refused(path: String) {
+    if !REFUSAL_REPORTS.lock().unwrap().open(Instant::now()) {
+        log::debug!("refused session not reported: the last report failed or is on its way");
+        return;
+    }
+    let delivered = match credentials() {
+        // Nothing to send without a token: that isn't the server failing
+        None => true,
+        Some((base, token)) => {
+            let url = format!("{base}{path}");
+            let client = create_http_client_async_with_url(&url).await;
+            match client
+                .post(&url)
+                .header(reqwest::header::AUTHORIZATION, format!("Bearer {token}"))
+                .header("Content-Type", "application/octet-stream")
+                .timeout(FRESH_TIMEOUT)
+                .send()
+                .await
+            {
+                Ok(resp) if resp.status().is_server_error() => {
+                    log::debug!("refused session report HTTP {}", resp.status());
+                    false
+                }
+                Ok(_) => true,
+                Err(err) => {
+                    log::debug!("refused session not reported: {err}");
+                    false
+                }
+            }
+        }
+    };
+    REFUSAL_REPORTS.lock().unwrap().close(delivered, Instant::now());
+}
+
 /// Before a remote session starts: a fresh rule (or the last one when the
 /// server doesn't answer in time), and the refusal when the session can't be
 /// recorded.
@@ -213,6 +261,9 @@ pub async fn check_session() -> Option<String> {
     let allows = computer_allows();
     if unrecorded(rule.as_ref(), allows) {
         tokio::spawn(report_unrecorded());
+    }
+    if let Some(path) = refusal_report_path(rule.as_ref(), allows) {
+        tokio::spawn(report_refused(path));
     }
     refusal(rule.as_ref(), allows)
 }
@@ -262,6 +313,28 @@ mod tests {
         assert!(!unrecorded(Some(&rule("always", true)), true));
         assert!(!unrecorded(Some(&rule("on_request", true)), false));
         assert!(!unrecorded(None, false));
+    }
+
+    #[test]
+    fn a_refused_session_is_reported_with_the_reason_of_the_rule() {
+        let full: Rule = serde_json::from_str(
+            r#"{"mode":"always","may_record":true,"must_record":true,"can_record":false,
+                "reason":"recording_storage_full","reason_text":"The recording storage is full."}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            refusal_report_path(Some(&full), true).as_deref(),
+            Some("/api/record?type=refused&reason=recording_storage_full")
+        );
+        assert_eq!(
+            refusal_report_path(Some(&rule("always", false)), true).as_deref(),
+            Some("/api/record?type=refused")
+        );
+        // No refusal, no report
+        assert_eq!(refusal_report_path(Some(&full), false), None);
+        assert_eq!(refusal_report_path(Some(&rule("always", true)), true), None);
+        assert_eq!(refusal_report_path(Some(&rule("on_request", false)), true), None);
+        assert_eq!(refusal_report_path(None, true), None);
     }
 
     #[test]
