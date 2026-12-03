@@ -458,7 +458,8 @@ mod tests {
     /// removed, unknown) forgets it.
     #[test]
     fn the_standing_notes_which_id_and_server_approved_the_device() {
-        let read = |stored: &str| serde_json::from_str::<Value>(stored).unwrap();
+        // Nothing to say is stored as an empty option
+        let read = |stored: &str| serde_json::from_str::<Value>(stored).unwrap_or(json!({}));
         let added = ("418205739", "https://desk.example.com");
         let approved = Standing::after_enrollment("", "approved", "", added);
         assert_eq!(
