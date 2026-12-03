@@ -67,7 +67,7 @@ Getting help: ask on the [NeoDesk Discord](https://discord.gg/nwERSawufr) or in
   system information for the device's page, and takes the logo and colors
   set under **Client app branding**.
 
-| <img src="docs/assets/readme/screen-files-light.png" alt="File transfer: the local and the remote computer side by side, with Send and Receive, and the list of transfers on the right, with example data"> |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/screen-files-dark.png"><img src="docs/assets/readme/screen-files-light.png" alt="File transfer: the local and the remote computer side by side, with Send and Receive, and the list of transfers on the right, with example data"></picture> |
 |---|
 | File transfer, with example data |
 
