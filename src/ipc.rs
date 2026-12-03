@@ -470,6 +470,12 @@ pub struct CmLogin {
     /// signed-in app; empty otherwise.
     #[serde(default)]
     pub vouched_via: String,
+    /// The caller got in with the device password and the server named it
+    /// afterwards (#673): "console" for the browser viewer, "desktop" for a
+    /// signed-in app, and `name` is the server's name for it. Not a vouch:
+    /// `vouched` stays false. Empty for every other caller.
+    #[serde(default)]
+    pub named_via: String,
     /// The caller got in without Allow (unattended access, A279): the
     /// company of the server's branding for the notification at the
     /// start, empty when there is none. None for every other login.

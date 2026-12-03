@@ -153,6 +153,10 @@ pub struct Client {
     /// How the server vouched for an unattended caller (A279): "console",
     /// "desktop" or empty.
     pub vouched_via: String,
+    /// The server named a caller let in with the device password (#673):
+    /// "console", "desktop" or empty. The window names the caller; nothing
+    /// counts it as vouched.
+    pub named_via: String,
     /// The organization's policy asks the person for every session.
     pub ask_always: bool,
     /// The window may warn about scam calls for this session
@@ -249,6 +253,7 @@ impl<T: InvokeUiCM> ConnectionManager<T> {
         from_switch: bool,
         vouched: bool,
         vouched_via: String,
+        named_via: String,
         ask_always: bool,
         scam_warning: bool,
         #[cfg(not(any(target_os = "ios")))] tx: mpsc::UnboundedSender<Data>,
@@ -279,6 +284,7 @@ impl<T: InvokeUiCM> ConnectionManager<T> {
             incoming_voice_call: false,
             vouched,
             vouched_via,
+            named_via,
             ask_always,
             scam_warning,
             recorded: false,
@@ -576,13 +582,13 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                         Ok(Some(data)) => {
                             match data {
                                 Data::Login(login) => {
-                                    let ipc::CmLogin{id, is_file_transfer, is_view_camera, is_terminal, port_forward, peer_id, name, avatar, authorized, keyboard, clipboard, audio, file, file_transfer_enabled: _file_transfer_enabled, restart, recording, block_input, privacy_mode, from_switch, vouched, vouched_via, unattended, ask_always, scam_warning} = *login;
+                                    let ipc::CmLogin{id, is_file_transfer, is_view_camera, is_terminal, port_forward, peer_id, name, avatar, authorized, keyboard, clipboard, audio, file, file_transfer_enabled: _file_transfer_enabled, restart, recording, block_input, privacy_mode, from_switch, vouched, vouched_via, named_via, unattended, ask_always, scam_warning} = *login;
                                     log::debug!("conn_id: {}", id);
                                     // Unattended access (A279): the person hears who connected
                                     if let Some(company) = unattended.as_deref().filter(|_| authorized && vouched) {
                                         crate::onboard::show_unattended_notice(&name, company);
                                     }
-                                    self.cm.add_connection(id, is_file_transfer, is_view_camera, is_terminal, port_forward, peer_id, name, avatar, authorized, keyboard, clipboard, audio, file, restart, recording, block_input, privacy_mode, from_switch, vouched, vouched_via, ask_always, scam_warning, self.tx.clone());
+                                    self.cm.add_connection(id, is_file_transfer, is_view_camera, is_terminal, port_forward, peer_id, name, avatar, authorized, keyboard, clipboard, audio, file, restart, recording, block_input, privacy_mode, from_switch, vouched, vouched_via, named_via, ask_always, scam_warning, self.tx.clone());
                                     self.conn_id = id;
                                     #[cfg(target_os = "windows")]
                                     {
@@ -971,6 +977,7 @@ pub async fn start_listen<T: InvokeUiCM>(
                     privacy_mode,
                     from_switch,
                     vouched,
+                    String::new(),
                     String::new(),
                     false,
                     false,
