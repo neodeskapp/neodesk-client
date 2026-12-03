@@ -858,6 +858,10 @@ class _CmCardState extends State<_CmCard> with AutomaticKeepAliveClientMixin {
                     note: cmConfirmedLine(caller, vouched: client.vouched),
                     kind: _kind,
                     avatar: _avatar(name, own: own))),
+                if (client.recorded && !client.disconnected) ...[
+                  const SizedBox(height: 16),
+                  const CmRecordedNotice(),
+                ],
                 // The one-time password let the session in already: the
                 // warning comes with Stop session at hand
                 if (cmScamWarningShown(client,

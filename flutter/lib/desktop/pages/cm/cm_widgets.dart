@@ -737,6 +737,17 @@ CmBarText cmBarText(List<String> names,
   return CmBarText(tr(_barSentenceKey(activity), [name]) + note, name: name);
 }
 
+/// The card's notice while the session is recorded, as long as it is.
+class CmRecordedNotice extends StatelessWidget {
+  const CmRecordedNotice({super.key});
+
+  @override
+  Widget build(BuildContext context) => NdNotice(
+      text: tr('nd-recording-recorded'),
+      icon: NdIcons.fiberManualRecord,
+      tone: NdTone.warning);
+}
+
 /// The bar at the top of the screen during a session: drag handle, the
 /// mark (or the hoster's picture and name), who is connected, the "Powered
 /// by NeoDesk" line when [brand] asks for it, Files once files move, Chat,

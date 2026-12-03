@@ -26,7 +26,8 @@ import 'package:flutter_hbb/desktop/pages/server_page.dart'
         cmTabLabel;
 import 'package:flutter_hbb/models/cm_file_model.dart';
 import 'package:flutter_hbb/models/file_model.dart' show JobState;
-import 'package:flutter_hbb/models/server_model.dart' show Client;
+import 'package:flutter_hbb/models/server_model.dart'
+    show Client, cmTakeUpdate;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../a11y/a11y_helpers.dart' show recordAnnouncements;
@@ -456,6 +457,27 @@ void main() {
     useLanguage('de');
     expect(cmBarText(['Mara'], recorded: true).sentence,
         'Mara sieht und steuert deinen Computer. Diese Sitzung wird aufgezeichnet.');
+    useLanguage('en');
+  });
+
+  test('a connection sent again carries whether it is recorded (#662)', () {
+    // The caller starts recording after the session began: the connection
+    // manager sends the authorized connection again with recorded set
+    final shown = _client(1, 'Mara', '828416401');
+    final update = Client.fromJson(shown.toJson()..['recorded'] = true);
+    cmTakeUpdate(shown, update);
+    expect(shown.recorded, isTrue);
+    expect(cmBarText(['Mara'], recorded: shown.recorded).sentence,
+        endsWith('This session is recorded.'));
+    // Stop recording takes the note away again
+    cmTakeUpdate(shown, Client.fromJson(shown.toJson()..['recorded'] = false));
+    expect(shown.recorded, isFalse);
+  });
+
+  testWidgets('the card says the session is recorded', (tester) async {
+    await pumpScreen(tester, const CmRecordedNotice(),
+        size: cmCardSize, lang: 'de');
+    expect(find.text('Diese Sitzung wird aufgezeichnet.'), findsOneWidget);
     useLanguage('en');
   });
 
