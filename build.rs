@@ -25,7 +25,12 @@ fn build_mac() {
         .compile("macos");
     println!("cargo:rerun-if-changed={file}");
     println!("cargo:rerun-if-changed={resource_control}");
-    for framework in ["CoreFoundation", "DiskArbitration", "IOKit"] {
+    for framework in [
+        "CoreFoundation",
+        "DiskArbitration",
+        "IOKit",
+        "UserNotifications",
+    ] {
         println!("cargo:rustc-link-lib=framework={framework}");
     }
 }

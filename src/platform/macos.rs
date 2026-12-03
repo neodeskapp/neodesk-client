@@ -116,10 +116,26 @@ extern "C" {
         numModes: *mut u32,
     ) -> BOOL;
     fn majorVersion() -> u32;
+    fn MacShowNotification(
+        title: *const std::os::raw::c_char,
+        body: *const std::os::raw::c_char,
+        click: u64,
+        clicked: extern "C" fn(u64),
+    ) -> BOOL;
     fn MacGetMode(display: u32, width: *mut u32, height: *mut u32) -> BOOL;
     fn MacSetMode(display: u32, width: u32, height: u32, tryHiDPI: bool) -> BOOL;
     fn CGWarpMouseCursorPosition(newCursorPosition: CGPoint) -> CGError;
     fn CGAssociateMouseAndMouseCursorPosition(connected: BooleanT) -> CGError;
+}
+
+/// Shows an OS notification through the notification center, which asks
+/// the person for the permission the first time. `clicked` gets `click`
+/// when the person clicks it. False when this process can show none: it
+/// does not run from the app bundle.
+pub fn show_notification(title: &str, body: &str, click: u64, clicked: extern "C" fn(u64)) -> bool {
+    let text = |s: &str| std::ffi::CString::new(s.replace('\0', "")).unwrap_or_default();
+    let (title, body) = (text(title), text(body));
+    unsafe { MacShowNotification(title.as_ptr(), body.as_ptr(), click, clicked) == YES }
 }
 
 pub fn major_version() -> u32 {

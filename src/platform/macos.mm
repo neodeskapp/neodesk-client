@@ -1,6 +1,7 @@
 #import <AVFoundation/AVFoundation.h>
 #import <AppKit/AppKit.h>
 #import <IOKit/hidsystem/IOHIDLib.h>
+#import <UserNotifications/UserNotifications.h>
 #include <Security/Authorization.h>
 #include <Security/AuthorizationTags.h>
 
@@ -908,4 +909,104 @@ extern "C" bool MacSetPrivacyMode(bool on) {
     } else {
         return TurnOffPrivacyModeInternal();
     }
+}
+
+// OS notifications (neodeskapp/neodesk#770). A notification carries the
+// number of its click action, which the app's callback runs when the
+// person clicks it.
+
+typedef void (*NdNotificationClicked)(uint64_t);
+static NdNotificationClicked gNdNotificationClicked = NULL;
+static NSString *const kNdNotificationClick = @"nd-click";
+
+API_AVAILABLE(macos(10.14))
+@interface NDNotificationDelegate : NSObject <UNUserNotificationCenterDelegate>
+@end
+
+@implementation NDNotificationDelegate
+// Shown also while the app is in front
+- (void)userNotificationCenter:(UNUserNotificationCenter *)center
+       willPresentNotification:(UNNotification *)notification
+         withCompletionHandler:(void (^)(UNNotificationPresentationOptions))completionHandler {
+    if (@available(macOS 11.0, *)) {
+        completionHandler(UNNotificationPresentationOptionBanner |
+                          UNNotificationPresentationOptionList |
+                          UNNotificationPresentationOptionSound);
+    } else {
+        completionHandler(UNNotificationPresentationOptionAlert |
+                          UNNotificationPresentationOptionSound);
+    }
+}
+
+- (void)userNotificationCenter:(UNUserNotificationCenter *)center
+didReceiveNotificationResponse:(UNNotificationResponse *)response
+         withCompletionHandler:(void (^)(void))completionHandler {
+    id click = response.notification.request.content.userInfo[kNdNotificationClick];
+    if ([response.actionIdentifier isEqualToString:UNNotificationDefaultActionIdentifier] &&
+        [click isKindOfClass:[NSNumber class]] && gNdNotificationClicked) {
+        gNdNotificationClicked([(NSNumber *)click unsignedLongLongValue]);
+    }
+    completionHandler();
+}
+@end
+
+// Whether this process may use the notification center: one of an app
+// bundle with an identifier. Elsewhere currentNotificationCenter throws.
+static bool NdCanNotify() {
+    NSBundle *bundle = [NSBundle mainBundle];
+    return bundle.bundleIdentifier.length > 0 && [bundle.bundlePath hasSuffix:@".app"];
+}
+
+// Asks for the permission once (macOS shows its prompt the first time) and
+// shows the notification when it is granted. False when this process can't
+// show one.
+extern "C" bool MacShowNotification(const char *title, const char *body, uint64_t click,
+                                    NdNotificationClicked clicked) {
+    if (@available(macOS 10.14, *)) {
+        @autoreleasepool {
+            if (!NdCanNotify()) {
+                return false;
+            }
+            @try {
+                UNUserNotificationCenter *center =
+                    [UNUserNotificationCenter currentNotificationCenter];
+                static NDNotificationDelegate *delegate = nil;
+                static dispatch_once_t once;
+                dispatch_once(&once, ^{
+                    gNdNotificationClicked = clicked;
+                    delegate = [[NDNotificationDelegate alloc] init];
+                    center.delegate = delegate;
+                });
+                UNMutableNotificationContent *content =
+                    [[[UNMutableNotificationContent alloc] init] autorelease];
+                content.title = [NSString stringWithUTF8String:title] ?: @"";
+                content.body = [NSString stringWithUTF8String:body] ?: @"";
+                content.sound = [UNNotificationSound defaultSound];
+                content.userInfo = @{kNdNotificationClick : @(click)};
+                UNNotificationRequest *request =
+                    [UNNotificationRequest requestWithIdentifier:[[NSUUID UUID] UUIDString]
+                                                         content:content
+                                                         trigger:nil];
+                [center requestAuthorizationWithOptions:(UNAuthorizationOptionAlert |
+                                                         UNAuthorizationOptionSound)
+                                      completionHandler:^(BOOL granted, NSError *error) {
+                    if (!granted) {
+                        NSLog(@"Notifications are not allowed: %@", error);
+                        return;
+                    }
+                    [center addNotificationRequest:request
+                             withCompletionHandler:^(NSError *error) {
+                        if (error) {
+                            NSLog(@"The notification was not shown: %@", error);
+                        }
+                    }];
+                }];
+                return true;
+            } @catch (NSException *exception) {
+                NSLog(@"The notification center is not available: %@", exception);
+                return false;
+            }
+        }
+    }
+    return false;
 }
