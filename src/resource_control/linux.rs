@@ -3,9 +3,14 @@
 //! A polkit rule also prevents UDisks from mounting optical media on a
 //! desktop user's behalf.
 
-use super::{usb_id, Backend, OpticalRule, Outcome, UsbRule, COMPLIANT, NONCOMPLIANT};
+use super::{
+    usb_id, Backend, OpticalRule, Outcome, UsbRule, UserLimits, COMPLIANT, NONCOMPLIANT,
+    UNSUPPORTED,
+};
 
 pub const RULES_FILE: &str = "/etc/udev/rules.d/72-neodesk-resource-control.rules";
+/// Each user's slice (user-1000.slice and so on) takes this drop-in
+pub const LIMITS_FILE: &str = "/etc/systemd/system/user-.slice.d/72-neodesk-usage-limits.conf";
 const LEGACY_RULES_FILE: &str = "/etc/udev/rules.d/80-neodesk-resource-control.rules";
 const POLKIT_FILE: &str = "/etc/polkit-1/rules.d/00-neodesk-optical.rules";
 const OPTICAL_POLKIT: &str = r#"
@@ -34,14 +39,45 @@ pub trait System {
     fn check_optical(&mut self, blocked: bool) -> Result<(), String>;
     /// Whether a disk the system runs from is a USB drive
     fn system_disk_on_usb(&self) -> Result<bool, String>;
+    /// Whether the file systems the system runs from sit on dm-crypt
+    fn system_disk_encrypted(&self) -> Result<bool, String>;
+    /// Whether systemd runs the system, with cgroup v2 (the unified
+    /// hierarchy) that user slice limits need
+    fn has_systemd(&self) -> bool;
+    /// The number of CPUs, which CPUQuota counts in
+    fn cpus(&self) -> usize;
+    /// systemctl daemon-reload, which applies a changed drop-in to the
+    /// slices that run
+    fn systemd_reload(&mut self) -> Result<(), String>;
+}
+
+/// The drop-in for each user's slice, None for no limits.
+pub fn limits_text(limits: &UserLimits, cpus: usize) -> Option<String> {
+    if !limits.limits() {
+        return None;
+    }
+    let mut out = String::from(
+        "# NeoDesk resource control: each user's CPU and memory, written by NeoDesk\n# from the server's usage limits, removed when they go.\n[Slice]\n",
+    );
+    if let Some(percent) = limits.cpu_percent {
+        // CPUQuota counts one CPU as 100%
+        out.push_str(&format!(
+            "CPUQuota={}%\n",
+            usize::from(percent) * cpus.max(1)
+        ));
+    }
+    if let Some(percent) = limits.memory_percent {
+        out.push_str(&format!("MemoryMax={percent}%\n"));
+    }
+    Some(out)
 }
 
 /// The mount points a USB storage block must not take away.
 pub const SYSTEM_MOUNTS: [&str; 6] = ["/", "/usr", "/var", "/home", "/boot", "/boot/efi"];
 
-/// The devices of the system's mounts in /proc/self/mountinfo, each as
-/// its major:minor and its mount source.
-pub fn system_mounts(mountinfo: &str) -> Vec<(String, String)> {
+/// The system's mounts in /proc/self/mountinfo, each as its mount point,
+/// major:minor and mount source.
+pub fn system_mounts(mountinfo: &str) -> Vec<(String, String, String)> {
     mountinfo
         .lines()
         .filter_map(|line| {
@@ -51,7 +87,7 @@ pub fn system_mounts(mountinfo: &str) -> Vec<(String, String)> {
             let source = source.split(' ').nth(1)?;
             SYSTEM_MOUNTS
                 .contains(&point.as_str())
-                .then(|| (dev.to_string(), source.to_owned()))
+                .then(|| (point.clone(), dev.to_string(), source.to_owned()))
         })
         .collect()
 }
@@ -68,6 +104,38 @@ pub fn on_usb(sys: &std::path::Path, dev: &str) -> Result<bool, String> {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(err) => Err(format!("{}: {err}", path.display())),
     }
+}
+
+/// Whether the block device `dev` (major:minor) is a dm-crypt mapping
+/// (LUKS) or sits on one, as LVM on LUKS does.
+pub fn encrypted(sys: &std::path::Path, dev: &str) -> Result<bool, String> {
+    let path = sys.join("dev/block").join(dev);
+    let path = std::fs::canonicalize(&path).map_err(|err| format!("{}: {err}", path.display()))?;
+    block_dir_encrypted(&path, 0)
+}
+
+fn block_dir_encrypted(dir: &std::path::Path, depth: u8) -> Result<bool, String> {
+    if depth > 8 {
+        return Err("The block devices nest too deep".to_owned());
+    }
+    if std::fs::read_to_string(dir.join("dm/uuid")).map_or(false, |uuid| uuid.starts_with("CRYPT-"))
+    {
+        return Ok(true);
+    }
+    let Ok(slaves) = std::fs::read_dir(dir.join("slaves")) else {
+        return Ok(false);
+    };
+    let mut any = false;
+    for slave in slaves {
+        let slave = slave.map_err(|err| err.to_string())?;
+        let slave = std::fs::canonicalize(slave.path()).map_err(|err| err.to_string())?;
+        // Every device under a mapping must be encrypted (RAID, LVM over two disks)
+        if !block_dir_encrypted(&slave, depth + 1)? {
+            return Ok(false);
+        }
+        any = true;
+    }
+    Ok(any)
 }
 
 fn block_dir_on_usb(dir: &std::path::Path, depth: u8) -> Result<bool, String> {
@@ -184,6 +252,36 @@ impl<S: System> Backend for UdevBackend<S> {
     fn system_disk_on_usb(&mut self) -> Result<bool, String> {
         self.system.system_disk_on_usb()
     }
+
+    fn system_disk_encrypted(&mut self) -> Option<Result<bool, String>> {
+        Some(self.system.system_disk_encrypted())
+    }
+
+    fn user_limits(&mut self, limits: &UserLimits) -> Outcome {
+        let text = limits_text(limits, self.system.cpus());
+        if text.is_some() && !self.system.has_systemd() {
+            return Outcome::new(
+                UNSUPPORTED,
+                "Usage limits need systemd with cgroup v2 on Linux",
+            );
+        }
+        let result = self
+            .set_file(LIMITS_FILE, text.as_deref())
+            .and_then(|changed| {
+                if changed {
+                    self.system.systemd_reload()
+                } else {
+                    Ok(())
+                }
+            });
+        match result {
+            Err(err) => failed(limits.limits(), &err),
+            Ok(()) if limits.limits() => {
+                Outcome::new(COMPLIANT, "CPU and memory limited for each user by systemd")
+            }
+            Ok(()) => Outcome::new(COMPLIANT, ""),
+        }
+    }
 }
 
 impl<S: System> UdevBackend<S> {
@@ -228,7 +326,7 @@ pub fn failed(limits: bool, err: &str) -> Outcome {
     let action = if limits { "enforce" } else { "lift" };
     Outcome::new(
         NONCOMPLIANT,
-        format!("Could not {action} the Linux drive policy: {err}"),
+        format!("Could not {action} the Linux policy: {err}"),
     )
 }
 
@@ -254,6 +352,38 @@ fn usb_interfaces() -> Result<Vec<std::fs::DirEntry>, String> {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
         Err(err) => Err(err.to_string()),
     }
+}
+
+/// The system's mounts with a block device sysfs knows, as mount point
+/// and major:minor.
+#[cfg(target_os = "linux")]
+fn system_devices() -> Result<Vec<(String, String)>, String> {
+    use std::os::unix::fs::MetadataExt;
+    let mountinfo = std::fs::read_to_string("/proc/self/mountinfo")
+        .map_err(|err| format!("/proc/self/mountinfo: {err}"))?;
+    let known = |dev: &str| std::path::Path::new("/sys/dev/block").join(dev).exists();
+    let mut out = Vec::new();
+    for (point, dev, source) in system_mounts(&mountinfo) {
+        if known(&dev) {
+            out.push((point, dev));
+            continue;
+        }
+        // btrfs and others show a device number of their own; the source
+        // names the disk then
+        if !source.starts_with("/dev/") {
+            continue;
+        }
+        if let Ok(meta) = std::fs::metadata(&source) {
+            let rdev = meta.rdev();
+            let major = ((rdev >> 8) & 0xfff) | ((rdev >> 32) & !0xfff);
+            let minor = (rdev & 0xff) | ((rdev >> 12) & !0xff);
+            let dev = format!("{major}:{minor}");
+            if known(&dev) {
+                out.push((point, dev));
+            }
+        }
+    }
+    Ok(out)
 }
 
 #[cfg(target_os = "linux")]
@@ -348,7 +478,13 @@ impl System for Local {
     fn remove(&mut self, path: &str) -> Result<(), String> {
         match std::fs::remove_file(path) {
             Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(err.to_string()),
-            _ => Ok(()),
+            _ => {
+                // The drop-in directory NeoDesk made goes when it's empty
+                if path == LIMITS_FILE {
+                    let _ = std::fs::remove_dir(std::path::Path::new(path).parent().unwrap());
+                }
+                Ok(())
+            }
         }
     }
     fn reload(&mut self, usb: &UsbRule) -> Result<(), String> {
@@ -423,33 +559,50 @@ impl System for Local {
         Ok(())
     }
 
+    fn has_systemd(&self) -> bool {
+        std::path::Path::new("/run/systemd/system").is_dir()
+            && std::path::Path::new("/sys/fs/cgroup/cgroup.controllers").is_file()
+    }
+
+    fn cpus(&self) -> usize {
+        std::thread::available_parallelism().map_or(1, |n| n.get())
+    }
+
+    fn systemd_reload(&mut self) -> Result<(), String> {
+        let status = std::process::Command::new("systemctl")
+            .arg("daemon-reload")
+            .status()
+            .map_err(|err| format!("systemctl: {err}"))?;
+        if !status.success() {
+            return Err(format!("systemctl daemon-reload ended with {status}"));
+        }
+        Ok(())
+    }
+
     fn system_disk_on_usb(&self) -> Result<bool, String> {
-        use std::os::unix::fs::MetadataExt;
-        let mountinfo = std::fs::read_to_string("/proc/self/mountinfo")
-            .map_err(|err| format!("/proc/self/mountinfo: {err}"))?;
-        let sys = std::path::Path::new("/sys");
-        for (dev, source) in system_mounts(&mountinfo) {
-            if sys.join("dev/block").join(&dev).exists() {
-                if on_usb(sys, &dev)? {
-                    return Ok(true);
-                }
-                continue;
-            }
-            // btrfs and others show a device number of their own; the
-            // source names the disk then
-            if !source.starts_with("/dev/") {
-                continue;
-            }
-            if let Ok(meta) = std::fs::metadata(&source) {
-                let rdev = meta.rdev();
-                let major = ((rdev >> 8) & 0xfff) | ((rdev >> 32) & !0xfff);
-                let minor = (rdev & 0xff) | ((rdev >> 12) & !0xff);
-                if on_usb(sys, &format!("{major}:{minor}"))? {
-                    return Ok(true);
-                }
+        for (_, dev) in system_devices()? {
+            if on_usb(std::path::Path::new("/sys"), &dev)? {
+                return Ok(true);
             }
         }
         Ok(false)
+    }
+
+    fn system_disk_encrypted(&self) -> Result<bool, String> {
+        let mut any = false;
+        for (point, dev) in system_devices()? {
+            if point.starts_with("/boot") {
+                continue;
+            }
+            any = true;
+            if !encrypted(std::path::Path::new("/sys"), &dev)? {
+                return Ok(false);
+            }
+        }
+        if !any {
+            return Err("The disk of / is not known".to_owned());
+        }
+        Ok(true)
     }
 
     fn check_optical(&mut self, blocked: bool) -> Result<(), String> {
@@ -506,6 +659,7 @@ mod tests {
     struct Fake {
         files: BTreeMap<String, String>,
         calls: Vec<&'static str>,
+        no_systemd: bool,
     }
 
     impl System for Fake {
@@ -534,6 +688,19 @@ mod tests {
         }
         fn system_disk_on_usb(&self) -> Result<bool, String> {
             Ok(false)
+        }
+        fn system_disk_encrypted(&self) -> Result<bool, String> {
+            Ok(false)
+        }
+        fn has_systemd(&self) -> bool {
+            !self.no_systemd
+        }
+        fn cpus(&self) -> usize {
+            4
+        }
+        fn systemd_reload(&mut self) -> Result<(), String> {
+            self.calls.push("daemon-reload");
+            Ok(())
         }
     }
 
@@ -570,6 +737,53 @@ mod tests {
     }
 
     #[test]
+    fn usage_limits_go_into_each_users_slice_and_out_again() {
+        let mut b = UdevBackend::new(Fake::default());
+        let limits = UserLimits {
+            cpu_percent: Some(50),
+            memory_percent: Some(60),
+        };
+        let out = b.user_limits(&limits);
+        assert_eq!(out.state, COMPLIANT, "{out:?}");
+        let text = &b.system.files[LIMITS_FILE];
+        // Half of four CPUs
+        assert!(
+            text.contains("[Slice]\nCPUQuota=200%\nMemoryMax=60%\n"),
+            "{text}"
+        );
+        assert_eq!(b.system.calls, vec!["write", "daemon-reload"]);
+        // The same limits again change nothing
+        b.user_limits(&limits);
+        assert_eq!(b.system.calls.len(), 2);
+        let memory_only = UserLimits {
+            cpu_percent: None,
+            memory_percent: Some(30),
+        };
+        b.user_limits(&memory_only);
+        let text = &b.system.files[LIMITS_FILE];
+        assert!(
+            !text.contains("CPUQuota") && text.contains("MemoryMax=30%"),
+            "{text}"
+        );
+        // No limits: the drop-in goes and systemd reloads
+        let out = b.user_limits(&UserLimits::default());
+        assert_eq!((out.state, out.detail.as_str()), (COMPLIANT, ""));
+        assert!(!b.system.files.contains_key(LIMITS_FILE));
+        assert!(b.system.calls.ends_with(&["remove", "daemon-reload"]));
+        // Nothing to undo: nothing happens
+        b.user_limits(&UserLimits::default());
+        assert!(b.system.calls.ends_with(&["remove", "daemon-reload"]));
+
+        let mut b = UdevBackend::new(Fake {
+            no_systemd: true,
+            ..Fake::default()
+        });
+        assert_eq!(b.user_limits(&limits).state, UNSUPPORTED);
+        assert!(b.system.files.is_empty());
+        assert_eq!(b.user_limits(&UserLimits::default()).state, COMPLIANT);
+    }
+
+    #[test]
     fn the_system_mounts_are_read_from_mountinfo() {
         let mountinfo = "\
 22 1 259:2 / / rw,relatime shared:1 - ext4 /dev/nvme0n1p2 rw
@@ -580,11 +794,13 @@ mod tests {
 ";
         assert_eq!(
             system_mounts(mountinfo),
-            vec![
-                ("259:2".to_owned(), "/dev/nvme0n1p2".to_owned()),
-                ("0:33".to_owned(), "/dev/sda3".to_owned()),
-                ("8:1".to_owned(), "/dev/sda1".to_owned()),
+            [
+                ("/", "259:2", "/dev/nvme0n1p2"),
+                ("/home", "0:33", "/dev/sda3"),
+                ("/boot/efi", "8:1", "/dev/sda1"),
             ]
+            .map(|(a, b, c)| (a.to_owned(), b.to_owned(), c.to_owned()))
+            .to_vec()
         );
     }
 
@@ -626,6 +842,43 @@ mod tests {
         ] {
             assert_eq!(on_usb(&sys.0, dev), Ok(usb), "{dev}");
         }
+    }
+
+    #[test]
+    fn luks_is_found_under_lvm_and_every_device_of_a_mapping_must_have_it() {
+        let sys = Sysfs::new("crypt");
+        let mapping = |name: &str, dev: &str, uuid: &str, slaves: &[&std::path::Path]| {
+            let dir = sys.block(&format!("virtual/block/{name}"), dev);
+            std::fs::create_dir_all(dir.join("dm")).unwrap();
+            std::fs::write(dir.join("dm/uuid"), uuid).unwrap();
+            std::fs::create_dir_all(dir.join("slaves")).unwrap();
+            for slave in slaves {
+                let name = slave.file_name().unwrap();
+                std::os::unix::fs::symlink(slave, dir.join("slaves").join(name)).unwrap();
+            }
+            dir
+        };
+        let sda = sys.block("pci0000:00/ata1/block/sda", "8:0");
+        let sdb = sys.block("pci0000:00/ata2/block/sdb", "8:16");
+        let luks = mapping("dm-0", "253:0", "CRYPT-LUKS2-0f1e-luks", &[&sda]);
+        // LVM on LUKS, as Ubuntu's installer sets up
+        mapping("dm-1", "253:1", "LVM-abc", &[&luks]);
+        // A volume group over the LUKS disk and a plain one
+        mapping("dm-2", "253:2", "LVM-def", &[&luks, &sdb]);
+        mapping("dm-3", "253:3", "LVM-ghi", &[&sdb]);
+        for (dev, on) in [
+            ("253:0", true),
+            ("253:1", true),
+            ("253:2", false),
+            ("253:3", false),
+            ("8:0", false),
+        ] {
+            assert_eq!(encrypted(&sys.0, dev), Ok(on), "{dev}");
+        }
+        assert!(
+            encrypted(&sys.0, "0:33").is_err(),
+            "a device sysfs doesn't know"
+        );
     }
     fn rules(backend: &mut UdevBackend<Fake>, usb: &str, list: &[&str], optical: &str) {
         backend.usb(&UsbRule {

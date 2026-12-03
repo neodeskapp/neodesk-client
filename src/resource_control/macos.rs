@@ -61,6 +61,33 @@ fn persist(policy: &Policy) -> std::io::Result<()> {
     fs::rename(temp, path)
 }
 
+/// The kinds Disk Arbitration doesn't handle: FileVault for the disk rule.
+/// USB and optical outcomes are replaced by apply's own.
+struct Checks;
+
+impl super::Backend for Checks {
+    fn usb(&mut self, rule: &UsbRule) -> Outcome {
+        super::NoBackend.usb(rule)
+    }
+    fn optical(&mut self, rule: &OpticalRule) -> Outcome {
+        super::NoBackend.optical(rule)
+    }
+    fn system_disk_encrypted(&mut self) -> Option<Result<bool, String>> {
+        // isactive prints true or false whatever the language
+        Some(
+            std::process::Command::new("/usr/bin/fdesetup")
+                .arg("isactive")
+                .output()
+                .map_err(|err| format!("fdesetup: {err}"))
+                .and_then(|out| match String::from_utf8_lossy(&out.stdout).trim() {
+                    "true" => Ok(true),
+                    "false" => Ok(false),
+                    other => Err(format!("fdesetup isactive answered {other:?}")),
+                }),
+        )
+    }
+}
+
 pub fn restore() {
     super::run(&load());
 }
@@ -137,7 +164,7 @@ pub(super) fn apply(
                     log::warn!("resource control state could not be saved: {err}");
                 })
                 .is_ok());
-    let mut outcomes = super::apply(policy, true, &mut super::NoBackend);
+    let mut outcomes = super::apply(policy, true, &mut Checks);
     for (kind, valid, restricted, mask, detail) in [
         (
             "usb",

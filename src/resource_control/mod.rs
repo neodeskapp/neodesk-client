@@ -111,6 +111,59 @@ impl OpticalRule {
     }
 }
 
+/// The disk rule. Fields left out allow everything.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct DisksRule {
+    pub readonly: bool,
+    pub encryption_required: bool,
+    pub smart_monitoring: bool,
+    pub hidden_partitions: Vec<String>,
+}
+
+/// The usage limits rule. Fields left out allow everything; a percent of
+/// 0 or 100 is no limit.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct QuotasRule {
+    pub cpu_limit_percent: i64,
+    pub ram_limit_percent: i64,
+    pub bandwidth_limit_bps: i64,
+    pub disk_quota_bytes: i64,
+    pub process_whitelist: Vec<String>,
+}
+
+impl Default for QuotasRule {
+    fn default() -> Self {
+        Self {
+            cpu_limit_percent: 100,
+            ram_limit_percent: 100,
+            bandwidth_limit_bps: 0,
+            disk_quota_bytes: 0,
+            process_whitelist: vec![],
+        }
+    }
+}
+
+/// The CPU and memory each user may use, in percent of the computer's;
+/// None is no limit.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct UserLimits {
+    pub cpu_percent: Option<u8>,
+    pub memory_percent: Option<u8>,
+}
+
+impl UserLimits {
+    pub fn limits(&self) -> bool {
+        self.cpu_percent.is_some() || self.memory_percent.is_some()
+    }
+}
+
+/// The lowest limits NeoDesk applies. Below them a desktop session can't
+/// start or answer, which locks people out, so such a limit is refused.
+pub const MIN_CPU_PERCENT: u8 = 10;
+pub const MIN_MEMORY_PERCENT: u8 = 25;
+
 /// What a backend says about one kind of rule.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Outcome {
@@ -143,6 +196,16 @@ pub trait Backend {
     /// storage rule would take away
     fn system_disk_on_usb(&mut self) -> Result<bool, String> {
         Ok(false)
+    }
+    /// Whether the disks the system runs from are encrypted (BitLocker,
+    /// LUKS, FileVault); None where this system can't tell
+    fn system_disk_encrypted(&mut self) -> Option<Result<bool, String>> {
+        None
+    }
+    /// Makes each user's CPU and memory limits match `limits`; the ones
+    /// without limits undo what earlier ones set
+    fn user_limits(&mut self, limits: &UserLimits) -> Outcome {
+        nothing_to_do_or(limits.limits(), NOT_ON_THIS_SYSTEM)
     }
 }
 
@@ -201,6 +264,135 @@ pub fn nothing_to_do_or(limits: bool, why: &str) -> Outcome {
     }
 }
 
+/// One state for a kind from the outcomes of its parts: not followed when
+/// a part isn't, partly followed when some parts are and others can't be
+/// on this system.
+fn combine(parts: Vec<Outcome>) -> Outcome {
+    let any = |state| parts.iter().any(|part| part.state == state);
+    let state = if any(NONCOMPLIANT) {
+        NONCOMPLIANT
+    } else if any(UNSUPPORTED) {
+        if any(COMPLIANT) {
+            PARTIAL
+        } else {
+            UNSUPPORTED
+        }
+    } else {
+        COMPLIANT
+    };
+    let detail: Vec<_> = parts
+        .iter()
+        .map(|part| part.detail.as_str())
+        .filter(|detail| !detail.is_empty())
+        .collect();
+    Outcome::new(state, detail.join(". "))
+}
+
+pub const ENCRYPTED: &str = "The system disk is encrypted";
+pub const NOT_ENCRYPTED: &str = "The system disk is not encrypted";
+pub const CANT_CHECK_ENCRYPTION: &str = "NeoDesk can't check disk encryption on this system";
+
+/// The disk rule: encryption is checked (NeoDesk doesn't turn it on, the
+/// report says whether the device has it); read-only disks, disk health
+/// and hidden partitions have no backend yet.
+fn disks(rule: &DisksRule, elevated: bool, backend: &mut dyn Backend) -> Outcome {
+    let mut parts = Vec::new();
+    if rule.encryption_required {
+        parts.push(if !elevated {
+            Outcome::new(UNSUPPORTED, NOT_INSTALLED)
+        } else {
+            match backend.system_disk_encrypted() {
+                None => Outcome::new(UNSUPPORTED, CANT_CHECK_ENCRYPTION),
+                Some(Ok(true)) => Outcome::new(COMPLIANT, ENCRYPTED),
+                Some(Ok(false)) => Outcome::new(NONCOMPLIANT, NOT_ENCRYPTED),
+                Some(Err(err)) => Outcome::new(
+                    NONCOMPLIANT,
+                    format!("Could not check disk encryption: {err}"),
+                ),
+            }
+        });
+    }
+    let others: Vec<_> = [
+        (rule.readonly, "read-only disks"),
+        (rule.smart_monitoring, "disk health warnings"),
+        (!rule.hidden_partitions.is_empty(), "hidden partitions"),
+    ]
+    .into_iter()
+    .filter_map(|(on, name)| on.then_some(name))
+    .collect();
+    if !others.is_empty() {
+        parts.push(Outcome::new(
+            UNSUPPORTED,
+            format!("NeoDesk can't enforce {} yet", others.join(", ")),
+        ));
+    }
+    combine(parts)
+}
+
+/// The usage limits: CPU and memory per user go to the backend (always, so
+/// it can undo earlier limits), the rest has no backend yet.
+fn quotas(rule: &QuotasRule, elevated: bool, backend: &mut dyn Backend) -> Outcome {
+    let mut parts = Vec::new();
+    let mut limits = UserLimits::default();
+    let mut too_low = Vec::new();
+    for (percent, floor, slot, name) in [
+        (
+            rule.cpu_limit_percent,
+            MIN_CPU_PERCENT,
+            &mut limits.cpu_percent,
+            "CPU",
+        ),
+        (
+            rule.ram_limit_percent,
+            MIN_MEMORY_PERCENT,
+            &mut limits.memory_percent,
+            "memory",
+        ),
+    ] {
+        match percent {
+            1..=99 if percent < i64::from(floor) => {
+                too_low.push(format!("{name} under {floor} percent"))
+            }
+            1..=99 => *slot = Some(percent as u8),
+            _ => {}
+        }
+    }
+    if !too_low.is_empty() {
+        parts.push(Outcome::new(
+            UNSUPPORTED,
+            format!(
+                "A limit of {} would leave too little to sign in, so NeoDesk doesn't apply it",
+                too_low.join(" or ")
+            ),
+        ));
+    }
+    if !elevated {
+        if limits.limits() {
+            parts.push(Outcome::new(UNSUPPORTED, NOT_INSTALLED));
+        }
+    } else {
+        let outcome = backend.user_limits(&limits);
+        if limits.limits() || outcome.state != COMPLIANT {
+            parts.push(outcome);
+        }
+    }
+    let others: Vec<_> = [
+        (rule.bandwidth_limit_bps > 0, "bandwidth limits"),
+        (rule.disk_quota_bytes > 0, "disk space per user"),
+        (!rule.process_whitelist.is_empty(), "allowed programs"),
+    ]
+    .into_iter()
+    .filter_map(|(on, name)| on.then_some(name))
+    .collect();
+    if !others.is_empty() {
+        parts.push(Outcome::new(
+            UNSUPPORTED,
+            format!("NeoDesk can't enforce {} yet", others.join(", ")),
+        ));
+    }
+    combine(parts)
+}
+
 /// The rules of an answer of GET /api/nd/resource-policy.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Policy {
@@ -237,16 +429,10 @@ impl Policy {
     }
 }
 
-/// Whether a rule of the kinds without a backend limits anything: any
-/// field that differs from the value that allows everything.
+/// Whether a rule of the kinds without a backend (monitors) limits
+/// anything: any field that differs from the value that allows everything.
 fn other_limits(kind: &str, rule: &Value) -> bool {
     let n = |field: &str| rule.get(field).and_then(Value::as_i64).unwrap_or(0);
-    let on = |field: &str| rule.get(field).and_then(Value::as_bool).unwrap_or(false);
-    let listed = |field: &str| {
-        rule.get(field)
-            .and_then(Value::as_array)
-            .map_or(false, |list| !list.is_empty())
-    };
     let percent = |field: &str| !matches!(n(field), 0 | 100);
     match kind {
         "monitors" => {
@@ -260,19 +446,6 @@ fn other_limits(kind: &str, rule: &Value) -> bool {
                     .get("power_schedule")
                     .and_then(Value::as_str)
                     .map_or(false, |s| !s.trim().is_empty())
-        }
-        "disks" => {
-            on("readonly")
-                || on("encryption_required")
-                || on("smart_monitoring")
-                || listed("hidden_partitions")
-        }
-        "quotas" => {
-            percent("cpu_limit_percent")
-                || percent("ram_limit_percent")
-                || n("bandwidth_limit_bps") > 0
-                || n("disk_quota_bytes") > 0
-                || listed("process_whitelist")
         }
         _ => false,
     }
@@ -320,7 +493,15 @@ pub fn apply(
         Some(rule) => put("optical", backend.optical(&rule)),
         None => put("optical", unreadable()),
     }
-    for kind in ["monitors", "disks", "quotas"] {
+    match policy.rule::<DisksRule>("disks") {
+        Some(rule) => put("disks", disks(&rule, elevated, backend)),
+        None => put("disks", unreadable()),
+    }
+    match policy.rule::<QuotasRule>("quotas") {
+        Some(rule) => put("quotas", quotas(&rule, elevated, backend)),
+        None => put("quotas", unreadable()),
+    }
+    for kind in ["monitors"] {
         if let Some(rule) = policy.rules.get(kind) {
             put(
                 kind,
@@ -456,6 +637,7 @@ mod tests {
         calls: Vec<String>,
         /// what system_disk_on_usb answers; None: it fails
         on_usb: Option<bool>,
+        encrypted: Option<Result<bool, String>>,
     }
 
     impl Backend for Fake {
@@ -475,6 +657,17 @@ mod tests {
         fn system_disk_on_usb(&mut self) -> Result<bool, String> {
             self.calls.push("system disk".to_owned());
             self.on_usb.ok_or_else(|| "no sysfs".to_owned())
+        }
+        fn system_disk_encrypted(&mut self) -> Option<Result<bool, String>> {
+            self.calls.push("encryption".to_owned());
+            self.encrypted.clone()
+        }
+        fn user_limits(&mut self, limits: &UserLimits) -> Outcome {
+            self.calls.push(format!(
+                "limits {:?} {:?}",
+                limits.cpu_percent, limits.memory_percent
+            ));
+            Outcome::new(COMPLIANT, if limits.limits() { "limited" } else { "" })
         }
     }
 
@@ -530,12 +723,13 @@ mod tests {
             vec![
                 "system disk",
                 "usb whitelist [\"0781:5583\"]",
-                "optical blocked"
+                "optical blocked",
+                "limits Some(50) None"
             ]
         );
         assert_eq!(
             states(&out),
-            "disks=compliant monitors=unsupported optical=noncompliant quotas=unsupported usb=compliant"
+            "disks=compliant monitors=unsupported optical=noncompliant quotas=compliant usb=compliant"
         );
         assert_eq!(out["optical"].detail, "access denied");
         assert_eq!(out["monitors"].detail, NOT_ON_THIS_SYSTEM);
@@ -557,7 +751,10 @@ mod tests {
         );
         // The backend still hears the rules that allow everything, so it
         // undoes what it changed for earlier rules
-        assert_eq!(fake.calls, vec!["usb allowed []", "optical allowed"]);
+        assert_eq!(
+            fake.calls,
+            vec!["usb allowed []", "optical allowed", "limits None None"]
+        );
         assert!(out.is_empty(), "{out:?}");
     }
 
@@ -590,7 +787,12 @@ mod tests {
             // undoes an earlier block, and the refusal says why
             assert_eq!(
                 fake.calls,
-                vec!["system disk", "usb allowed []", "optical blocked"],
+                vec![
+                    "system disk",
+                    "usb allowed []",
+                    "optical blocked",
+                    "limits None None"
+                ],
                 "{policy_name}"
             );
             assert_eq!(out["usb"].state, UNSUPPORTED);
@@ -607,7 +809,153 @@ mod tests {
         let p =
             policy(json!({"policy": {"usb": {"storage_policy": "allowed"}}, "updated_at": "t"}));
         assert_eq!(states(&apply(&p, true, &mut fake)), "usb=compliant");
-        assert_eq!(fake.calls, vec!["usb allowed []", "optical allowed"]);
+        assert_eq!(
+            fake.calls,
+            vec!["usb allowed []", "optical allowed", "limits None None"]
+        );
+    }
+
+    #[test]
+    fn the_disk_rule_reports_whether_the_system_disk_is_encrypted() {
+        let disks = |rule: Value, encrypted: Option<Result<bool, String>>, elevated: bool| {
+            let p = policy(json!({"policy": {"disks": rule}, "updated_at": "t"}));
+            let mut fake = Fake {
+                encrypted,
+                ..fake()
+            };
+            let out = apply(&p, elevated, &mut fake);
+            let asked = fake.calls.iter().any(|call| call == "encryption");
+            (out["disks"].clone(), asked)
+        };
+        let required = json!({"encryption_required": true});
+        let (out, asked) = disks(required.clone(), Some(Ok(true)), true);
+        assert_eq!(
+            (out.state, out.detail.as_str(), asked),
+            (COMPLIANT, ENCRYPTED, true)
+        );
+        let (out, _) = disks(required.clone(), Some(Ok(false)), true);
+        assert_eq!(
+            (out.state, out.detail.as_str()),
+            (NONCOMPLIANT, NOT_ENCRYPTED)
+        );
+        let (out, _) = disks(required.clone(), Some(Err("no BitLocker".into())), true);
+        assert_eq!(out.state, NONCOMPLIANT);
+        assert!(out.detail.ends_with("no BitLocker"), "{out:?}");
+        let (out, _) = disks(required.clone(), None, true);
+        assert_eq!(
+            (out.state, out.detail.as_str()),
+            (UNSUPPORTED, CANT_CHECK_ENCRYPTION)
+        );
+        // Without full rights the check doesn't run
+        let (out, asked) = disks(required, Some(Ok(true)), false);
+        assert_eq!(
+            (out.state, out.detail.as_str(), asked),
+            (UNSUPPORTED, NOT_INSTALLED, false)
+        );
+
+        // Checked encryption beside a part without a backend: partly
+        let both =
+            json!({"encryption_required": true, "readonly": true, "hidden_partitions": ["D:"]});
+        let (out, _) = disks(both.clone(), Some(Ok(true)), true);
+        assert_eq!(out.state, PARTIAL);
+        assert_eq!(
+            out.detail,
+            "The system disk is encrypted. NeoDesk can't enforce read-only disks, hidden partitions yet"
+        );
+        let (out, _) = disks(both, Some(Ok(false)), true);
+        assert_eq!(out.state, NONCOMPLIANT);
+        let (out, asked) = disks(json!({"smart_monitoring": true}), Some(Ok(true)), true);
+        assert_eq!((out.state, asked), (UNSUPPORTED, false));
+        let (out, asked) = disks(
+            json!({"readonly": false, "encryption_required": false, "smart_monitoring": false, "hidden_partitions": []}),
+            Some(Ok(false)),
+            true,
+        );
+        assert_eq!(
+            (out.state, out.detail.as_str(), asked),
+            (COMPLIANT, "", false)
+        );
+        let (out, _) = disks(json!({"readonly": "yes"}), Some(Ok(true)), true);
+        assert_eq!(out.state, NONCOMPLIANT, "a rule that can't be read");
+    }
+
+    #[test]
+    fn usage_limits_go_to_the_backend_and_too_low_ones_are_refused() {
+        let quotas = |rule: Value, elevated: bool| {
+            let p = policy(json!({"policy": {"quotas": rule}, "updated_at": "t"}));
+            let mut fake = fake();
+            let out = apply(&p, elevated, &mut fake);
+            let calls: Vec<_> = fake
+                .calls
+                .into_iter()
+                .filter(|call| call.starts_with("limits"))
+                .collect();
+            (out["quotas"].clone(), calls)
+        };
+        let (out, calls) = quotas(
+            json!({"cpu_limit_percent": 50, "ram_limit_percent": 60}),
+            true,
+        );
+        assert_eq!((out.state, out.detail.as_str()), (COMPLIANT, "limited"));
+        assert_eq!(calls, vec!["limits Some(50) Some(60)"]);
+        // A limit that would lock people out goes nowhere; the backend
+        // still hears the rest, and nothing, so it undoes earlier limits
+        let (out, calls) = quotas(
+            json!({"cpu_limit_percent": 5, "ram_limit_percent": 60}),
+            true,
+        );
+        assert_eq!(out.state, PARTIAL, "{out:?}");
+        assert!(
+            out.detail.starts_with("A limit of CPU under 10 percent"),
+            "{out:?}"
+        );
+        assert_eq!(calls, vec!["limits None Some(60)"]);
+        let (out, calls) = quotas(
+            json!({"cpu_limit_percent": 9, "ram_limit_percent": 24}),
+            true,
+        );
+        assert_eq!(out.state, UNSUPPORTED, "{out:?}");
+        assert!(out
+            .detail
+            .contains("CPU under 10 percent or memory under 25 percent"));
+        assert_eq!(calls, vec!["limits None None"]);
+        let (out, calls) = quotas(
+            json!({"cpu_limit_percent": 10, "ram_limit_percent": 25}),
+            true,
+        );
+        assert_eq!(out.state, COMPLIANT);
+        assert_eq!(calls, vec!["limits Some(10) Some(25)"]);
+        // The rest has no backend
+        let (out, _) = quotas(
+            json!({"ram_limit_percent": 60, "bandwidth_limit_bps": 10, "process_whitelist": ["a"]}),
+            true,
+        );
+        assert_eq!(out.state, PARTIAL);
+        assert!(
+            out.detail
+                .ends_with("bandwidth limits, allowed programs yet"),
+            "{out:?}"
+        );
+        // Without rules, or without full rights
+        let (_, calls) = quotas(json!({}), true);
+        assert_eq!(calls, vec!["limits None None"]);
+        let (out, calls) = quotas(json!({"cpu_limit_percent": 50}), false);
+        assert_eq!(
+            (out.state, out.detail.as_str()),
+            (UNSUPPORTED, NOT_INSTALLED)
+        );
+        assert!(calls.is_empty());
+        let mut fake = fake();
+        apply(
+            &policy(json!({"policy": null, "updated_at": ""})),
+            true,
+            &mut fake,
+        );
+        assert!(
+            fake.calls.contains(&"limits None None".to_owned()),
+            "{:?}",
+            fake.calls
+        );
     }
 
     #[test]
@@ -632,29 +980,31 @@ mod tests {
                 json!({"power_schedule": "off:22:00-06:00"}),
                 true,
             ),
-            ("disks", json!({"hidden_partitions": []}), false),
-            ("disks", json!({"hidden_partitions": ["D:"]}), true),
-            ("disks", json!({"readonly": true}), true),
-            (
-                "quotas",
-                json!({"cpu_limit_percent": 100, "ram_limit_percent": 100}),
-                false,
-            ),
-            ("quotas", json!({"ram_limit_percent": 60}), true),
-            ("quotas", json!({"bandwidth_limit_bps": 10}), true),
-            (
-                "quotas",
-                json!({"disk_quota_bytes": 10_000_000_000_u64}),
-                true,
-            ),
-            // The names before the units were in them limit nothing.
-            (
-                "quotas",
-                json!({"ram_limit": 60, "bandwidth_limit": 10, "disk_quota": 5}),
-                false,
-            ),
         ] {
             assert_eq!(other_limits(kind, &rule), limits, "{kind} {rule}");
+        }
+        for (rule, state) in [
+            (
+                json!({"cpu_limit_percent": 100, "ram_limit_percent": 100}),
+                COMPLIANT,
+            ),
+            (json!({"cpu_limit_percent": 0}), COMPLIANT),
+            (json!({"ram_limit_percent": 60}), UNSUPPORTED),
+            (json!({"bandwidth_limit_bps": 10}), UNSUPPORTED),
+            (json!({"disk_quota_bytes": 10_000_000_000_u64}), UNSUPPORTED),
+            (json!({"process_whitelist": ["chrome.exe"]}), UNSUPPORTED),
+            // The names before the units were in them limit nothing.
+            (
+                json!({"ram_limit": 60, "bandwidth_limit": 10, "disk_quota": 5}),
+                COMPLIANT,
+            ),
+        ] {
+            let p = policy(json!({"policy": {"quotas": rule}, "updated_at": "t"}));
+            assert_eq!(
+                apply(&p, true, &mut NoBackend)["quotas"].state,
+                state,
+                "{rule}"
+            );
         }
         assert!(!UsbRule::default().limits());
         assert!(!OpticalRule::default().limits());
