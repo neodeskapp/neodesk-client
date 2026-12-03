@@ -72,13 +72,9 @@ jobs:
         with:
           toolchain: ${{ env.TEST_RUST_VERSION }}
 
-      # Saved by main only. A cache a branch or a pull request saves is one
-      # only it can read, and at 1.9 GB each they pushed the caches of the
-      # release builds out of the repository's 10 GB.
-      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
-        with:
-          prefix-key: tests-linux
-          save-if: ${{ github.ref_name == github.event.repository.default_branch }}
+      # No Rust cache: the build takes about six minutes without one, and its
+      # 1.6 GB are what the caches of the release builds need of the
+      # repository's 10 GB.
 
       # The portable package's file table (libs/portable/generate.py)
       - name: Portable packer
