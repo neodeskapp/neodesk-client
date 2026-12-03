@@ -139,6 +139,11 @@ impl Outcome {
 pub trait Backend {
     fn usb(&mut self, rule: &UsbRule) -> Outcome;
     fn optical(&mut self, rule: &OpticalRule) -> Outcome;
+    /// Whether the disk this system runs from is a USB drive, which a USB
+    /// storage rule would take away
+    fn system_disk_on_usb(&mut self) -> Result<bool, String> {
+        Ok(false)
+    }
 }
 
 /// A system without a backend: it can follow only rules that allow
@@ -155,6 +160,36 @@ impl Backend for NoBackend {
 }
 
 pub const NOT_ON_THIS_SYSTEM: &str = "NeoDesk can't enforce this rule on this system";
+pub const SYSTEM_DISK_ON_USB: &str =
+    "The system runs from a USB drive, which this rule would take away, so USB storage stays allowed";
+
+/// The USB rule this computer follows: `rule`, unless it limits USB
+/// storage on a computer that runs from a USB drive. Blocking USB storage
+/// there would take the system disk away (at once, or at the next start),
+/// so the rule is refused and the one that allows everything undoes what
+/// earlier rules changed. The second value is the refusal to report.
+pub fn guard_usb(
+    rule: UsbRule,
+    system_disk_on_usb: impl FnOnce() -> Result<bool, String>,
+) -> (UsbRule, Option<Outcome>) {
+    if !rule.limits() {
+        return (rule, None);
+    }
+    match system_disk_on_usb() {
+        Ok(false) => (rule, None),
+        Ok(true) => (
+            UsbRule::default(),
+            Some(Outcome::new(UNSUPPORTED, SYSTEM_DISK_ON_USB)),
+        ),
+        Err(err) => (
+            UsbRule::default(),
+            Some(Outcome::new(
+                NONCOMPLIANT,
+                format!("Could not tell whether the system runs from a USB drive: {err}"),
+            )),
+        ),
+    }
+}
 pub const NOT_INSTALLED: &str = "Only the installed NeoDesk service can enforce this rule";
 
 /// compliant for a rule that limits nothing, else unsupported with `why`.
@@ -270,7 +305,11 @@ pub fn apply(
             put("usb", unreadable())
         }
         Some(rule) if !elevated => put("usb", nothing_to_do_or(rule.limits(), NOT_INSTALLED)),
-        Some(rule) => put("usb", backend.usb(&rule)),
+        Some(rule) => {
+            let (rule, refused) = guard_usb(rule, || backend.system_disk_on_usb());
+            let outcome = backend.usb(&rule);
+            put("usb", refused.unwrap_or(outcome))
+        }
         None => put("usb", unreadable()),
     }
     match policy.rule::<OpticalRule>("optical") {
@@ -415,6 +454,8 @@ mod tests {
     #[derive(Default)]
     struct Fake {
         calls: Vec<String>,
+        /// what system_disk_on_usb answers; None: it fails
+        on_usb: Option<bool>,
     }
 
     impl Backend for Fake {
@@ -430,6 +471,17 @@ mod tests {
             } else {
                 Outcome::new(COMPLIANT, "")
             }
+        }
+        fn system_disk_on_usb(&mut self) -> Result<bool, String> {
+            self.calls.push("system disk".to_owned());
+            self.on_usb.ok_or_else(|| "no sysfs".to_owned())
+        }
+    }
+
+    fn fake() -> Fake {
+        Fake {
+            on_usb: Some(false),
+            ..Fake::default()
         }
     }
 
@@ -471,11 +523,15 @@ mod tests {
             "disks": {"readonly": false, "encryption_required": false, "smart_monitoring": false, "hidden_partitions": []},
             "quotas": {"cpu_limit_percent": 50, "ram_limit_percent": 100, "bandwidth_limit_bps": 0, "disk_quota_bytes": 0, "process_whitelist": []}
         }, "updated_at": "t1"}));
-        let mut fake = Fake::default();
+        let mut fake = fake();
         let out = apply(&p, true, &mut fake);
         assert_eq!(
             fake.calls,
-            vec!["usb whitelist [\"0781:5583\"]", "optical blocked"]
+            vec![
+                "system disk",
+                "usb whitelist [\"0781:5583\"]",
+                "optical blocked"
+            ]
         );
         assert_eq!(
             states(&out),
@@ -493,7 +549,7 @@ mod tests {
 
     #[test]
     fn without_rules_the_backend_puts_the_system_back_and_nothing_is_reported() {
-        let mut fake = Fake::default();
+        let mut fake = fake();
         let out = apply(
             &policy(json!({"policy": null, "updated_at": ""})),
             true,
@@ -511,7 +567,7 @@ mod tests {
             "usb": {"storage_policy": "blocked"},
             "optical": {"policy": "allowed"}
         }, "updated_at": "t1"}));
-        let mut fake = Fake::default();
+        let mut fake = fake();
         let out = apply(&p, false, &mut fake);
         assert!(fake.calls.is_empty());
         assert_eq!(states(&out), "optical=compliant usb=unsupported");
@@ -519,9 +575,45 @@ mod tests {
     }
 
     #[test]
+    fn a_usb_rule_never_takes_the_system_disk_away() {
+        for policy_name in ["blocked", "whitelist"] {
+            let p = policy(json!({"policy": {
+                "usb": {"storage_policy": policy_name, "whitelist": ["0781:5583"]},
+                "optical": {"policy": "blocked"}
+            }, "updated_at": "t1"}));
+            let mut fake = Fake {
+                on_usb: Some(true),
+                ..Fake::default()
+            };
+            let out = apply(&p, true, &mut fake);
+            // The backend hears the rule that allows everything, which
+            // undoes an earlier block, and the refusal says why
+            assert_eq!(
+                fake.calls,
+                vec!["system disk", "usb allowed []", "optical blocked"],
+                "{policy_name}"
+            );
+            assert_eq!(out["usb"].state, UNSUPPORTED);
+            assert_eq!(out["usb"].detail, SYSTEM_DISK_ON_USB);
+            // A check that fails blocks nothing either
+            let mut fake = Fake::default();
+            let out = apply(&p, true, &mut fake);
+            assert_eq!(fake.calls[1], "usb allowed []");
+            assert_eq!(out["usb"].state, NONCOMPLIANT);
+            assert!(out["usb"].detail.ends_with("no sysfs"), "{:?}", out["usb"]);
+        }
+        // A rule that allows everything needs no check
+        let mut fake = Fake::default();
+        let p =
+            policy(json!({"policy": {"usb": {"storage_policy": "allowed"}}, "updated_at": "t"}));
+        assert_eq!(states(&apply(&p, true, &mut fake)), "usb=compliant");
+        assert_eq!(fake.calls, vec!["usb allowed []", "optical allowed"]);
+    }
+
+    #[test]
     fn a_rule_that_cannot_be_read_is_not_followed() {
         let p = policy(json!({"policy": {"usb": {"storage_policy": 3}}, "updated_at": "t1"}));
-        let out = apply(&p, true, &mut Fake::default());
+        let out = apply(&p, true, &mut fake());
         assert_eq!(states(&out), "usb=noncompliant");
     }
 

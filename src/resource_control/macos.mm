@@ -172,6 +172,48 @@ void disappeared(DADiskRef disk, void *) {
 }
 } // namespace
 
+// Whether the disk of the root volume is attached by USB: 1 yes, 0 no,
+// -1 when Disk Arbitration can't tell. Walks the IOKit parents as
+// restriction() does, since an APFS volume's own description may not
+// carry the protocol of the disk under its container.
+extern "C" int neodesk_macos_system_disk_on_usb() {
+    auto da = DASessionCreate(kCFAllocatorDefault);
+    if (!da) {
+        return -1;
+    }
+    auto root = CFURLCreateWithFileSystemPath(kCFAllocatorDefault, CFSTR("/"), kCFURLPOSIXPathStyle, true);
+    auto disk = root ? DADiskCreateFromVolumePath(kCFAllocatorDefault, da, root) : nullptr;
+    if (root) {
+        CFRelease(root);
+    }
+    int found = -1;
+    if (disk) {
+        found = 0;
+        if (auto description = DADiskCopyDescription(disk)) {
+            auto protocol = CFDictionaryGetValue(description, kDADiskDescriptionDeviceProtocolKey);
+            if (protocol && CFEqual(protocol, CFSTR("USB"))) {
+                found = 1;
+            }
+            CFRelease(description);
+        }
+        auto media = found ? IO_OBJECT_NULL : DADiskCopyIOMedia(disk);
+        while (media) {
+            if (IOObjectConformsTo(media, "IOUSBHostDevice") || IOObjectConformsTo(media, "IOUSBDevice")) {
+                found = 1;
+                IOObjectRelease(media);
+                break;
+            }
+            io_registry_entry_t parent = IO_OBJECT_NULL;
+            IORegistryEntryGetParentEntry(media, kIOServicePlane, &parent);
+            IOObjectRelease(media);
+            media = parent;
+        }
+        CFRelease(disk);
+    }
+    CFRelease(da);
+    return found;
+}
+
 // Called by the Rust controller serially. All Disk Arbitration state
 // lives on one dispatch queue, including policy changes and disk callbacks.
 extern "C" int neodesk_macos_resource_rules(bool usb, const uint32_t *allowed, size_t count, bool optical) {

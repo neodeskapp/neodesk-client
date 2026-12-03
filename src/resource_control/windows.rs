@@ -59,6 +59,9 @@ pub trait System {
     fn enable(&mut self, device: &StorageDevice) -> Result<(), String>;
     fn rescan(&mut self, device: &StorageDevice) -> Result<(), String>;
     fn save(&mut self, changed: &Changed) -> Result<(), String>;
+    /// Whether the Windows drive sits on a USB disk (Windows To Go, or a
+    /// system installed on an external drive)
+    fn system_disk_on_usb(&self) -> Result<bool, String>;
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
@@ -328,6 +331,10 @@ impl<S: System> Backend for RegistryBackend<S> {
             .unwrap_or_else(|err| Outcome::new(NONCOMPLIANT, format!("USB storage policy: {err}")))
     }
 
+    fn system_disk_on_usb(&mut self) -> Result<bool, String> {
+        self.registry.system_disk_on_usb()
+    }
+
     fn optical(&mut self, rule: &OpticalRule) -> Outcome {
         for name in OPTICAL_VALUES {
             let result = if rule.limits() {
@@ -358,6 +365,7 @@ mod tests {
         devices: Vec<StorageDevice>,
         rescans: usize,
         fail_set: bool,
+        system_on_usb: bool,
     }
 
     impl System for Memory {
@@ -407,6 +415,9 @@ mod tests {
         }
         fn save(&mut self, _: &Changed) -> Result<(), String> {
             Ok(())
+        }
+        fn system_disk_on_usb(&self) -> Result<bool, String> {
+            Ok(self.system_on_usb)
         }
     }
 
@@ -476,6 +487,41 @@ mod tests {
         assert_eq!(backend.registry.get(DENY_IDS, "1").unwrap(), None);
         assert_eq!(backend.registry.get(ALLOW_INSTANCES, "1").unwrap(), None);
         assert_eq!(backend.changed, Changed::default());
+    }
+
+    /// Windows running from a USB disk: neither the drivers nor the
+    /// device that holds the system drive may go, so apply() refuses the
+    /// rule and the backend gets the one that allows everything.
+    #[test]
+    fn windows_on_a_usb_disk_keeps_its_usb_storage() {
+        use crate::resource_control::{apply, Policy, SYSTEM_DISK_ON_USB};
+        let mut backend = setup();
+        backend.registry.system_on_usb = true;
+        backend.registry.devices = vec![StorageDevice {
+            instance_id: r"USB\VID_0781&PID_5583\SYSTEM".into(),
+            node: 0,
+            started: true,
+            needs_install: false,
+        }];
+        for rule in [
+            serde_json::json!({"storage_policy": "blocked"}),
+            serde_json::json!({"storage_policy": "whitelist", "whitelist": []}),
+        ] {
+            let policy = Policy::from_answer(&serde_json::json!({
+                "policy": {"usb": rule}, "updated_at": "t"
+            }))
+            .unwrap();
+            let out = apply(&policy, true, &mut backend);
+            assert_eq!(out["usb"].state, UNSUPPORTED, "{rule}");
+            assert_eq!(out["usb"].detail, SYSTEM_DISK_ON_USB);
+            assert_eq!(
+                backend.registry.get(USB_DRIVERS[0], "Start").unwrap(),
+                Some(Value::Dword(3))
+            );
+            assert_eq!(backend.registry.get(DENY_IDS, "1").unwrap(), None);
+            assert!(backend.registry.devices[0].started);
+            assert_eq!(backend.changed, Changed::default());
+        }
     }
 
     #[test]
