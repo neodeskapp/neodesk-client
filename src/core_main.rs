@@ -848,6 +848,10 @@ fn import_config(path: &str) {
     log::info!("import config from {path:?}");
     let outcome = config::Config::import_profile(std::path::Path::new(path));
     log::info!("import config: {outcome:?}");
+    // A run before the install sealed requests with the profile's key; the
+    // service that holds that key now continues above its numbers, or the
+    // server reads its heartbeats as replays until it catches up
+    crate::telemetry::carry_sequence_from_profile(std::path::Path::new(path));
     // The service's config takes the server of Desktop's install-time file
     // before the service starts, also over a kept config: the window the
     // install starts then sees it (neodeskapp/neodesk#437)
