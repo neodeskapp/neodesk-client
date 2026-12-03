@@ -365,9 +365,11 @@ class ConnectionManagerState extends State<ConnectionManager>
         cmBarAllowed(clients,
             warns: (c) => cmScamWarningShown(c, serverModel.approveMode));
     final tab = primary == null ? CmTab.access : chat.cmTabOf(primary.id);
-    // The branding decides the bar's width, so a change shapes it again
+    // The branding and the recording note decide the bar's width, so a
+    // change shapes it again
+    final recorded = clients.any((c) => cmActive(c) && c.recorded);
     return Obx(() {
-      final wide = cmBarWide(currentCmBrand());
+      final wide = cmBarWide(currentCmBrand(), recorded: recorded);
       return CmBarOrCard(
         barAllowed: barAllowed,
         panelOpen: barAllowed && tab != CmTab.access,

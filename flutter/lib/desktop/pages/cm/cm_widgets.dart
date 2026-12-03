@@ -621,9 +621,11 @@ const kCmBarWindowPanel = Size(760, 64 + 8 + 400);
 const kCmBarWindowWide = Size(1000, 64);
 const kCmBarWindowWidePanel = Size(1000, 64 + 8 + 400);
 
-/// Whether the bar of [brand] needs the wide window: the hoster's name and
-/// the badge's line take room next to the sentence.
-bool cmBarWide(CmBrand brand) => brand.named || brand.poweredBy;
+/// Whether the bar of [brand] needs the wide window: the hoster's name, the
+/// badge's line and the note that the session is recorded take room next
+/// to the sentence.
+bool cmBarWide(CmBrand brand, {bool recorded = false}) =>
+    brand.named || brand.poweredBy || recorded;
 
 /// The connection window during a session: the [bar] while [barAllowed]
 /// (someone was let in and nobody waits for Allow), the [card] once the
@@ -744,7 +746,7 @@ class CmRecordedNotice extends StatelessWidget {
   @override
   Widget build(BuildContext context) => NdNotice(
       text: tr('nd-recording-recorded'),
-      icon: NdIcons.fiberManualRecord,
+      icon: NdIcons.videocam,
       tone: NdTone.warning);
 }
 

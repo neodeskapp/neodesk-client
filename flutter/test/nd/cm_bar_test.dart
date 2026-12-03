@@ -22,6 +22,7 @@ import 'package:flutter_hbb/desktop/pages/server_page.dart'
         cmBarActivity,
         cmBarAllowed,
         cmBarClient,
+        cmActive,
         cmBarPeople,
         cmTabLabel;
 import 'package:flutter_hbb/models/cm_file_model.dart';
@@ -78,7 +79,9 @@ Widget _bar(List<Client> clients, VoidCallback expand,
   final people = cmBarPeople(clients, quickSupport: quickSupport);
   return CmBarWindow(
     bar: CmSessionBar(
-      text: cmBarText(people),
+      // As server_page.dart's bar
+      text: cmBarText(people,
+          recorded: clients.any((c) => cmActive(c) && c.recorded)),
       onChat: () => calls?.add('chat'),
       onFiles: files ? () => calls?.add('files') : null,
       filesLabel: files ? tr('nd-qs-files-count', [2]) : null,
@@ -130,6 +133,11 @@ Widget _card(List<Client> clients, VoidCallback? collapse,
                     CmHeader(
                         name: people.isEmpty ? 'Mara Jensen' : people.first,
                         subtitle: cmConnectedFor(const Duration(minutes: 4))),
+                    // As server_page.dart's card
+                    if (clients.any((c) => c.recorded && !c.disconnected)) ...[
+                      const SizedBox(height: 16),
+                      const CmRecordedNotice(),
+                    ],
                     const SizedBox(height: 16),
                     CmTabs(value: CmTab.access, onChanged: (_) {}),
                   ]),
@@ -555,5 +563,23 @@ void main() {
     await pumpScreen(tester, cmCardScreen(),
         size: cmCardSize, brightness: b, accent: fernAccent);
     await shot(tester, 'client-cm-bar-expanded', b);
+  });
+
+  forBothThemes('a recorded session, bar and card', (tester, b) async {
+    final recorded = _client(1, 'Mara Jensen', 'neodesk-web-mwwuezpy',
+        vouched: true)
+      ..recorded = true;
+    // The note takes the wide bar, so the sentence fits
+    expect(cmBarWide(CmBrand.none, recorded: true), isTrue);
+    expect(cmBarWide(CmBrand.none), isFalse);
+    await pumpScreen(tester, _bar([recorded], () {}),
+        size: kCmBarWindowWide, brightness: b, accent: fernAccent);
+    expect(find.textContaining('This session is recorded.', findRichText: true),
+        findsOneWidget);
+    await shot(tester, 'client-cm-bar-recorded', b);
+    await pumpScreen(tester, _card([recorded], () {}),
+        size: cmCardSize, brightness: b, accent: fernAccent);
+    expect(find.text('This session is recorded.'), findsOneWidget);
+    await shot(tester, 'client-cm-card-recorded', b);
   });
 }
