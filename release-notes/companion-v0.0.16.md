@@ -1,4 +1,4 @@
-NeoDesk Companion 0.0.16 goes with the NeoDesk server 4.0.0-rc.1. Its macOS builds are signed with a Developer ID and notarised by Apple, so macOS opens them without a warning. The home no longer asks to be added to the console once the server has the computer.
+NeoDesk Companion 0.0.16 goes with the NeoDesk server 4.0.0-rc.1. Its macOS builds are signed with a Developer ID and notarised by Apple, so macOS opens them without a warning. The program file and the portable archives open the Companion's home with Get help, Messages and My tickets, and offer Install there.
 
 ## Updating from 0.0.15
 
@@ -11,7 +11,14 @@ NeoDesk Companion 0.0.16 goes with the NeoDesk server 4.0.0-rc.1. Its macOS buil
 
 - The disk images, the apps in them and the archives are signed with a Developer ID and the hardened runtime, notarised and stapled.
 
-### The home
+### The program file and the portable archives
+
+- The program .exe, the zip, the app from the disk image and the Linux tar.gz open the same home as the installed Companion: Get help, Messages and My tickets with your support team's name and logo, after joining the server with an invite. Before, they opened a small window with the ID and the code.
+- A note above each page says that support reaches the computer only while the window is open. On Windows its Install button installs the Companion with the server and ID it has; on macOS the note says to move the app to Applications; on Linux there is no package to install.
+- Get help, Messages and My tickets work before the install.
+- A Companion installed with its MSI without `SERVER=` opens this home too, and its setup asks for an invite. It no longer shows Connect, the pairing code or Pair with code.
+
+### The window of Companions your server built with its own name
 
 - The code to add the computer shows only while the server doesn't have it: not added yet, waiting for approval, or removed in the console. Once the computer is added, "Show the code to add this computer" shows the code on purpose.
 - The status line and the tray name the support team, or the console's address, instead of the relay's.
@@ -35,5 +42,5 @@ NeoDesk Companion 0.0.16 goes with the NeoDesk server 4.0.0-rc.1. Its macOS buil
 
 ## Known issues
 
-- The program file and the portable archive, started without installing, open a small window with the ID and the code, not the Companion's home with Get help, Messages and My tickets. Install with the installer to get the home.
+- Companions your server built with its own name still open the small window with the ID and the code when they run without installing (neodeskapp/neodesk#725).
 - The installed Companion and NeoDesk Desktop share the computer's ID and the names of their service pipes. Install only one of them on a computer.
