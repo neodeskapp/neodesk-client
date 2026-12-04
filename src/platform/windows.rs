@@ -931,7 +931,8 @@ async fn serve() -> ResultType<()> {
     Ok(())
 }
 
-/// Starts the tray in `session` as the person signed in there, after the
+/// Starts the tray in `session`, or the person's session beside it
+/// ([`person_session_for`]), as the person signed in there, after the
 /// service came up: an install or update ended the person's tray (L528).
 /// The tray runs with the token of the person's explorer, so never
 /// elevated (L540). True to look again later: nobody is signed in yet, or
@@ -944,6 +945,9 @@ fn bring_back_tray(session: DWORD, since_start: Duration) -> bool {
     {
         return false;
     }
+    // The person's session: the one served, or theirs over Remote Desktop
+    // while the served one shows the sign-in screen (neodesk#821)
+    let session = person_session_for(session).unwrap_or(session);
     let app_exe_name = format!("{}.exe", crate::get_exe_name());
     let tray_sessions = crate::platform::get_pids_of_process_with_args(&app_exe_name, &["--tray"])
         .iter()
@@ -1003,6 +1007,50 @@ pub fn launch_privileged_process(session_id: DWORD, cmd: &str) -> ResultType<HAN
 
 pub fn run_as_user(arg: Vec<&str>) -> ResultType<Option<std::process::Child>> {
     run_exe_in_cur_session(std::env::current_exe()?.to_str().unwrap_or(""), arg, false)
+}
+
+/// [`run_as_user`], in the person's session when it is another one than
+/// this process's (see [`person_session_beside_own`]).
+pub fn run_as_person(arg: Vec<&str>, session: Option<u32>) -> ResultType<Option<std::process::Child>> {
+    match session {
+        Some(session) => run_exe_in_session(
+            std::env::current_exe()?.to_str().unwrap_or(""),
+            arg,
+            session,
+            false,
+        ),
+        None => run_as_user(arg),
+    }
+}
+
+/// The active sessions and who is signed in to each.
+fn active_session_users() -> Vec<(u32, String)> {
+    get_available_sessions(false)
+        .into_iter()
+        .map(|s| (s.sid, get_session_username(s.sid)))
+        .collect()
+}
+
+/// The session of the person signed in to this computer for a server
+/// process in `own` (platform/person_session.rs): `own`, or the person's
+/// Remote Desktop session while `own` shows the sign-in screen.
+pub fn person_session_for(own: u32) -> Option<u32> {
+    super::person_session::person_session(own, &get_session_username(own), &active_session_users())
+}
+
+/// The person's session when `own` shows the sign-in screen and the person
+/// works in another session, over Remote Desktop (neodesk#821).
+pub fn person_session_beside(own: u32) -> Option<u32> {
+    super::person_session::person_session_beside(
+        own,
+        &get_session_username(own),
+        &active_session_users(),
+    )
+}
+
+/// [`person_session_beside`] for this process's session.
+pub fn person_session_beside_own() -> Option<u32> {
+    person_session_beside(get_current_process_session_id()?)
 }
 
 pub fn run_exe_direct(

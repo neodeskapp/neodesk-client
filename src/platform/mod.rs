@@ -14,6 +14,9 @@ pub mod marker_font;
 #[cfg(windows)]
 pub mod win_device;
 
+#[cfg(any(windows, test))]
+pub mod person_session;
+
 #[cfg(target_os = "macos")]
 pub mod macos;
 

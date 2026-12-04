@@ -327,7 +327,9 @@ fn make_tray() -> hbb_common::ResultType<()> {
 #[tokio::main(flavor = "current_thread")]
 async fn start_query_session_count(sender: std::sync::mpsc::Sender<Data>) {
     let mut last_count = 0;
+    let mut wait = Duration::ZERO;
     loop {
+        let mut answered = false;
         if let Ok(mut c) = crate::ipc::connect(1000, "").await {
             let mut timer = crate::rustdesk_interval(tokio::time::interval(Duration::from_secs(1)));
             loop {
@@ -335,11 +337,14 @@ async fn start_query_session_count(sender: std::sync::mpsc::Sender<Data>) {
                     res = c.next() => {
                         match res {
                             Err(err) => {
-                                log::error!("ipc connection closed: {}", err);
+                                if answered {
+                                    log::error!("ipc connection closed: {}", err);
+                                }
                                 break;
                             }
 
                             Ok(Some(Data::ControlledSessionCount(count))) => {
+                                answered = true;
                                 if count != last_count {
                                     last_count = count;
                                     sender.send(Data::ControlledSessionCount(count)).ok();
@@ -355,7 +360,26 @@ async fn start_query_session_count(sender: std::sync::mpsc::Sender<Data>) {
                 }
             }
         }
-        hbb_common::sleep(1.).await;
+        wait = next_query_wait(wait, answered);
+        hbb_common::sleep(wait.as_secs_f32()).await;
+    }
+}
+
+/// How long the tray waits before it asks the server for the session
+/// count again: a second after a connection that answered, and after one
+/// that didn't (no server yet, or a server that refuses this session
+/// because it serves another one) twice as long as the last time, up to
+/// half a minute, so the server's log doesn't fill with the refusals
+/// (neodesk#821).
+#[cfg(any(windows, test))]
+fn next_query_wait(last: std::time::Duration, answered: bool) -> std::time::Duration {
+    use std::time::Duration;
+    const FIRST: Duration = Duration::from_secs(1);
+    const LONGEST: Duration = Duration::from_secs(30);
+    if answered {
+        FIRST
+    } else {
+        (last * 2).clamp(FIRST, LONGEST)
     }
 }
 
@@ -411,6 +435,32 @@ mod tests {
             &[],
             super::SERVICE_TRAY_WINDOW + Duration::from_secs(1)
         ));
+    }
+
+    /// neodesk#821: a server that serves another Windows session refuses
+    /// the tray; it asked every second and the server logged the refusal
+    /// every 5 s for as long as the person worked.
+    #[test]
+    fn a_refused_tray_asks_less_and_less_often() {
+        use std::time::Duration;
+        let mut wait = Duration::ZERO;
+        let mut waits = vec![];
+        for _ in 0..7 {
+            wait = super::next_query_wait(wait, false);
+            waits.push(wait.as_secs());
+        }
+        assert_eq!(waits, [1, 2, 4, 8, 16, 30, 30]);
+        // Over 10 minutes of refusals, the server sees about 25 tries, not 600
+        let mut wait = Duration::ZERO;
+        let (mut spent, mut tries) = (Duration::ZERO, 0);
+        while spent < Duration::from_secs(600) {
+            wait = super::next_query_wait(wait, false);
+            spent += wait;
+            tries += 1;
+        }
+        assert!(tries < 30, "{tries} tries");
+        // An answer brings the count back to every second
+        assert_eq!(super::next_query_wait(Duration::from_secs(30), true), Duration::from_secs(1));
     }
 
     /// L540: the installer started the tray with its own token, elevated

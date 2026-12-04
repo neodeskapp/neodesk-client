@@ -220,6 +220,20 @@ pub(crate) fn is_allowed_windows_session_scoped_peer(
         )
 }
 
+/// Whether a peer in `peer_session` counts as one of the server's session
+/// on the main IPC channel: the server in `server_session` shows the
+/// sign-in screen while the person works in `peer_session` over Remote
+/// Desktop (neodesk#821). Had the service started the server in the
+/// person's session, it would trust them the same; this way their tray
+/// and the connection window, which tells them about a session, reach it.
+#[cfg(windows)]
+fn peer_in_person_session(peer_session: Option<u32>, server_session: Option<u32>) -> bool {
+    let (Some(peer), Some(server)) = (peer_session, server_session) else {
+        return false;
+    };
+    peer != server && crate::platform::windows::person_session_beside(server) == Some(peer)
+}
+
 #[cfg(windows)]
 #[inline]
 fn is_allowed_windows_portable_service_peer(
@@ -917,7 +931,7 @@ impl ConnectionTmpl<parity_tokio_ipc::Connection> {
             peer_is_system.unwrap_or(false),
             peer_session_id,
             server_session_id,
-        );
+        ) || peer_in_person_session(peer_session_id, server_session_id);
         let peer_is_elevated_result = if session_authorized {
             None
         } else {
