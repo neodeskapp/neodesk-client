@@ -460,6 +460,11 @@ pub fn core_main() -> Option<CoreMainAction> {
             if args[0] == "--update" {
                 return finish_macos_update(crate::manual_update::execute_macos_update(&args));
             }
+            if args[0] == crate::resource_control::monitors::macos::ARG {
+                // The root service reads and changes the screens through
+                // this, started in the signed-in session (#707)
+                std::process::exit(crate::resource_control::monitors::macos::helper(&args[1..]));
+            }
         }
         if args[0] == "--remove" {
             if args.len() == 2 {
