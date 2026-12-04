@@ -1873,13 +1873,38 @@ fn announce_marker_font() {
 }
 
 pub fn install_me(options: &str, path: String, silent: bool, debug: bool) -> ResultType<()> {
-    // A setup file with a join invite hands on the invite's server as the
-    // MSI's SERVER= does (neodeskapp/neodesk#437)
-    let files: Vec<(&str, String)> = crate::onboard::setup_file_install_file()
+    // A Companion build installs as the Companion with its own server, as
+    // Install in its window does (neodeskapp/neodesk#805); a setup file with
+    // a join invite hands on the invite's server as the MSI's SERVER= does
+    // (neodeskapp/neodesk#437)
+    let files: Vec<(&str, String)> = crate::onboard::install_time_file()
         .map(|file| (crate::onboard::install_file::FILE_NAME, file.render()))
         .into_iter()
         .collect();
     install_me_with(options, path, silent, debug, &files)
+}
+
+/// The commands that write `files` (name and text) into the install folder
+/// `path`. Each file goes through the protected output folder, as the
+/// shortcuts do.
+fn install_folder_file_commands(files: &[(&str, String)], path: &str) -> ResultType<String> {
+    let tmp_path = "%RUSTDESK_OUTPUT_DIR%";
+    let mut commands = String::new();
+    for (index, (name, text)) in files.iter().enumerate() {
+        validate_install_value(name)?;
+        if name.contains(['\\', '/', ':', '*', '?']) {
+            bail!("Installer file name {name} is not a plain file name");
+        }
+        commands.push_str(&embedded_shortcut_commands(
+            text.as_bytes().to_vec(),
+            name,
+            &format!("install_file_{index}"),
+        ));
+        commands.push_str(&format!(
+            "\ncopy /Y \"{tmp_path}\\{name}\" \"{path}\\{name}\"\nif exist \"{tmp_path}\\{name}\" del /f /q \"{tmp_path}\\{name}\"\n"
+        ));
+    }
+    Ok(commands)
 }
 
 /// [`install_me`] with `files` (name and text) written into the install
@@ -2006,22 +2031,7 @@ if exist \"{tmp_path}\\{app_name} Tray.lnk\" del /f /q \"{tmp_path}\\{app_name} 
         "
     );
     let src_exe = cur_exe.clone();
-    // Each file goes through the protected output folder, as the shortcuts do
-    let mut extra_files = String::new();
-    for (index, (name, text)) in files.iter().enumerate() {
-        validate_install_value(name)?;
-        if name.contains(['\\', '/', ':', '*', '?']) {
-            bail!("Installer file name {name} is not a plain file name");
-        }
-        extra_files.push_str(&embedded_shortcut_commands(
-            text.as_bytes().to_vec(),
-            name,
-            &format!("install_file_{index}"),
-        ));
-        extra_files.push_str(&format!(
-            "\ncopy /Y \"{tmp_path}\\{name}\" \"{path}\\{name}\"\nif exist \"{tmp_path}\\{name}\" del /f /q \"{tmp_path}\\{name}\"\n"
-        ));
-    }
+    let extra_files = install_folder_file_commands(files, &path)?;
 
     // Desktop's install-time file (a setup file's join invite) presets the
     // server in this config too, as the license below does, so the window
@@ -4209,6 +4219,27 @@ reg add {subkey} /f /v EstimatedSize /t REG_DWORD /d {size}
         format!("{}{}", reg_cmd_main, reg_cmd_msi)
     };
 
+    // An install of a Companion build from before neodeskapp/neodesk#805
+    // (`--silent-install` of an embedded build) has no install-time file:
+    // the update adds the one Install in its window writes, before the
+    // service starts again and reads it
+    let install_file = crate::onboard::update_install_file(
+        is_msi.unwrap_or(true),
+        std::path::Path::new(&path)
+            .join(crate::onboard::install_file::FILE_NAME)
+            .exists(),
+    );
+    let install_file_cmd = match &install_file {
+        Some(file) => {
+            log::info!("The update adds the Companion's install-time file to {path}");
+            install_folder_file_commands(
+                &[(crate::onboard::install_file::FILE_NAME, file.render())],
+                &path,
+            )?
+        }
+        None => String::new(),
+    };
+
     let filter = format!(" /FI \"PID ne {}\"", get_current_pid());
     let restore_service_cmd = if is_service_running {
         install_commands::start_service(&app_name)
@@ -4248,6 +4279,7 @@ chcp 65001
 {reg_cmd}
 {copy_exe}
 {rename_exe}
+{install_file_cmd}
 {remove_meta_toml}
 {marker_font}
 {restore_service_cmd}

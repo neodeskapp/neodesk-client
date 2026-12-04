@@ -673,6 +673,27 @@ pub fn setup_file_install_file() -> Option<install_file::InstallFile> {
     invite_install_file(pending.as_ref()?)
 }
 
+/// The install-time file an install of this program writes
+/// ([`install_file::for_install`]): a Companion build's own server with
+/// companion=Y, what Install in its window writes, so `--silent-install`
+/// of an embedded build makes the managed Companion; otherwise a setup
+/// file's join invite ([`setup_file_install_file`]).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn install_time_file() -> Option<install_file::InstallFile> {
+    install_file::for_install(
+        is_companion_package(),
+        own_install_file(),
+        setup_file_install_file(),
+    )
+}
+
+/// The install-time file `--update` adds to an install folder that has
+/// none ([`install_file::for_update`]).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn update_install_file(msi: bool, has_file: bool) -> Option<install_file::InstallFile> {
+    install_file::for_update(is_companion_package(), msi, has_file, own_install_file())
+}
+
 /// [`setup_file_install_file`] for `invite`: the console's host as the ID
 /// server, the console as the API and the console. The join fills in the
 /// rest.

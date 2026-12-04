@@ -219,6 +219,43 @@ pub fn offer_request(text: &str) -> Option<InstallFile> {
     })
 }
 
+/// The install-time file an install of this program writes. A Companion
+/// build (the generic one or an embedded build of the console) writes its
+/// own server and key with companion=Y (`own`, what Install in its window
+/// writes), so any install of it, `--silent-install` from an embedded
+/// build's zip too, is the managed Companion the Companion MSI with SERVER=
+/// makes (neodeskapp/neodesk#805). Otherwise, and for a Companion build
+/// without a server and key, the server of a setup file's join invite
+/// (`invite`), as before.
+pub fn for_install(
+    companion_build: bool,
+    own: Option<InstallFile>,
+    invite: Option<InstallFile>,
+) -> Option<InstallFile> {
+    match own {
+        Some(own) if companion_build => Some(own),
+        _ => invite,
+    }
+}
+
+/// The install-time file an update by `--update` adds to the install
+/// folder: a Companion build's own ([`for_install`]) when the folder has
+/// none, as an install by `--silent-install` from before
+/// neodeskapp/neodesk#805 left it, so the update makes it the managed
+/// Companion. A file that is there stays as it is, and an MSI install gets
+/// none: its properties decide.
+pub fn for_update(
+    companion_build: bool,
+    msi: bool,
+    has_file: bool,
+    own: Option<InstallFile>,
+) -> Option<InstallFile> {
+    if !companion_build || msi || has_file {
+        return None;
+    }
+    own
+}
+
 fn yes(value: &str) -> bool {
     value.eq_ignore_ascii_case("y") || value.eq_ignore_ascii_case("yes") || value == "1"
 }
@@ -567,5 +604,53 @@ server=desk.example.com").is_none());
         // No access list: everyone has every right
         assert!(!only_admins_can_write(Some("S-1-5-32-544"), None));
         assert!(!only_admins_can_write(None, Some(&program_files_acl())));
+    }
+
+    fn own() -> InstallFile {
+        InstallFile {
+            companion: true,
+            server: "support.example.com".into(),
+            key: "c2VydmVyIGtleQ==".into(),
+            api: "https://support.example.com".into(),
+            ..Default::default()
+        }
+    }
+
+    fn invite() -> InstallFile {
+        InstallFile {
+            server: "desk.example.com".into(),
+            api: "https://desk.example.com".into(),
+            console: "https://desk.example.com".into(),
+            ..Default::default()
+        }
+    }
+
+    /// neodeskapp/neodesk#805: `--silent-install` of an embedded build wrote
+    /// no file, so the install never had companion=Y.
+    #[test]
+    fn an_install_of_a_companion_build_writes_its_own_server_as_the_companion() {
+        let file = for_install(true, Some(own()), None).unwrap();
+        assert!(file.companion);
+        assert_eq!(file.server, "support.example.com");
+        // What it writes passes the installed Companion's own check
+        assert_eq!(offer_request(&file.render()), Some(own()));
+        assert_eq!(for_install(true, Some(own()), Some(invite())), Some(own()));
+    }
+
+    #[test]
+    fn other_installs_write_what_they_did() {
+        assert_eq!(for_install(false, Some(own()), Some(invite())), Some(invite()));
+        assert_eq!(for_install(false, Some(own()), None), None);
+        assert_eq!(for_install(true, None, Some(invite())), Some(invite()));
+        assert_eq!(for_install(true, None, None), None);
+    }
+
+    #[test]
+    fn an_update_adds_the_file_an_install_of_a_companion_build_left_out() {
+        assert_eq!(for_update(true, false, false, Some(own())), Some(own()));
+        assert_eq!(for_update(true, false, true, Some(own())), None, "a file that is there stays");
+        assert_eq!(for_update(true, true, false, Some(own())), None, "an MSI install");
+        assert_eq!(for_update(false, false, false, Some(own())), None, "Desktop");
+        assert_eq!(for_update(true, false, false, None), None, "no server and key");
     }
 }
