@@ -39,7 +39,6 @@ permissions:
   contents: read
 
 env:
-  RUST_VERSION: "1.75"
   VCPKG_BINCACHE: "${{ github.workspace }}/vcpkg-bincache"
   VCPKG_BINARY_SOURCES: "clear;files,${{ github.workspace }}/vcpkg-bincache,readwrite"
   VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
@@ -68,6 +67,11 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           submodules: recursive
+
+      # rust-toolchain.toml names the Rust version of every build
+      - name: Read the Rust version
+        shell: bash
+        run: echo "RUST_VERSION=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" >> "$GITHUB_ENV"
 
       - name: Version
         id: version
@@ -152,9 +156,9 @@ jobs:
           run: |
             git config --global --add safe.directory "*"
             pushd /opt
-            wget -q -O rust.tar.gz https://static.rust-lang.org/dist/rust-${{ env.RUST_VERSION }}.0-${{ matrix.job.target }}.tar.gz
+            wget -q -O rust.tar.gz https://static.rust-lang.org/dist/rust-${{ env.RUST_VERSION }}-${{ matrix.job.target }}.tar.gz
             tar -zxf rust.tar.gz && rm rust.tar.gz
-            (cd rust-${{ env.RUST_VERSION }}.0-${{ matrix.job.target }} && ./install.sh >/dev/null)
+            (cd rust-${{ env.RUST_VERSION }}-${{ matrix.job.target }} && ./install.sh >/dev/null)
             popd
             cd /workspace
             export VCPKG_ROOT=/opt/artifacts/vcpkg
@@ -220,6 +224,11 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           submodules: recursive
+
+      # rust-toolchain.toml names the Rust version of every build
+      - name: Read the Rust version
+        shell: bash
+        run: echo "RUST_VERSION=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" >> "$GITHUB_ENV"
 
       - name: Version
         id: version

@@ -6,7 +6,6 @@ edition = "2021"
 build= "build.rs"
 description = "NeoDesk Remote Desktop"
 default-run = "rustdesk"
-rust-version = "1.75"
 
 [lib]
 name = "librustdesk"
@@ -179,7 +178,7 @@ tao = { git = "https://github.com/rustdesk-org/tao", branch = "dev" }
 image = "0.24"
 
 [target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
-keepawake = { git = "https://github.com/rustdesk-org/keepawake-rs" }
+keepawake = { path = "libs/keepawake" }
 
 [target.'cfg(any(target_os = "windows", target_os = "linux"))'.dependencies]
 wallpaper = { git = "https://github.com/rustdesk-org/wallpaper.rs" }

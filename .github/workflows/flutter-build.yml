@@ -62,9 +62,6 @@ on:
         default: false
 
 env:
-  # Keep 1.75 on desktop Flutter/Windows (ABI / historical constraints from upstream).
-  RUST_VERSION: "1.75"
-  MAC_RUST_VERSION: "1.81" # https://github.com/yury/cidre requires 1.81
   LLVM_VERSION: "15.0.6"
   FLUTTER_VERSION: "3.24.5"
   # Windows arm64 only: first stable Flutter with native arm64 Windows engine.
@@ -323,6 +320,11 @@ jobs:
         with:
           ref: ${{ inputs.source-ref || github.sha }}
           submodules: recursive
+
+      # rust-toolchain.toml names the Rust version of every build
+      - name: Read the Rust version
+        shell: bash
+        run: echo "RUST_VERSION=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" >> "$GITHUB_ENV"
 
       - name: Set the console's signing key
         if: inputs.signing-public-key != ''
@@ -778,6 +780,11 @@ jobs:
           ref: ${{ inputs.source-ref || github.sha }}
           submodules: recursive
 
+      # rust-toolchain.toml names the Rust version of every build
+      - name: Read the Rust version
+        shell: bash
+        run: echo "RUST_VERSION=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" >> "$GITHUB_ENV"
+
       - name: Set the console's signing key
         if: inputs.signing-public-key != ''
         shell: bash
@@ -872,7 +879,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
         with:
-          toolchain: ${{ env.MAC_RUST_VERSION }}
+          toolchain: ${{ env.RUST_VERSION }}
           targets: ${{ matrix.job.target }}
           components: "rustfmt"
 
@@ -1136,6 +1143,11 @@ jobs:
         with:
           ref: ${{ inputs.source-ref || github.sha }}
           submodules: recursive
+
+      # rust-toolchain.toml names the Rust version of every build
+      - name: Read the Rust version
+        shell: bash
+        run: echo "RUST_VERSION=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" >> "$GITHUB_ENV"
 
       - name: Set the console's signing key
         if: inputs.signing-public-key != ''

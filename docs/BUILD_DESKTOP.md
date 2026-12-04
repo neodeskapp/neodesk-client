@@ -10,7 +10,7 @@ Mobile / web / macOS / ARM are out of scope here; leave those trees in the repo.
 | Tool | Version |
 |------|---------|
 | Flutter (desktop x64) | **3.24.5** |
-| Rust | **1.75** |
+| Rust | the version in `rust-toolchain.toml` (rustup picks it up) |
 | LLVM / Clang | **15.0.6** |
 | vcpkg commit / `vcpkg.json` baseline | **`9e593bb18ea69cc5095e012465dcd675a822ed0d`** |
 | flutter_rust_bridge (regenerate only) | **1.80.1** |
@@ -69,10 +69,9 @@ python3 scripts/validate_desktop_packaging.py
 ### Prerequisites
 
 1. **Visual Studio 2022** with the workload *Desktop development with C++* (MSVC + Windows SDK).
-2. **Rust 1.75**
+2. **Rust** through rustup. In the repository, rustup uses the version in
+   `rust-toolchain.toml` and installs it on first use.
    ```bat
-   rustup toolchain install 1.75
-   rustup default 1.75
    rustup target add x86_64-pc-windows-msvc
    ```
 3. **Flutter 3.24.5** (stable)
@@ -143,7 +142,7 @@ sudo apt-get remove -y libopus-dev || true
 
 ### Tooling
 
-1. Rust **1.75**, target `x86_64-unknown-linux-gnu`.
+1. Rust through rustup (the version in `rust-toolchain.toml`), target `x86_64-unknown-linux-gnu`.
 2. Flutter **3.24.5**, then `flutter config --enable-linux-desktop`.
 3. vcpkg on commit `9e593bb18ea69cc5095e012465dcd675a822ed0d`:
    ```sh
@@ -192,7 +191,7 @@ python3 ./build.py --flutter --hwcodec
 | `unable to find libclang` | LLVM not installed / `LIBCLANG_PATH` unset | Install LLVM 15 and point `LIBCLANG_PATH` at its `bin` (Windows) or lib dir (Linux) |
 | Opus / duplicate symbols on Linux | System `libopus-dev` clashes with vcpkg | `sudo apt-get remove -y libopus-dev` |
 | Flutter / Dart version skew | Not on 3.24.5 | Install Flutter 3.24.5 to match CI |
-| Rust edition / dependency failures | Wrong rustc | Use toolchain **1.75** |
+| Rust edition / dependency failures | Wrong rustc | Build in the repository with rustup, which uses `rust-toolchain.toml` |
 | Windows C++ compile failures | No MSVC / Windows SDK | Install VS 2022 C++ desktop workload |
 
 ---

@@ -1,0 +1,5 @@
+# The Rust version of every build: the release workflows and the Tests
+# workflow read it from here, and rustup picks it for a local build. The
+# apps need Windows 10 or newer; Rust after 1.75 doesn't run on Windows 7.
+[toolchain]
+channel = "1.100.1"

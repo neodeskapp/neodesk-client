@@ -169,8 +169,8 @@ explains the permanent password.
 ## Build from source
 
 [docs/BUILD_DESKTOP.md](docs/BUILD_DESKTOP.md) has the steps for Windows x64
-and Linux x64 with the tool versions CI uses (Flutter 3.24.5, Rust 1.75, vcpkg,
-LLVM/Clang). In short:
+and Linux x64 with the tool versions CI uses (Flutter 3.24.5, the Rust version
+in rust-toolchain.toml, vcpkg, LLVM/Clang). In short:
 
 ```sh
 git submodule update --init --recursive

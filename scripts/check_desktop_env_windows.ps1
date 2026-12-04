@@ -4,19 +4,20 @@
   Checks local prerequisites for building the NeoDesk / RustDesk Flutter desktop client on Windows x64.
 
 .DESCRIPTION
-  Read-only verification against CI versions (Flutter 3.24.5, Rust 1.75, vcpkg commit, LLVM).
+  Read-only verification against CI versions (Flutter 3.24.5, Rust from rust-toolchain.toml, vcpkg commit, LLVM).
   Does not install anything. Run from anywhere; resolves repo root from this script's location.
 #>
 
 $ErrorActionPreference = 'Continue'
 
 $ExpectedFlutter = '3.24.5'
-$ExpectedRustMajorMinor = '1.75'
 $ExpectedVcpkgCommit = '9e593bb18ea69cc5095e012465dcd675a822ed0d'
 $ExpectedTripletHint = 'x64-windows-static'
 
 $RepoRoot = Resolve-Path (Join-Path $PSScriptRoot '..')
 Set-Location $RepoRoot
+
+$ExpectedRustMajorMinor = ((Get-Content rust-toolchain.toml | Select-String '^channel = "(.*)"$').Matches[0].Groups[1].Value)
 
 $failures = 0
 $warnings = 0
@@ -85,9 +86,9 @@ if (Get-Command rustup -ErrorAction SilentlyContinue) {
     } else {
         Write-Warn "target x86_64-pc-windows-msvc not listed - run: rustup target add x86_64-pc-windows-msvc"
     }
-    $has175 = (rustup toolchain list 2>&1 | Out-String) -match '1\.75'
-    if (-not $has175) {
-        Write-Warn "toolchain 1.75 not installed - run: rustup toolchain install 1.75"
+    $hasToolchain = (rustup toolchain list 2>&1 | Out-String).Contains($ExpectedRustMajorMinor)
+    if (-not $hasToolchain) {
+        Write-Warn "toolchain $ExpectedRustMajorMinor not installed - run: rustup toolchain install $ExpectedRustMajorMinor"
     }
 } else {
     Write-Warn "rustup not found (harder to pin Rust $ExpectedRustMajorMinor)"
