@@ -36,7 +36,11 @@ pub type Saved = BTreeMap<String, Change>;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Step {
     /// Set the hard limit (and the warning level) of a user
-    Limit { id: String, hard: u64, soft: u64 },
+    Limit {
+        id: String,
+        hard: u64,
+        soft: Option<u64>,
+    },
     /// Put a user's limits back
     Restore {
         id: String,
@@ -57,8 +61,15 @@ pub fn over(used: u64, limit: u64) -> bool {
 
 /// The steps that take `users` to `limit` (None: no limit), the changes
 /// to keep afterwards, and how many users stay without a limit because
-/// they have too much.
-pub fn plan(users: &[User], limit: Option<u64>, saved: &Saved) -> (Vec<Step>, Saved, usize) {
+/// they have too much. `warning` sets a warning level at nine tenths
+/// (Windows); Linux's soft limit would turn into a hard one after its
+/// grace period, so it gets none.
+pub fn plan(
+    users: &[User],
+    limit: Option<u64>,
+    saved: &Saved,
+    warning: bool,
+) -> (Vec<Step>, Saved, usize) {
     let mut steps = Vec::new();
     let mut keep = Saved::new();
     let mut too_full = 0;
@@ -83,11 +94,12 @@ pub fn plan(users: &[User], limit: Option<u64>, saved: &Saved) -> (Vec<Step>, Sa
                     soft: user.soft,
                     set: limit,
                 });
-                if user.hard != Some(limit) || user.soft != Some(soft(limit)) {
+                let want_soft = warning.then(|| soft(limit));
+                if user.hard != Some(limit) || user.soft != want_soft {
                     steps.push(Step::Limit {
                         id: user.id.clone(),
                         hard: limit,
-                        soft: soft(limit),
+                        soft: want_soft,
                     });
                 }
                 keep.insert(
@@ -199,7 +211,7 @@ mod tests {
             user("1000", 2 * GB, None),
             user("1001", 1 * GB, Some(50 * GB)),
         ];
-        let (steps, saved, too_full) = plan(&users, Some(10 * GB), &Saved::new());
+        let (steps, saved, too_full) = plan(&users, Some(10 * GB), &Saved::new(), true);
         assert_eq!(too_full, 0);
         assert_eq!(
             steps,
@@ -207,12 +219,12 @@ mod tests {
                 Step::Limit {
                     id: "1000".into(),
                     hard: 10 * GB,
-                    soft: 9 * GB
+                    soft: Some(9 * GB)
                 },
                 Step::Limit {
                     id: "1001".into(),
                     hard: 10 * GB,
-                    soft: 9 * GB
+                    soft: Some(9 * GB)
                 },
             ]
         );
@@ -231,12 +243,12 @@ mod tests {
             user("1000", 2 * GB, Some(10 * GB)),
             user("1001", GB, Some(10 * GB)),
         ];
-        let (steps, again, _) = plan(&now, Some(10 * GB), &saved);
+        let (steps, again, _) = plan(&now, Some(10 * GB), &saved, true);
         assert!(steps.is_empty(), "{steps:?}");
         assert_eq!(again, saved);
 
         // Lifted: everyone gets their old limits back
-        let (steps, after, _) = plan(&now, None, &saved);
+        let (steps, after, _) = plan(&now, None, &saved, true);
         assert_eq!(
             steps,
             vec![
@@ -258,13 +270,13 @@ mod tests {
     #[test]
     fn a_user_with_too_much_keeps_no_limit() {
         let users = [user("1000", 9 * GB + 1, None), user("1001", GB, None)];
-        let (steps, saved, too_full) = plan(&users, Some(10 * GB), &Saved::new());
+        let (steps, saved, too_full) = plan(&users, Some(10 * GB), &Saved::new(), true);
         assert_eq!(too_full, 1);
         assert_eq!(steps.len(), 1);
         assert!(!saved.contains_key("1000"));
         // A user who grew past it after NeoDesk set it gets the old limit back
         let grown = [user("1001", 9 * GB + 1, Some(10 * GB))];
-        let (steps, saved_after, too_full) = plan(&grown, Some(10 * GB), &saved);
+        let (steps, saved_after, too_full) = plan(&grown, Some(10 * GB), &saved, true);
         assert_eq!(too_full, 1);
         assert_eq!(
             steps,
@@ -291,12 +303,12 @@ mod tests {
             },
         );
         let users = [user("1000", GB, Some(20 * GB))];
-        let (steps, after, _) = plan(&users, None, &saved);
+        let (steps, after, _) = plan(&users, None, &saved, true);
         assert!(steps.is_empty(), "{steps:?}");
         assert!(after.is_empty());
         // With the rule still on, NeoDesk sets its limit again and keeps
         // theirs as the one to put back
-        let (steps, after, _) = plan(&users, Some(10 * GB), &saved);
+        let (steps, after, _) = plan(&users, Some(10 * GB), &saved, true);
         assert_eq!(steps.len(), 1);
         assert_eq!(after["1000"].hard, Some(20 * GB));
     }

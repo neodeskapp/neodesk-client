@@ -214,9 +214,9 @@ pub fn linux_ends(
 }
 
 /// The report's reason, per system.
-pub const WINDOWS_DETAIL: &str = "Checked after the start: a program that isn't on the list is ended within seconds of starting. Windows' own programs, NeoDesk and programs that were running when the list changed keep running";
-pub const LINUX_DETAIL: &str = "Checked after the start: a program started from the desktop that isn't on the list is ended within seconds. Commands typed in a terminal, the desktop's own programs, NeoDesk and programs that were running when the list changed keep running";
-pub const MACOS_DETAIL: &str = "Checked after the start: an app that isn't on the list is ended within seconds of starting. macOS's own apps and tools, NeoDesk and apps that were running when the list changed keep running";
+pub const WINDOWS_DETAIL: &str = "Checked after the start: unlisted programs are ended within seconds. Windows' own programs, NeoDesk and programs already running keep running";
+pub const LINUX_DETAIL: &str = "Checked after the start: unlisted programs started from the desktop are ended within seconds. Terminal commands, the desktop, NeoDesk and programs already running keep running";
+pub const MACOS_DETAIL: &str = "Checked after the start: unlisted apps are ended within seconds. macOS's own apps and tools, NeoDesk and apps already running keep running";
 
 #[cfg(test)]
 mod tests {

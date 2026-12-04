@@ -91,7 +91,7 @@ pub fn host(option: &str) -> Option<String> {
 /// The report's reason for a limit that is followed.
 pub fn detail(bps: u64) -> String {
     format!(
-        "Each user may send and receive {} Mbit/s, limited by nftables. NeoDesk's connection to the server is not limited",
+        "{} Mbit/s each way for each user (nftables), the NeoDesk server exempt",
         mbit(bps)
     )
 }
@@ -169,7 +169,7 @@ mod tests {
 
     #[test]
     fn the_reason_names_the_limit() {
-        assert!(detail(25_000_000).starts_with("Each user may send and receive 25 Mbit/s"));
+        assert!(detail(25_000_000).starts_with("25 Mbit/s each way for each user"));
         assert_eq!(mbit(1_500_000), "1.5");
     }
 }

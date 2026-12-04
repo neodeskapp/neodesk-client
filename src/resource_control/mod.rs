@@ -331,7 +331,18 @@ fn combine(parts: Vec<Outcome>) -> Outcome {
         .map(|part| part.detail.as_str())
         .filter(|detail| !detail.is_empty())
         .collect();
-    Outcome::new(state, detail.join(". "))
+    let mut detail = detail.join(". ");
+    // The server takes 200 characters: the reasons of the parts that
+    // aren't followed come first then
+    if detail.chars().count() > 200 {
+        detail = parts
+            .iter()
+            .filter(|part| part.state != COMPLIANT && !part.detail.is_empty())
+            .map(|part| part.detail.as_str())
+            .collect::<Vec<_>>()
+            .join(". ");
+    }
+    Outcome::new(state, detail)
 }
 
 pub const ENCRYPTED: &str = "The system disk is encrypted";

@@ -8,6 +8,22 @@ use super::{
     UNSUPPORTED,
 };
 
+// The disk and usage rules of neodeskapp/neodesk#708 and #709, one file each
+#[cfg(target_os = "linux")]
+mod bandwidth;
+#[cfg(target_os = "linux")]
+mod health;
+#[cfg(target_os = "linux")]
+mod hidden;
+#[cfg(target_os = "linux")]
+mod programs;
+#[cfg(target_os = "linux")]
+mod quota;
+#[cfg(target_os = "linux")]
+mod readonly;
+#[cfg(target_os = "linux")]
+mod sys;
+
 pub const RULES_FILE: &str = "/etc/udev/rules.d/72-neodesk-resource-control.rules";
 /// Each user's slice (user-1000.slice and so on) takes this drop-in
 pub const LIMITS_FILE: &str = "/etc/systemd/system/user-.slice.d/72-neodesk-usage-limits.conf";
@@ -49,6 +65,26 @@ pub trait System {
     /// systemctl daemon-reload, which applies a changed drop-in to the
     /// slices that run
     fn systemd_reload(&mut self) -> Result<(), String>;
+    /// The disk and usage rules, each in a file of its own; the defaults
+    /// are a system without them
+    fn readonly_disks(&mut self, on: bool) -> Outcome {
+        super::NoBackend.readonly_disks(on)
+    }
+    fn disk_health(&mut self) -> Option<Result<Vec<super::health::Disk>, String>> {
+        None
+    }
+    fn hidden_partitions(&mut self, entries: &[String]) -> Outcome {
+        super::NoBackend.hidden_partitions(entries)
+    }
+    fn bandwidth(&mut self, bps: Option<u64>) -> Outcome {
+        super::NoBackend.bandwidth(bps)
+    }
+    fn disk_quota(&mut self, bytes: Option<u64>) -> Outcome {
+        super::NoBackend.disk_quota(bytes)
+    }
+    fn allowed_programs(&mut self, allowed: &[String]) -> Outcome {
+        super::NoBackend.allowed_programs(allowed)
+    }
 }
 
 /// The drop-in for each user's slice, None for no limits.
@@ -281,6 +317,25 @@ impl<S: System> Backend for UdevBackend<S> {
             }
             Ok(()) => Outcome::new(COMPLIANT, ""),
         }
+    }
+
+    fn readonly_disks(&mut self, on: bool) -> Outcome {
+        self.system.readonly_disks(on)
+    }
+    fn disk_health(&mut self) -> Option<Result<Vec<super::health::Disk>, String>> {
+        self.system.disk_health()
+    }
+    fn hidden_partitions(&mut self, entries: &[String]) -> Outcome {
+        self.system.hidden_partitions(entries)
+    }
+    fn bandwidth(&mut self, bps: Option<u64>) -> Outcome {
+        self.system.bandwidth(bps)
+    }
+    fn disk_quota(&mut self, bytes: Option<u64>) -> Outcome {
+        self.system.disk_quota(bytes)
+    }
+    fn allowed_programs(&mut self, allowed: &[String]) -> Outcome {
+        self.system.allowed_programs(allowed)
     }
 }
 
@@ -566,6 +621,25 @@ impl System for Local {
 
     fn cpus(&self) -> usize {
         std::thread::available_parallelism().map_or(1, |n| n.get())
+    }
+
+    fn readonly_disks(&mut self, on: bool) -> Outcome {
+        readonly::apply(on)
+    }
+    fn disk_health(&mut self) -> Option<Result<Vec<super::health::Disk>, String>> {
+        health::disks()
+    }
+    fn hidden_partitions(&mut self, entries: &[String]) -> Outcome {
+        hidden::apply(entries)
+    }
+    fn bandwidth(&mut self, bps: Option<u64>) -> Outcome {
+        bandwidth::apply(bps)
+    }
+    fn disk_quota(&mut self, bytes: Option<u64>) -> Outcome {
+        quota::apply(bytes)
+    }
+    fn allowed_programs(&mut self, allowed: &[String]) -> Outcome {
+        programs::apply(allowed)
     }
 
     fn systemd_reload(&mut self) -> Result<(), String> {
