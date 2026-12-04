@@ -250,14 +250,16 @@ pub async fn create_tcp_connection(
             bail!("evicted to make room for a newer unauthenticated connection");
         }
     }
-    // The Companion and a Get help session take encrypted connections only:
-    // someone on the way could strip the encryption and read the login
+    // The Companion, a Get help session and an installed app take encrypted
+    // connections only: someone on the way could strip the encryption and
+    // read the login and the session (neodeskapp/neodesk#786)
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     if crate::onboard::refuses_unencrypted(stream.is_secured()) {
         log::warn!(
-            "Refused an unencrypted connection from {}: the Companion and a Get help session take encrypted connections only",
+            "Refused an unencrypted connection from {}: the Companion, a Get help session and an installed app take encrypted connections only",
             addr
         );
+        tell_unencrypted_refused(&mut stream).await;
         bail!("unencrypted connection refused");
     }
 
@@ -283,6 +285,18 @@ pub async fn create_tcp_connection(
     )
     .await;
     Ok(())
+}
+
+/// Tells the controller of an unencrypted connection why it ends, so it shows
+/// a reason instead of a reset connection. The stream carries no key, so the
+/// close reason goes out in the clear, as everything else on it would have.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+async fn tell_unencrypted_refused(stream: &mut Stream) {
+    let mut misc = Misc::new();
+    misc.set_close_reason(crate::onboard::companion_policy::UNENCRYPTED_REFUSED_REASON.to_owned());
+    let mut msg_out = Message::new();
+    msg_out.set_misc(misc);
+    allow_err!(timeout(CONNECT_TIMEOUT, stream.send(&msg_out)).await);
 }
 
 /// Our signed identity goes out and, when `secure`, the controller's reply keys `stream`.

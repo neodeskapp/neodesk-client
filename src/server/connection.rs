@@ -8041,6 +8041,48 @@ mod test {
         assert_eq!(unauthorized_count(), 0);
     }
 
+    /// An app that takes encrypted connections only (here the Companion's package; an
+    /// installed app too since neodeskapp/neodesk#786) ends an unencrypted one and tells the
+    /// controller why. Before, the socket only closed and the controller showed a reset.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[tokio::test]
+    async fn test_an_unencrypted_connection_refused_tells_the_controller_why() {
+        let _serial = UNAUTHORIZED_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        crate::onboard::GENERIC_BUILD_FOR_TEST.with(|g| g.set(Some(true)));
+        assert!(crate::onboard::refuses_unencrypted(false));
+        let server = crate::server::new_for_test();
+        let (served, mut controller, _) = stalled_incoming().await;
+        let addr: SocketAddr = "192.0.2.78:1".parse().unwrap();
+        // Direct IP access: no handshake, so the connection stays unencrypted. The runtime of
+        // tokio::test runs this on the test's thread, which has the generic build set.
+        let refused =
+            crate::server::create_tcp_connection(server, served, addr, false, Default::default())
+                .await;
+        crate::onboard::GENERIC_BUILD_FOR_TEST.with(|g| g.set(None));
+        assert!(refused.is_err());
+        let mut reasons = Vec::new();
+        while let Some(Ok(bytes)) = controller.next_timeout(3_000).await {
+            if let Ok(msg) = Message::parse_from_bytes(&bytes) {
+                if let Some(message::Union::Misc(misc)) = msg.union {
+                    if let Some(misc::Union::CloseReason(reason)) = misc.union {
+                        reasons.push(reason);
+                    }
+                }
+            }
+        }
+        assert_eq!(
+            reasons,
+            vec![crate::onboard::companion_policy::UNENCRYPTED_REFUSED_REASON.to_owned()]
+        );
+        assert!(!crate::client::check_if_retry(
+            "error",
+            "Connection Error",
+            &reasons[0],
+            true
+        ));
+        assert_eq!(unauthorized_count(), 0);
+    }
+
     #[tokio::test]
     async fn test_unauthorized_frame_is_refused_on_its_header() {
         use hbb_common::tokio::io::AsyncWriteExt;

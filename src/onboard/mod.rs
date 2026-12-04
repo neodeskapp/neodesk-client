@@ -1791,7 +1791,12 @@ pub fn note_login_without_secret(
 /// handshake without encryption: the Companion, installed or not, and a Get
 /// help session do.
 pub fn refuses_unencrypted(secured: bool) -> bool {
-    companion_policy::unencrypted_refused(secured, is_companion_package(), in_support_session())
+    companion_policy::unencrypted_refused(
+        secured,
+        is_companion_package(),
+        in_support_session(),
+        crate::platform::is_installed(),
+    )
 }
 
 /// The organization's say about session approval on the full desktop
