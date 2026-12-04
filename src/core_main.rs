@@ -432,7 +432,7 @@ pub fn core_main() -> Option<CoreMainAction> {
                 return None;
             } else if args[0] == "--install-remote-printer" {
                 #[cfg(windows)]
-                if crate::platform::is_win_10_or_greater() {
+                {
                     // The printer of the app's name before the rename goes
                     // first: the two share the driver
                     remove_renamed_app_printer();
@@ -444,13 +444,11 @@ pub fn core_main() -> Option<CoreMainAction> {
                             log::error!("Failed to install/update the remote printer: {}", e);
                         }
                     }
-                } else {
-                    log::error!("Win10 or greater required!");
                 }
                 return None;
             } else if args[0] == "--uninstall-remote-printer" {
                 #[cfg(windows)]
-                if crate::platform::is_win_10_or_greater() {
+                {
                     remote_printer::uninstall_printer(&crate::get_app_name());
                     remove_renamed_app_printer();
                     log::info!("Remote printer uninstalled");

@@ -113,8 +113,8 @@ fn verified_install_bootstrap(
     let cmd = path_for_cmd_assignment(&cmd_path)?;
     let certutil = path_for_cmd_assignment(&certutil_path)?;
     let findstr = path_for_cmd_assignment(&findstr_path)?;
-    // Short names preserve headroom under the Windows 7 ShellExecuteExW 2,048
-    // UTF-16-character parameter limit. Paths are stored with delayed expansion
+    // Short names keep the line well under cmd.exe's 8,191-character limit.
+    // Paths are stored with delayed expansion
     // disabled, then expanded indirectly so literal `!` survives: S=source,
     // R=runner, Q=cmd.exe, H=certutil.exe, F=findstr.exe, C=created flag, E=exit code.
     Ok(format!(
@@ -183,7 +183,7 @@ fn elevated_install_failure_reason(exit_code: u32) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::super::installer_shell::{
-        embedded_shortcut_commands, shortcut_bytes, WIN7_SHELL_EXECUTE_MAX_PARAMETER_CHARS,
+        embedded_shortcut_commands, shortcut_bytes, ELEVATED_MAX_PARAMETER_CHARS,
     };
     use super::*;
     use ::windows::Win32::System::Threading;
@@ -241,19 +241,19 @@ mod tests {
         assert!(!shortcut_commands
             .to_ascii_lowercase()
             .contains("powershell"));
-        let win7_hash_pattern = script
+        let hash_pattern = script
             .expected_hash
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect::<Vec<_>>()
             .join(" *");
-        assert!(bootstrap.contains(&format!("/R /I /X /C:\"{win7_hash_pattern}\"")));
+        assert!(bootstrap.contains(&format!("/R /I /X /C:\"{hash_pattern}\"")));
         let parameters =
             verified_install_parameters(script).expect("elevated parameters should be generated");
         assert!(bootstrap.contains("certutil.exe"));
         assert!(bootstrap.contains("findstr.exe"));
         assert!(!bootstrap.to_ascii_lowercase().contains("powershell"));
-        assert!(parameters.encode_utf16().count() < WIN7_SHELL_EXECUTE_MAX_PARAMETER_CHARS);
+        assert!(parameters.encode_utf16().count() < ELEVATED_MAX_PARAMETER_CHARS);
     }
 
     fn assert_replaced_install_script_is_rejected(
