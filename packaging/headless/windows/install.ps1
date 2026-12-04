@@ -64,6 +64,9 @@ function Stop-NeoDesk {
 
 if ($Uninstall) {
     Stop-NeoDesk
+    # What the server's resource rules changed (policies, quotas, job
+    # limits) goes back as it was, as the MSI's uninstall does
+    if (Test-Path $exe) { & $exe --lift-resource-rules | Out-Null }
     if (Get-Service -Name $service -ErrorAction SilentlyContinue) {
         & sc.exe delete $service | Out-Null
     }
