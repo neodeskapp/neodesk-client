@@ -93,6 +93,9 @@ pub async fn sync() {
         if token.is_some() {
             hold_monitors().await;
         }
+        if let Some(token) = token.as_deref() {
+            send_drive_events(&base, &device_id, token).await;
+        }
         #[cfg(windows)]
         if let Some(token) = token {
             windows_hotplug(&base, &device_id, &token).await;
@@ -206,6 +209,7 @@ async fn service_loop() {
                 fetch_and_report(&base, &device_id, token).await;
             } else {
                 hold_monitors().await;
+                send_drive_events(&base, &device_id, token).await;
             }
         }
         tokio::time::sleep(Duration::from_secs(3)).await;
@@ -294,6 +298,48 @@ async fn windows_hotplug(base: &str, device_id: &str, token: &str) {
                 }
             }
         }
+    }
+}
+
+/// Reports the drives plugged in since the last look while the rules'
+/// log switches are on (resource_control::drives), from the process that
+/// applies the rules. A server without the route (404) drops them.
+async fn send_drive_events(base: &str, device_id: &str, token: &str) {
+    if !resource_control::is_elevated() {
+        return;
+    }
+    let Ok(events) = tokio::task::spawn_blocking(resource_control::drives::due).await else {
+        return;
+    };
+    if events.is_empty() {
+        return;
+    }
+    let url = format!("{base}/api/nd/resource-policy/events");
+    let Some(client) = resource_client(&url).await else {
+        return;
+    };
+    match client
+        .post(&url)
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {token}"))
+        .header("X-Device-Id", device_id)
+        .json(&resource_control::drives::body(&events))
+        .timeout(TIMEOUT)
+        .send()
+        .await
+    {
+        Ok(resp) if reqwest::Url::parse(&url).ok().as_ref() != Some(resp.url()) => {
+            log::debug!("drive events: redirected");
+        }
+        Ok(resp) if resp.status().is_success() => {
+            log::info!("drive events reported: {}", serde_json::Value::Array(events.clone()));
+            resource_control::drives::sent(events.len());
+        }
+        Ok(resp) if resp.status() == reqwest::StatusCode::NOT_FOUND => {
+            log::debug!("drive events: the server has no route for them");
+            resource_control::drives::sent(events.len());
+        }
+        Ok(resp) => log::debug!("drive events HTTP {}", resp.status()),
+        Err(err) => log::debug!("drive events skipped: {err}"),
     }
 }
 
