@@ -85,6 +85,9 @@ one for you.
 
 ### Windows
 
+Windows 10 or newer, and Windows Server 2016 or newer. NeoDesk Desktop 1.5.0
+is the last version for Windows 7 and 8 and stays on the releases page.
+
 - **MSI** (`...-windows-x86_64.msi`): installs NeoDesk Desktop for all users,
   with its service. A newer MSI installs over the old one, also over NeoDesk
   Client, the app's name before.

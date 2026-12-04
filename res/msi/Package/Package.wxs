@@ -22,6 +22,14 @@
 		<Icon Id="AppIcon" SourceFile="Resources\icon.ico" />
 		<CustomAction Id="BlockSelfInstalledApp" Error="!(loc.AnotherAppDialogDescription)" />
 
+		<!-- Windows 10 and newer only. CurrentMajorVersionNumber exists from
+		     Windows 10 on; VersionNT can't tell, it reads 603 on Windows 8.1
+		     and on Windows 10. -->
+		<Property Id="WINDOWS_MAJOR_VERSION">
+			<RegistrySearch Id="WindowsMajorVersion" Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion" Name="CurrentMajorVersionNumber" Type="raw" Bitness="always64" />
+		</Property>
+		<Launch Condition="Installed OR WINDOWS_MAJOR_VERSION" Message="!(loc.WindowsTooOld)" />
+
 		<!-- User Interface -->
 		<WixVariable Id="WixUILicenseRtf" Value="License.rtf" />
 

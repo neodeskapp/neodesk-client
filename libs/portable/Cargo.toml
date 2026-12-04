@@ -16,13 +16,9 @@ winapi = { version = "0.3", features = ["winbase", "libloaderapi", "winuser", "w
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { version = "0.61", features = [
-    "Wdk",
-    "Wdk_System",
-    "Wdk_System_SystemServices",
     "Win32",
     "Win32_Storage_FileSystem",
     "Win32_System",
-    "Win32_System_SystemInformation",
 ] }
 native-windows-gui = {version = "1.0", default-features = false, features = ["animation-timer", "image-decoder"]}
 

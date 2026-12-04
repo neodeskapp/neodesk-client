@@ -10,6 +10,7 @@ German for its own strings that aren't overridden here.
 
 	<!-- General strings -->
 	<String Id="DowngradeError" Value="Eine neuere Version von [ProductName] ist bereits installiert." />
+	<String Id="WindowsTooOld" Value="[ProductName] braucht Windows 10 oder neuer." />
 
 	<!-- "RustDesk" in these strings is a placeholder: preprocess.py puts the
 	     app name in its place. -->

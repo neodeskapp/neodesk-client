@@ -211,6 +211,13 @@ preprocess = read("res/msi/preprocess.py")
 require("res/msi/preprocess.py", preprocess, 'default="NeoDesk Desktop"')
 require("res/msi/preprocess.py", preprocess, '"neodesk.exe"')
 require("res/msi/preprocess.py", preprocess, 'UriScheme="neodesk"')
+# The MSI refuses Windows before 10 with its own message: the app is built
+# with a Rust that doesn't run there.
+package_wxs = read("res/msi/Package/Package.wxs")
+require("res/msi/Package/Package.wxs", package_wxs, 'Name="CurrentMajorVersionNumber"')
+require("res/msi/Package/Package.wxs", package_wxs, '<Launch Condition="Installed OR WINDOWS_MAJOR_VERSION" Message="!(loc.WindowsTooOld)" />')
+for wxl in ("res/msi/Package/Language/Package.en-us.wxl", "res/msi/Package/Language/Package.de-de.wxl"):
+    require(wxl, read(wxl), '<String Id="WindowsTooOld" Value="[ProductName] ')
 regs = read("res/msi/Package/Components/Regs.wxs")
 require("res/msi/Package/Components/Regs.wxs", regs, 'Key="$(var.UriScheme)"')
 # The MSI takes rustdesk:// only by the rule in link_schemes.rs, through the
