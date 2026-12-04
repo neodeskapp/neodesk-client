@@ -2522,16 +2522,27 @@ fn move_to_own_jobs_later() {
             return;
         }
         log::info!("Moving the Companion to its own launchd jobs and sockets");
-        // Detached: its last step stops the shared daemon, this process
-        let started = Command::new("/bin/sh")
-            .arg("-c")
-            .arg(format!(
-                "nohup /bin/sh '{path}' >>/var/log/neodesk-companion-move.log 2>&1; rm -f '{path}'"
-            ))
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn();
+        // Its last step stops the shared daemon, this process, so it runs on
+        // its own: no nohup, which refuses to start without a terminal
+        let log_file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open("/var/log/neodesk-companion-move.log");
+        let started = match log_file {
+            Ok(log_file) => {
+                let errors = log_file.try_clone();
+                let mut command = Command::new("/bin/sh");
+                command
+                    .arg(&path)
+                    .stdin(std::process::Stdio::null())
+                    .stdout(log_file);
+                if let Ok(errors) = errors {
+                    command.stderr(errors);
+                }
+                command.spawn()
+            }
+            Err(err) => Err(err),
+        };
         if let Err(err) = started {
             log::error!("The move to the Companion's own jobs did not start: {err}");
         }

@@ -140,6 +140,7 @@ done
 rm -f "$shared_agent_plist"
 rm -f "$shared_daemon_plist"
 rm -rf '/tmp/{shared}-service' 2>/dev/null
+rm -f "$0"
 launchctl bootout system/{shared_daemon_label} 2>/dev/null || true
 "#,
         own_daemon_plist = daemon_plist(&own),
