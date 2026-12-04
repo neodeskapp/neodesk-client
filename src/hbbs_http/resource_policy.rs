@@ -153,19 +153,41 @@ async fn send_service_token(api: String, device_id: String, token: String) {
         }
         *last = Some(Instant::now());
     }
-    if let Ok(mut conn) = ipc::connect_service(1000).await {
-        let _ = conn
-            .send(&Data::ResourcePolicyToken(ResourcePolicyToken {
-                api,
-                device_id,
-                token,
-            }))
-            .await;
+    let Ok(mut conn) = ipc::connect_service(1000).await else {
+        return;
+    };
+    let offer = Data::ResourcePolicyToken(ResourcePolicyToken {
+        api,
+        device_id,
+        token,
+    });
+    if conn.send(&offer).await.is_err() {
+        return;
+    }
+    // Waits for the service's answer: it checks who sent the token, and on
+    // macOS it can't see that process once the connection is closed
+    // (neodeskapp/neodesk#837)
+    static REFUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    match conn.next_timeout(3000).await {
+        Ok(Some(Data::ResourcePolicyTokenTaken(taken))) => {
+            if !taken && !REFUSED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                log::warn!(
+                    "The root service doesn't read the resource rules with this device token: its server or ID differs"
+                );
+            }
+            if taken {
+                REFUSED.store(false, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+        _ => log::debug!("The root service didn't answer the device token"),
     }
 }
 
+/// The root service takes the session host's device token when it was
+/// issued for this service's server and ID: whether it reads the rules with
+/// it.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(crate) fn take_service_token(offer: ResourcePolicyToken) {
+pub(crate) fn take_service_token(offer: ResourcePolicyToken) -> bool {
     let base = api_base();
     let id = Config::get_id();
     if offer.api != base
@@ -177,14 +199,16 @@ pub(crate) fn take_service_token(offer: ResourcePolicyToken) {
             !offer.token.is_empty(),
         )
     {
-        return;
+        return false;
     }
     let stored = enrollment::StoredToken::load();
     if stored.usable_for(&id, &base) != Some(&offer.token) {
         enrollment::store_token(&offer.token, &id, &base);
         *LAST_POLL.lock().unwrap() = None;
         *LAST_REPORT.lock().unwrap() = None;
+        log::info!("The resource rules are read from {base} with the session host's device token");
     }
+    true
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
