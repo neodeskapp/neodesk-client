@@ -1,16 +1,7 @@
 //! Reading `xrandr --query` and `xset q` for the monitor rule on Linux
 //! (neodeskapp/neodesk#707), and the arguments that change an output.
 //!
-//! Standard library only, so it tests alone: `rustc --edition 2021 --test`
-//! (with plan.rs next to it, as `--cfg alone` does).
-
-#[cfg(not(alone))]
 use super::plan::{Screen, Size};
-#[cfg(alone)]
-#[path = "plan.rs"]
-mod plan;
-#[cfg(alone)]
-use plan::{Screen, Size};
 
 /// An output of `xrandr --query`, with what puts it back as it is.
 #[derive(Clone, Debug, PartialEq)]
