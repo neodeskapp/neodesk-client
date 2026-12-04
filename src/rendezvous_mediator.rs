@@ -33,6 +33,74 @@ use crate::{
 
 type Message = RendezvousMessage;
 
+/// Asks the servers once to move the device they know by Desktop's ID to
+/// the Companion's own ID, after the Companion took it
+/// ([`crate::onboard::settle_companion_id`], neodeskapp/neodesk#616). The
+/// request carries the Companion's key, and a server moves a device only
+/// when it holds that key for the old ID: the device keeps its name,
+/// folder, policies and token, and Desktop's device under that ID stays
+/// Desktop's. A server that can't be reached is asked again next time.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+async fn move_companion_device(servers: &[String]) {
+    let option = crate::onboard::OPTION_COMPANION_MOVED_FROM;
+    let from = Config::get_option(option);
+    if from.is_empty() {
+        return;
+    }
+    let id = Config::get_id();
+    let mut answered = true;
+    if from != id {
+        let pk = Config::get_key_pair().1;
+        let uuid = hbb_common::get_uuid();
+        for host in servers {
+            match ask_to_move_device(host, &from, &id, &uuid, &pk).await {
+                Ok(result) => log::info!("{host} answered the move of device {from} to {id}: {result:?}"),
+                Err(err) => {
+                    answered = false;
+                    log::warn!("Could not ask {host} to move device {from} to {id}: {err}");
+                }
+            }
+        }
+    }
+    if answered {
+        Config::set_option(option.to_owned(), "".to_owned());
+    }
+}
+
+/// `RegisterPk` with `old_id`: the server's ID change, proved by the key.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+async fn ask_to_move_device(
+    host: &str,
+    from: &str,
+    id: &str,
+    uuid: &[u8],
+    pk: &[u8],
+) -> ResultType<register_pk_response::Result> {
+    let host = check_port(host, RENDEZVOUS_PORT);
+    let mut conn = connect_tcp(host, CONNECT_TIMEOUT).await?;
+    let key = crate::get_key(true).await;
+    crate::secure_tcp(&mut conn, &key).await?;
+    let mut msg_out = Message::new();
+    msg_out.set_register_pk(RegisterPk {
+        old_id: from.to_owned(),
+        id: id.to_owned(),
+        uuid: uuid.to_vec().into(),
+        pk: pk.to_vec().into(),
+        ..Default::default()
+    });
+    conn.send(&msg_out).await?;
+    match crate::common::get_next_nonkeyexchange_msg(&mut conn, None).await {
+        Some(Message {
+            union: Some(rendezvous_message::Union::RegisterPkResponse(rpr)),
+            ..
+        }) => Ok(rpr
+            .result
+            .enum_value()
+            .unwrap_or(register_pk_response::Result::SERVER_ERROR)),
+        _ => bail!("no answer"),
+    }
+}
+
 fn connection_meta(
     control_permissions: Option<ControlPermissions>,
     controlled_context: Option<ControlledContext>,
@@ -286,6 +354,8 @@ impl RendezvousMediator {
                     continue;
                 }
                 says_no_server(&mut said_no_server, false);
+                #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                move_companion_device(&servers).await;
                 SHOULD_EXIT.store(false, Ordering::SeqCst);
                 MANUAL_RESTARTED.store(false, Ordering::SeqCst);
                 for host in servers.clone() {
