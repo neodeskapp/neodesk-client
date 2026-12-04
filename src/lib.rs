@@ -71,6 +71,8 @@ mod nd_tickets;
 #[cfg(not(target_os = "ios"))]
 mod nd_device_password;
 mod nd_login_error;
+/// The oldest key exchange version the server accepts from a peer (kx_minimum.rs)
+mod kx_minimum;
 mod lang;
 mod own_name;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]

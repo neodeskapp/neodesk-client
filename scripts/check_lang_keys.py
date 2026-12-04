@@ -91,6 +91,7 @@ NOT_TEXT = {
     "nd-server-managed": "kOptionServerManaged / sync.rs",
     "nd-server-managed-own": "sync.rs OPTION_SERVER_MANAGED_OWN",
     "nd-org-approval": "kOptionNdOrgApproval / onboard/companion.rs ORG_APPROVAL_OPTION",
+    "nd-min-kx-version": "kx_minimum.rs OPTION, the server's minimum key exchange version",
     "nd-fleet-resources": "src/fleet/resources.rs STATE_OPTION",
     "nd-fleet-runs": "src/fleet/mod.rs LEDGER_OPTION",
     "nd-update-notice-closed": "desktop_home_page.dart local option",

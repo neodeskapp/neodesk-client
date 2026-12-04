@@ -816,12 +816,18 @@ impl Client {
             log::error!("{}", HANDSHAKE_OTHER_ID);
             bail!(HANDSHAKE_OTHER_ID);
         }
-        let (asymmetric_value, symmetric_value, key) = create_symmetric_key_msg(their_pk_b);
         // The highest version both speak. The peer's offer is inside its
         // signed identity, and the pick goes into the transcript, so a
         // change to either in transit leaves the two sides unable to read
         // each other rather than on an older version.
         let picked = hbb_common::tcp::kx_version_for(kx_version);
+        // The server's minimum (kx_minimum.rs): a device that offers only
+        // older versions gets no session key
+        if let Some(refusal) = crate::kx_minimum::refusal(picked) {
+            log::error!("{refusal}");
+            bail!(refusal);
+        }
+        let (asymmetric_value, symmetric_value, key) = create_symmetric_key_msg(their_pk_b);
         let mut msg_out = Message::new();
         msg_out.set_public_key(PublicKey {
             asymmetric_value: asymmetric_value.clone(),
@@ -5111,6 +5117,42 @@ mod kx_tests {
 
     #[tokio::test]
     async fn a_peer_from_before_versions_gets_version_0() {
+        let (seen, decrypted) = handshake(0, Some(0)).await;
+        assert_eq!(seen.picked, 0);
+        assert!(seen.decrypted && decrypted);
+    }
+
+    // The server's minimum key exchange version (kx_minimum.rs), as controller
+    #[tokio::test]
+    async fn at_minimum_1_a_device_that_offers_only_version_0_gets_no_key() {
+        let _min = crate::kx_minimum::test_minimum(1);
+        let (rs_pk, rs_sk) = sign::gen_keypair();
+        let (host, signed_id_pk, seen) = controlled_stub(0, Some(0), rs_sk).await;
+        let mut conn = hbb_common::socket_client::connect_tcp(host, 3000)
+            .await
+            .unwrap();
+        let err =
+            Client::secure_connection(PEER_ID, signed_id_pk, &crate::encode64(rs_pk.0), &mut conn)
+                .await
+                .unwrap_err();
+        assert!(err.to_string().contains("key exchange version 0"), "{err}");
+        assert!(!conn.is_secured());
+        drop(conn);
+        // The device never got a PublicKey
+        assert!(seen.await.is_err());
+    }
+
+    #[tokio::test]
+    async fn at_minimum_1_a_device_that_offers_version_1_connects() {
+        let _min = crate::kx_minimum::test_minimum(1);
+        let (seen, decrypted) = handshake(KX_VERSION_LATEST, None).await;
+        assert_eq!(seen.picked, 1);
+        assert!(seen.decrypted && decrypted);
+    }
+
+    #[tokio::test]
+    async fn at_minimum_0_a_device_from_before_versions_still_connects() {
+        let _min = crate::kx_minimum::test_minimum(0);
         let (seen, decrypted) = handshake(0, Some(0)).await;
         assert_eq!(seen.picked, 0);
         assert!(seen.decrypted && decrypted);

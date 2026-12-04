@@ -352,6 +352,10 @@ async fn start_hbbs_sync_async() {
                 // server's offline timeout (neodeskapp/neodesk#769); it
                 // reads the field only from the sealed heartbeat
                 v["uptime_seconds"] = json!(hbb_common::sysinfo::System::new().uptime());
+                // The newest key exchange version this app speaks, for the
+                // list of devices the server's minimum would shut out
+                // (kx_minimum.rs); counted only from the sealed heartbeat
+                v["kx_version"] = json!(hbb_common::tcp::KX_VERSION_LATEST);
                 // An installed Companion's kind, version and profile, for its
                 // update (updater/companion.rs)
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -494,6 +498,11 @@ async fn start_hbbs_sync_async() {
                                 );
                             }
                         }
+                        // The oldest key exchange version the server accepts
+                        // from a peer; only a sealed answer says it
+                        if secure_response {
+                            crate::kx_minimum::note_sealed(sealed_only.get(crate::kx_minimum::FIELD));
+                        }
                         // The device's own access policy, which the Companion
                         // follows (onboard/companion.rs); only a sealed answer
                         // says whether it has one
@@ -556,6 +565,7 @@ const SEALED_ONLY: &[&str] = &[
     "device_password",
     "companion_update",
     "pause_report",
+    "min_kx_version",
 ];
 
 /// Status key with the heartbeat URL whose server said, in its last sealed
@@ -750,6 +760,10 @@ pub fn keep_server_managed(
 fn strategy_option_locked(key: &str) -> bool {
     // The managed list is the client's own record of the strategy
     if key == OPTION_SERVER_MANAGED || key == OPTION_SERVER_MANAGED_OWN {
+        return true;
+    }
+    // The minimum key exchange version comes only from the sealed answer
+    if key == crate::kx_minimum::OPTION {
         return true;
     }
     // Whether the device follows its organization's device policy is the
