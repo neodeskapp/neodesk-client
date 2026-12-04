@@ -1,7 +1,9 @@
 //! The disk rule's **Hidden partitions**: which entries of the list each
 //! system can hide. Windows takes drive letters and hides them in File
 //! Explorer; Linux takes mount points and hides their devices from file
-//! managers that use UDisks. Neither stops a program that opens the path,
+//! managers that use UDisks; macOS takes the mount points of volumes
+//! (/Volumes/<name>) and mounts them with nobrowse, which keeps them out of
+//! Finder. Neither stops a program that opens the path,
 //! and the report says so. The drives the system runs from are never
 //! hidden.
 //!
@@ -91,6 +93,28 @@ pub fn linux(entries: &[String], system: &[&str]) -> Plan<String> {
     plan
 }
 
+/// macOS: the volumes' mount points to hide. Volumes mount under
+/// /Volumes; the system's own volumes (/ and those under /System) stay.
+pub fn macos(entries: &[String]) -> Plan<String> {
+    let mut plan = Plan::default();
+    for entry in entries {
+        match parse(entry) {
+            Entry::Path(path) if path == "/" || path == "/System" || path.starts_with("/System/") => {
+                plan.refused.push(path)
+            }
+            Entry::Path(path)
+                if path.starts_with("/Volumes/") && path["/Volumes/".len()..].split('/').count() == 1 =>
+            {
+                if !plan.hide.contains(&path) {
+                    plan.hide.push(path)
+                }
+            }
+            _ => plan.ignored.push(entry.trim().to_owned()),
+        }
+    }
+    plan
+}
+
 /// The report's reason for what a plan left out, "" when it left nothing.
 pub fn left_out<T>(plan: &Plan<T>, ignored_why: &str) -> String {
     let mut parts = Vec::new();
@@ -160,5 +184,24 @@ mod tests {
         assert_eq!(plan.refused, vec!["/", "/home"]);
         assert_eq!(plan.ignored, vec!["D:"]);
         assert_eq!(left_out(&Plan::<String>::default(), "x"), "");
+    }
+
+    /// neodesk#831: macOS hides volumes by their mount point under /Volumes
+    #[test]
+    fn macos_hides_volumes_and_keeps_the_systems() {
+        let plan = macos(&list(&[
+            "/Volumes/Data",
+            "/Volumes/Data/",
+            "/Volumes/USB STICK",
+            "/",
+            "/System/Volumes/Data",
+            "D:",
+            "/mnt/data",
+            "/Volumes/Data/sub",
+            "/Volumes/../etc",
+        ]));
+        assert_eq!(plan.hide, list(&["/Volumes/Data", "/Volumes/USB STICK"]));
+        assert_eq!(plan.refused, list(&["/", "/System/Volumes/Data"]));
+        assert_eq!(plan.ignored, list(&["D:", "/mnt/data", "/Volumes/Data/sub", "/Volumes/../etc"]));
     }
 }
