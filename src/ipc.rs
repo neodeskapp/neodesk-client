@@ -2281,6 +2281,12 @@ fn take_handed_over_secrets(secrets: config::ProfileSecrets) -> Option<String> {
             log::info!("Took the {key} setting that a profile of an older version held");
         }
     }
+    // A Mac from 1.5.0 kept the PIN only there (neodeskapp/neodesk#680)
+    if let Some(pin) = secrets.unlock_pin {
+        if Config::adopt_unlock_pin_if_none(&pin) {
+            log::info!("Took the unlock PIN that a profile of an older version held");
+        }
+    }
     let (_, public_key) = Config::get_key_pair();
     (public_key.len() == hbb_common::sodiumoxide::crypto::sign::PUBLICKEYBYTES)
         .then(|| crate::encode64(public_key))
