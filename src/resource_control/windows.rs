@@ -68,6 +68,20 @@ pub trait System {
     fn system_disk_on_usb(&self) -> Result<bool, String>;
     /// Whether BitLocker protects the Windows drive
     fn system_disk_encrypted(&self) -> Result<bool, String>;
+    /// The disk and usage rules that aren't registry values, each in a
+    /// file of its own; the defaults are a system without them
+    fn disk_health(&self) -> Option<Result<Vec<super::health::Disk>, String>> {
+        None
+    }
+    fn user_limits(&mut self, limits: &super::UserLimits) -> Outcome {
+        super::NoBackend.user_limits(limits)
+    }
+    fn disk_quota(&mut self, bytes: Option<u64>) -> Outcome {
+        super::NoBackend.disk_quota(bytes)
+    }
+    fn allowed_programs(&mut self, allowed: &[String]) -> Outcome {
+        super::NoBackend.allowed_programs(allowed)
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
@@ -405,7 +419,48 @@ impl<S: System> Backend for RegistryBackend<S> {
         }
         Outcome::new(COMPLIANT, "")
     }
+
+    fn readonly_disks(&mut self, on: bool) -> Outcome {
+        self.readonly(on)
+    }
+    fn disk_health(&mut self) -> Option<Result<Vec<super::health::Disk>, String>> {
+        self.registry.disk_health()
+    }
+    fn hidden_partitions(&mut self, entries: &[String]) -> Outcome {
+        self.hide(entries)
+    }
+    fn user_limits(&mut self, limits: &super::UserLimits) -> Outcome {
+        self.registry.user_limits(limits)
+    }
+    fn bandwidth(&mut self, bps: Option<u64>) -> Outcome {
+        super::nothing_to_do_or(bps.is_some(), NO_BANDWIDTH)
+    }
+    fn disk_quota(&mut self, bytes: Option<u64>) -> Outcome {
+        self.registry.disk_quota(bytes)
+    }
+    fn allowed_programs(&mut self, allowed: &[String]) -> Outcome {
+        self.registry.allowed_programs(allowed)
+    }
 }
+
+/// Windows limits bandwidth only with QoS policies, per computer and only
+/// for what it sends, so NeoDesk doesn't claim to follow a limit per user.
+pub const NO_BANDWIDTH: &str =
+    "Windows can't limit each user's bandwidth: its QoS policies limit only what the whole computer sends";
+
+// The disk and usage rules of neodeskapp/neodesk#708 and #709, one file each
+mod hidden;
+mod readonly;
+#[cfg(windows)]
+mod health;
+#[cfg(windows)]
+mod limits;
+#[cfg(windows)]
+mod procs;
+#[cfg(windows)]
+mod programs;
+#[cfg(windows)]
+mod quota;
 
 #[cfg(windows)]
 mod native;
@@ -760,5 +815,69 @@ mod tests {
                 .state,
             NONCOMPLIANT
         );
+    }
+
+    #[test]
+    fn removable_disks_are_read_only_until_the_rule_goes() {
+        let mut backend = setup();
+        let out = backend.readonly_disks(true);
+        assert_eq!(out.state, COMPLIANT, "{out:?}");
+        let get = |b: &RegistryBackend<Memory>| {
+            b.registry
+                .get(readonly::REMOVABLE_DISKS, readonly::DENY_WRITE)
+                .unwrap()
+        };
+        assert_eq!(get(&backend), Some(Value::Dword(1)));
+        assert_eq!(backend.readonly_disks(false).state, COMPLIANT);
+        assert_eq!(get(&backend), None);
+        assert!(
+            !backend.registry.key_exists(readonly::REMOVABLE_DISKS),
+            "the policy key NeoDesk made goes too"
+        );
+        // Windows on a USB disk keeps its disks writable
+        backend.registry.system_on_usb = true;
+        let out = backend.readonly_disks(true);
+        assert_eq!(out.state, UNSUPPORTED);
+        assert_eq!(get(&backend), None);
+    }
+
+    #[test]
+    fn hidden_drives_add_to_the_bits_another_policy_set_and_leave_them() {
+        let mut backend = setup();
+        for key in [
+            r"SOFTWARE\Microsoft",
+            r"SOFTWARE\Microsoft\Windows",
+            r"SOFTWARE\Microsoft\Windows\CurrentVersion",
+            r"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies",
+        ] {
+            backend.registry.keys.insert(key.to_owned());
+        }
+        // Z: hidden by another policy
+        backend
+            .registry
+            .set(hidden::EXPLORER, hidden::NO_DRIVES, &Value::Dword(1 << 25))
+            .unwrap();
+        let entries = ["D:".to_owned(), "C:".to_owned(), "/mnt/x".to_owned()];
+        let out = backend.hide_with(&entries, 'C');
+        assert_eq!(out.state, PARTIAL, "{out:?}");
+        assert!(out.detail.starts_with("D: hidden in File Explorer"), "{out:?}");
+        let get = |b: &RegistryBackend<Memory>| b.registry.get(hidden::EXPLORER, hidden::NO_DRIVES).unwrap();
+        assert_eq!(get(&backend), Some(Value::Dword(1 << 25 | 1 << 3)));
+        // E: instead of D:: still on top of Z:
+        backend.hide_with(&["E:".to_owned()], 'C');
+        assert_eq!(get(&backend), Some(Value::Dword(1 << 25 | 1 << 4)));
+        assert_eq!(backend.hide_with(&[], 'C').state, COMPLIANT);
+        assert_eq!(get(&backend), Some(Value::Dword(1 << 25)));
+        // Only the system drive: nothing hidden, and said why
+        let out = backend.hide_with(&["c:".to_owned()], 'C');
+        assert_eq!(out.state, UNSUPPORTED);
+        assert_eq!(get(&backend), Some(Value::Dword(1 << 25)));
+    }
+
+    #[test]
+    fn windows_does_not_claim_a_bandwidth_limit_per_user() {
+        let mut backend = setup();
+        assert_eq!(backend.bandwidth(Some(10_000_000)).state, UNSUPPORTED);
+        assert_eq!(backend.bandwidth(None).state, COMPLIANT);
     }
 }

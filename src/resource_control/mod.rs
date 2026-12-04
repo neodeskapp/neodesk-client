@@ -26,6 +26,15 @@ pub mod drives;
 #[cfg(target_os = "macos")]
 pub mod macos;
 pub mod monitors;
+// The rules of neodeskapp/neodesk#708 and #709: each one's decisions, the
+// systems' backends are in linux/, windows/ and macos/
+pub mod bandwidth;
+pub mod disk_quota;
+pub mod health;
+pub mod hidden;
+pub mod jobs;
+pub mod programs;
+pub mod readonly;
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod windows;
 
@@ -209,6 +218,34 @@ pub trait Backend {
     fn user_limits(&mut self, limits: &UserLimits) -> Outcome {
         nothing_to_do_or(limits.limits(), NOT_ON_THIS_SYSTEM)
     }
+    /// Makes removable and external disks read-only (`on`), or writable
+    /// again where NeoDesk made them read-only
+    fn readonly_disks(&mut self, on: bool) -> Outcome {
+        nothing_to_do_or(on, NO_READONLY)
+    }
+    /// The health of the disks; None where this system can't read it
+    fn disk_health(&mut self) -> Option<Result<Vec<health::Disk>, String>> {
+        None
+    }
+    /// Hides the drives of `entries` (none: shows what NeoDesk hid)
+    fn hidden_partitions(&mut self, entries: &[String]) -> Outcome {
+        nothing_to_do_or(!entries.is_empty(), NO_HIDING)
+    }
+    /// Limits each user's bandwidth to `bps` bits per second each way;
+    /// None lifts the limit
+    fn bandwidth(&mut self, bps: Option<u64>) -> Outcome {
+        nothing_to_do_or(bps.is_some(), NO_BANDWIDTH)
+    }
+    /// Limits each user's disk space to `bytes`; None puts the users'
+    /// earlier limits back
+    fn disk_quota(&mut self, bytes: Option<u64>) -> Outcome {
+        nothing_to_do_or(bytes.is_some(), NO_DISK_QUOTA)
+    }
+    /// Ends programs that aren't in `allowed` after they start; an empty
+    /// list stops the watcher
+    fn allowed_programs(&mut self, allowed: &[String]) -> Outcome {
+        nothing_to_do_or(!allowed.is_empty(), NO_PROGRAMS)
+    }
 }
 
 /// A system without a backend: it can follow only rules that allow
@@ -225,6 +262,11 @@ impl Backend for NoBackend {
 }
 
 pub const NOT_ON_THIS_SYSTEM: &str = "NeoDesk can't enforce this rule on this system";
+pub const NO_READONLY: &str = "NeoDesk can't make disks read-only on this system";
+pub const NO_HIDING: &str = "NeoDesk can't hide partitions on this system";
+pub const NO_BANDWIDTH: &str = "NeoDesk can't limit bandwidth on this system";
+pub const NO_DISK_QUOTA: &str = "NeoDesk can't limit disk space on this system";
+pub const NO_PROGRAMS: &str = "NeoDesk can't limit programs on this system";
 pub const SYSTEM_DISK_ON_USB: &str =
     "The system runs from a USB drive, which this rule would take away, so USB storage stays allowed";
 
@@ -267,12 +309,14 @@ pub fn nothing_to_do_or(limits: bool, why: &str) -> Outcome {
 }
 
 /// One state for a kind from the outcomes of its parts: not followed when
-/// a part isn't, partly followed when some parts are and others can't be
-/// on this system.
+/// a part isn't, partly followed when a part is only partly followed or
+/// some parts are and others can't be on this system.
 fn combine(parts: Vec<Outcome>) -> Outcome {
     let any = |state| parts.iter().any(|part| part.state == state);
     let state = if any(NONCOMPLIANT) {
         NONCOMPLIANT
+    } else if any(PARTIAL) {
+        PARTIAL
     } else if any(UNSUPPORTED) {
         if any(COMPLIANT) {
             PARTIAL
@@ -287,16 +331,28 @@ fn combine(parts: Vec<Outcome>) -> Outcome {
         .map(|part| part.detail.as_str())
         .filter(|detail| !detail.is_empty())
         .collect();
-    Outcome::new(state, detail.join(". "))
+    let mut detail = detail.join(". ");
+    // The server takes 200 characters: the reasons of the parts that
+    // aren't followed come first then
+    if detail.chars().count() > 200 {
+        detail = parts
+            .iter()
+            .filter(|part| part.state != COMPLIANT && !part.detail.is_empty())
+            .map(|part| part.detail.as_str())
+            .collect::<Vec<_>>()
+            .join(". ");
+    }
+    Outcome::new(state, detail)
 }
 
 pub const ENCRYPTED: &str = "The system disk is encrypted";
 pub const NOT_ENCRYPTED: &str = "The system disk is not encrypted";
 pub const CANT_CHECK_ENCRYPTION: &str = "NeoDesk can't check disk encryption on this system";
 
-/// The disk rule: encryption is checked (NeoDesk doesn't turn it on, the
-/// report says whether the device has it); read-only disks, disk health
-/// and hidden partitions have no backend yet.
+/// The disk rule: encryption and disk health are checked (NeoDesk doesn't
+/// turn encryption on or repair disks, the report says how they are);
+/// read-only disks and hidden partitions go to the backend, always, so it
+/// can undo what earlier rules changed.
 fn disks(rule: &DisksRule, elevated: bool, backend: &mut dyn Backend) -> Outcome {
     let mut parts = Vec::new();
     if rule.encryption_required {
@@ -314,25 +370,59 @@ fn disks(rule: &DisksRule, elevated: bool, backend: &mut dyn Backend) -> Outcome
             }
         });
     }
-    let others: Vec<_> = [
-        (rule.readonly, "read-only disks"),
-        (rule.smart_monitoring, "disk health warnings"),
-        (!rule.hidden_partitions.is_empty(), "hidden partitions"),
-    ]
-    .into_iter()
-    .filter_map(|(on, name)| on.then_some(name))
-    .collect();
-    if !others.is_empty() {
-        parts.push(Outcome::new(
-            UNSUPPORTED,
-            format!("NeoDesk can't enforce {} yet", others.join(", ")),
-        ));
+    let hidden = entries(&rule.hidden_partitions);
+    if !elevated {
+        if (rule.readonly || rule.smart_monitoring || !hidden.is_empty())
+            && !parts.iter().any(|part| part.detail == NOT_INSTALLED)
+        {
+            parts.push(Outcome::new(UNSUPPORTED, NOT_INSTALLED));
+        }
+        return combine(parts);
+    }
+    // Always asked, so they can undo what earlier rules changed
+    let readonly = backend.readonly_disks(rule.readonly);
+    if rule.readonly || readonly.state != COMPLIANT {
+        parts.push(readonly);
+    }
+    if rule.smart_monitoring {
+        parts.push(disk_health(backend));
+    }
+    let hiding = backend.hidden_partitions(&hidden);
+    if !hidden.is_empty() || hiding.state != COMPLIANT {
+        parts.push(hiding);
     }
     combine(parts)
 }
 
-/// The usage limits: CPU and memory per user go to the backend (always, so
-/// it can undo earlier limits), the rest has no backend yet.
+pub const CANT_CHECK_HEALTH: &str = "NeoDesk can't read disk health on this system";
+
+/// Disk health is only watched: a failing disk breaks the rule, so the
+/// console counts the device as needing attention.
+fn disk_health(backend: &mut dyn Backend) -> Outcome {
+    match backend.disk_health() {
+        None => Outcome::new(UNSUPPORTED, CANT_CHECK_HEALTH),
+        Some(Err(err)) => Outcome::new(NONCOMPLIANT, format!("Could not read disk health: {err}")),
+        Some(Ok(disks)) => match health::summary(&disks) {
+            (Some(true), detail) => Outcome::new(NONCOMPLIANT, detail),
+            (Some(false), detail) => Outcome::new(COMPLIANT, detail),
+            (None, detail) => Outcome::new(UNSUPPORTED, detail),
+        },
+    }
+}
+
+/// The entries of a list, trimmed, without empty ones.
+fn entries(list: &[String]) -> Vec<String> {
+    list.iter()
+        .map(|entry| entry.trim().to_owned())
+        .filter(|entry| !entry.is_empty())
+        .collect()
+}
+
+pub const BANDWIDTH_TOO_LOW: &str =
+    "A bandwidth limit under 1 Mbit/s would cut remote sessions off, so NeoDesk doesn't apply it";
+
+/// The usage limits: each goes to the backend (always, so it can undo
+/// earlier limits) unless it would lock people out.
 fn quotas(rule: &QuotasRule, elevated: bool, backend: &mut dyn Backend) -> Outcome {
     let mut parts = Vec::new();
     let mut limits = UserLimits::default();
@@ -378,19 +468,34 @@ fn quotas(rule: &QuotasRule, elevated: bool, backend: &mut dyn Backend) -> Outco
             parts.push(outcome);
         }
     }
-    let others: Vec<_> = [
-        (rule.bandwidth_limit_bps > 0, "bandwidth limits"),
-        (rule.disk_quota_bytes > 0, "disk space per user"),
-        (!rule.process_whitelist.is_empty(), "allowed programs"),
-    ]
-    .into_iter()
-    .filter_map(|(on, name)| on.then_some(name))
-    .collect();
-    if !others.is_empty() {
-        parts.push(Outcome::new(
-            UNSUPPORTED,
-            format!("NeoDesk can't enforce {} yet", others.join(", ")),
-        ));
+    let bandwidth = u64::try_from(rule.bandwidth_limit_bps)
+        .ok()
+        .filter(|bps| *bps > 0);
+    if bandwidth.map_or(false, |bps| bps < bandwidth::MIN_BPS) {
+        parts.push(Outcome::new(UNSUPPORTED, BANDWIDTH_TOO_LOW));
+    }
+    let bandwidth = bandwidth.filter(|bps| *bps >= bandwidth::MIN_BPS);
+    let disk_quota = u64::try_from(rule.disk_quota_bytes)
+        .ok()
+        .filter(|bytes| *bytes > 0);
+    let programs = entries(&rule.process_whitelist);
+    if !elevated {
+        if (bandwidth.is_some() || disk_quota.is_some() || !programs.is_empty())
+            && !parts.iter().any(|part| part.detail == NOT_INSTALLED)
+        {
+            parts.push(Outcome::new(UNSUPPORTED, NOT_INSTALLED));
+        }
+    } else {
+        // Always asked, so they can undo what earlier rules changed
+        for (limits, outcome) in [
+            (bandwidth.is_some(), backend.bandwidth(bandwidth)),
+            (disk_quota.is_some(), backend.disk_quota(disk_quota)),
+            (!programs.is_empty(), backend.allowed_programs(&programs)),
+        ] {
+            if limits || outcome.state != COMPLIANT {
+                parts.push(outcome);
+            }
+        }
     }
     combine(parts)
 }
@@ -646,6 +751,9 @@ pub fn lift() {
 }
 
 #[cfg(test)]
+mod rules_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -878,7 +986,7 @@ mod tests {
         assert_eq!(out.state, PARTIAL);
         assert_eq!(
             out.detail,
-            "The system disk is encrypted. NeoDesk can't enforce read-only disks, hidden partitions yet"
+            "The system disk is encrypted. NeoDesk can't make disks read-only on this system. NeoDesk can't hide partitions on this system"
         );
         let (out, _) = disks(both, Some(Ok(false)), true);
         assert_eq!(out.state, NONCOMPLIANT);
@@ -943,17 +1051,15 @@ mod tests {
         );
         assert_eq!(out.state, COMPLIANT);
         assert_eq!(calls, vec!["limits Some(10) Some(25)"]);
-        // The rest has no backend
+        // A bandwidth limit too low is refused, a part without a backend
+        // is unsupported
         let (out, _) = quotas(
             json!({"ram_limit_percent": 60, "bandwidth_limit_bps": 10, "process_whitelist": ["a"]}),
             true,
         );
         assert_eq!(out.state, PARTIAL);
-        assert!(
-            out.detail
-                .ends_with("bandwidth limits, allowed programs yet"),
-            "{out:?}"
-        );
+        assert!(out.detail.contains(BANDWIDTH_TOO_LOW), "{out:?}");
+        assert!(out.detail.ends_with(NO_PROGRAMS), "{out:?}");
         // Without rules, or without full rights
         let (_, calls) = quotas(json!({}), true);
         assert_eq!(calls, vec!["limits None None"]);
