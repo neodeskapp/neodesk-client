@@ -2,6 +2,17 @@
 use super::{OpticalRule, Outcome, Policy, UsbRule, COMPLIANT, NONCOMPLIANT, PARTIAL};
 use hbb_common::{config::Config, log};
 
+// The disk and usage rules of neodeskapp/neodesk#708 and #709, one file each
+mod health;
+mod programs;
+
+/// What macOS can't do for the disk and usage rules, in words an admin
+/// reads in the report.
+pub const NO_READONLY: &str = "macOS: NeoDesk can't make disks read-only yet";
+pub const NO_HIDING: &str =
+    "macOS can hide a volume only by mounting it differently, which NeoDesk doesn't do";
+pub const NO_BANDWIDTH: &str = "macOS: NeoDesk can't limit each user's bandwidth yet";
+
 extern "C" {
     fn neodesk_macos_resource_rules(
         usb: bool,
@@ -85,6 +96,27 @@ impl super::Backend for Checks {
                     other => Err(format!("fdesetup isactive answered {other:?}")),
                 }),
         )
+    }
+    fn readonly_disks(&mut self, on: bool) -> Outcome {
+        super::nothing_to_do_or(on, NO_READONLY)
+    }
+    fn disk_health(&mut self) -> Option<Result<Vec<super::health::Disk>, String>> {
+        health::disks()
+    }
+    fn hidden_partitions(&mut self, entries: &[String]) -> Outcome {
+        super::nothing_to_do_or(!entries.is_empty(), NO_HIDING)
+    }
+    fn user_limits(&mut self, limits: &super::UserLimits) -> Outcome {
+        super::nothing_to_do_or(limits.limits(), super::jobs::MACOS)
+    }
+    fn bandwidth(&mut self, bps: Option<u64>) -> Outcome {
+        super::nothing_to_do_or(bps.is_some(), NO_BANDWIDTH)
+    }
+    fn disk_quota(&mut self, bytes: Option<u64>) -> Outcome {
+        super::nothing_to_do_or(bytes.is_some(), super::disk_quota::MACOS)
+    }
+    fn allowed_programs(&mut self, allowed: &[String]) -> Outcome {
+        programs::apply(allowed)
     }
 }
 
