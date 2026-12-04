@@ -531,8 +531,11 @@ require("res/msi/Package/Components/RustDesk.wxs", msi_components, '<Custom Acti
 companion_release = read(".github/workflows/neodesk-companion-release.yml")
 for needle in ('- "companion-v*"', "NeoDesk-Companion-${version}-", "scripts/write_companion_manifest.py",
                'cp "$dmg" "out/NeoDesk-Companion-${version}-macOS-$(label "$arch").dmg"',
-               "title=NeoDesk Companion ${version}", "generic-support: true", "--product companion"):
+               "title=NeoDesk Companion ${version}", "generic-support: true",
+               "scripts/publish_companion_release.sh"):
     require(".github/workflows/neodesk-companion-release.yml", companion_release, needle)
+# The release job and neodesk-companion-publish.yml publish through this script
+require("scripts/publish_companion_release.sh", read("scripts/publish_companion_release.sh"), "--product companion")
 companion_tags = re.search(r"\n  push:\n    tags:\n((?:      - .*\n)+)", companion_release)
 if not companion_tags or companion_tags.group(1).strip() != '- "companion-v*"':
     failures.append(".github/workflows/neodesk-companion-release.yml: runs on other tags than companion-v*")
