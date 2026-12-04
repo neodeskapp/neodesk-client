@@ -2621,7 +2621,7 @@ async fn secure_tcp_impl(conn: &mut Stream, key: &str, log_on_success: bool) -> 
                             },
                         )?;
                         if log_on_success {
-                            log::info!("Connection secured");
+                            log::info!("Connection secured with key exchange version {}", picked);
                         }
                     }
                     _ => {}

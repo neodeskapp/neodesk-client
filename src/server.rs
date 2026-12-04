@@ -342,6 +342,10 @@ async fn identity_handshake(stream: &mut Stream, secure: bool) -> ResultType<()>
                                     picked: pk.kx_version,
                                 },
                             )?;
+                            log::info!(
+                                "Controller connection secured with key exchange version {}",
+                                pk.kx_version
+                            );
                         } else if pk.asymmetric_value.is_empty() {
                             Config::set_key_confirmed(false);
                             log::info!("Force to update pk");

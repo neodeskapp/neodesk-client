@@ -826,6 +826,11 @@ impl Client {
                                         picked,
                                     },
                                 )?;
+                                log::info!(
+                                    "Peer connection secured with key exchange version {} (peer offered {})",
+                                    picked,
+                                    kx_version
+                                );
                             } else {
                                 log::error!("Handshake failed: sign failure");
                                 conn.send(&Message::new()).await?;
