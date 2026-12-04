@@ -27,7 +27,9 @@ use windows::{
 
 pub(super) const CMD_RELATIVE_PATH: &str = "cmd.exe";
 pub(super) const BATCH_SHORTCUT_DECODE_FAILURE_EXIT_CODE: u32 = 0x5253_0008;
-pub(super) const WIN7_SHELL_EXECUTE_MAX_PARAMETER_CHARS: usize = 2048;
+// The elevated install command runs through cmd.exe, whose command line
+// holds at most 8,191 characters
+pub(super) const ELEVATED_MAX_PARAMETER_CHARS: usize = 8191;
 const SHORTCUT_ICON_INDEX: i32 = 0;
 
 pub(super) fn shortcut_bytes(
@@ -223,7 +225,7 @@ pub(super) fn run_elevated_and_wait(
     show: bool,
 ) -> ResultType<u32> {
     let parameter_chars = parameters.encode_utf16().count();
-    if parameter_chars >= WIN7_SHELL_EXECUTE_MAX_PARAMETER_CHARS {
+    if parameter_chars >= ELEVATED_MAX_PARAMETER_CHARS {
         bail!("Elevated command is too long: {parameter_chars} UTF-16 characters");
     }
     let _com = initialize_shell_com()?;

@@ -2773,10 +2773,7 @@ pub fn main_get_common(key: String) -> String {
         #[cfg(not(target_os = "windows"))]
         return false.to_string();
     } else if key == "is-support-printer-driver" {
-        #[cfg(target_os = "windows")]
-        return crate::platform::is_win_10_or_greater().to_string();
-        #[cfg(not(target_os = "windows"))]
-        return false.to_string();
+        return cfg!(target_os = "windows").to_string();
     } else if key == "cm-remote-keys-blocked" {
         // The connection manager's controls may take keyboard focus while a
         // remote computer has the keyboard (server_page.dart).
@@ -2952,7 +2949,7 @@ pub fn main_set_common(_key: String, _value: String) {
         std::process::exit(0);
     }
     #[cfg(target_os = "windows")]
-    if _key == "install-printer" && crate::platform::is_win_10_or_greater() {
+    if _key == "install-printer" {
         std::thread::spawn(move || {
             let (success, msg) = match remote_printer::install_update_printer(&get_app_name()) {
                 Ok(_) => (true, "".to_owned()),

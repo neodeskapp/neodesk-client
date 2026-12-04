@@ -41,9 +41,7 @@ use winapi::{
     um::{
         errhandlingapi::GetLastError,
         handleapi::{CloseHandle, INVALID_HANDLE_VALUE},
-        libloaderapi::{
-            GetProcAddress, LoadLibraryA, LoadLibraryExA, LOAD_LIBRARY_SEARCH_SYSTEM32,
-        },
+        libloaderapi::{GetProcAddress, LoadLibraryExA, LOAD_LIBRARY_SEARCH_SYSTEM32},
         minwinbase::STILL_ACTIVE,
         processthreadsapi::{
             GetCurrentProcess, GetCurrentProcessId, GetExitCodeProcess, OpenProcess,
@@ -632,7 +630,6 @@ extern "C" {
     fn selectInputDesktop() -> BOOL;
     fn inputDesktopSelected() -> BOOL;
     fn is_windows_server() -> BOOL;
-    fn is_windows_10_or_greater() -> BOOL;
     fn handleMask(
         out: *mut u8,
         mask: *const u8,
@@ -1582,7 +1579,7 @@ pub fn get_silent_install_options(printer_override: Option<bool>) -> &'static st
             printer.as_deref() == Some("1")
         }
     };
-    if install_printer && is_win_10_or_greater() {
+    if install_printer {
         "desktopicon startmenu printer"
     } else {
         "desktopicon startmenu"
@@ -2055,7 +2052,7 @@ copy /Y \"{tmp_path}\\Uninstall {app_name}.lnk\" \"{start_menu}\\\"
         );
         reg_value_start_menu_shortcuts = "1".to_owned();
     }
-    let install_printer = options.contains("printer") && is_win_10_or_greater();
+    let install_printer = options.contains("printer");
     if install_printer {
         reg_value_printer = "1".to_owned();
     }
@@ -2113,10 +2110,8 @@ copy /Y \"{tmp_path}\\{app_name} Tray.lnk\" \"%PROGRAMDATA%\\Microsoft\\Windows\
         // No need to use `|| true` here.
         // The script will not exit even if `--install-remote-printer` panics.
         format!("\"{}\" --install-remote-printer", &src_exe)
-    } else if is_win_10_or_greater() {
-        format!("\"{}\" --uninstall-remote-printer", &src_exe)
     } else {
-        "".to_owned()
+        format!("\"{}\" --uninstall-remote-printer", &src_exe)
     };
 
     // Remember to check if `update_me` need to be changed if changing the `cmds`.
@@ -2250,7 +2245,7 @@ fn renamed_install_options(old: &str) -> String {
     if start_menu.as_deref() == Some("1") {
         options.push("startmenu");
     }
-    if printer.as_deref() == Some("1") && is_win_10_or_greater() {
+    if printer.as_deref() == Some("1") {
         options.push("printer");
     }
     options.join(" ")
@@ -2753,11 +2748,6 @@ pub fn is_win_server() -> bool {
     unsafe { is_windows_server() > 0 }
 }
 
-#[inline]
-pub fn is_win_10_or_greater() -> bool {
-    unsafe { is_windows_10_or_greater() > 0 }
-}
-
 pub fn bootstrap() -> bool {
     if let Ok(lic) = get_license_from_exe_name() {
         *config::EXE_RENDEZVOUS_SERVER.write().unwrap() = lic.host.clone();
@@ -2770,12 +2760,7 @@ pub fn bootstrap() -> bool {
     #[cfg(not(debug_assertions))]
     {
         // This function will cause `'sciter.dll' was not found neither in PATH nor near the current executable.` when debugging RustDesk.
-        // Only call set_safe_load_dll() on Windows 10 or greater
-        if is_win_10_or_greater() {
-            set_safe_load_dll()
-        } else {
-            true
-        }
+        set_safe_load_dll()
     }
 }
 
@@ -4996,15 +4981,11 @@ pub fn try_kill_rustdesk_main_window_process() -> ResultType<()> {
 fn nt_terminate_process(process_id: DWORD) -> ResultType<()> {
     type NtTerminateProcess = unsafe extern "system" fn(HANDLE, DWORD) -> DWORD;
     unsafe {
-        let h_module = if is_win_10_or_greater() {
-            LoadLibraryExA(
-                CString::new("ntdll.dll")?.as_ptr(),
-                std::ptr::null_mut(),
-                LOAD_LIBRARY_SEARCH_SYSTEM32,
-            )
-        } else {
-            LoadLibraryA(CString::new("ntdll.dll")?.as_ptr())
-        };
+        let h_module = LoadLibraryExA(
+            CString::new("ntdll.dll")?.as_ptr(),
+            std::ptr::null_mut(),
+            LOAD_LIBRARY_SEARCH_SYSTEM32,
+        );
         if !h_module.is_null() {
             let f_nt_terminate_process: NtTerminateProcess = std::mem::transmute(GetProcAddress(
                 h_module,
