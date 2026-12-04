@@ -346,6 +346,12 @@ async fn start_hbbs_sync_async() {
                 let modified_at = LocalConfig::get_option("strategy_timestamp").parse::<i64>().unwrap_or(0);
                 v["modified_at"] = json!(modified_at);
                 crate::hbbs_http::neodesk::merge_device_identity(&mut v);
+                // How long the computer has been running. A NeoDesk server
+                // counts a start after a restart it sent as the computer
+                // being back, also when it restarted faster than the signal
+                // server's offline timeout (neodeskapp/neodesk#769); it
+                // reads the field only from the sealed heartbeat
+                v["uptime_seconds"] = json!(hbb_common::sysinfo::System::new().uptime());
                 // An installed Companion's kind, version and profile, for its
                 // update (updater/companion.rs)
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
