@@ -411,14 +411,14 @@ UINT __stdcall TerminateProcesses(
     int nResult = 0;
     wchar_t szProcess[256] = {0};
     DWORD cchProcess = sizeof(szProcess) / sizeof(szProcess[0]);
+    wchar_t szFolder[MAX_PATH * 4] = {0};
+    DWORD cchFolder = sizeof(szFolder) / sizeof(szFolder[0]);
 
     hr = WcaInitialize(hInstall, "TerminateProcesses");
     ExitOnFailure(hr, "Failed to initialize");
 
     MsiGetPropertyW(hInstall, L"TerminateProcesses", szProcess, &cchProcess);
 
-    wchar_t szFolder[MAX_PATH * 4] = {0};
-    DWORD cchFolder = sizeof(szFolder) / sizeof(szFolder[0]);
     MsiGetPropertyW(hInstall, L"INSTALLFOLDER_INNER", szFolder, &cchFolder);
 
     WcaLog(LOGMSG_STANDARD, "Try terminate processes : %ls in %ls", szProcess, szFolder);
