@@ -188,6 +188,55 @@ pub fn gb(bytes: u64) -> String {
     }
 }
 
+/// A person's account SID (S-1-5-21-…), and nothing else: the profile
+/// list also has keys like `S-1-5-21-…-1001.bak`.
+pub fn valid_sid(sid: &str) -> bool {
+    sid.starts_with("S-1-5-21-") && sid[2..].bytes().all(|b| b.is_ascii_digit() || b == b'-')
+}
+
+/// What the Windows backend reads: the volume of the profiles, its quota
+/// state (0 off, 1 tracking, 2 enforcing), whether Windows is still
+/// counting the users' files, and each person's account.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WindowsVolume {
+    pub volume: String,
+    pub state: u32,
+    pub counting: bool,
+    pub users: Vec<User>,
+}
+
+/// Reads the lines of the Windows backend's script: `volume<TAB>C:<TAB>2`,
+/// `flags<TAB>00000301` (FileSystemControlFlags; 0x100 incomplete, 0x200
+/// rebuilding) and `user<TAB>SID<TAB>used<TAB>limit<TAB>warning`, with
+/// 18446744073709551615 or -1 for no limit.
+pub fn windows_volume(text: &str) -> Option<WindowsVolume> {
+    let mut out = WindowsVolume::default();
+    let limit = |value: &str| value.trim().parse::<u64>().ok().filter(|v| *v != u64::MAX);
+    for line in text.lines() {
+        let fields: Vec<_> = line.trim_end_matches('\r').split('\t').collect();
+        match fields.as_slice() {
+            ["volume", volume, state] => {
+                out.volume = volume.trim().to_owned();
+                out.state = state.trim().parse().ok()?;
+            }
+            ["flags", flags] => {
+                let flags = u32::from_str_radix(flags.trim(), 16).unwrap_or(0);
+                out.counting = flags & 0x300 != 0;
+            }
+            ["user", sid, used, hard, soft] if valid_sid(sid) => {
+                out.users.push(User {
+                    id: sid.to_string(),
+                    used: used.trim().parse().unwrap_or(0),
+                    hard: limit(hard),
+                    soft: limit(soft),
+                })
+            }
+            _ => {}
+        }
+    }
+    (out.volume.len() == 2 && out.volume.ends_with(':')).then_some(out)
+}
+
 pub const MACOS: &str = "APFS, the file system of macOS, has no limits per user";
 
 #[cfg(test)]
@@ -345,6 +394,59 @@ mod tests {
         assert_eq!(
             detail(10 * GB, 1, 1, "x"),
             "10 GB for 1 user (x). 1 user already uses more than nine tenths of it and keeps no limit, so they can still sign in"
+        );
+    }
+
+    #[test]
+    fn the_windows_script_is_read() {
+        let text = "volume\tC:\t2\r\nflags\t00000301\nuser\tS-1-5-21-1-2-3-1001\t2000000\t18446744073709551615\t-1\nuser\tS-1-5-21-1-2-3-1002\t5\t10000000000\t9000000000\nuser\tS-1-5-18\t1\t2\t3\njunk\n";
+        let volume = windows_volume(text).unwrap();
+        assert_eq!(volume.volume, "C:");
+        assert_eq!(volume.state, 2);
+        assert!(volume.counting, "0x100: incomplete");
+        assert_eq!(
+            volume.users,
+            vec![
+                User {
+                    id: "S-1-5-21-1-2-3-1001".into(),
+                    used: 2_000_000,
+                    hard: None,
+                    soft: None
+                },
+                User {
+                    id: "S-1-5-21-1-2-3-1002".into(),
+                    used: 5,
+                    hard: Some(10 * GB),
+                    soft: Some(9 * GB)
+                },
+            ]
+        );
+        assert!(
+            !windows_volume("volume\tC:\t0\nflags\t00000001\n")
+                .unwrap()
+                .counting
+        );
+        assert_eq!(windows_volume("user\tS-1-5-21-1\t1\t2\t3\n"), None);
+        assert!(!valid_sid("S-1-5-21-1-2-3-1001.bak"));
+        assert!(!valid_sid("S-1-5-21-1'; Remove-Item x"));
+        assert!(valid_sid("S-1-5-21-1-2-3-1001"));
+    }
+
+    #[test]
+    fn linux_gets_no_warning_level() {
+        let (steps, _, _) = plan(
+            &[user("1000", 0, None)],
+            Some(10 * GB),
+            &Saved::new(),
+            false,
+        );
+        assert_eq!(
+            steps,
+            vec![Step::Limit {
+                id: "1000".into(),
+                hard: 10 * GB,
+                soft: None
+            }]
         );
     }
 }

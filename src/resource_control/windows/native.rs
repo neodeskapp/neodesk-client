@@ -173,6 +173,22 @@ impl System for LocalMachine {
     fn system_disk_encrypted(&self) -> Result<bool, String> {
         bitlocker_on()
     }
+
+    fn disk_health(&self) -> Option<Result<Vec<crate::resource_control::health::Disk>, String>> {
+        super::health::disks()
+    }
+
+    fn user_limits(&mut self, limits: &crate::resource_control::UserLimits) -> crate::resource_control::Outcome {
+        super::limits::apply(limits)
+    }
+
+    fn disk_quota(&mut self, bytes: Option<u64>) -> crate::resource_control::Outcome {
+        super::quota::apply(bytes)
+    }
+
+    fn allowed_programs(&mut self, allowed: &[String]) -> crate::resource_control::Outcome {
+        super::programs::apply(allowed)
+    }
 }
 
 /// BitLocker's protection status of the Windows drive, read once in five

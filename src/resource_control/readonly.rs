@@ -113,7 +113,7 @@ impl State {
 
 pub const LINUX_DETAIL: &str =
     "USB drives, SD cards and other removable disks are read-only. Internal disks stay writable";
-pub const WINDOWS_DETAIL: &str = "USB drives, SD cards and other removable disks are read-only (Windows' Removable Disks policy). Internal disks stay writable, and a drive plugged in already follows the rule once it is plugged in again";
+pub const WINDOWS_DETAIL: &str = "USB drives, SD cards and other removable disks are read-only (Removable Disks policy). Internal disks stay writable";
 pub const SYSTEM_DISK_EXTERNAL: &str = "The system runs from a USB or removable disk, which must stay writable, so disks stay writable";
 
 #[cfg(test)]
