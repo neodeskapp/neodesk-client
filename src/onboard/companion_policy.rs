@@ -118,12 +118,28 @@ pub fn lacks_only_the_secret(secured: bool, password_given: bool, secret: &str, 
 }
 
 /// Whether a peer connection that ended its handshake without encryption
-/// is refused: on the Companion and in a Get help session always. Someone on
-/// the way could otherwise strip the encryption and read what the caller
-/// sends, the caller secret among it.
-pub fn unencrypted_refused(secured: bool, companion: bool, support_session: bool) -> bool {
-    !secured && (companion || support_session)
+/// is refused: on the Companion, in a Get help session and on an installed
+/// app always. Someone on the way could otherwise strip the encryption, by
+/// changing one byte of the signed identity, and read and steer the whole
+/// session, the caller secret and the password among it
+/// (neodeskapp/neodesk#786). No policy switch lets an installed app take
+/// one: the device policy has none, so direct IP access, which RustDesk
+/// never encrypts, ends here too. A program that runs without being
+/// installed keeps RustDesk's way, as before.
+pub fn unencrypted_refused(
+    secured: bool,
+    companion: bool,
+    support_session: bool,
+    installed: bool,
+) -> bool {
+    !secured && (companion || support_session || installed)
 }
+
+/// Why the device ended an unencrypted connection, as the close reason the
+/// controller shows (NeoDesk Desktop and RustDesk alike). "not allowed"
+/// keeps the controller from reconnecting by itself (check_if_retry).
+pub const UNENCRYPTED_REFUSED_REASON: &str =
+    "Unencrypted connections are not allowed on this computer, and this one could not be encrypted.";
 
 /// What the organization's policy does to session approval on the full
 /// desktop client (not the Companion), whose own settings (password, approve
@@ -645,11 +661,23 @@ mod tests {
 
     #[test]
     fn the_companion_and_a_get_help_session_refuse_an_unencrypted_connection() {
-        assert!(unencrypted_refused(false, true, false));
-        assert!(unencrypted_refused(false, false, true));
-        assert!(unencrypted_refused(false, true, true));
-        assert!(!unencrypted_refused(true, true, true));
-        assert!(!unencrypted_refused(false, false, false), "the full client as before");
+        assert!(unencrypted_refused(false, true, false, false));
+        assert!(unencrypted_refused(false, false, true, false));
+        assert!(unencrypted_refused(false, true, true, false));
+        assert!(!unencrypted_refused(true, true, true, true));
+        assert!(
+            !unencrypted_refused(false, false, false, false),
+            "a program that runs without being installed as before"
+        );
+    }
+
+    /// neodeskapp/neodesk#786: an installed NeoDesk Desktop took a session
+    /// whose controller had dropped the encryption after a changed signed
+    /// identity, and every direct IP session.
+    #[test]
+    fn an_installed_app_refuses_an_unencrypted_connection() {
+        assert!(unencrypted_refused(false, false, false, true));
+        assert!(!unencrypted_refused(true, false, false, true));
     }
 
     #[test]
