@@ -284,8 +284,8 @@ fn bus_type(volume: &str) -> io::Result<u32> {
     if ok == 0 {
         return Err(io::Error::last_os_error());
     }
-    // Up to and with BusType (offset_of! needs a newer Rust than 1.75)
-    if returned < 32 {
+    // Up to and with BusType
+    if (returned as usize) < mem::offset_of!(DeviceDescriptor, bus_type) + mem::size_of::<u32>() {
         return Err(io::Error::other("short storage descriptor"));
     }
     Ok(descriptor.bus_type)

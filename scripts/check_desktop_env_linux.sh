@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 # Checks local prerequisites for building the NeoDesk / RustDesk Flutter desktop client on Linux x64.
-# Read-only; does not install packages. Versions aligned with CI (Flutter 3.24.5, Rust 1.75, vcpkg commit).
+# Read-only; does not install packages. Versions aligned with CI (Flutter 3.24.5, Rust from rust-toolchain.toml, vcpkg commit).
 
 set -uo pipefail
 
 EXPECTED_FLUTTER="3.24.5"
-EXPECTED_RUST="1.75"
 EXPECTED_VCPKG_COMMIT="9e593bb18ea69cc5095e012465dcd675a822ed0d"
 EXPECTED_TRIPLET="x64-linux"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 cd "${REPO_ROOT}"
+
+EXPECTED_RUST="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)"
 
 failures=0
 warnings=0
@@ -73,8 +74,8 @@ if have_cmd rustup; then
   else
     warn "target x86_64-unknown-linux-gnu not listed — run: rustup target add x86_64-unknown-linux-gnu"
   fi
-  if ! rustup toolchain list 2>/dev/null | grep -q '1\.75'; then
-    warn "toolchain 1.75 not installed — run: rustup toolchain install 1.75"
+  if ! rustup toolchain list 2>/dev/null | grep -qF "${EXPECTED_RUST}"; then
+    warn "toolchain ${EXPECTED_RUST} not installed — run: rustup toolchain install ${EXPECTED_RUST}"
   fi
 else
   warn "rustup not found (harder to pin Rust ${EXPECTED_RUST})"

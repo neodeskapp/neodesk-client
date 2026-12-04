@@ -22,7 +22,6 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  TEST_RUST_VERSION: "1.97.1"
   # No debug info in the test builds: they compile and link faster, and
   # the Rust cache is half the size. A failing test still names its file
   # and line.
@@ -44,6 +43,11 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           submodules: recursive
+
+      # rust-toolchain.toml names the Rust version of every build
+      - name: Read the Rust version
+        shell: bash
+        run: echo "RUST_VERSION=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" >> "$GITHUB_ENV"
 
       - name: Install prerequisites
         run: |
@@ -70,7 +74,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
         with:
-          toolchain: ${{ env.TEST_RUST_VERSION }}
+          toolchain: ${{ env.RUST_VERSION }}
 
       # No Rust cache: the build takes about six minutes without one, and its
       # 1.6 GB are what the caches of the release builds need of the

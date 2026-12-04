@@ -19,7 +19,6 @@ on:
 env:
   CARGO_EXPAND_VERSION: "1.0.95"
   FLUTTER_RUST_BRIDGE_VERSION: "1.80.1"
-  RUST_VERSION: "1.75" # https://github.com/rustdesk/rustdesk/discussions/7503
 
 jobs:
   generate_bridge:
@@ -34,6 +33,11 @@ jobs:
         with:
           ref: ${{ inputs.source-ref || github.sha }}
           submodules: recursive
+
+      # rust-toolchain.toml names the Rust version of every build
+      - name: Read the Rust version
+        shell: bash
+        run: echo "RUST_VERSION=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" >> "$GITHUB_ENV"
 
       # The generated files depend on the Rust sources, the Dart packages,
       # the Flutter version and the generator, and on nothing else, so a run
@@ -51,7 +55,7 @@ jobs:
             flutter/lib/generated_bridge.freezed.dart
             flutter/macos/Runner/bridge_generated.h
             flutter/ios/Runner/bridge_generated.h
-          key: bridge-files-v1-flutter${{ matrix.job.flutter-version }}-frb${{ env.FLUTTER_RUST_BRIDGE_VERSION }}-${{ hashFiles('src/**', '!src/lang/**', 'libs/**', 'Cargo.toml', 'Cargo.lock', 'build.rs', 'flutter/pubspec.yaml', 'flutter/pubspec.lock', '.github/patches/**', '.github/workflows/bridge.yml') }}
+          key: bridge-files-v1-flutter${{ matrix.job.flutter-version }}-frb${{ env.FLUTTER_RUST_BRIDGE_VERSION }}-${{ hashFiles('src/**', '!src/lang/**', 'libs/**', 'Cargo.toml', 'Cargo.lock', 'build.rs', 'rust-toolchain.toml', 'flutter/pubspec.yaml', 'flutter/pubspec.lock', '.github/patches/**', '.github/workflows/bridge.yml') }}
 
       - name: Install prerequisites
         if: steps.generated.outputs.cache-hit != 'true'

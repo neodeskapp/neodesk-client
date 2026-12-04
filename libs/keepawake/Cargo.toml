@@ -1,0 +1,28 @@
+# keepawake-rs by Segev Finer (MIT), as rustdesk-org/keepawake-rs had it at
+# 64d56858, without the command-line program and its build script. The
+# build script only stamped the program's version through shadow-rs, which
+# brought git2 and libgit2-sys into every build.
+[package]
+name = "keepawake"
+version = "0.4.3"
+authors = ["Segev Finer <segev208@gmail.com>"]
+edition = "2021"
+description = "Keep your computer awake"
+license = "MIT"
+publish = false
+
+[dependencies]
+anyhow = "1.0"
+cfg-if = "1.0"
+
+[target.'cfg(windows)'.dependencies.windows]
+version = "0.48"
+features = [
+    "Win32_System_Power"
+]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = "3.12"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.9"
