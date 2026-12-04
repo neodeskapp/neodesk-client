@@ -112,8 +112,7 @@ impl State {
 }
 
 pub const LINUX_DETAIL: &str = "Removable disks are read-only, internal ones stay writable";
-pub const WINDOWS_DETAIL: &str =
-    "Removable disks are read-only (Removable Disks policy), internal ones stay writable";
+pub const WINDOWS_DETAIL: &str = "Removable disks are read-only, internal ones stay writable";
 pub const SYSTEM_DISK_EXTERNAL: &str = "The system runs from a USB or removable disk, which must stay writable, so disks stay writable";
 
 #[cfg(test)]

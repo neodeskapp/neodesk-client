@@ -1,6 +1,6 @@
 //! Disk space per user on Windows with NTFS quotas on the volume of the
-//! user profiles, through WMI (Win32_QuotaSetting, Win32_DiskQuota) and
-//! fsutil, which answer in numbers whatever Windows' language. NeoDesk
+//! user profiles, through the DiskQuota COM object, which answers in
+//! numbers whatever Windows' language. NeoDesk
 //! turns enforcement on when it was off and puts it back when the rule
 //! goes. Only people's accounts (S-1-5-21-…) with a profile get a limit;
 //! the volume's default limit stays as it is, so services keep writing.
@@ -16,45 +16,52 @@ use crate::resource_control::{
     Outcome, COMPLIANT, NONCOMPLIANT, PARTIAL, UNSUPPORTED,
 };
 
+// The DiskQuota COM object looks up only the accounts asked for; listing
+// Win32_DiskQuota resolves every owner of the volume and takes minutes.
 const READ: &str = r#"$ErrorActionPreference = 'Stop'
 $dir = [Environment]::ExpandEnvironmentVariables((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList').ProfilesDirectory)
 $vol = $dir.Substring(0, 2).ToUpper()
-$q = Get-CimInstance Win32_QuotaSetting | Where-Object { $_.VolumePath -like "$vol*" } | Select-Object -First 1
-if (-not $q) { throw "NTFS quotas are not available on $vol" }
-"volume`t$vol`t$($q.State)"
-if ($q.State -ne 0) {
-  $text = fsutil quota query $vol 2>$null | Out-String
-  if ($text -match '0x([0-9a-fA-F]{8})') { "flags`t$($Matches[1])" }
-}
-$entries = @{}
-if ($q.State -ne 0) {
-  Get-CimInstance Win32_DiskQuota | Where-Object { $_.QuotaVolume.DeviceID -eq $vol } | ForEach-Object {
+$dq = New-Object -ComObject Microsoft.DiskQuota
+$dq.Initialize("$vol\", $false)
+$dq.UserNameResolution = 0
+"volume`t$vol`t$($dq.QuotaState)"
+$flags = 0
+if ($dq.QuotaFileIncomplete) { $flags = $flags -bor 0x100 }
+if ($dq.QuotaFileRebuilding) { $flags = $flags -bor 0x200 }
+"flags`t{0:x8}" -f $flags
+function Limit($v) { if ($v -lt 0) { '-1' } else { [uint64]$v } }
+Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList' | ForEach-Object { $_.PSChildName } | Where-Object { $_ -match '^S-1-5-21-[0-9-]+$' } | ForEach-Object {
+  $sid = $_
+  $u = $null
+  if ($dq.QuotaState -ne 0) {
     try {
-      $sid = (New-Object System.Security.Principal.NTAccount($_.User.Domain, $_.User.Name)).Translate([System.Security.Principal.SecurityIdentifier]).Value
-      $entries[$sid] = "$($_.DiskSpaceUsed)`t$($_.Limit)`t$($_.WarningLimit)"
+      $name = (New-Object System.Security.Principal.SecurityIdentifier($sid)).Translate([System.Security.Principal.NTAccount]).Value
+      $u = $dq.FindUser($name)
     } catch {}
   }
-}
-Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList' | ForEach-Object { $_.PSChildName } | Where-Object { $_ -like 'S-1-5-21-*' } | ForEach-Object {
-  if ($entries.ContainsKey($_)) { "user`t$_`t$($entries[$_])" } else { "user`t$_`t0`t-1`t-1" }
+  if ($u) { "user`t$sid`t$([uint64]$u.QuotaUsed)`t$(Limit $u.QuotaLimit)`t$(Limit $u.QuotaThreshold)" } else { "user`t$sid`t0`t-1`t-1" }
 }
 "#;
 
 const SET: &str = r#"$ErrorActionPreference = 'Stop'
-function Set-Quota($vol, $sid, [uint64]$warn, [uint64]$limit) {
-  $acct = (New-Object System.Security.Principal.SecurityIdentifier($sid)).Translate([System.Security.Principal.NTAccount]).Value
-  $domain, $name = $acct.Split('\', 2)
-  $e = Get-CimInstance Win32_DiskQuota | Where-Object { $_.QuotaVolume.DeviceID -eq $vol -and $_.User.Name -eq $name -and $_.User.Domain -eq $domain } | Select-Object -First 1
-  if ($e) {
-    Set-CimInstance -InputObject $e -Property @{ Limit = $limit; WarningLimit = $warn }
-  } else {
-    fsutil quota modify $vol $warn $limit $acct | Out-Null
-    if ($LASTEXITCODE) { throw "fsutil quota modify failed for $acct" }
-  }
+function Open-Quota($vol) {
+  $dq = New-Object -ComObject Microsoft.DiskQuota
+  $dq.Initialize("$vol\", $true)
+  $dq.UserNameResolution = 0
+  $dq
 }
-function Set-State($vol, [uint32]$state) {
-  $q = Get-CimInstance Win32_QuotaSetting | Where-Object { $_.VolumePath -like "$vol*" } | Select-Object -First 1
-  Set-CimInstance -InputObject $q -Property @{ State = $state }
+function Set-Quota($vol, $sid, [double]$warn, [double]$limit) {
+  $dq = Open-Quota $vol
+  $name = (New-Object System.Security.Principal.SecurityIdentifier($sid)).Translate([System.Security.Principal.NTAccount]).Value
+  $u = $null
+  try { $u = $dq.FindUser($name) } catch {}
+  if (-not $u) { $u = $dq.AddUser($name) }
+  $u.QuotaThreshold = $warn
+  $u.QuotaLimit = $limit
+}
+function Set-State($vol, [int]$state) {
+  $dq = Open-Quota $vol
+  $dq.QuotaState = $state
 }
 "#;
 
@@ -71,8 +78,9 @@ fn ps(script: &str) -> Result<String, String> {
     crate::fleet::win::ps(script).map_err(|err| err.lines().next().unwrap_or_default().to_owned())
 }
 
+/// A limit for the COM object, which takes -1 for none.
 fn number(value: Option<u64>) -> String {
-    value.map_or("([uint64]::MaxValue)".to_owned(), |v| v.to_string())
+    value.map_or("-1".to_owned(), |v| v.to_string())
 }
 
 fn write(path: std::path::PathBuf, text: Option<String>) -> Result<(), String> {

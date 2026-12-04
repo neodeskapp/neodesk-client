@@ -96,7 +96,7 @@ pub fn left_out<T>(plan: &Plan<T>, ignored_why: &str) -> String {
     let mut parts = Vec::new();
     if !plan.refused.is_empty() {
         parts.push(format!(
-            "{} stay{} visible because the system runs from {}",
+            "{} stay{} visible (the system runs from {})",
             plan.refused.join(", "),
             if plan.refused.len() == 1 { "s" } else { "" },
             if plan.refused.len() == 1 {
@@ -146,7 +146,7 @@ mod tests {
         assert_eq!(no_drives_mask(&['A', 'Z']), 1 | 1 << 25);
         assert_eq!(
             left_out(&plan, "not a drive letter"),
-            "C: stays visible because the system runs from it. /mnt/data: not a drive letter"
+            "C: stays visible (the system runs from it). /mnt/data: not a drive letter"
         );
     }
 

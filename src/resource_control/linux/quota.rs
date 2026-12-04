@@ -1,8 +1,10 @@
 //! Disk space per user on Linux with the file system's own user quotas,
-//! set through quotactl(2) (no quota tools needed). NeoDesk doesn't turn
-//! quotas on: that needs the usrquota mount option or the ext4 quota
-//! feature, and a remount. A home on a file system without them keeps no
-//! limit and the report says so.
+//! set through quotactl(2) (no quota tools needed). A file system that
+//! counts each user's use (the ext4 quota feature, or the usrquota mount
+//! option) but doesn't hold the limits gets them held (Q_QUOTAON, no
+//! remount) and lets go again when the rule goes. NeoDesk doesn't turn
+//! counting on: that needs a remount or a file system check. A home on a
+//! file system without it keeps no limit and the report says so.
 
 use std::{collections::BTreeMap, ffi::CString, fs, os::unix::fs::MetadataExt};
 
@@ -13,7 +15,13 @@ use crate::resource_control::{
 };
 
 const USRQUOTA: i32 = 0;
+const Q_QUOTAON: i32 = 0x800002;
+const Q_QUOTAOFF: i32 = 0x800003;
 const Q_GETINFO: i32 = 0x800005;
+/// Q_XGETQSTATV, the quota state (counted, held) of any file system
+const Q_XGETQSTATV: i32 = 0x5808;
+/// fs_quota_statv's qs_flags: user quotas held (enforced)
+const FS_QUOTA_UDQ_ENFD: u16 = 2;
 const Q_GETQUOTA: i32 = 0x800007;
 const Q_SETQUOTA: i32 = 0x800008;
 /// if_dqblk's dqb_valid for the block limits
@@ -42,6 +50,36 @@ struct DqInfo {
     igrace: u64,
     flags: u32,
     valid: u32,
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct QFileStatV {
+    ino: u64,
+    nblks: u64,
+    nextents: u32,
+    pad: u32,
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct QuotaStatV {
+    version: i8,
+    pad1: u8,
+    flags: u16,
+    incoredqs: u32,
+    uquota: QFileStatV,
+    gquota: QFileStatV,
+    pquota: QFileStatV,
+    btimelimit: i32,
+    itimelimit: i32,
+    rtbtimelimit: i32,
+    bwarnlimit: u16,
+    iwarnlimit: u16,
+    rtbwarnlimit: u16,
+    pad3: u16,
+    pad4: u32,
+    pad2: [u64; 7],
 }
 
 extern "C" {
@@ -74,6 +112,28 @@ fn quotas_on(special: &CString) -> bool {
     call(Q_GETINFO, special, 0, (&mut info as *mut DqInfo).cast()).is_ok()
 }
 
+/// Whether the file system holds the user limits, not only counts use.
+fn enforced(special: &CString) -> bool {
+    let mut state = QuotaStatV {
+        version: 1,
+        ..QuotaStatV::default()
+    };
+    call(
+        Q_XGETQSTATV,
+        special,
+        0,
+        (&mut state as *mut QuotaStatV).cast(),
+    )
+    .is_ok()
+        && state.flags & FS_QUOTA_UDQ_ENFD != 0
+}
+
+/// The file systems where NeoDesk turned holding the limits on, by
+/// device; their limits go off again with the rule.
+fn enforced_path() -> std::path::PathBuf {
+    hbb_common::config::Config::file().with_file_name("resource-disk-quota-enforced.txt")
+}
+
 fn get(special: &CString, uid: u32) -> Result<User, String> {
     let mut blk = DqBlk::default();
     call(Q_GETQUOTA, special, uid, (&mut blk as *mut DqBlk).cast())?;
@@ -103,7 +163,13 @@ fn saved_path() -> std::path::PathBuf {
 
 pub fn apply(limit: Option<u64>) -> Outcome {
     let saved = disk_quota::parse_saved(&fs::read_to_string(saved_path()).unwrap_or_default());
-    if limit.is_none() && saved.is_empty() {
+    let mut ours: Vec<String> = fs::read_to_string(enforced_path())
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_owned)
+        .filter(|line| !line.is_empty())
+        .collect();
+    if limit.is_none() && saved.is_empty() && ours.is_empty() {
         return Outcome::new(COMPLIANT, "");
     }
     // The people's accounts, by the file system their home is on
@@ -125,6 +191,18 @@ pub fn apply(limit: Option<u64>) -> Outcome {
         if !quotas_on(&special) {
             without_quotas += uids.len();
             continue;
+        }
+        if limit.is_some() && !enforced(&special) {
+            // Counted but not held: hold them, and remember it
+            let id = format!("{major}:{minor}");
+            if call(Q_QUOTAON, &special, 4, std::ptr::null_mut()).is_ok() && enforced(&special) {
+                if !ours.contains(&id) {
+                    ours.push(id);
+                }
+            } else {
+                without_quotas += uids.len();
+                continue;
+            }
         }
         for uid in uids {
             match get(&special, uid) {
@@ -161,7 +239,27 @@ pub fn apply(limit: Option<u64>) -> Outcome {
             .map_or(Ok(()), fs::create_dir_all)
             .and_then(|_| fs::write(saved_path(), saved_text))
     };
-    if let Some(err) = failed.or_else(|| written.err().map(|err| err.to_string())) {
+    // Without the rule the file systems stop holding limits again where
+    // NeoDesk made them
+    let mut written = written.map_err(|err| err.to_string());
+    if limit.is_none() {
+        for id in ours.drain(..) {
+            if let Ok(special) = CString::new(format!("/dev/block/{id}")) {
+                let _ = call(Q_QUOTAOFF, &special, 0, std::ptr::null_mut());
+            }
+        }
+    }
+    let text: String = ours.iter().map(|id| format!("{id}\n")).collect();
+    let kept = if text.is_empty() {
+        match fs::remove_file(enforced_path()) {
+            Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(err.to_string()),
+            _ => Ok(()),
+        }
+    } else {
+        fs::write(enforced_path(), text).map_err(|err| err.to_string())
+    };
+    written = written.and(kept);
+    if let Some(err) = failed.or_else(|| written.err()) {
         return Outcome::new(
             NONCOMPLIANT,
             format!(

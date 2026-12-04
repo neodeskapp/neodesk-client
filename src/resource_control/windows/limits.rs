@@ -8,7 +8,7 @@ use std::{
     collections::BTreeMap,
     mem::size_of,
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc, Mutex,
     },
     time::Duration,
@@ -40,11 +40,15 @@ const JOB_OBJECT_SET_ATTRIBUTES: u32 = 2;
 /// may be used from any thread.
 struct Jobs(BTreeMap<String, Owned>);
 unsafe impl Send for Jobs {}
-use crate::resource_control::{jobs, Outcome, UserLimits, COMPLIANT, NONCOMPLIANT};
+use crate::resource_control::{jobs, Outcome, UserLimits, COMPLIANT, NONCOMPLIANT, PARTIAL};
 
 struct Watcher {
     limits: UserLimits,
     stop: Arc<AtomicBool>,
+    /// Programs of signed-in users the last sweep couldn't put in their
+    /// job: they run in a job object of their own (a program started by a
+    /// service or the task scheduler, an installer)
+    outside: Arc<AtomicUsize>,
 }
 
 static WATCHER: Mutex<Option<Watcher>> = Mutex::new(None);
@@ -96,11 +100,13 @@ fn set_limits(job: &Owned, limits: &UserLimits, total: u64) -> Result<(), String
 
 /// Puts every person's process into their job. Errors are the jobs'; a
 /// process that can't be put in (one that ended, a protected one) is left.
+/// Answers how many programs (outside the Windows folder) stay outside.
 fn sweep(jobs: &mut Jobs, limits: &UserLimits, total: u64) -> Result<usize, String> {
     let jobs = &mut jobs.0;
     let own = procs::own_dirs();
     let own: Vec<&str> = own.iter().map(String::as_str).collect();
-    let mut limited = 0;
+    let windows = format!("{}\\", procs::windows_dir().to_lowercase());
+    let mut outside = 0;
     for process in procs::list() {
         if !jobs::limited(&process.sid, process.session, &process.path, &own) {
             continue;
@@ -124,14 +130,34 @@ fn sweep(jobs: &mut Jobs, limits: &UserLimits, total: u64) -> Result<usize, Stri
         let mut inside = BOOL(0);
         if unsafe { IsProcessInJob(handle.0, Some(job.0), &mut inside) }.is_ok() && inside.as_bool()
         {
-            limited += 1;
             continue;
         }
-        if unsafe { AssignProcessToJobObject(job.0, handle.0) }.is_ok() {
-            limited += 1;
+        if unsafe { AssignProcessToJobObject(job.0, handle.0) }.is_err()
+            && !process.path.to_lowercase().starts_with(&windows)
+        {
+            outside += 1;
         }
     }
-    Ok(limited)
+    Ok(outside)
+}
+
+fn outcome(outside: usize) -> Outcome {
+    if outside == 0 {
+        return Outcome::new(COMPLIANT, jobs::DETAIL);
+    }
+    Outcome::new(
+        PARTIAL,
+        format!(
+            "{}, but {} in job objects of their own {} not limited",
+            jobs::DETAIL,
+            if outside == 1 {
+                "1 program".to_owned()
+            } else {
+                format!("{outside} programs")
+            },
+            if outside == 1 { "is" } else { "are" },
+        ),
+    )
 }
 
 /// Takes the limits off the jobs of everyone signed in, also those an
@@ -155,8 +181,8 @@ fn lift_all() -> Result<(), String> {
 
 pub fn apply(limits: &UserLimits) -> Outcome {
     let mut watcher = WATCHER.lock().unwrap_or_else(|err| err.into_inner());
-    if watcher.as_ref().map(|w| w.limits) == Some(*limits) {
-        return Outcome::new(COMPLIANT, jobs::DETAIL);
+    if let Some(w) = watcher.as_ref().filter(|w| w.limits == *limits) {
+        return outcome(w.outside.load(Ordering::Relaxed));
     }
     if let Some(old) = watcher.take() {
         old.stop.store(true, Ordering::Relaxed);
@@ -173,14 +199,19 @@ pub fn apply(limits: &UserLimits) -> Outcome {
     let total = total_memory();
     let mut jobs = Jobs(BTreeMap::new());
     // The first pass here, so the report says whether it worked
-    if let Err(err) = sweep(&mut jobs, limits, total) {
-        return Outcome::new(
-            NONCOMPLIANT,
-            format!("Could not limit CPU and memory: {err}"),
-        );
-    }
+    let first = match sweep(&mut jobs, limits, total) {
+        Ok(outside) => outside,
+        Err(err) => {
+            return Outcome::new(
+                NONCOMPLIANT,
+                format!("Could not limit CPU and memory: {err}"),
+            )
+        }
+    };
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
+    let outside = Arc::new(AtomicUsize::new(first));
+    let count = outside.clone();
     let limits_now = *limits;
     std::thread::spawn(move || {
         while !flag.load(Ordering::Relaxed) {
@@ -188,14 +219,16 @@ pub fn apply(limits: &UserLimits) -> Outcome {
             if flag.load(Ordering::Relaxed) {
                 break;
             }
-            if let Err(err) = sweep(&mut jobs, &limits_now, total) {
-                hbb_common::log::warn!("resource control: usage limits: {err}");
+            match sweep(&mut jobs, &limits_now, total) {
+                Ok(n) => count.store(n, Ordering::Relaxed),
+                Err(err) => hbb_common::log::warn!("resource control: usage limits: {err}"),
             }
         }
     });
     *watcher = Some(Watcher {
         limits: *limits,
         stop,
+        outside,
     });
-    Outcome::new(COMPLIANT, jobs::DETAIL)
+    outcome(first)
 }
