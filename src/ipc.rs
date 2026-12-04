@@ -922,11 +922,20 @@ pub(crate) fn ipc_path(postfix: &str) -> String {
     path
 }
 
-/// `path` as this build names it. The crate's tests use names of their own
+/// `path` as this build names it. The Companion's pipes on Windows are
+/// `neodesk-companion` instead of `neodesk`, so NeoDesk Desktop and the
+/// Companion installed on one computer each reach their own service
+/// (neodeskapp/neodesk#616). The crate's tests use names of their own
 /// (`neodesk-test` instead of `neodesk`), so a NeoDesk that is installed and
 /// running on the computer that runs them never answers their IPC calls.
 #[inline]
 fn own_ipc_names(path: String) -> String {
+    #[cfg(windows)]
+    let path = if crate::onboard::is_companion_package() {
+        crate::onboard::companion_id::companion_ipc_path(&path, hbb_common::config::EXE_NAME)
+    } else {
+        path
+    };
     #[cfg(test)]
     return path.replacen(
         hbb_common::config::EXE_NAME,
