@@ -14,6 +14,7 @@ import 'package:flutter_hbb/common/widgets/nd/nd_window.dart' show tr;
 import 'package:flutter_hbb/desktop/pages/desktop_tab_page.dart';
 import 'package:flutter_hbb/desktop/pages/install_page.dart';
 import 'package:flutter_hbb/desktop/pages/server_page.dart';
+import 'package:flutter_hbb/desktop/pages/cm/cm_branding.dart' show cmSessions;
 import 'package:flutter_hbb/desktop/screen/desktop_file_transfer_screen.dart';
 import 'package:flutter_hbb/desktop/screen/desktop_view_camera_screen.dart';
 import 'package:flutter_hbb/desktop/screen/desktop_port_forward_screen.dart';
@@ -399,6 +400,8 @@ void runConnectionManagerScreen() async {
   // The main window's process applies the server's branding and saves it;
   // this window reads and follows what it saved.
   BrandingModel.followSavedFile();
+  // The company the service sends with each session names the hoster (#820)
+  cmSessions = () => gFFI.serverModel.clients;
   _runApp(
     '',
     const DesktopServerPage(),

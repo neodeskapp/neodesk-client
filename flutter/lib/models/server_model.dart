@@ -865,6 +865,11 @@ class Client {
   /// for the server's recording rule. The bar and the card say so.
   bool recorded = false;
 
+  /// The company of the server's branding as the service has it (#820),
+  /// empty when there is none: the window names it instead of what its own
+  /// copy of the branding says. Null from a service that doesn't send it.
+  String? company;
+
   RxInt unreadChatMessageCount = 0.obs;
 
   Client(this.id, this.authorized, this.isFileTransfer, this.isViewCamera,
@@ -899,6 +904,7 @@ class Client {
     askAlways = json['ask_always'] == true;
     scamWarning = json['scam_warning'] == true;
     recorded = json['recorded'] == true;
+    company = json['company'] is String ? json['company'] : null;
   }
 
   Map<String, dynamic> toJson() {
@@ -930,6 +936,7 @@ class Client {
     data['ask_always'] = askAlways;
     data['scam_warning'] = scamWarning;
     data['recorded'] = recorded;
+    data['company'] = company;
     return data;
   }
 

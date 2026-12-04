@@ -481,6 +481,12 @@ pub struct CmLogin {
     /// start, empty when there is none. None for every other login.
     #[serde(default)]
     pub unattended: Option<String>,
+    /// The company of the server's branding as the service has it, empty
+    /// when there is none: the window names it, as the notification does,
+    /// whatever the person's own copy of the branding still says (#820).
+    /// None from a server process that doesn't send it.
+    #[serde(default)]
+    pub company: Option<String>,
     /// The organization's policy asks the person for every session
     /// (ask_always on the full client): the window offers Allow
     /// whatever the approve mode.
