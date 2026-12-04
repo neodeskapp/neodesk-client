@@ -31,6 +31,7 @@ mod link;
 pub mod named_caller;
 mod password_caller;
 pub mod companion;
+pub(crate) mod companion_id;
 pub(crate) mod companion_policy;
 pub(crate) mod session_policy;
 pub mod scam_guard;
@@ -639,6 +640,72 @@ fn use_own_id() {
         .to_string();
     Config::set_id(&id);
     Config::set_option(OPTION_OWN_ID.to_owned(), "Y".to_owned());
+}
+
+/// Set to Desktop's ID when the Companion took its own ID instead
+/// ([`settle_companion_id`]): its server may know the device by the old
+/// one, and the rendezvous mediator asks it to move the device once.
+pub const OPTION_COMPANION_MOVED_FROM: &str = "neodesk-companion-id-moved-from";
+
+/// Gives the Companion an ID of its own next to NeoDesk Desktop
+/// (neodeskapp/neodesk#616, [`companion_id`]). Runs in the process that
+/// keeps the device's config, before anything registers it.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn settle_companion_id() {
+    if !is_companion_package() || !Config::holds_secrets() || Config::secrets_in_memory() {
+        return;
+    }
+    let mac = match hbb_common::mac_address::get_mac_address() {
+        Ok(Some(mac)) => Some(mac.bytes()),
+        _ => None,
+    };
+    let stored = Config::get_id();
+    // A config with a key pair ran and may be known by its ID
+    let registered = !Config::get().is_empty();
+    let desktop = desktop_installed();
+    if let companion_id::Choice::Take { id, moved_from } =
+        companion_id::choose(&stored, registered, mac.as_ref(), desktop)
+    {
+        log::info!(
+            "The Companion takes its own ID {id} instead of {stored} (Desktop installed: {desktop})"
+        );
+        Config::set_id(&id);
+        Config::set_key_confirmed(false);
+        if let Some(from) = moved_from {
+            Config::set_option(OPTION_COMPANION_MOVED_FROM.to_owned(), from);
+        }
+    }
+}
+
+/// Whether NeoDesk Desktop, or NeoDesk Client before the rename, is
+/// installed on this computer.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn desktop_installed() -> bool {
+    const DESKTOP: &str = "NeoDesk Desktop";
+    let mut names = vec![DESKTOP];
+    names.extend(config::app_rename::old_app_name(DESKTOP));
+    #[cfg(windows)]
+    return names
+        .iter()
+        .any(|name| crate::platform::windows::install_exe_of(name).exists());
+    #[cfg(target_os = "macos")]
+    return names
+        .iter()
+        .any(|name| std::path::Path::new(&format!("/Applications/{name}.app")).exists());
+    #[cfg(target_os = "linux")]
+    {
+        // Desktop's packages install its service. The Companion's tar.gz
+        // holds the same files, so a Companion installed from it is the
+        // only NeoDesk on the computer.
+        let _ = names;
+        let service = format!("{}.service", config::EXE_NAME);
+        return !crate::platform::linux::is_installed()
+            && ["/etc/systemd/system", "/usr/lib/systemd/system", "/lib/systemd/system"]
+                .iter()
+                .any(|dir| std::path::Path::new(dir).join(&service).is_file());
+    }
+    #[allow(unreachable_code)]
+    false
 }
 
 /// True for a Windows setup file that carries a join code, so double-clicking

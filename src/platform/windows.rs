@@ -2177,7 +2177,7 @@ fn remove_renamed_install_commands(path: &str) -> String {
             &old_path,
             path,
             &crate::get_exe_name(),
-            &format!(" /FI \"PID ne {}\"", get_current_pid()),
+            &kill_filter(&[path, old_path.as_str()], false),
         ),
     }
 }
@@ -2224,11 +2224,8 @@ pub fn run_before_uninstall() -> ResultType<()> {
 fn get_before_uninstall(kill_self: bool) -> String {
     let app_name = crate::get_app_name();
     let ext = app_name.to_lowercase();
-    let filter = if kill_self {
-        "".to_string()
-    } else {
-        format!(" /FI \"PID ne {}\"", get_current_pid())
-    };
+    let (_, path, _, _) = get_install_info();
+    let filter = kill_filter(&[path.as_str()], kill_self);
     // Stock RustDesk registers rustdesk:// too: the entry goes only while it
     // still starts NeoDesk.
     let legacy_uri_scheme = hbb_common::config::LEGACY_URI_SCHEME;
@@ -2242,7 +2239,7 @@ fn get_before_uninstall(kill_self: bool) -> String {
     chcp 65001
     {stop_service}
     {delete_service}
-    taskkill /F /IM {broker_exe}
+    taskkill /F /IM {broker_exe}{filter}
     {kill_processes}
     {delete_app_classes}
     reg delete HKEY_CLASSES_ROOT\\{uri_scheme} /f
@@ -3950,7 +3947,8 @@ pub fn try_lock_tray_single_instance() -> bool {
 
 pub fn uninstall_service(show_new_window: bool, _: bool) -> bool {
     log::info!("Uninstalling service...");
-    let filter = format!(" /FI \"PID ne {}\"", get_current_pid());
+    let (_, path, _, _) = get_install_info();
+    let filter = kill_filter(&[path.as_str()], false);
     Config::set_option("stop-service".into(), "Y".into());
     let app_name = crate::get_app_name();
     let cmds = format!(
@@ -3959,7 +3957,7 @@ pub fn uninstall_service(show_new_window: bool, _: bool) -> bool {
     {stop_service}
     {delete_service}
     if exist \"%PROGRAMDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\{app_name} Tray.lnk\" del /f /q \"%PROGRAMDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\{app_name} Tray.lnk\"
-    taskkill /F /IM {broker_exe}
+    taskkill /F /IM {broker_exe}{filter}
     {kill_processes}
     ",
         stop_service = install_commands::stop_service(&app_name),
@@ -3993,7 +3991,7 @@ fn get_install_service_commands(path: &str, exe: &str) -> ResultType<String> {
     }
     let tray_shortcut_commands =
         embedded_tray_shortcut_commands(&app_name, exe, shortcut_icon_location.as_deref())?;
-    let filter = format!(" /FI \"PID ne {}\"", get_current_pid());
+    let filter = kill_filter(&[path], false);
     Ok(format!(
         "
 chcp 65001
@@ -4115,10 +4113,12 @@ pub fn update_me(debug: bool) -> ResultType<()> {
     // every caller.
     // An exe that updates the installed client from its own window runs
     // without arguments too; it ends itself once the update is done.
+    // Another NeoDesk app's windows and tray stay (neodeskapp/neodesk#616)
+    let other_apps = other_apps_pids(&[path.as_str()]);
     let main_window_pids =
         crate::platform::get_pids_of_process_with_args::<_, &str>(&app_exe_name, &[])
             .into_iter()
-            .filter(|pid| pid.as_u32() != get_current_pid())
+            .filter(|pid| pid.as_u32() != get_current_pid() && !other_apps.contains(&pid.as_u32()))
             .collect::<Vec<_>>();
     let main_window_sessions = main_window_pids
         .iter()
@@ -4126,7 +4126,10 @@ pub fn update_me(debug: bool) -> ResultType<()> {
         .flatten()
         .collect::<Vec<_>>();
     kill_process_by_pids(&app_exe_name, main_window_pids)?;
-    let tray_pids = crate::platform::get_pids_of_process_with_args(&app_exe_name, &["--tray"]);
+    let tray_pids = crate::platform::get_pids_of_process_with_args(&app_exe_name, &["--tray"])
+        .into_iter()
+        .filter(|pid| !other_apps.contains(&pid.as_u32()))
+        .collect::<Vec<_>>();
     let tray_sessions = tray_pids
         .iter()
         .map(|pid| get_session_id_of_process(pid.as_u32()))
@@ -4240,7 +4243,7 @@ reg add {subkey} /f /v EstimatedSize /t REG_DWORD /d {size}
         None => String::new(),
     };
 
-    let filter = format!(" /FI \"PID ne {}\"", get_current_pid());
+    let filter = kill_filter(&[path.as_str()], false);
     let restore_service_cmd = if is_service_running {
         install_commands::start_service(&app_name)
     } else {
@@ -5245,6 +5248,41 @@ fn get_pids<S: AsRef<str>>(name: S) -> ResultType<Vec<u32>> {
     }
 
     Ok(pids)
+}
+
+/// The processes of the client's executable that belong to another NeoDesk
+/// app installed on this computer, which the commands that end this app's
+/// processes leave running ([`install_commands::spares_process`]): NeoDesk
+/// Desktop's while the Companion installs, updates or uninstalls, and the
+/// other way round (neodeskapp/neodesk#616). `own` are this app's folders.
+fn other_apps_pids(own: &[&str]) -> Vec<u32> {
+    let program_files: Vec<String> = ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"]
+        .iter()
+        .filter_map(|name| std::env::var(name).ok())
+        .collect();
+    let program_files: Vec<&str> = program_files.iter().map(String::as_str).collect();
+    let exe = format!("{}.exe", crate::get_exe_name());
+    get_pids(&exe)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|pid| {
+            get_process_executable_path(*pid).map_or(false, |path| {
+                install_commands::spares_process(&path.to_string_lossy(), own, &program_files)
+            })
+        })
+        .collect()
+}
+
+/// The taskkill filters for the commands that end this app's processes in
+/// the folders `own`: all but this process and those of
+/// [`other_apps_pids`].
+fn kill_filter(own: &[&str], kill_self: bool) -> String {
+    let own_pid = if kill_self {
+        String::new()
+    } else {
+        format!(" /FI \"PID ne {}\"", get_current_pid())
+    };
+    format!("{own_pid}{}", install_commands::spare_filter(&other_apps_pids(own)))
 }
 
 pub fn is_msi_installed() -> std::io::Result<bool> {

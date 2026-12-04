@@ -80,6 +80,9 @@ pub fn core_main() -> Option<CoreMainAction> {
             config::Config::set_holds_secrets(false);
         }
     }
+    // The Companion's own ID next to Desktop, before anything registers
+    // the device or reads its ID (neodeskapp/neodesk#616)
+    crate::onboard::settle_companion_id();
     crate::hbbs_http::neodesk::log_client_identity();
     #[cfg(windows)]
     if !crate::platform::windows::bootstrap() {
