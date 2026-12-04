@@ -21,12 +21,6 @@ This lib uses [this project](https://github.com/rustdesk-org/RustDeskIddDriver) 
 - [x] 19041
 - [x] 19043
 
-### win7
-
-TODO
-
-[WDDM](https://docs.microsoft.com/en-us/windows-hardware/drivers/display/windows-vista-display-driver-model-design-guide).
-
 ## X11
 
 ## macOS

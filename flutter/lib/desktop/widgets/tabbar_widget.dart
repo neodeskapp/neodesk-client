@@ -519,8 +519,7 @@ class _DesktopTabState extends State<DesktopTab>
   Widget build(BuildContext context) {
     return Column(children: [
       Obx(() {
-        if (stateGlobal.showTabBar.isTrue &&
-            !(kUseCompatibleUiMode && isHideSingleItem())) {
+        if (stateGlobal.showTabBar.isTrue) {
           final showBottomDivider = _showTabBarBottomDivider(tabType);
           return SizedBox(
             height: _kTabBarHeight,
@@ -587,17 +586,6 @@ class _DesktopTabState extends State<DesktopTab>
     } else {
       return child;
     }
-  }
-
-  /// Check whether to show ListView
-  ///
-  /// Conditions:
-  /// - hide single item when only has one item (home) on [DesktopTabPage].
-  bool isHideSingleItem() {
-    return state.value.tabs.length == 1 &&
-        (controller.tabType == DesktopTabType.main ||
-            controller.tabType == DesktopTabType.install ||
-            controller.tabType == DesktopTabType.cm);
   }
 
   /// The start of the title bar: the server's logo and name when the
@@ -673,12 +661,9 @@ class _DesktopTabState extends State<DesktopTab>
                         child: const SizedBox(
                           width: 78,
                         )),
-                    Offstage(
-                      offstage: kUseCompatibleUiMode,
-                      child: Padding(
-                        padding: const EdgeInsets.only(left: 14, right: 12),
-                        child: showLogo ? _brand() : const SizedBox.shrink(),
-                      ),
+                    Padding(
+                      padding: const EdgeInsets.only(left: 14, right: 12),
+                      child: showLogo ? _brand() : const SizedBox.shrink(),
                     ),
                     // The main window shows Settings in place of Home, with
                     // Back in the title bar, so it draws no tabs.
@@ -801,59 +786,58 @@ class WindowActionPanelState extends State<WindowActionPanel> {
           }
         }),
         if (widget.tail != null) widget.tail!,
-        if (!kUseCompatibleUiMode)
-          Row(
-            children: [
-              if (widget.showMinimize && !isMacOS)
-                NdWinButton(
-                  glyph: NdWinGlyph.minimize,
-                  tooltip: translate('Minimize'),
-                  height: _kTabBarHeight - 1,
-                  onTap: () {
-                    if (widget.isMainWindow) {
-                      windowManager.minimize();
-                    } else {
-                      WindowController.fromWindowId(kWindowId!).minimize();
-                    }
-                  },
-                ),
-              if (widget.showMaximize && !isMacOS)
-                Obx(() => NdWinButton(
-                      glyph: stateGlobal.isMaximized.isTrue
-                          ? NdWinGlyph.restore
-                          : NdWinGlyph.maximize,
-                      tooltip: translate(stateGlobal.isMaximized.isTrue
-                          ? 'Restore'
-                          : 'Maximize'),
-                      height: _kTabBarHeight - 1,
-                      onTap: bind.isIncomingOnly() && isInHomePage()
-                          ? null
-                          : _toggleMaximize,
-                    )),
-              if (widget.showClose && !isMacOS)
-                NdWinButton(
-                  glyph: NdWinGlyph.close,
-                  tooltip: translate('Close'),
-                  height: _kTabBarHeight - 1,
-                  isClose: true,
-                  onTap: () async {
-                    final res = await widget.onClose?.call() ?? true;
-                    if (res) {
-                      // hide for all window
-                      // note: the main window can be restored by tray icon
-                      Future.delayed(Duration.zero, () async {
-                        if (widget.isMainWindow) {
-                          await windowManager.close();
-                        } else {
-                          await WindowController.fromWindowId(kWindowId!)
-                              .close();
-                        }
-                      });
-                    }
-                  },
-                ),
-            ],
-          ),
+        Row(
+          children: [
+            if (widget.showMinimize && !isMacOS)
+              NdWinButton(
+                glyph: NdWinGlyph.minimize,
+                tooltip: translate('Minimize'),
+                height: _kTabBarHeight - 1,
+                onTap: () {
+                  if (widget.isMainWindow) {
+                    windowManager.minimize();
+                  } else {
+                    WindowController.fromWindowId(kWindowId!).minimize();
+                  }
+                },
+              ),
+            if (widget.showMaximize && !isMacOS)
+              Obx(() => NdWinButton(
+                    glyph: stateGlobal.isMaximized.isTrue
+                        ? NdWinGlyph.restore
+                        : NdWinGlyph.maximize,
+                    tooltip: translate(stateGlobal.isMaximized.isTrue
+                        ? 'Restore'
+                        : 'Maximize'),
+                    height: _kTabBarHeight - 1,
+                    onTap: bind.isIncomingOnly() && isInHomePage()
+                        ? null
+                        : _toggleMaximize,
+                  )),
+            if (widget.showClose && !isMacOS)
+              NdWinButton(
+                glyph: NdWinGlyph.close,
+                tooltip: translate('Close'),
+                height: _kTabBarHeight - 1,
+                isClose: true,
+                onTap: () async {
+                  final res = await widget.onClose?.call() ?? true;
+                  if (res) {
+                    // hide for all window
+                    // note: the main window can be restored by tray icon
+                    Future.delayed(Duration.zero, () async {
+                      if (widget.isMainWindow) {
+                        await windowManager.close();
+                      } else {
+                        await WindowController.fromWindowId(kWindowId!)
+                            .close();
+                      }
+                    });
+                  }
+                },
+              ),
+          ],
+        ),
       ],
     );
   }

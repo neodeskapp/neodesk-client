@@ -9,6 +9,7 @@ This file contains the declaration of all the localizable strings.
 
 	<!-- General strings -->
 	<String Id="DowngradeError" Value="A newer version of [ProductName] is already installed." />
+	<String Id="WindowsTooOld" Value="[ProductName] needs Windows 10 or newer." />
 
 	<!-- "RustDesk" in these strings is a placeholder: preprocess.py puts the
 	     app name in its place. -->

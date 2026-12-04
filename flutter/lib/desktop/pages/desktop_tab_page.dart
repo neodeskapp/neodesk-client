@@ -133,7 +133,7 @@ class _DesktopTabPageState extends State<DesktopTabPage> {
                   );
                 }),
               )));
-      return isMacOS || kUseCompatibleUiMode
+      return isMacOS
           ? tabWidget
           : DragToResizeArea(
               resizeEdgeSize: stateGlobal.resizeEdgeSize.value,

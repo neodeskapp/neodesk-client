@@ -2701,14 +2701,6 @@ int getWindowsTargetBuildNumber() {
   return getWindowsTargetBuildNumber_();
 }
 
-/// Indicating we need to use compatible ui mode.
-///
-/// [Conditions]
-/// - Windows 7, window will overflow when we use frameless ui.
-bool get kUseCompatibleUiMode =>
-    isWindows &&
-    const [WindowsTarget.w7].contains(windowsBuildNumber.windowsVersion);
-
 bool get isWin10 => windowsBuildNumber.windowsVersion == WindowsTarget.w10;
 
 class ServerConfig {
