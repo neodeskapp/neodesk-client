@@ -2598,19 +2598,30 @@ async fn secure_tcp_impl(conn: &mut Stream, key: &str, log_on_success: bool) -> 
                         }
                         let their_pk_b = sign::verify(&ex.keys[0], &rs_pk)
                             .map_err(|_| anyhow!("Signature mismatch in key exchange"))?;
-                        let (asymmetric_value, symmetric_value, key) = create_symmetric_key_msg(
-                            get_pk(&their_pk_b)
-                                .context("Wrong their public length in key exchange")?,
-                        );
+                        let their_pk_b = get_pk(&their_pk_b)
+                            .context("Wrong their public length in key exchange")?;
+                        let picked = check_server_kx_version(&ex, &their_pk_b, &rs_pk)?;
+                        let (asymmetric_value, symmetric_value, key) =
+                            create_symmetric_key_msg(their_pk_b);
                         let mut msg_out = RendezvousMessage::new();
                         msg_out.set_key_exchange(KeyExchange {
-                            keys: vec![asymmetric_value, symmetric_value],
+                            keys: vec![asymmetric_value.clone(), symmetric_value],
+                            version: picked,
                             ..Default::default()
                         });
                         timeout(CONNECT_TIMEOUT, conn.send(&msg_out)).await??;
-                        conn.set_key(key);
+                        conn.set_negotiated_key(
+                            key,
+                            true,
+                            &hbb_common::tcp::KxTranscript {
+                                initiator_pk: &asymmetric_value,
+                                responder_pk: &their_pk_b,
+                                advertised: ex.version,
+                                picked,
+                            },
+                        )?;
                         if log_on_success {
-                            log::info!("Connection secured");
+                            log::info!("Connection secured with key exchange version {}", picked);
                         }
                     }
                     _ => {}
@@ -2620,6 +2631,35 @@ async fn secure_tcp_impl(conn: &mut Stream, key: &str, log_on_success: bool) -> 
         _ => {}
     }
     Ok(())
+}
+
+/// The key exchange version to run with the signal server, from its `KeyExchange` whose signed
+/// key `their_pk_b` has been verified under `rs_pk`.
+///
+/// A server that signs its version sets bit 255 of the signed X25519 key; X25519 ignores that
+/// bit, so clients from before versions use the key unchanged, and the bytes stay as signed since
+/// the transcript and `KxParams` carry them so. Once the bit or `signed_params` is there, the
+/// version must come with the server's signature over `KX_PARAMS_DOMAIN || KxParams`, so a
+/// version lowered or stripped in transit is refused before anything goes back. The bit is
+/// inside the key's own signature, so nobody in the middle can clear it.
+pub(crate) fn check_server_kx_version(
+    ex: &KeyExchange,
+    their_pk_b: &[u8; 32],
+    rs_pk: &sign::PublicKey,
+) -> ResultType<u32> {
+    if their_pk_b[31] & 0x80 != 0 || !ex.signed_params.is_empty() {
+        let params = sign::verify(&ex.signed_params, rs_pk)
+            .ok()
+            .and_then(|signed| {
+                let params = signed.strip_prefix(hbb_common::tcp::KX_PARAMS_DOMAIN)?;
+                KxParams::parse_from_bytes(params).ok()
+            })
+            .ok_or_else(|| anyhow!("Missing or invalid signed key exchange parameters"))?;
+        if params.pk[..] != their_pk_b[..] || params.version != ex.version {
+            bail!("Key exchange version or public key does not match its signature");
+        }
+    }
+    Ok(hbb_common::tcp::kx_version_for(ex.version))
 }
 
 pub async fn secure_tcp(conn: &mut Stream, key: &str) -> ResultType<()> {
@@ -2651,11 +2691,22 @@ pub fn get_rs_pk(str_base64: &str) -> Option<sign::PublicKey> {
 }
 
 pub fn decode_id_pk(signed: &[u8], key: &sign::PublicKey) -> ResultType<(String, [u8; 32])> {
+    let (id, pk, _) = decode_id_pk_kx(signed, key)?;
+    Ok((id, pk))
+}
+
+/// Like [`decode_id_pk`], and also the newest key exchange version the signer speaks (0, the
+/// original scheme, for a peer from before versions). The version is inside the signature, so a
+/// relay or rendezvous server cannot lower it.
+pub fn decode_id_pk_kx(
+    signed: &[u8],
+    key: &sign::PublicKey,
+) -> ResultType<(String, [u8; 32], u32)> {
     let res = IdPk::parse_from_bytes(
         &sign::verify(signed, key).map_err(|_| anyhow!("Signature mismatch"))?,
     )?;
     if let Some(pk) = get_pk(&res.pk) {
-        Ok((res.id, pk))
+        Ok((res.id, pk, res.kx_version))
     } else {
         bail!("Wrong their public length");
     }
@@ -4303,5 +4354,273 @@ mod tests {
             .await
             .unwrap_err();
         assert!(refused.contains("account token"), "{refused}");
+    }
+}
+
+/// Key exchange versions toward the signal server (neodeskapp/neodesk#728), against stand-ins
+/// for a server from before versions, one at version 1 and one from the future.
+#[cfg(test)]
+mod kx_tests {
+    use super::*;
+    use hbb_common::tcp::{Encrypt, FramedStream, KxTranscript, KX_PARAMS_DOMAIN};
+
+    async fn rendezvous_stub<F, Fut>(serve: F) -> String
+    where
+        F: FnOnce(FramedStream) -> Fut + Send + 'static,
+        Fut: std::future::Future<Output = ()> + Send + 'static,
+    {
+        let listener = hbb_common::tcp::new_listener("127.0.0.1:0", false)
+            .await
+            .unwrap();
+        let host = listener.local_addr().unwrap().to_string();
+        tokio::spawn(async move {
+            if let Ok((stream, addr)) = listener.accept().await {
+                serve(FramedStream::from(stream, addr)).await;
+            }
+        });
+        host
+    }
+
+    fn server_key() -> (String, sign::SecretKey) {
+        let (pk, sk) = sign::gen_keypair();
+        (crate::encode64(pk.0), sk)
+    }
+
+    fn signed_key_exchange(pk: &box_::PublicKey, sk: &sign::SecretKey, version: u32) -> KeyExchange {
+        let params = KxParams {
+            pk: pk.0.to_vec().into(),
+            version,
+            ..Default::default()
+        };
+        let mut payload = KX_PARAMS_DOMAIN.to_vec();
+        payload.extend_from_slice(&params.write_to_bytes().unwrap());
+        KeyExchange {
+            keys: vec![sign::sign(&pk.0, sk).into()],
+            version,
+            signed_params: sign::sign(&payload, sk).into(),
+            ..Default::default()
+        }
+    }
+
+    async fn connect(host: &str) -> Stream {
+        hbb_common::socket_client::connect_tcp(host.to_owned(), 3000)
+            .await
+            .unwrap()
+    }
+
+    /// A signal server that advertises `advertised` (signed when `signed`), runs the version the
+    /// client picked as neodesk-server does, and answers one TestNatRequest with its serial.
+    /// Returns the host and the version the client picked.
+    async fn signal_stub(
+        sk: sign::SecretKey,
+        advertised: u32,
+        signed: bool,
+    ) -> (String, tokio::sync::oneshot::Receiver<u32>) {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let host = rendezvous_stub(move |mut s| async move {
+            let (mut eph_pk, eph_sk) = box_::gen_keypair();
+            let ex = if signed {
+                eph_pk.0[31] |= 0x80;
+                signed_key_exchange(&eph_pk, &sk, advertised)
+            } else {
+                KeyExchange {
+                    keys: vec![sign::sign(&eph_pk.0, &sk).into()],
+                    ..Default::default()
+                }
+            };
+            let mut msg = RendezvousMessage::new();
+            msg.set_key_exchange(ex);
+            s.send(&msg).await.unwrap();
+            let reply = s.next_timeout(3000).await.unwrap().unwrap();
+            let Some(rendezvous_message::Union::KeyExchange(ex)) =
+                RendezvousMessage::parse_from_bytes(&reply).unwrap().union
+            else {
+                panic!("expected the client's key exchange");
+            };
+            let shared = Encrypt::decode(&ex.keys[1], &ex.keys[0], &eph_sk).unwrap();
+            let t = KxTranscript {
+                initiator_pk: &ex.keys[0],
+                responder_pk: &eph_pk.0,
+                advertised,
+                picked: ex.version,
+            };
+            if ex.version == 0 {
+                s.set_key(shared);
+            } else {
+                s.set_key_split(shared, false, &t).unwrap();
+            }
+            tx.send(ex.version).ok();
+            let request = s.next_timeout(3000).await.unwrap().unwrap();
+            let Some(rendezvous_message::Union::TestNatRequest(nat)) =
+                RendezvousMessage::parse_from_bytes(&request).unwrap().union
+            else {
+                panic!("expected the client's nat request");
+            };
+            let mut msg = RendezvousMessage::new();
+            msg.set_test_nat_response(TestNatResponse {
+                port: nat.serial,
+                ..Default::default()
+            });
+            s.send(&msg).await.unwrap();
+        })
+        .await;
+        (host, rx)
+    }
+
+    /// One request and its answer through the secured stream: both directions decrypt.
+    async fn round_trip(conn: &mut Stream) {
+        let mut msg = RendezvousMessage::new();
+        msg.set_test_nat_request(TestNatRequest {
+            serial: 7,
+            ..Default::default()
+        });
+        conn.send(&msg).await.unwrap();
+        let reply = conn.next_timeout(3000).await.unwrap().unwrap();
+        let Some(rendezvous_message::Union::TestNatResponse(nat)) =
+            RendezvousMessage::parse_from_bytes(&reply).unwrap().union
+        else {
+            panic!("expected the server's nat response");
+        };
+        assert_eq!(nat.port, 7);
+    }
+
+    #[tokio::test]
+    async fn a_version_1_server_gets_version_1_and_data_crosses_both_ways() {
+        let (key, sk) = server_key();
+        let (host, picked) = signal_stub(sk, 1, true).await;
+        let mut conn = connect(&host).await;
+        secure_tcp(&mut conn, &key).await.unwrap();
+        assert!(conn.is_secured());
+        assert_eq!(picked.await.unwrap(), 1);
+        round_trip(&mut conn).await;
+    }
+
+    #[tokio::test]
+    async fn a_server_from_before_versions_still_connects_at_version_0() {
+        let (key, sk) = server_key();
+        let (host, picked) = signal_stub(sk, 0, false).await;
+        let mut conn = connect(&host).await;
+        secure_tcp(&mut conn, &key).await.unwrap();
+        assert_eq!(picked.await.unwrap(), 0);
+        round_trip(&mut conn).await;
+    }
+
+    #[tokio::test]
+    async fn a_newer_server_gets_the_highest_version_both_speak() {
+        let (key, sk) = server_key();
+        let (host, picked) = signal_stub(sk, 3, true).await;
+        let mut conn = connect(&host).await;
+        secure_tcp(&mut conn, &key).await.unwrap();
+        assert_eq!(picked.await.unwrap(), hbb_common::tcp::KX_VERSION_LATEST);
+        round_trip(&mut conn).await;
+    }
+
+    /// Every way of lowering or forging the server's version is refused before the client
+    /// answers, so nothing goes out under a version the server did not sign.
+    #[tokio::test]
+    async fn a_tampered_version_is_refused_before_the_reply() {
+        let (key, sk) = server_key();
+        let (mut eph_pk, _) = box_::gen_keypair();
+        eph_pk.0[31] |= 0x80;
+        let (other_pk, _) = box_::gen_keypair();
+        let (_, other_sk) = sign::gen_keypair();
+        for case in [
+            "missing_signature",
+            "stripped_version_and_signature",
+            "lowered_version",
+            "raised_version",
+            "replaced_public_key",
+            "invalid_signature",
+            "wrong_signer",
+            "undomained_params",
+            "signed_id_pk_as_params",
+        ] {
+            let mut ex = signed_key_exchange(&eph_pk, &sk, 1);
+            match case {
+                "missing_signature" => ex.signed_params = Default::default(),
+                "stripped_version_and_signature" => {
+                    ex.signed_params = Default::default();
+                    ex.version = 0;
+                }
+                "lowered_version" => ex.version = 0,
+                "raised_version" => ex.version = 2,
+                "replaced_public_key" => ex.keys[0] = sign::sign(&other_pk.0, &sk).into(),
+                "invalid_signature" => {
+                    let mut signed = ex.signed_params.to_vec();
+                    signed[0] ^= 1;
+                    ex.signed_params = signed.into();
+                }
+                "wrong_signer" => {
+                    ex.signed_params = signed_key_exchange(&eph_pk, &other_sk, 1).signed_params
+                }
+                "undomained_params" => {
+                    let params = KxParams {
+                        pk: eph_pk.0.to_vec().into(),
+                        version: 1,
+                        ..Default::default()
+                    };
+                    ex.signed_params = sign::sign(&params.write_to_bytes().unwrap(), &sk).into();
+                }
+                "signed_id_pk_as_params" => {
+                    // The server signs IdPk with the same key; its `id` sits where `pk` does.
+                    let mut pk = [0x2au8; 32];
+                    pk[30] = 0xc2;
+                    pk[31] = 0xaa;
+                    let id_pk = IdPk {
+                        id: String::from_utf8(pk.to_vec()).unwrap(),
+                        pk: vec![7u8; 32].into(),
+                        ..Default::default()
+                    };
+                    ex.keys[0] = sign::sign(&pk, &sk).into();
+                    ex.version = 0;
+                    ex.signed_params = sign::sign(&id_pk.write_to_bytes().unwrap(), &sk).into();
+                }
+                _ => unreachable!(),
+            }
+            let mut msg = RendezvousMessage::new();
+            msg.set_key_exchange(ex);
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            let host = rendezvous_stub(move |mut s| async move {
+                s.send(&msg).await.unwrap();
+                tx.send(s.next_timeout(3000).await.is_none()).unwrap();
+            })
+            .await;
+            let mut conn = connect(&host).await;
+            assert!(secure_tcp(&mut conn, &key).await.is_err(), "accepted {case}");
+            assert!(!conn.is_secured());
+            drop(conn);
+            assert!(rx.await.unwrap(), "replied to {case}");
+        }
+    }
+
+    /// The KeyExchange neodesk-server sends for the shared vectors' fixed keys
+    /// (libs/hbb_common/src/testdata/kx_vectors.json, made by neodesk-server/crypto) passes this
+    /// client's check at version 1.
+    #[test]
+    fn the_servers_vector_key_exchange_passes_at_version_1() {
+        let v: serde_json::Value =
+            serde_json::from_str(include_str!("../libs/hbb_common/src/testdata/kx_vectors.json"))
+                .unwrap();
+        let unhex = |s: &serde_json::Value| -> Vec<u8> {
+            let s = s.as_str().unwrap();
+            (0..s.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+                .collect()
+        };
+        let h = &v["handshake"];
+        let Some(rendezvous_message::Union::KeyExchange(ex)) =
+            RendezvousMessage::parse_from_bytes(&unhex(&h["server_message"]))
+                .unwrap()
+                .union
+        else {
+            panic!("expected a key exchange");
+        };
+        let rs_pk = sign::PublicKey(unhex(&h["server_sign_pk"]).try_into().unwrap());
+        let their_pk = get_pk(&sign::verify(&ex.keys[0], &rs_pk).unwrap()).unwrap();
+        assert_eq!(check_server_kx_version(&ex, &their_pk, &rs_pk).unwrap(), 1);
+        let mut lowered = ex.clone();
+        lowered.version = 0;
+        assert!(check_server_kx_version(&lowered, &their_pk, &rs_pk).is_err());
     }
 }
