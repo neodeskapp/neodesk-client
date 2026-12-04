@@ -2707,13 +2707,20 @@ impl Connection {
         };
         #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
         let (vouched, avatar, named_via) = (false, self.lr.avatar.clone(), String::new());
+        // The company of the server's branding, read once: the window's bar
+        // and card name it, and so does the notification at the start of an
+        // unattended session (#820)
+        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+        let company = Some(crate::onboard::branding_company());
+        #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+        let company = None;
         // Unattended access (A279): how the server vouched, and for the
         // notification at the start the company of the server's branding
         #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
         let (vouched_via, unattended) = match &self.nd_unattended {
             Some(caller) => (
                 caller.via.clone(),
-                authorized.then(crate::onboard::branding_company),
+                authorized.then(|| company.clone().unwrap_or_default()),
             ),
             None => (String::new(), None),
         };
@@ -2777,6 +2784,7 @@ impl Connection {
             vouched_via,
             named_via,
             unattended,
+            company,
             ask_always,
             scam_warning,
         })));

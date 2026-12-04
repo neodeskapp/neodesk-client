@@ -7,7 +7,7 @@ import 'package:flutter_hbb/common/widgets/nd/nd.dart';
 import 'package:flutter_hbb/common/widgets/scam_warning.dart';
 import 'package:flutter_hbb/consts.dart' show kNdAbuseReportUrl;
 import 'package:flutter_hbb/models/branding_model.dart';
-import 'package:flutter_hbb/models/server_model.dart' show ClientType;
+import 'package:flutter_hbb/models/server_model.dart' show Client, ClientType;
 import 'package:flutter_hbb/onboarding/joining_view.dart' show formatNdId;
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_hbb/common/nd_format.dart';
@@ -42,12 +42,28 @@ class CmBrand {
 /// when the branding has one. The name and picture follow the main
 /// window's title bar, the badge [poweredByBadgeShown]. NeoDesk mode shows
 /// neither, whatever is stored.
-CmBrand cmBrandOf(AppliedBranding applied, {Widget? logo}) {
-  final name = brandedCompanyName(applied);
+///
+/// [company] is the company the service sent with the session (#820), the
+/// one the notification names: it wins over the window's own copy of the
+/// branding, which is only as new as the person's last sync. The picture
+/// stays out while that copy names another company, since it is that
+/// company's picture.
+CmBrand cmBrandOf(AppliedBranding applied, {Widget? logo, String? company}) {
+  final stored = brandedCompanyName(applied);
+  final name = company?.trim() ?? stored;
   return CmBrand(
       name: name,
-      logo: name.isEmpty ? null : logo,
+      logo: name.isEmpty || name != stored ? null : logo,
       poweredBy: poweredByBadgeShown(applied));
+}
+
+/// The company the service sent with the sessions in [clients], newest
+/// first; null when none sent one.
+String? cmSessionCompany(Iterable<Client> clients) {
+  for (final c in clients.toList().reversed) {
+    if (c.company != null) return c.company;
+  }
+  return null;
 }
 
 /// Opens [kNeoDeskSiteUrl], where the badge leads.

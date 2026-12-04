@@ -19,6 +19,7 @@ import 'package:flutter_hbb/desktop/pages/cm/cm_branding.dart';
 import 'package:flutter_hbb/desktop/pages/cm/cm_widgets.dart';
 import 'package:flutter_hbb/desktop/pages/home/home_widgets.dart';
 import 'package:flutter_hbb/models/branding_model.dart';
+import 'package:flutter_hbb/models/server_model.dart' show Client;
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
@@ -202,6 +203,70 @@ void main() {
     expect(brand.poweredBy, isFalse);
     expect(cmBarWide(brand), isFalse);
     expect(cmBarWide(_brand(_applied())), isTrue);
+  });
+
+  // #820: the person's own copy of the branding still named the company of
+  // an earlier server, while the notification named the server's current
+  // one. The window names the company the service sent with the session.
+  const oldCompany = 'Lab Support GmbH';
+  final stale = AppliedBranding(
+      source: 'server',
+      revision: '1764000000000',
+      mode: 'custom',
+      poweredBy: 'Y',
+      companyName: oldCompany,
+      logo: true);
+  CmBrand sessionBrand(AppliedBranding applied, String? company) =>
+      cmBrandOf(applied,
+          logo: KeyedSubtree(key: _logoKey, child: fernLogo()),
+          company: company);
+
+  testWidgets('bar: names the company the service sent, not an old copy',
+      (tester) async {
+    final brand = sessionBrand(stale, fernCompany);
+    await pumpScreen(tester, barScreen(brand),
+        size: cmBarWide(brand) ? kCmBarWindowWide : kCmBarWindow,
+        accent: fernAccent);
+    expect(find.text(fernCompany), findsOneWidget);
+    expect(find.text(oldCompany), findsNothing);
+    // The stored picture is the old company's
+    expect(find.byKey(_logoKey), findsNothing);
+  });
+
+  test('the session company wins over the stored branding', () {
+    // Same company: the stored picture is the hoster's
+    expect(sessionBrand(_applied(), fernCompany).name, fernCompany);
+    expect(sessionBrand(_applied(), fernCompany).logo, isNotNull);
+    // Nothing stored yet (the person never opened the app)
+    final fresh = sessionBrand(const AppliedBranding(), fernCompany);
+    expect(fresh.name, fernCompany);
+    expect(fresh.logo, isNull);
+    // The server has no company now: no name, whatever is stored
+    expect(sessionBrand(stale, '').named, isFalse);
+    // NeoDesk mode stored, a company on the server now
+    expect(sessionBrand(_neodesk, fernCompany).name, fernCompany);
+    // A service that sends none: the stored branding, as before
+    expect(sessionBrand(stale, null).name, oldCompany);
+    expect(sessionBrand(stale, null).logo, isNotNull);
+  });
+
+  test('the newest session that carries a company names it', () {
+    Client client(int id, String? company) =>
+        Client(id, true, false, false, 'Sam Keller', '1', true, true, true)
+          ..company = company;
+    expect(cmSessionCompany([]), isNull);
+    expect(cmSessionCompany([client(1, null)]), isNull);
+    expect(cmSessionCompany([client(1, oldCompany), client(2, fernCompany)]),
+        fernCompany);
+    expect(cmSessionCompany([client(1, fernCompany), client(2, null)]),
+        fernCompany);
+    // From JSON as the core sends it
+    final parsed = Client.fromJson({
+      ...client(3, null).toJson(),
+      'company': fernCompany,
+    });
+    expect(parsed.company, fernCompany);
+    expect(Client.fromJson(client(4, null).toJson()).company, isNull);
   });
 
   String assetOf(WidgetTester tester) => (tester
