@@ -365,7 +365,10 @@ async fn identity_handshake(stream: &mut Stream, secure: bool) -> ResultType<()>
                             if let Some(refusal) = crate::kx_minimum::refusal(pk.kx_version) {
                                 log::warn!("Refused the controller: {refusal}");
                                 let mut misc = Misc::new();
-                                misc.set_close_reason(refusal.clone());
+                                misc.set_close_reason(crate::kx_minimum::controller_told(
+                                    pk.kx_version,
+                                    crate::kx_minimum::minimum(),
+                                ));
                                 let mut msg_out = Message::new();
                                 msg_out.set_misc(misc);
                                 allow_err!(timeout(CONNECT_TIMEOUT, stream.send(&msg_out)).await);
@@ -1096,7 +1099,12 @@ mod kx_minimum_tests {
         let (result, told) = controller_picks(0).await;
         let err = result.unwrap_err().to_string();
         assert!(err.contains("key exchange version 0"), "{err}");
-        assert_eq!(told.as_deref(), Some(err.as_str()));
+        // The controller hears that its own app is the old one
+        assert_eq!(
+            told.as_deref(),
+            Some(crate::kx_minimum::controller_told(0, 1).as_str())
+        );
+        assert!(told.unwrap().starts_with("Your app is too old"));
     }
 
     #[tokio::test]

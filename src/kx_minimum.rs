@@ -95,6 +95,15 @@ pub fn refusal(version: u32) -> Option<String> {
     refusal_under(version, minimum())
 }
 
+/// What the controlled computer tells a controller it refuses for the
+/// minimum (the close reason its window shows): the controller's own app is
+/// the old one.
+pub fn controller_told(version: u32, minimum: u32) -> String {
+    format!(
+        "Your app is too old for this computer's server: it uses key exchange version {version}, and the server needs {minimum} or newer. Update NeoDesk and connect again."
+    )
+}
+
 /// Keeps the service's minimum in options another process hands the
 /// service (the window's settings): only the server's sealed answer sets it.
 pub fn keep(incoming: &mut HashMap<String, String>, current: &HashMap<String, String>) {
