@@ -1192,15 +1192,11 @@ pub fn get_api_server(api: String, custom: String) -> String {
     if Config::no_register_device() {
         return "".to_owned();
     }
+    // The port stays as the admin gave it, also :21114 with https: the
+    // server can speak TLS on its API port (TLS_API)
     let mut res = get_api_server_(api, custom);
     if res.ends_with('/') {
         res.pop();
-    }
-    if res.starts_with("https")
-        && res.ends_with(":21114")
-        && get_builtin_option(keys::OPTION_ALLOW_HTTPS_21114) != "Y"
-    {
-        return res.replace(":21114", "");
     }
     res
 }
@@ -3487,6 +3483,21 @@ mod tests {
             get_api_server_("https://api.example.com".to_owned(), "desk.example.com".to_owned()),
             "https://api.example.com"
         );
+    }
+
+    /// An https API address keeps the port the admin gave: a server with
+    /// TLS on its API port is reached there, not on 443.
+    #[test]
+    fn an_https_api_address_keeps_its_port() {
+        for api in [
+            "https://desk.example.com:21114",
+            "https://desk.example.com:21443",
+            "http://desk.example.com:21114",
+            "https://[2001:db8::1]:21114",
+        ] {
+            assert_eq!(get_api_server(api.to_owned(), String::new()), api);
+            assert_eq!(get_api_server(format!("{api}/"), String::new()), api);
+        }
     }
 
     /// The control_permissions bits that set each permission to `value` (1 off, 2 on).
