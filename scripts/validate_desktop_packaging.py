@@ -219,7 +219,10 @@ require("res/msi/Package/Package.wxs", package_wxs, '<Launch Condition="Installe
 for wxl in ("res/msi/Package/Language/Package.en-us.wxl", "res/msi/Package/Language/Package.de-de.wxl"):
     require(wxl, read(wxl), '<String Id="WindowsTooOld" Value="[ProductName] ')
 regs = read("res/msi/Package/Components/Regs.wxs")
-require("res/msi/Package/Components/Regs.wxs", regs, 'Key="$(var.UriScheme)"')
+# neodesk:// is settled by the app (--settle-links), not a component that
+# either app's removal would delete next to the other (neodesk#812)
+if 'Key="$(var.UriScheme)"' in regs:
+    failures.append("res/msi/Package/Components/Regs.wxs: registers neodesk:// as a component, which removing either app deletes")
 # The MSI takes rustdesk:// only by the rule in link_schemes.rs, through the
 # client, and never as a component it would remove whatever it points at.
 if "$(var.LegacyUriScheme)" in regs:
@@ -228,7 +231,10 @@ msi_components = read("res/msi/Package/Components/RustDesk.wxs")
 for needle in ('ExeCommand="--claim-rustdesk-scheme"', 'ExeCommand="--release-rustdesk-scheme"',
                '<Custom Action="ClaimRustDeskScheme"', '<Custom Action="ReleaseRustDeskScheme"',
                # The person's own neodesk:// entry goes with the app (HKCU overrides HKCR)
-               'ExeCommand="--release-user-uri-schemes"', '<Custom Action="ReleaseUserUriSchemes"'):
+               'ExeCommand="--release-user-uri-schemes"', '<Custom Action="ReleaseUserUriSchemes"',
+               # neodesk:// and the marker font next to the other NeoDesk app
+               'ExeCommand="--settle-links"', '<Custom Action="SettleLinks"',
+               'ExeCommand="--settle-links-leaving"', '<Custom Action="SettleLinksLeaving"'):
     require("res/msi/Package/Components/RustDesk.wxs", msi_components, needle)
 # A pause (stop-service) keeps the service: the running service refuses
 # connections itself. So every install, repair and update creates and starts
@@ -376,7 +382,9 @@ require("flutter/macos/Runner/Info.plist", mac_plist, "<string>neodesk</string>"
 if "<string>rustdesk</string>" in mac_plist:
     failures.append("flutter/macos/Runner/Info.plist: declares rustdesk://, which is stock RustDesk's")
 macos_runtime = read("src/platform/macos.rs")
-require("src/platform/macos.rs", macos_runtime, 'sk.neode.{}_service.plist')
+# The jobs' names, the Companion's own since neodesk#812
+job_names = read("src/platform/macos/job_names.rs")
+require("src/platform/macos/job_names.rs", job_names, 'format!("/Library/LaunchDaemons/{}.plist", daemon_label(stem))')
 # The app's name has a space ("NeoDesk Desktop.app"), so launchd starts the
 # service binary itself: through `/bin/sh -c <path>` the shell splits the
 # path at the space and the service never runs.
@@ -384,7 +392,7 @@ mac_daemon = read("src/platform/privileges_scripts/daemon.plist")
 mac_program = re.search(r"<key>ProgramArguments</key>\s*<array>\s*<string>([^<]*)</string>", mac_daemon)
 if not mac_program or mac_program.group(1) != "/Applications/RustDesk.app/Contents/MacOS/service":
     failures.append("src/platform/privileges_scripts/daemon.plist: launchd does not start the service binary itself")
-require("src/platform/macos.rs", macos_runtime, 'sk.neode.{}_server.plist')
+require("src/platform/macos/job_names.rs", job_names, 'format!("/Library/LaunchAgents/{}.plist", agent_label(stem))')
 
 release = read(".github/workflows/neodesk-desktop-release.yml")
 require(".github/workflows/neodesk-desktop-release.yml", release, "pattern: neodesk-unsigned-macos-*")
@@ -462,7 +470,7 @@ font_component = re.search(r'<StandardDirectory Id="FontsFolder">.*?</StandardDi
 if not font_component or r'Source="Resources\NeoDeskMarker.ttf" TrueType="yes"' not in font_component.group(0):
     failures.append("res/msi/Package/Components/RustDesk.wxs: the MSI does not install the marker font into FontsFolder")
 require("res/msi/Package/Components/RustDesk.wxs", msi_components, '<ComponentRef Id="App.MarkerFont" />')
-for needle in ("marker_font = add_marker_font_commands(),", "remove_marker_font = install_commands::remove_marker_font(),"):
+for needle in ("marker_font = add_marker_font_commands(),", "install_commands::remove_marker_font()"):
     require("src/platform/windows.rs", windows_rs, needle)
 require("src/core_main.rs", read("src/core_main.rs"), "crate::platform::macos::ensure_marker_font();")
 

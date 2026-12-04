@@ -14,6 +14,13 @@ fn main() {
         }
         std::process::exit(0);
     }
+    if args.len() > 1 && args[1] == "--write-own-plists" {
+        if let Err(e) = librustdesk::platform::macos::write_own_plists() {
+            eprintln!("Failed to write plists: {}", e);
+            std::process::exit(1);
+        }
+        std::process::exit(0);
+    }
     hbb_common::init_log(false, "service");
     crate::start_os_service();
 }

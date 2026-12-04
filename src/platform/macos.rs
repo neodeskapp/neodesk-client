@@ -2,6 +2,7 @@
 // https://github.com/servo/core-foundation-rs
 // https://github.com/rust-windowing/winit
 
+pub mod job_names;
 mod renamed_bundle;
 mod update_temp;
 mod verified_dmg;
@@ -283,6 +284,14 @@ fn install_daemon(wait: bool) -> bool {
     let cleanup = get_bundle_id()
         .map(|bundle_id| renamed_bundle::root_cleanup_script(&old_bundles, &bundle_id))
         .unwrap_or_default();
+    // The Companion installs its own jobs, also over the ones it shared
+    // with Desktop, which go (neodesk#812)
+    let own = crate::onboard::is_companion_package();
+    let cleanup = if own {
+        format!("{cleanup}{}", leave_shared_jobs_commands())
+    } else {
+        cleanup
+    };
     // The person's settings folder, which the script copies to root's
     let prefs_dir = hbb_common::config::Config::file()
         .parent()
@@ -294,7 +303,7 @@ fn install_daemon(wait: bool) -> bool {
     };
     let Some(install_script_body) = install_script
         .contents_utf8()
-        .map(correct_app_name)
+        .map(|s| correct_app_name_for(s, own))
         .map(|s| with_admin_prompt(&s, "nd-mac-prompt-install"))
     else {
         return false;
@@ -303,14 +312,14 @@ fn install_daemon(wait: bool) -> bool {
     let Some(daemon_plist) = PRIVILEGES_SCRIPTS_DIR.get_file("daemon.plist") else {
         return false;
     };
-    let Some(daemon_plist_body) = daemon_plist.contents_utf8().map(correct_app_name) else {
+    let Some(daemon_plist_body) = daemon_plist.contents_utf8().map(|s| correct_app_name_for(s, own)) else {
         return false;
     };
 
     let Some(agent_plist) = PRIVILEGES_SCRIPTS_DIR.get_file("agent.plist") else {
         return false;
     };
-    let Some(agent_plist_body) = agent_plist.contents_utf8().map(correct_app_name) else {
+    let Some(agent_plist_body) = agent_plist.contents_utf8().map(|s| correct_app_name_for(s, own)) else {
         return false;
     };
 
@@ -481,7 +490,16 @@ fn applescript_string(text: &str) -> String {
 }
 
 fn correct_app_name(s: &str) -> String {
+    correct_app_name_for(s, uses_own_jobs())
+}
+
+/// [`correct_app_name`] with the jobs and sockets the Companion owns when
+/// `own` is set (job_names.rs), Desktop's otherwise.
+fn correct_app_name_for(s: &str, own: bool) -> String {
     let mut s = s.to_owned();
+    if own {
+        s = job_names::own_names_in(&s, hbb_common::config::EXE_NAME);
+    }
     if let Some(bundleid) = get_bundle_id() {
         s = s.replace("com.carriez.rustdesk", &bundleid);
     }
@@ -513,24 +531,29 @@ fn write_plist_atomically(path: &str, body: &str) -> ResultType<()> {
 }
 
 pub fn write_plists() -> ResultType<()> {
-    let daemon_plist_path = format!(
-        "/Library/LaunchDaemons/sk.neode.{}_service.plist",
-        hbb_common::config::EXE_NAME
-    );
-    let agent_plist_path = format!(
-        "/Library/LaunchAgents/sk.neode.{}_server.plist",
-        hbb_common::config::EXE_NAME
-    );
+    write_plists_named(uses_own_jobs())
+}
+
+/// `--write-own-plists`: the Companion's own plists, for its move off the
+/// jobs it shared with Desktop (job_names.rs move_script).
+pub fn write_own_plists() -> ResultType<()> {
+    write_plists_named(crate::onboard::is_companion_package())
+}
+
+fn write_plists_named(own: bool) -> ResultType<()> {
+    let stem = job_names::stem(hbb_common::config::EXE_NAME, own);
+    let daemon_plist_path = job_names::daemon_plist(&stem);
+    let agent_plist_path = job_names::agent_plist(&stem);
     let Some(daemon_plist) = PRIVILEGES_SCRIPTS_DIR.get_file("daemon.plist") else {
         bail!("daemon.plist not found in embedded resources");
     };
-    let Some(daemon_plist_body) = daemon_plist.contents_utf8().map(correct_app_name) else {
+    let Some(daemon_plist_body) = daemon_plist.contents_utf8().map(|s| correct_app_name_for(s, own)) else {
         bail!("Failed to read daemon.plist");
     };
     let Some(agent_plist) = PRIVILEGES_SCRIPTS_DIR.get_file("agent.plist") else {
         bail!("agent.plist not found in embedded resources");
     };
-    let Some(agent_plist_body) = agent_plist.contents_utf8().map(correct_app_name) else {
+    let Some(agent_plist_body) = agent_plist.contents_utf8().map(|s| correct_app_name_for(s, own)) else {
         bail!("Failed to read agent.plist");
     };
     write_plist_atomically(&daemon_plist_path, &daemon_plist_body)?;
@@ -1040,6 +1063,7 @@ pub(crate) fn is_login_agent(uid: u32, pid: u32) -> bool {
 /// silent auto-update thread.
 pub fn start_os_service() {
     log::info!("Username: {}", crate::username());
+    move_to_own_jobs_later();
     // Silent auto-update — runs as root via LaunchDaemon, no osascript dialog needed
     crate::updater::start_auto_update_macos();
     crate::hbbs_http::resource_policy::start_root_service();
@@ -1423,8 +1447,9 @@ fn update_as_root(package_path: &str, tar_gz: bool, expected_version: Option<&st
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&tmp_dir, std::fs::Permissions::from_mode(0o700))?;
     }
-    let agent_plist = format!("/Library/LaunchAgents/sk.neode.{}_server.plist", hbb_common::config::EXE_NAME);
-    let daemon_plist = format!("/Library/LaunchDaemons/sk.neode.{}_service.plist", hbb_common::config::EXE_NAME);
+    let stem = job_stem();
+    let agent_plist = job_names::agent_plist(&stem);
+    let daemon_plist = job_names::daemon_plist(&stem);
 
     log::info!("[root-update] Starting silent root update from {}", dmg_path);
     // Check sessions before extracting to avoid unnecessary work
@@ -1562,8 +1587,8 @@ fn update_as_root(package_path: &str, tar_gz: bool, expected_version: Option<&st
     // Write a shell script that runs detached after this function returns.
     // We cannot directly replace /Applications/RustDesk.app while it is running,
     // so we spawn a script that waits, kills processes, copies, and restarts.
-    let daemon_label = format!("sk.neode.{}_service", hbb_common::config::EXE_NAME);
-    let agent_label = format!("sk.neode.{}_server", hbb_common::config::EXE_NAME);
+    let daemon_label = job_names::daemon_label(&stem);
+    let agent_label = job_names::agent_label(&stem);
     let script_path = format!("{}/neodesk_update.sh", tmp_dir);
     let script = format!(
         r#"#!/bin/sh
@@ -2046,7 +2071,7 @@ rm -rf {tmp_dir}
         daemon_plist = daemon_plist,
         agent_plist = agent_plist,
         tmp_dir = tmp_dir,
-        ipc_name = hbb_common::config::EXE_NAME,
+        ipc_name = stem,
         daemon_label = daemon_label,
         agent_label = agent_label,
         daemon_plist_bak = daemon_plist_bak,
@@ -2391,6 +2416,137 @@ pub fn retire_renamed_bundles() {
             Err(err) => log::info!("{bundle} stays until the daemon install: {err}"),
         }
     }
+}
+
+/// The name of this app's launchd jobs and IPC sockets: Desktop's
+/// (`neodesk`), or the Companion's own (`neodesk-companion`) once it is off
+/// the jobs it shared with Desktop (job_names.rs, neodesk#812).
+pub fn job_stem() -> String {
+    job_names::stem(hbb_common::config::EXE_NAME, uses_own_jobs())
+}
+
+/// Whether this app uses the Companion's own jobs and sockets: the
+/// Companion, unless the shared daemon's plist still starts it and its own
+/// is missing. Looked up again every few seconds, so a move shows soon.
+pub fn uses_own_jobs() -> bool {
+    use std::time::{Duration, Instant};
+    static SEEN: std::sync::Mutex<Option<(Instant, bool)>> = std::sync::Mutex::new(None);
+    if !crate::onboard::is_companion_package() {
+        return false;
+    }
+    let mut seen = SEEN.lock().unwrap();
+    if let Some((at, own)) = *seen {
+        if at.elapsed() < Duration::from_secs(5) {
+            return own;
+        }
+    }
+    let own = !companion_on_shared_jobs();
+    *seen = Some((Instant::now(), own));
+    own
+}
+
+fn companion_on_shared_jobs() -> bool {
+    let exe = hbb_common::config::EXE_NAME;
+    let shared = std::fs::read_to_string(job_names::daemon_plist(&job_names::stem(exe, false))).ok();
+    let own_exists = Path::new(&job_names::daemon_plist(&job_names::stem(exe, true))).exists();
+    job_names::on_shared_jobs(
+        shared.as_deref(),
+        own_exists,
+        &renamed_bundle::bundle_of(&crate::get_app_name()),
+    )
+}
+
+/// Root commands that stop and remove the jobs the Companion shared with
+/// Desktop, while they start the Companion.
+fn leave_shared_jobs_commands() -> String {
+    if !companion_on_shared_jobs() {
+        return String::new();
+    }
+    let shared = job_names::stem(hbb_common::config::EXE_NAME, false);
+    let agents = get_logged_in_uids()
+        .iter()
+        .map(|uid| {
+            format!(
+                "launchctl bootout gui/{uid}/{label} 2>/dev/null || true; ",
+                label = job_names::agent_label(&shared)
+            )
+        })
+        .collect::<String>();
+    format!(
+        "{agents}launchctl bootout system/{daemon} 2>/dev/null || true; rm -f '{daemon_plist}' '{agent_plist}';",
+        daemon = job_names::daemon_label(&shared),
+        daemon_plist = job_names::daemon_plist(&shared),
+        agent_plist = job_names::agent_plist(&shared),
+    )
+}
+
+/// In the root daemon of a Companion that still runs on the jobs it shared
+/// with Desktop (installed before neodesk#812): once no update runs, moves
+/// it to its own jobs (job_names.rs move_script). The update of an older
+/// release that installed this one checks the shared jobs before it
+/// commits, so the move waits for it.
+fn move_to_own_jobs_later() {
+    if !crate::onboard::is_companion_package() || !companion_on_shared_jobs() {
+        return;
+    }
+    std::thread::spawn(|| {
+        let bundle = renamed_bundle::bundle_of(&crate::get_app_name());
+        std::thread::sleep(std::time::Duration::from_secs(120));
+        loop {
+            if !companion_on_shared_jobs() {
+                return;
+            }
+            let siblings: Vec<String> = std::fs::read_dir(renamed_bundle::APPLICATIONS)
+                .map(|dir| {
+                    dir.filter_map(|e| e.ok())
+                        .map(|e| e.file_name().to_string_lossy().into_owned())
+                        .collect()
+                })
+                .unwrap_or_default();
+            let siblings: Vec<&str> = siblings.iter().map(String::as_str).collect();
+            if !job_names::update_leftovers(&bundle, &siblings) {
+                break;
+            }
+            log::info!("An update runs; the move to the Companion's own jobs waits");
+            std::thread::sleep(std::time::Duration::from_secs(60));
+        }
+        let service = format!("{bundle}/Contents/MacOS/service");
+        let script = job_names::move_script(
+            hbb_common::config::EXE_NAME,
+            &service,
+            &get_logged_in_uids(),
+        );
+        let path = format!("/tmp/.neodesk-companion-move-{}.sh", std::process::id());
+        if let Err(err) = write_plist_atomically(&path, &script) {
+            log::error!("The move to the Companion's own jobs did not start: {err}");
+            return;
+        }
+        log::info!("Moving the Companion to its own launchd jobs and sockets");
+        // Its last step stops the shared daemon, this process, so it runs on
+        // its own: no nohup, which refuses to start without a terminal
+        let log_file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open("/var/log/neodesk-companion-move.log");
+        let started = match log_file {
+            Ok(log_file) => {
+                let errors = log_file.try_clone();
+                let mut command = Command::new("/bin/sh");
+                command
+                    .arg(&path)
+                    .stdin(std::process::Stdio::null())
+                    .stdout(log_file);
+                if let Ok(errors) = errors {
+                    command.stderr(errors);
+                }
+                command.spawn()
+            }
+            Err(err) => Err(err),
+        };
+        if let Err(err) = started {
+            log::error!("The move to the Companion's own jobs did not start: {err}");
+        }
+    });
 }
 
 pub(crate) fn get_bundle_id() -> Option<String> {

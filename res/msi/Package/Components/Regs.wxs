@@ -56,19 +56,10 @@
 				</RegistryKey>
 			</Component>
 
-			<Component Id="Product.Registry.URLProtocol" Guid="565BE3F8-23A7-4B9D-B0DE-6D51CC86FC0B">
-				<RegistryKey Root="HKCR" Key="$(var.UriScheme)">
-					<RegistryValue Type="string" Name="URL Protocol" Value="" />
-				</RegistryKey>
-			</Component>
-
-			<Component Id="Product.Registry.Command" Guid="BC8D581C-5960-4843-93DC-E347CD43BD49">
-				<RegistryKey Root="HKCR" Key="$(var.UriScheme)\shell" />
-				<RegistryKey Root="HKCR" Key="$(var.UriScheme)\shell\open" />
-				<RegistryKey Root="HKCR" Key="$(var.UriScheme)\shell\open\command">
-					<RegistryValue Type="string" Value='"[INSTALLFOLDER_INNER]$(var.Executable)" "%1"' />
-				</RegistryKey>
-			</Component>
+			<!-- neodesk:// is no component: the app settles it with
+			     its settle-links step (RustDesk.wxs), so NeoDesk Desktop keeps it next
+			     to the Companion and neither removal takes it from the other
+			     (neodeskapp/neodesk#812). -->
 
 			<Component Id="Product.Registry.InstallState" Guid="E310003A-C292-4851-AE20-7A9B186060CE">
 				<RegistryKey Root="HKLM" Key="Software\$(var.Product)\InstallState\$(var.Product)" ForceDeleteOnUninstall="yes">

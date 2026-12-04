@@ -3,6 +3,12 @@
 //! rustdesk:// only on a computer without stock RustDesk, never away from
 //! another program.
 //!
+//! NeoDesk Desktop and the NeoDesk Companion on one computer
+//! (neodeskapp/neodesk#812, the owner's call of 4 Dec 2026): Desktop opens
+//! neodesk:// links and hands the Companion's on to it ([`companion_link`]);
+//! with only the Companion installed it opens them itself
+//! ([`scheme_program`]).
+//!
 //! This file uses nothing but std, so its tests also run on their own:
 //! `rustc --edition 2021 --test src/platform/windows/link_schemes.rs`.
 
@@ -54,17 +60,25 @@ pub enum UserSchemeEntry {
 
 /// `installed_exe` is the installed client's exe when this process is it,
 /// None for a portable or setup file; `machine` and `user` are the open
-/// commands of neodesk:// for the computer and for this user.
+/// commands of neodesk:// for the computer and for this user;
+/// `machine_app_installed` whether the program of `machine` is there. An
+/// installed app leaves the links to the computer's entry also when it
+/// starts the other installed NeoDesk app: Desktop next to the Companion
+/// (neodesk#812).
 pub fn user_scheme_entry(
     installed_exe: Option<&str>,
     machine: Option<&str>,
     user: Option<&str>,
+    machine_app_installed: bool,
 ) -> UserSchemeEntry {
     let normal = |path: &str| path.trim().replace('/', "\\").to_lowercase();
     match installed_exe {
         Some(exe)
             if !normal(exe).is_empty()
-                && machine.map_or(false, |m| normal(command_program(m)) == normal(exe)) =>
+                && machine.map_or(false, |m| {
+                    normal(command_program(m)) == normal(exe)
+                        || (machine_app_installed && starts_neodesk(m))
+                }) =>
         {
             // Another program's entry stays; NeoDesk's own goes, also one a
             // portable file left
@@ -76,6 +90,75 @@ pub fn user_scheme_entry(
         }
         _ => UserSchemeEntry::Write,
     }
+}
+
+/// The program the computer's neodesk:// entry starts, given the installed
+/// exes of NeoDesk Desktop and of the Companion: Desktop when it is there,
+/// else the Companion, else nobody (the entry goes).
+pub fn scheme_program<'a>(desktop: Option<&'a str>, companion: Option<&'a str>) -> Option<&'a str> {
+    desktop.or(companion)
+}
+
+/// The longest link Desktop hands to the Companion.
+pub const HANDOVER_MAX: usize = 2048;
+
+/// Whether `link` is one of the Companion's neodesk:// links: a support
+/// invite (`support/<host>/<code>`), a join (`join/<host>/<code>`), or a
+/// page of its window (`help`, `tickets/<id>`). Desktop's own links
+/// (connections, settings, chat) and anything else are not.
+pub fn companion_link(link: &str) -> bool {
+    const SCHEME: &str = "neodesk://";
+    if link.len() <= SCHEME.len() || !link[..SCHEME.len()].eq_ignore_ascii_case(SCHEME) {
+        return false;
+    }
+    let rest = &link[SCHEME.len()..];
+    let authority = rest
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    matches!(authority.as_str(), "support" | "join" | "help" | "tickets")
+}
+
+/// Whether Desktop may start the Companion with `link` as its one
+/// argument: one of the Companion's links, short, and with nothing a
+/// command line could read as more than that one argument (no quotes, no
+/// control characters, no spaces).
+pub fn may_hand_over(link: &str) -> bool {
+    companion_link(link)
+        && link.len() <= HANDOVER_MAX
+        && !link
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || c == '"' || c == '\\')
+}
+
+/// Whether `exe`, the Companion's exe as its install recorded it, is one
+/// Desktop starts: an absolute neodesk.exe in a folder of its own right
+/// under one of `program_files` (only administrators write there), without
+/// `..` or other tricks in the path.
+pub fn companion_exe_ok(exe: &str, program_files: &[&str]) -> bool {
+    let exe = exe.trim();
+    if exe.is_empty()
+        || exe.contains('"')
+        || exe.contains('/')
+        || exe.chars().any(char::is_control)
+        || exe.split('\\').any(|part| part == ".." || part == ".")
+    {
+        return false;
+    }
+    let lower = exe.to_lowercase();
+    program_files.iter().any(|pf| {
+        let pf = pf.trim_end_matches('\\').to_lowercase();
+        if pf.is_empty() {
+            return false;
+        }
+        let Some(rest) = lower.strip_prefix(&format!("{pf}\\")) else {
+            return false;
+        };
+        // <app folder>\neodesk.exe, nothing deeper
+        let parts: Vec<&str> = rest.split('\\').collect();
+        parts.len() == 2 && !parts[0].trim().is_empty() && parts[1] == "neodesk.exe"
+    })
 }
 
 #[cfg(test)]
@@ -90,35 +173,35 @@ mod tests {
     fn the_installed_client_leaves_neodesk_links_to_the_computers_entry() {
         let machine = Some(NEODESK);
         assert_eq!(
-            user_scheme_entry(Some(INSTALLED), machine, Some(NEODESK)),
+            user_scheme_entry(Some(INSTALLED), machine, Some(NEODESK), false),
             UserSchemeEntry::Remove
         );
         assert_eq!(
-            user_scheme_entry(Some(INSTALLED), machine, None),
+            user_scheme_entry(Some(INSTALLED), machine, None, false),
             UserSchemeEntry::Leave
         );
         // What a portable file wrote earlier goes too
         let portable = r#""C:\Users\ann\AppData\Local\neodesk\neodesk.exe" "%1""#;
         assert_eq!(
-            user_scheme_entry(Some(INSTALLED), machine, Some(portable)),
+            user_scheme_entry(Some(INSTALLED), machine, Some(portable), false),
             UserSchemeEntry::Remove
         );
         // Another program's entry stays
         let other = r#""C:\Tools\other.exe" "%1""#;
         assert_eq!(
-            user_scheme_entry(Some(INSTALLED), machine, Some(other)),
+            user_scheme_entry(Some(INSTALLED), machine, Some(other), false),
             UserSchemeEntry::Leave
         );
     }
 
     #[test]
     fn a_portable_or_unregistered_client_writes_its_own_entry() {
-        assert_eq!(user_scheme_entry(None, Some(NEODESK), None), UserSchemeEntry::Write);
-        assert_eq!(user_scheme_entry(None, None, Some(NEODESK)), UserSchemeEntry::Write);
+        assert_eq!(user_scheme_entry(None, Some(NEODESK), None, false), UserSchemeEntry::Write);
+        assert_eq!(user_scheme_entry(None, None, Some(NEODESK), false), UserSchemeEntry::Write);
         // Installed, but the computer's entry is missing or starts another exe
-        assert_eq!(user_scheme_entry(Some(INSTALLED), None, None), UserSchemeEntry::Write);
+        assert_eq!(user_scheme_entry(Some(INSTALLED), None, None, false), UserSchemeEntry::Write);
         assert_eq!(
-            user_scheme_entry(Some(INSTALLED), Some(NEODESK_OLD), Some(NEODESK)),
+            user_scheme_entry(Some(INSTALLED), Some(NEODESK_OLD), Some(NEODESK), false),
             UserSchemeEntry::Write
         );
     }
@@ -204,5 +287,116 @@ mod tests {
             r"C:\Program Files\NeoDesk Desktop\neodesk.exe"
         );
         assert_eq!(command_program(r"C:\x\neodesk.exe %1"), r"C:\x\neodesk.exe");
+    }
+
+    const COMPANION_EXE: &str = r"C:\Program Files\NeoDesk Companion\neodesk.exe";
+    const DESKTOP_EXE: &str = r"C:\Program Files\NeoDesk Desktop\neodesk.exe";
+
+    /// neodesk#812: Desktop opens the links when it is there, the Companion
+    /// when it is alone.
+    #[test]
+    fn desktop_opens_neodesk_links_and_the_companion_when_alone() {
+        assert_eq!(scheme_program(Some(DESKTOP_EXE), Some(COMPANION_EXE)), Some(DESKTOP_EXE));
+        assert_eq!(scheme_program(Some(DESKTOP_EXE), None), Some(DESKTOP_EXE));
+        assert_eq!(scheme_program(None, Some(COMPANION_EXE)), Some(COMPANION_EXE));
+        assert_eq!(scheme_program(None, None), None);
+    }
+
+    #[test]
+    fn support_invites_joins_and_the_companions_pages_are_the_companions() {
+        for link in [
+            "neodesk://support/desk.example.com/ABCDEF23",
+            "NEODESK://Support/desk.example.com:8443/ABCDEF23?http=1",
+            "neodesk://join/desk.example.com/ABCDEF23",
+            "neodesk://join/[fd00::5]:8443/ABCDEF23/",
+            "neodesk://help",
+            "neodesk://tickets/24",
+        ] {
+            assert!(companion_link(link), "{link}");
+            assert!(may_hand_over(link), "{link}");
+        }
+        for link in [
+            "neodesk://connect/123456789",
+            "neodesk://connection/new/123456789",
+            "neodesk://settings",
+            "neodesk://settings/about",
+            "neodesk://chat",
+            "neodesk://",
+            "neodesk:support/x/y",
+            "rustdesk://support/desk.example.com/ABCDEF23",
+            "https://desk.example.com/s/ABCDEF23",
+            "neodesk://supporter/x",
+            "",
+        ] {
+            assert!(!companion_link(link), "{link}");
+            assert!(!may_hand_over(link), "{link}");
+        }
+    }
+
+    /// A link must not make Desktop start the Companion with more than that
+    /// one argument.
+    #[test]
+    fn a_link_that_could_carry_more_arguments_is_not_handed_over() {
+        for link in [
+            "neodesk://support/x/ABCDEF23\" --uninstall",
+            "neodesk://support/x/ABCDEF23 --uninstall",
+            "neodesk://support/x/ABCDEF23\t--uninstall",
+            "neodesk://support/x/ABCDEF23\n",
+            "neodesk://support/x/ABCDEF23\\\"",
+        ] {
+            assert!(companion_link(link));
+            assert!(!may_hand_over(link), "{link:?}");
+        }
+        let long = format!("neodesk://support/{}/ABCDEF23", "a".repeat(HANDOVER_MAX));
+        assert!(!may_hand_over(&long));
+    }
+
+    #[test]
+    fn only_a_neodesk_exe_in_its_own_program_files_folder_is_started() {
+        let pf = [r"C:\Program Files", r"C:\Program Files (x86)"];
+        for ok in [
+            COMPANION_EXE,
+            r"c:\program files\Fernhill Support\NEODESK.EXE",
+            r"C:\Program Files (x86)\NeoDesk Companion\neodesk.exe",
+        ] {
+            assert!(companion_exe_ok(ok, &pf), "{ok}");
+        }
+        for bad in [
+            "",
+            r"C:\Users\ann\Downloads\neodesk.exe",
+            r"C:\Program Files\neodesk.exe",
+            r"C:\Program Files\NeoDesk Companion\sub\neodesk.exe",
+            r"C:\Program Files\..\Users\ann\neodesk.exe",
+            r"C:\Program Files\NeoDesk Companion\..\..\x\neodesk.exe",
+            r"C:\Program Files\NeoDesk Companion\other.exe",
+            r#""C:\Program Files\NeoDesk Companion\neodesk.exe""#,
+            r"C:/Program Files/NeoDesk Companion/neodesk.exe",
+            r"\\server\share\neodesk.exe",
+            r"C:\Program FilesX\NeoDesk Companion\neodesk.exe",
+        ] {
+            assert!(!companion_exe_ok(bad, &pf), "{bad}");
+        }
+    }
+
+    /// neodesk#812: the installed Companion's window wrote this person's
+    /// neodesk:// entry at every start, which overrides the computer's, so
+    /// Desktop's links opened in the Companion.
+    #[test]
+    fn the_installed_companion_leaves_the_links_to_desktop() {
+        let desktop = Some(NEODESK);
+        assert_eq!(
+            user_scheme_entry(Some(COMPANION_EXE), desktop, None, true),
+            UserSchemeEntry::Leave
+        );
+        let own = r#""C:\Program Files\NeoDesk Companion\neodesk.exe" "%1""#;
+        assert_eq!(
+            user_scheme_entry(Some(COMPANION_EXE), desktop, Some(own), true),
+            UserSchemeEntry::Remove
+        );
+        // A computer's entry of a NeoDesk that is gone is no reason to leave
+        assert_eq!(
+            user_scheme_entry(Some(COMPANION_EXE), desktop, None, false),
+            UserSchemeEntry::Write
+        );
     }
 }
