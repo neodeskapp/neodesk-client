@@ -16,14 +16,15 @@ use std::{
 
 use windows::{
     core::{BOOL, HSTRING},
+    Win32::Foundation::HANDLE,
     Win32::System::{
         JobObjects::{
-            AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob,
-            JobObjectCpuRateControlInformation, JobObjectExtendedLimitInformation, OpenJobObjectW,
-            SetInformationJobObject, JOBOBJECT_CPU_RATE_CONTROL_INFORMATION,
-            JOBOBJECT_CPU_RATE_CONTROL_INFORMATION_0, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-            JOB_OBJECT_CPU_RATE_CONTROL, JOB_OBJECT_CPU_RATE_CONTROL_ENABLE,
-            JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP, JOB_OBJECT_LIMIT_JOB_MEMORY,
+            AssignProcessToJobObject, IsProcessInJob, JobObjectCpuRateControlInformation,
+            JobObjectExtendedLimitInformation, OpenJobObjectW, SetInformationJobObject,
+            JOBOBJECT_CPU_RATE_CONTROL_INFORMATION, JOBOBJECT_CPU_RATE_CONTROL_INFORMATION_0,
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_CPU_RATE_CONTROL,
+            JOB_OBJECT_CPU_RATE_CONTROL_ENABLE, JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP,
+            JOB_OBJECT_LIMIT_JOB_MEMORY,
         },
         SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
         Threading::{PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA, PROCESS_TERMINATE},
@@ -35,6 +36,67 @@ use super::procs::{self, Owned};
 /// JOB_OBJECT_SET_ATTRIBUTES (SystemServices, a feature the app doesn't
 /// otherwise need)
 const JOB_OBJECT_SET_ATTRIBUTES: u32 = 2;
+const JOB_OBJECT_ALL_ACCESS: u32 = 0x1F_003F;
+/// OBJECT_ATTRIBUTES flags: the name stays without an open handle, and an
+/// existing object is opened
+const OBJ_PERMANENT: u32 = 0x10;
+const OBJ_OPENIF: u32 = 0x80;
+
+#[repr(C)]
+struct UnicodeString {
+    length: u16,
+    maximum_length: u16,
+    buffer: *const u16,
+}
+
+#[repr(C)]
+struct ObjectAttributes {
+    length: u32,
+    root_directory: *mut std::ffi::c_void,
+    object_name: *const UnicodeString,
+    attributes: u32,
+    security_descriptor: *const std::ffi::c_void,
+    security_quality_of_service: *const std::ffi::c_void,
+}
+
+#[link(name = "ntdll")]
+extern "system" {
+    fn NtCreateJobObject(
+        handle: *mut HANDLE,
+        access: u32,
+        attributes: *const ObjectAttributes,
+    ) -> i32;
+    fn NtMakeTemporaryObject(handle: HANDLE) -> i32;
+}
+
+/// The user's job, opened or made. Its name outlives NeoDesk's handle
+/// (a permanent object, which SYSTEM may make): a job whose name went with
+/// the NeoDesk process that made it couldn't be found again after a
+/// restart, and its limits couldn't be changed or lifted.
+fn user_job(sid: &str) -> Result<Owned, String> {
+    let name: Vec<u16> = format!("\\BaseNamedObjects\\NeoDeskUsageLimits-{sid}")
+        .encode_utf16()
+        .collect();
+    let unicode = UnicodeString {
+        length: (name.len() * 2) as u16,
+        maximum_length: (name.len() * 2) as u16,
+        buffer: name.as_ptr(),
+    };
+    let attributes = ObjectAttributes {
+        length: size_of::<ObjectAttributes>() as u32,
+        root_directory: std::ptr::null_mut(),
+        object_name: &unicode,
+        attributes: OBJ_PERMANENT | OBJ_OPENIF,
+        security_descriptor: std::ptr::null(),
+        security_quality_of_service: std::ptr::null(),
+    };
+    let mut handle = HANDLE::default();
+    let status = unsafe { NtCreateJobObject(&mut handle, JOB_OBJECT_ALL_ACCESS, &attributes) };
+    if status < 0 {
+        return Err(format!("job object: NTSTATUS {:#x}", status as u32));
+    }
+    Ok(Owned(handle))
+}
 
 /// The jobs the watcher holds, by SID. HANDLE isn't Send; a job handle
 /// may be used from any thread.
@@ -125,11 +187,8 @@ fn sweep(jobs: &mut Jobs, limits: &UserLimits, total: u64) -> Result<usize, Stri
             continue;
         }
         if !jobs.contains_key(&process.sid) {
-            let name = HSTRING::from(jobs::job_name(&process.sid));
             // Opens the job when an earlier NeoDesk process made it
-            let job = unsafe { CreateJobObjectW(None, &name) }
-                .map(Owned)
-                .map_err(|err| format!("job object: {err}"))?;
+            let job = user_job(&process.sid)?;
             set_limits(&job, limits, total)?;
             jobs.insert(process.sid.clone(), job);
         }
@@ -186,9 +245,12 @@ fn lift_all() -> Result<(), String> {
     let mut failed = None;
     for sid in sids {
         let name = HSTRING::from(jobs::job_name(&sid));
-        match unsafe { OpenJobObjectW(JOB_OBJECT_SET_ATTRIBUTES, false, &name) } {
+        match unsafe { OpenJobObjectW(JOB_OBJECT_SET_ATTRIBUTES | 0x0001_0000, false, &name) } {
             Ok(job) => {
-                if let Err(err) = set_limits(&Owned(job), &UserLimits::default(), 0) {
+                let job = Owned(job);
+                // The name goes once the last process of the job ends
+                unsafe { NtMakeTemporaryObject(job.0) };
+                if let Err(err) = set_limits(&job, &UserLimits::default(), 0) {
                     hbb_common::log::warn!("resource control: lifting the limits of {sid}: {err}");
                     failed = Some(err);
                 } else {
