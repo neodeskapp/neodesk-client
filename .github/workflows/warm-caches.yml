@@ -15,8 +15,8 @@
 # a week for the rest. With the caches in place a run takes about as long as
 # a release build and saves nothing.
 #
-# Linux arm64 is left out: it has no Rust cache (flutter-build.yml's plan
-# job), and without packages to upload its job builds nothing.
+# Linux arm64 builds only when it uploads packages, except on main, where
+# it builds to fill its cache.
 name: Warm the build caches
 
 on:
@@ -46,4 +46,4 @@ jobs:
     uses: ./.github/workflows/flutter-build.yml
     with:
       upload-artifact: false
-      platforms: windows-x86_64 windows-aarch64 linux-x86_64 macos-x86_64 macos-aarch64
+      platforms: windows-x86_64 windows-aarch64 linux-x86_64 linux-aarch64 macos-x86_64 macos-aarch64

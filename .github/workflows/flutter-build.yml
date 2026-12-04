@@ -176,7 +176,7 @@ jobs:
                   "on": "ubuntu-22.04-arm",
                   "deb_arch": "arm64",
                   "vcpkg-triplet": "arm64-linux",
-                  "rust-target-cache": False,
+                  "rust-target-cache": True,
               },
           }
           # Flutter 3.22.3 makes the bridge for every build except Windows arm64,
@@ -199,10 +199,11 @@ jobs:
           }
 
           # The repository has 10 GB of cache, and GitHub drops the entries
-          # used least recently once it is full. A Rust target cache takes
-          # 1.3 to 2.1 GB and saves 10 to 40 minutes of a build, so every
-          # build keeps one ("rust-target-cache" above) but Linux arm64,
-          # which no longer fits and builds from scratch. Only the default
+          # used least recently once it is full. A Rust cache takes 0.8 to
+          # 2 GB and saves 10 to 40 minutes of a build, so every build keeps
+          # one ("rust-target-cache" above). On Linux it is target/ alone;
+          # on Windows and macOS also cargo's crates and git checkouts,
+          # which the build reads there. Only the default
           # branch saves them (SAVE_BUILD_CACHES below): an entry a branch
           # saves is one only that branch reads.
           families = {"windows": windows, "linux": linux, "macos": macos}
@@ -469,6 +470,9 @@ jobs:
         with:
           prefix-key: ${{ matrix.job.os }}
           cache-targets: true
+          # ~/.cargo/bin holds only the runner's own tools and rustup's
+          # proxies, 90 MB of each Windows entry
+          cache-bin: false
           save-if: ${{ env.SAVE_BUILD_CACHES }}
           # A target cache is saved only by a build that got through. A
           # cancelled or failed run saved a nearly empty target/ before, and
@@ -892,6 +896,9 @@ jobs:
         with:
           prefix-key: ${{ matrix.job.os }}
           cache-targets: true
+          # ~/.cargo/bin holds only the runner's own tools and rustup's
+          # proxies, 90 MB of each Windows entry
+          cache-bin: false
           save-if: ${{ env.SAVE_BUILD_CACHES }}
           # A target cache is saved only by a build that got through. A
           # cancelled or failed run saved a nearly empty target/ before, and
@@ -1151,7 +1158,7 @@ jobs:
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
-        if: matrix.job.arch == 'x86_64' || env.UPLOAD_ARTIFACT == 'true'
+        if: matrix.job.arch == 'x86_64' || env.UPLOAD_ARTIFACT == 'true' || env.SAVE_BUILD_CACHES == 'true'
         with:
           toolchain: ${{ env.RUST_VERSION }}
           targets: ${{ matrix.job.target }}
@@ -1162,31 +1169,20 @@ jobs:
           RUST_TOOLCHAIN_VERSION=$(cargo --version | awk '{print $2}')
           echo "RUST_TOOLCHAIN_VERSION=$RUST_TOOLCHAIN_VERSION" >> $GITHUB_ENV
 
-      # The Rust cache's key names every installed toolchain, and the runner
-      # brings a stable of its own that changes with the runner's image. With
-      # only the build's toolchain left, a new image keeps the cache.
-      - name: Remove the runner's own Rust toolchains
-        if: matrix.job.rust-target-cache
-        shell: bash
-        run: |
-          keep="$(rustup show active-toolchain | tr -d '\r' | cut -d' ' -f1)"
-          for toolchain in $(rustup toolchain list | tr -d '\r' | cut -d' ' -f1); do
-            [ "${toolchain}" = "${keep}" ] || rustup toolchain uninstall "${toolchain}"
-          done
-          rustup toolchain list
-
       # cargo runs inside the build container on /workspace, which is this
       # checkout, so target/ outlives the container and this cache keeps it.
-      # The container's crate registry is not kept; cargo downloads it again.
-      - name: Cache Rust build
-        if: matrix.job.rust-target-cache
-        uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+      # Only target/: the container downloads the crates itself, and the
+      # runner's own ~/.cargo, which the Rust cache action filled with every
+      # crate and git checkout when it saved, was half of each entry.
+      - name: Restore the Rust build
+        id: rust-cache
+        if: matrix.job.rust-target-cache && (matrix.job.arch == 'x86_64' || env.UPLOAD_ARTIFACT == 'true' || env.SAVE_BUILD_CACHES == 'true')
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
-          prefix-key: linux-${{ matrix.job.target }}
-          cache-targets: true
-          save-if: ${{ env.SAVE_BUILD_CACHES }}
-          # Saved only by a build that got through, as on Windows and macOS
-          cache-on-failure: false
+          path: target
+          key: linux-${{ matrix.job.target }}-rust-${{ env.RUST_TOOLCHAIN_VERSION }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml') }}
+          restore-keys: |
+            linux-${{ matrix.job.target }}-rust-${{ env.RUST_TOOLCHAIN_VERSION }}-
 
       - name: Disable rust bridge build
         run: |
@@ -1194,7 +1190,7 @@ jobs:
           sed -i  "s/\[\"cdylib\", \"staticlib\", \"rlib\"\]/\[\"cdylib\"\]/g" Cargo.toml
 
       - name: Restore bridge files
-        if: matrix.job.arch == 'x86_64' || env.UPLOAD_ARTIFACT == 'true'
+        if: matrix.job.arch == 'x86_64' || env.UPLOAD_ARTIFACT == 'true' || env.SAVE_BUILD_CACHES == 'true'
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: bridge-artifact
@@ -1202,7 +1198,7 @@ jobs:
 
       # vcpkg 2026.07.29's SPDX scripts require CMake 4.3+, but this ARM64 runner selects CMake 3.31.
       - name: Install CMake for vcpkg on Linux ARM64
-        if: matrix.job.arch == 'aarch64' && env.UPLOAD_ARTIFACT == 'true'
+        if: matrix.job.arch == 'aarch64' && (env.UPLOAD_ARTIFACT == 'true' || env.SAVE_BUILD_CACHES == 'true')
         run: |
           # PyPI times out now and then, which failed the whole job
           for attempt in 1 2 3; do
@@ -1216,7 +1212,7 @@ jobs:
 
       - name: Restore vcpkg binary cache
         id: vcpkg-cache
-        if: matrix.job.arch == 'x86_64' || env.UPLOAD_ARTIFACT == 'true'
+        if: matrix.job.arch == 'x86_64' || env.UPLOAD_ARTIFACT == 'true' || env.SAVE_BUILD_CACHES == 'true'
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ${{ env.VCPKG_BINCACHE }}
@@ -1227,7 +1223,7 @@ jobs:
             vcpkg-${{ matrix.job.on }}-${{ matrix.job.vcpkg-triplet }}-
 
       - name: Setup vcpkg
-        if: matrix.job.arch == 'x86_64' || env.UPLOAD_ARTIFACT == 'true'
+        if: matrix.job.arch == 'x86_64' || env.UPLOAD_ARTIFACT == 'true' || env.SAVE_BUILD_CACHES == 'true'
         uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11
         with:
           vcpkgDirectory: /opt/artifacts/vcpkg
@@ -1236,7 +1232,7 @@ jobs:
 
       - name: Install vcpkg dependencies
         id: vcpkg-install
-        if: matrix.job.arch == 'x86_64' || env.UPLOAD_ARTIFACT == 'true'
+        if: matrix.job.arch == 'x86_64' || env.UPLOAD_ARTIFACT == 'true' || env.SAVE_BUILD_CACHES == 'true'
         run: |
           sudo apt install -y libva-dev && apt show libva-dev
           bincache="${VCPKG_BINCACHE}"
@@ -1295,7 +1291,7 @@ jobs:
           key: ${{ steps.vcpkg-cache.outputs.cache-primary-key }}
 
       - name: Restore bridge files
-        if: matrix.job.arch == 'x86_64' || env.UPLOAD_ARTIFACT == 'true'
+        if: matrix.job.arch == 'x86_64' || env.UPLOAD_ARTIFACT == 'true' || env.SAVE_BUILD_CACHES == 'true'
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: bridge-artifact
@@ -1306,7 +1302,7 @@ jobs:
       # there) and hand the .so to the container via DRMTAP_PREBUILT_DIR. Its SHA-256 goes along,
       # so every package can be checked to carry this very file.
       - name: Build libdrmtap
-        if: matrix.job.arch == 'x86_64' || env.UPLOAD_ARTIFACT == 'true'
+        if: matrix.job.arch == 'x86_64' || env.UPLOAD_ARTIFACT == 'true' || env.SAVE_BUILD_CACHES == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -1340,7 +1336,7 @@ jobs:
       - uses: rustdesk-org/run-on-arch-action@d3fcfbb632b84cf7f6bc772bfaaa2c2f4f8789a8 # no release tag; commit 2026-05-26
         name: Build rustdesk
         id: vcpkg
-        if: matrix.job.arch == 'x86_64' || env.UPLOAD_ARTIFACT == 'true'
+        if: matrix.job.arch == 'x86_64' || env.UPLOAD_ARTIFACT == 'true' || env.SAVE_BUILD_CACHES == 'true'
         with:
           arch: ${{ matrix.job.arch }}
           distro: ${{ matrix.job.distro }}
@@ -1529,6 +1525,15 @@ jobs:
                 python3 /workspace/scripts/check_linux_runpath.py "$name"
                 mv "$name" /workspace/"${name%%.rpm}-suse.rpm"
             done
+
+      # Saved only by a build of the default branch that got through, as on
+      # Windows and macOS, and only when no entry has this key yet.
+      - name: Save the Rust build
+        if: matrix.job.rust-target-cache && env.SAVE_BUILD_CACHES == 'true' && steps.rust-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: target
+          key: ${{ steps.rust-cache.outputs.cache-primary-key }}
 
       - name: Upload deb package
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
