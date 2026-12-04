@@ -22,6 +22,7 @@ use serde_json::{json, Map, Value};
 
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub mod linux;
+pub mod drives;
 #[cfg(target_os = "macos")]
 pub mod macos;
 pub mod monitors;
@@ -623,6 +624,10 @@ fn run_with(policy: &Policy, elevated: bool) -> Value {
         None => {
             outcomes.remove("monitors");
         }
+    }
+    // The rules' log switches and what they let through (drives.rs)
+    if elevated {
+        drives::set_rules(policy, &outcomes);
     }
     report_body(policy, &outcomes)
 }
