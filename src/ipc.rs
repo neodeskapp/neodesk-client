@@ -1468,6 +1468,8 @@ async fn handle(data: Data, stream: &mut Connection, peer: &Peer) {
                 let drm_capture_was_on = crate::platform::linux::drm_login_screen_allowed();
                 // What the server's strategy manages stays the server's (A267)
                 crate::hbbs_http::sync::keep_server_managed(&mut value, &Config::get_options());
+                // The server's minimum key exchange version stays the server's
+                crate::kx_minimum::keep(&mut value, &Config::get_options());
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 crate::onboard::keep_service_options(&mut value, &Config::get_options());
                 Config::set_options_from_other_process(value);

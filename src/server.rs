@@ -360,6 +360,20 @@ async fn identity_handshake(stream: &mut Stream, secure: bool) -> ResultType<()>
                                 "Controller connection secured with key exchange version {}",
                                 pk.kx_version
                             );
+                            // The server's minimum (kx_minimum.rs): the
+                            // controller hears why, under the key it picked
+                            if let Some(refusal) = crate::kx_minimum::refusal(pk.kx_version) {
+                                log::warn!("Refused the controller: {refusal}");
+                                let mut misc = Misc::new();
+                                misc.set_close_reason(crate::kx_minimum::controller_told(
+                                    pk.kx_version,
+                                    crate::kx_minimum::minimum(),
+                                ));
+                                let mut msg_out = Message::new();
+                                msg_out.set_misc(misc);
+                                allow_err!(timeout(CONNECT_TIMEOUT, stream.send(&msg_out)).await);
+                                bail!(refusal);
+                            }
                         } else if pk.asymmetric_value.is_empty() {
                             Config::set_key_confirmed(false);
                             log::info!("Force to update pk");
@@ -1010,5 +1024,102 @@ pub async fn stop_main_window_process() {
         if let Err(e) = crate::platform::try_kill_rustdesk_main_window_process() {
             log::error!("kill failed: {}", e);
         }
+    }
+}
+
+/// The server's minimum key exchange version on the controlled side
+/// (kx_minimum.rs): a controller that picks an older version is refused and
+/// hears why, under the key it picked; at minimum 0 nothing changes.
+#[cfg(test)]
+mod kx_minimum_tests {
+    use super::*;
+    use hbb_common::{
+        sodiumoxide::crypto::sign,
+        tcp::{FramedStream, KxTranscript},
+    };
+
+    /// Runs `identity_handshake` against a controller stand-in that picks
+    /// `picked`; returns the handshake's result and the close reason the
+    /// controller read after it, if any.
+    async fn controller_picks(picked: u32) -> (ResultType<()>, Option<String>) {
+        let listener = new_listener("127.0.0.1:0", false).await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let controller = tokio::spawn(async move {
+            let mut c = hbb_common::socket_client::connect_tcp(addr.to_string(), 3000)
+                .await
+                .unwrap();
+            let bytes = c.next().await.unwrap().unwrap();
+            let Some(message::Union::SignedId(si)) =
+                Message::parse_from_bytes(&bytes).unwrap().union
+            else {
+                panic!("expected the device's signed identity");
+            };
+            // The stand-in reads the identity without checking its signature
+            let id_pk = IdPk::parse_from_bytes(&si.id[sign::SIGNATUREBYTES..]).unwrap();
+            let their: [u8; 32] = id_pk.pk[..].try_into().unwrap();
+            let (asymmetric_value, symmetric_value, key) =
+                crate::common::create_symmetric_key_msg(their);
+            let mut msg = Message::new();
+            msg.set_public_key(PublicKey {
+                asymmetric_value: asymmetric_value.clone(),
+                symmetric_value,
+                kx_version: picked,
+                ..Default::default()
+            });
+            c.send(&msg).await.unwrap();
+            c.set_negotiated_key(
+                key,
+                true,
+                &KxTranscript {
+                    initiator_pk: &asymmetric_value,
+                    responder_pk: &their,
+                    advertised: id_pk.kx_version,
+                    picked,
+                },
+            )
+            .unwrap();
+            match timeout(2000, c.next()).await {
+                Ok(Some(Ok(b))) => match Message::parse_from_bytes(&b).ok().and_then(|m| m.union) {
+                    Some(message::Union::Misc(misc)) => Some(misc.close_reason().to_owned()),
+                    _ => None,
+                },
+                _ => None,
+            }
+        });
+        let (socket, peer) = listener.accept().await.unwrap();
+        let mut stream = Stream::Tcp(FramedStream::from(socket, peer));
+        let result = identity_handshake(&mut stream, true).await;
+        drop(stream);
+        (result, controller.await.unwrap())
+    }
+
+    #[tokio::test]
+    async fn at_minimum_1_a_controller_that_picks_version_0_is_refused_and_told_why() {
+        let _min = crate::kx_minimum::test_minimum(1);
+        let (result, told) = controller_picks(0).await;
+        let err = result.unwrap_err().to_string();
+        assert!(err.contains("key exchange version 0"), "{err}");
+        // The controller hears that its own app is the old one
+        assert_eq!(
+            told.as_deref(),
+            Some(crate::kx_minimum::controller_told(0, 1).as_str())
+        );
+        assert!(told.unwrap().starts_with("Your app is too old"));
+    }
+
+    #[tokio::test]
+    async fn at_minimum_1_a_controller_that_picks_version_1_is_let_in() {
+        let _min = crate::kx_minimum::test_minimum(1);
+        let (result, told) = controller_picks(1).await;
+        result.unwrap();
+        assert_eq!(told, None);
+    }
+
+    #[tokio::test]
+    async fn at_minimum_0_a_controller_from_before_versions_is_let_in() {
+        let _min = crate::kx_minimum::test_minimum(0);
+        let (result, told) = controller_picks(0).await;
+        result.unwrap();
+        assert_eq!(told, None);
     }
 }
