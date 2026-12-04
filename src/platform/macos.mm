@@ -928,9 +928,12 @@ API_AVAILABLE(macos(10.14))
 - (void)userNotificationCenter:(UNUserNotificationCenter *)center
        willPresentNotification:(UNNotification *)notification
          withCompletionHandler:(void (^)(UNNotificationPresentationOptions))completionHandler {
-    if (@available(macOS 11.0, *)) {
-        completionHandler(UNNotificationPresentationOptionBanner |
-                          UNNotificationPresentationOptionList |
+    // A runtime check: @available(macOS 11.0) needs __isPlatformVersionAtLeast
+    // from compiler-rt, which the Intel build (deployment target 10.14)
+    // doesn't link. Banner (1 << 4) and List (1 << 3) are macOS 11's.
+    NSOperatingSystemVersion big_sur = {11, 0, 0};
+    if ([[NSProcessInfo processInfo] isOperatingSystemAtLeastVersion:big_sur]) {
+        completionHandler((UNNotificationPresentationOptions)((1 << 4) | (1 << 3)) |
                           UNNotificationPresentationOptionSound);
     } else {
         completionHandler(UNNotificationPresentationOptionAlert |
