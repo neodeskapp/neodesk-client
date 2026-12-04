@@ -863,8 +863,9 @@ pub(crate) async fn hold(
 }
 
 /// Shows an OS notification; `on_click` runs when the person clicks it
-/// (Windows). An empty `body` shows the title alone. Linux shows it without
-/// a click action; macOS shows none.
+/// (Windows and macOS). An empty `body` shows the title alone. Linux shows
+/// it without a click action. macOS asks the person for the permission the
+/// first time (neodeskapp/neodesk#770).
 pub(crate) fn show_notification(
     title: &str,
     body: &str,
@@ -922,9 +923,69 @@ pub(crate) fn show_notification(
             log::debug!("chat notification failed: {err}");
         }
     }
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    {
+        let click = CLICKS.lock().unwrap().add(Box::new(on_click));
+        if !crate::platform::macos::show_notification(title, body, click, notification_clicked) {
+            CLICKS.lock().unwrap().take(click);
+            log::debug!("this process shows no notifications");
+        }
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         let _ = (title, body, on_click);
+    }
+}
+
+/// What a click on a notification does, by the number the notification
+/// carries (macOS, whose notification center calls back with it).
+type ClickAction = Box<dyn Fn() + Send + 'static>;
+
+/// The click actions of the notifications shown last. Only the newest
+/// [`ClickActions::KEEP`] are kept: a notification the person never clicks
+/// leaves its action behind.
+#[derive(Default)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+struct ClickActions {
+    next: u64,
+    actions: std::collections::VecDeque<(u64, ClickAction)>,
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+impl ClickActions {
+    const KEEP: usize = 64;
+
+    /// Keeps `action` and returns its number, dropping the oldest beyond
+    /// [`Self::KEEP`].
+    fn add(&mut self, action: ClickAction) -> u64 {
+        self.next += 1;
+        self.actions.push_back((self.next, action));
+        while self.actions.len() > Self::KEEP {
+            self.actions.pop_front();
+        }
+        self.next
+    }
+
+    /// The action of notification `click`, once.
+    fn take(&mut self, click: u64) -> Option<ClickAction> {
+        let at = self.actions.iter().position(|(n, _)| *n == click)?;
+        self.actions.remove(at).map(|(_, action)| action)
+    }
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+static CLICKS: std::sync::Mutex<ClickActions> = std::sync::Mutex::new(ClickActions {
+    next: 0,
+    actions: std::collections::VecDeque::new(),
+});
+
+/// Runs the click action of notification `click`; the notification center
+/// calls it on the main thread.
+#[cfg(target_os = "macos")]
+extern "C" fn notification_clicked(click: u64) {
+    let action = CLICKS.lock().unwrap().take(click);
+    if let Some(action) = action {
+        std::thread::spawn(action);
     }
 }
 
@@ -1183,6 +1244,37 @@ pub mod window {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // The click actions of macOS notifications: each runs once, and
+    // notifications nobody clicks leave only the newest few behind
+    // (neodeskapp/neodesk#770)
+    #[test]
+    fn a_notifications_click_action_runs_once_and_old_ones_are_dropped() {
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc,
+        };
+        let mut clicks = ClickActions::default();
+        let ran = Arc::new(AtomicUsize::new(0));
+        let counted = ran.clone();
+        let first = clicks.add(Box::new(move || {
+            counted.fetch_add(1, Ordering::SeqCst);
+        }));
+        let second = clicks.add(Box::new(|| {}));
+        assert_ne!(first, second);
+        clicks.take(first).expect("the first click action")();
+        assert_eq!(ran.load(Ordering::SeqCst), 1);
+        assert!(clicks.take(first).is_none(), "a click action ran twice");
+        assert!(clicks.take(second).is_some());
+        assert!(clicks.take(0).is_none());
+
+        let oldest = clicks.add(Box::new(|| {}));
+        for _ in 0..ClickActions::KEEP {
+            clicks.add(Box::new(|| {}));
+        }
+        assert_eq!(clicks.actions.len(), ClickActions::KEEP);
+        assert!(clicks.take(oldest).is_none(), "the oldest click action was kept");
+    }
 
     /// A chat file is at most the server's 50 MB, 50,000,000 bytes: a
     /// larger one would be sent and refused.
