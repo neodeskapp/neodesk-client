@@ -54,6 +54,14 @@ async fn apply(policy: Policy) -> Option<Value> {
         .ok()
 }
 
+/// Between policy reads the screens follow the last monitor rule again
+/// (resource_control::monitors), in the process that applies the rules.
+async fn hold_monitors() {
+    if resource_control::is_elevated() {
+        let _ = tokio::task::spawn_blocking(resource_control::monitors::hold).await;
+    }
+}
+
 /// The sync loop's turn.
 pub async fn sync() {
     if crate::onboard::is_quick_support() {
@@ -82,6 +90,9 @@ pub async fn sync() {
         return;
     }
     if !poll_due() {
+        if token.is_some() {
+            hold_monitors().await;
+        }
         #[cfg(windows)]
         if let Some(token) = token {
             windows_hotplug(&base, &device_id, &token).await;
@@ -193,6 +204,8 @@ async fn service_loop() {
         if let Some(token) = stored.usable_for(&device_id, &base) {
             if poll_due() {
                 fetch_and_report(&base, &device_id, token).await;
+            } else {
+                hold_monitors().await;
             }
         }
         tokio::time::sleep(Duration::from_secs(3)).await;

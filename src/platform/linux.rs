@@ -1,5 +1,5 @@
 use super::{gtk_sudo, CursorData, ResultType};
-use desktop::Desktop;
+pub(crate) use desktop::Desktop;
 pub use hbb_common::platform::linux::*;
 
 #[cfg(feature = "drm")]

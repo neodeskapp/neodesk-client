@@ -24,6 +24,7 @@ use serde_json::{json, Map, Value};
 pub mod linux;
 #[cfg(target_os = "macos")]
 pub mod macos;
+pub mod monitors;
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod windows;
 
@@ -611,6 +612,18 @@ fn run_with(policy: &Policy, elevated: bool) -> Value {
     };
     #[cfg(target_os = "macos")]
     let outcomes = macos::apply(policy, elevated);
+    // The monitor rule is followed in the signed-in session (monitors.rs)
+    #[allow(unused_mut)]
+    let mut outcomes = outcomes;
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    match monitors::run(policy.rules.get("monitors"), elevated) {
+        Some(outcome) => {
+            outcomes.insert("monitors".to_owned(), outcome);
+        }
+        None => {
+            outcomes.remove("monitors");
+        }
+    }
     report_body(policy, &outcomes)
 }
 
