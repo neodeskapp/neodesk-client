@@ -266,11 +266,76 @@ bool TerminateProcessIfNotContainsParam(pfnNtQueryInformationProcess NtQueryInfo
     return processClosed;
 }
 
+// Whether [folder] is a folder under Program Files: one of an installed app.
+static bool IsUnderProgramFiles(LPCWSTR folder)
+{
+    const LPCWSTR vars[] = { L"ProgramW6432", L"ProgramFiles", L"ProgramFiles(x86)" };
+    for (LPCWSTR var : vars)
+    {
+        WCHAR pf[MAX_PATH] = { 0 };
+        DWORD len = GetEnvironmentVariableW(var, pf, MAX_PATH - 1);
+        if (len == 0 || len >= MAX_PATH - 1)
+        {
+            continue;
+        }
+        while (len > 0 && pf[len - 1] == L'\\')
+        {
+            pf[--len] = L'\0';
+        }
+        if (len > 0 && _wcsnicmp(folder, pf, len) == 0 && folder[len] == L'\\')
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Whether [process] runs from the folder of another app installed under
+// Program Files than the one in [installFolder]: NeoDesk Desktop next to
+// the Companion, or the other way round (neodeskapp/neodesk#616). Its
+// processes keep running while this app installs, updates or uninstalls.
+static bool IsOtherInstalledAppProcess(HANDLE process, LPCWSTR installFolder)
+{
+    if (installFolder == NULL || installFolder[0] == L'\0')
+    {
+        return false;
+    }
+    WCHAR image[MAX_PATH * 4] = { 0 };
+    DWORD cch = MAX_PATH * 4;
+    if (!QueryFullProcessImageNameW(process, 0, image, &cch))
+    {
+        return false;
+    }
+    WCHAR *slash = wcsrchr(image, L'\\');
+    if (slash == NULL)
+    {
+        return false;
+    }
+    *slash = L'\0';
+    WCHAR own[MAX_PATH * 4] = { 0 };
+    if (FAILED(StringCchCopyW(own, MAX_PATH * 4, installFolder)))
+    {
+        return false;
+    }
+    size_t ownLen = wcslen(own);
+    while (ownLen > 0 && own[ownLen - 1] == L'\\')
+    {
+        own[--ownLen] = L'\0';
+    }
+    if (_wcsicmp(image, own) == 0)
+    {
+        return false;
+    }
+    return IsUnderProgramFiles(image);
+}
+
 // Terminate processes that do not have parameter [excludeParam]
 // Note. This function relies on "NtQueryInformationProcess",
 //       which may not be found.
 //       Then all processes of [processName] will be terminated.
-bool TerminateProcessesByNameW(LPCWSTR processName, LPCWSTR excludeParam)
+// With [installFolder], processes of another app installed under Program
+// Files keep running.
+bool TerminateProcessesByNameW(LPCWSTR processName, LPCWSTR excludeParam, LPCWSTR installFolder = NULL)
 {
     HMODULE hntdll = GetModuleHandleW(L"ntdll.dll");
     if (hntdll == NULL)
@@ -303,7 +368,12 @@ bool TerminateProcessesByNameW(LPCWSTR processName, LPCWSTR excludeParam)
                 if (lstrcmpiW(processName, processEntry.szExeFile) == 0)
                 {
                     HANDLE process = OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, FALSE, processEntry.th32ProcessID);
-                    if (process != NULL)
+                    if (process != NULL && IsOtherInstalledAppProcess(process, installFolder))
+                    {
+                        WcaLog(LOGMSG_STANDARD, "Keep process %d of another app : %ls", processEntry.th32ProcessID, processName);
+                        CloseHandle(process);
+                    }
+                    else if (process != NULL)
                     {
                         if (NtQueryInformationProcess == NULL)
                         {
@@ -347,8 +417,12 @@ UINT __stdcall TerminateProcesses(
 
     MsiGetPropertyW(hInstall, L"TerminateProcesses", szProcess, &cchProcess);
 
-    WcaLog(LOGMSG_STANDARD, "Try terminate processes : %ls", szProcess);
-    TerminateProcessesByNameW(szProcess, L"--install");
+    wchar_t szFolder[MAX_PATH * 4] = {0};
+    DWORD cchFolder = sizeof(szFolder) / sizeof(szFolder[0]);
+    MsiGetPropertyW(hInstall, L"INSTALLFOLDER_INNER", szFolder, &cchFolder);
+
+    WcaLog(LOGMSG_STANDARD, "Try terminate processes : %ls in %ls", szProcess, szFolder);
+    TerminateProcessesByNameW(szProcess, L"--install", szFolder);
 
 LExit:
     er = SUCCEEDED(hr) ? ERROR_SUCCESS : ERROR_INSTALL_FAILURE;

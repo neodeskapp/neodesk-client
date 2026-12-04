@@ -101,6 +101,31 @@ pub fn kill_processes(exe_name: &str, filter: &str) -> String {
     )
 }
 
+/// Whether the commands that end the processes of the app in the folders
+/// `own` leave the process of the client's executable at `exe` running: a
+/// process of another NeoDesk app installed under Program Files, such as
+/// NeoDesk Desktop next to the Companion (neodeskapp/neodesk#616). The
+/// app's own processes and ones started from anywhere else end as before.
+pub fn spares_process(exe: &str, own: &[&str], program_files: &[&str]) -> bool {
+    let norm = |path: &str| path.replace('/', "\\").trim_end_matches('\\').to_lowercase();
+    let exe = norm(exe);
+    let Some((dir, _)) = exe.rsplit_once('\\') else {
+        return false;
+    };
+    if own.iter().any(|own| !own.is_empty() && norm(own) == dir) {
+        return false;
+    }
+    program_files.iter().any(|pf| {
+        let pf = norm(pf);
+        !pf.is_empty() && dir.starts_with(&format!("{pf}\\"))
+    })
+}
+
+/// The taskkill filters that keep the processes `pids` running.
+pub fn spare_filter(pids: &[u32]) -> String {
+    pids.iter().map(|pid| format!(" /FI \"PID ne {pid}\"")).collect()
+}
+
 /// `reg add` of the file class `.ext` and the link class `ext` that open
 /// `exe`.
 pub fn add_app_classes(ext: &str, exe: &str) -> String {
@@ -543,6 +568,37 @@ mod tests {
                 assert_eq!(args[2], *name, "{args:?}");
             }
         }
+    }
+
+    #[test]
+    fn the_other_apps_processes_keep_running() {
+        let pf = [r"C:\Program Files", r"C:\Program Files (x86)"];
+        let own = [r"C:\Program Files\NeoDesk Companion", r"C:\Program Files\NeoDesk Support Agent\"];
+        // NeoDesk Desktop's service, tray and window while the Companion
+        // installs, updates or uninstalls
+        assert!(spares_process(r"C:\Program Files\NeoDesk Desktop\neodesk.exe", &own, &pf));
+        assert!(spares_process(r"c:\program files\neodesk desktop\RuntimeBroker_neodesk.exe", &own, &pf));
+        assert!(spares_process(r"C:\Program Files (x86)\Fernhill Support\neodesk.exe", &own, &pf));
+        // The app's own, under its name now and before the rename
+        assert!(!spares_process(r"C:\Program Files\NeoDesk Companion\neodesk.exe", &own, &pf));
+        assert!(!spares_process(r"C:\PROGRAM FILES\NEODESK COMPANION\NEODESK.EXE", &own, &pf));
+        assert!(!spares_process(r"C:\Program Files\NeoDesk Support Agent\neodesk.exe", &own, &pf));
+        // Started from elsewhere: a download, the update's copy
+        assert!(!spares_process(r"C:\Users\ana\Downloads\neodesk.exe", &own, &pf));
+        assert!(!spares_process(r"C:\Windows\Temp\neodesk.exe", &own, &pf));
+        assert!(!spares_process(r"C:\Program Files.old\neodesk.exe", &own, &pf));
+        assert!(!spares_process("neodesk.exe", &own, &pf));
+        assert!(!spares_process(r"C:\Program Files\NeoDesk Desktop\neodesk.exe", &own, &[]));
+    }
+
+    #[test]
+    fn the_spared_processes_become_taskkill_filters() {
+        assert_eq!(spare_filter(&[]), "");
+        let line = kill_processes("neodesk", &format!(" /FI \"PID ne 42\"{}", spare_filter(&[7, 9])));
+        assert_eq!(
+            line,
+            r#"taskkill /F /IM "neodesk.exe" /FI "PID ne 42" /FI "PID ne 7" /FI "PID ne 9""#
+        );
     }
 
     #[test]
