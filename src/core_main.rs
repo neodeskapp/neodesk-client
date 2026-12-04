@@ -251,6 +251,15 @@ pub fn core_main() -> Option<CoreMainAction> {
     if opens_the_window(&args) && !crate::onboard::is_quick_support() {
         std::thread::spawn(crate::platform::macos::retire_renamed_bundles);
     }
+    // NeoDesk Desktop opens neodesk:// links and hands the Companion's on
+    // to the installed Companion (neodesk#812)
+    #[cfg(windows)]
+    if args.len() == 1
+        && crate::common::is_supported_uni_link(&args[0])
+        && crate::platform::windows::app_links::hand_to_companion(&args[0])
+    {
+        return None;
+    }
     if let Some(action) = crate::onboard::core_main_hook(&args) {
         return action;
     }
@@ -405,6 +414,16 @@ pub fn core_main() -> Option<CoreMainAction> {
                 // The uninstaller: USB storage and optical drives as they
                 // were before the server's rules (resource_control)
                 crate::resource_control::lift();
+                return None;
+            } else if args[0] == "--settle-links" {
+                // The MSI's install: neodesk:// and the marker font next to
+                // the other NeoDesk app (neodesk#812)
+                #[cfg(windows)]
+                crate::platform::windows::app_links::settle_installed();
+                return None;
+            } else if args[0] == "--settle-links-leaving" {
+                #[cfg(windows)]
+                crate::platform::windows::app_links::settle_leaving();
                 return None;
             } else if args[0] == "--release-user-uri-schemes" {
                 platform::remove_own_user_uri_schemes();

@@ -936,8 +936,14 @@ pub(crate) fn ipc_path(postfix: &str) -> String {
 /// running on the computer that runs them never answers their IPC calls.
 #[inline]
 fn own_ipc_names(path: String) -> String {
-    #[cfg(windows)]
-    let path = if crate::onboard::is_companion_package() {
+    // On a Mac the Companion keeps Desktop's sockets until it moved off the
+    // jobs it shared with Desktop (platform/macos/job_names.rs, neodesk#812)
+    #[cfg(target_os = "macos")]
+    let own = crate::platform::macos::uses_own_jobs();
+    #[cfg(any(windows, target_os = "linux"))]
+    let own = crate::onboard::is_companion_package();
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    let path = if own {
         crate::onboard::companion_id::companion_ipc_path(&path, hbb_common::config::EXE_NAME)
     } else {
         path
@@ -4263,5 +4269,27 @@ pub(crate) mod device_key_tests {
         assert!(!ipc_lock::descends_from(me, child.id()), "its parent");
         child.kill().ok();
         child.wait().ok();
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod companion_socket_tests {
+    use super::*;
+
+    /// neodesk#812: a Companion run next to an installed NeoDesk Desktop
+    /// used Desktop's sockets, /tmp/neodesk-service and /tmp/neodesk-<uid>.
+    #[test]
+    fn the_companion_has_sockets_of_its_own_on_linux() {
+        let path = |generic: bool, postfix: &str| {
+            crate::onboard::GENERIC_BUILD_FOR_TEST.with(|g| g.set(Some(generic)));
+            let path = own_ipc_names(Config::ipc_path_for_uid(1000, postfix));
+            crate::onboard::GENERIC_BUILD_FOR_TEST.with(|g| g.set(None));
+            path
+        };
+        // The tests' own names put "-test" after the first neodesk
+        assert_eq!(path(false, "_service"), "/tmp/neodesk-test-service/ipc_service");
+        assert_eq!(path(false, ""), "/tmp/neodesk-test-1000/ipc");
+        assert_eq!(path(true, "_service"), "/tmp/neodesk-test-companion-service/ipc_service");
+        assert_eq!(path(true, ""), "/tmp/neodesk-test-companion-1000/ipc");
     }
 }

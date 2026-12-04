@@ -1,0 +1,255 @@
+//! The launchd jobs and IPC sockets of NeoDesk Desktop and of the NeoDesk
+//! Companion on one Mac (neodeskapp/neodesk#812). Desktop's are named after
+//! the executable: `sk.neode.neodesk_service` (the root daemon),
+//! `sk.neode.neodesk_server` (the agent of each person), sockets in
+//! `/tmp/neodesk-service` and `/tmp/neodesk-<uid>`. The Companion's are
+//! `sk.neode.neodesk-companion_*` and `/tmp/neodesk-companion-*`.
+//!
+//! A Companion installed before this used Desktop's names. It keeps them
+//! until its daemon moved it to its own ([`move_script`]): the update of
+//! an older release checks the jobs and sockets by the old names before it
+//! commits, and rolls back otherwise. While the shared daemon's plist
+//! starts the Companion's bundle and its own plist is missing, the
+//! Companion is on the shared jobs ([`on_shared_jobs`]).
+//!
+//! This file uses nothing but std, so its tests also run on their own:
+//! `rustc --edition 2021 --test src/platform/macos/job_names.rs`.
+
+/// The organization part of the labels.
+pub const ORG: &str = "sk.neode";
+
+/// The name the jobs and sockets carry: the executable's (`neodesk`), or
+/// the Companion's own (`neodesk-companion`) when `own` is set.
+pub fn stem(exe: &str, own: bool) -> String {
+    if own {
+        format!("{exe}-companion")
+    } else {
+        exe.to_owned()
+    }
+}
+
+pub fn daemon_label(stem: &str) -> String {
+    format!("{ORG}.{stem}_service")
+}
+
+pub fn agent_label(stem: &str) -> String {
+    format!("{ORG}.{stem}_server")
+}
+
+pub fn daemon_plist(stem: &str) -> String {
+    format!("/Library/LaunchDaemons/{}.plist", daemon_label(stem))
+}
+
+pub fn agent_plist(stem: &str) -> String {
+    format!("/Library/LaunchAgents/{}.plist", agent_label(stem))
+}
+
+/// `text`, a script or plist that names the jobs and sockets after `exe`,
+/// with the Companion's own names: `sk.neode.neodesk_` becomes
+/// `sk.neode.neodesk-companion_`, `/tmp/neodesk-` becomes
+/// `/tmp/neodesk-companion-`. Everything else stays.
+pub fn own_names_in(text: &str, exe: &str) -> String {
+    let own = stem(exe, true);
+    // The own names first, so a text that has them already stays
+    let pairs = [
+        (format!("{ORG}.{own}_"), format!("{ORG}.{own}_")),
+        (format!("/tmp/{own}-"), format!("/tmp/{own}-")),
+        (format!("{ORG}.{exe}_"), format!("{ORG}.{own}_")),
+        (format!("/tmp/{exe}-"), format!("/tmp/{own}-")),
+    ];
+    let mut out = String::with_capacity(text.len() + 64);
+    let mut rest = text;
+    'scan: while !rest.is_empty() {
+        for (from, to) in &pairs {
+            if rest.starts_with(from.as_str()) {
+                out.push_str(to);
+                rest = &rest[from.len()..];
+                continue 'scan;
+            }
+        }
+        let ch = rest.chars().next().unwrap();
+        out.push(ch);
+        rest = &rest[ch.len_utf8()..];
+    }
+    out
+}
+
+/// Whether the Companion at `own_bundle` still runs on the jobs it shared
+/// with Desktop: `shared_daemon` is the body of the shared daemon's plist
+/// (None without one), `own_daemon_exists` whether its own daemon plist is
+/// there.
+pub fn on_shared_jobs(shared_daemon: Option<&str>, own_daemon_exists: bool, own_bundle: &str) -> bool {
+    !own_daemon_exists
+        && shared_daemon.map_or(false, |body| {
+            let wanted = format!("{own_bundle}/Contents/MacOS/");
+            body.contains(&format!("<string>{wanted}"))
+        })
+}
+
+/// Paths an update leaves next to the bundle while it runs: no move then.
+pub fn update_leftovers(bundle: &str, siblings: &[&str]) -> bool {
+    let name = bundle.rsplit('/').next().unwrap_or(bundle);
+    siblings.iter().any(|sibling| {
+        sibling
+            .strip_prefix(name)
+            .map_or(false, |rest| {
+                rest == ".bak"
+                    || rest == ".failed-update"
+                    || rest.starts_with(".new.")
+                    || rest.starts_with(".old.")
+            })
+    })
+}
+
+/// The root script that moves the Companion from the shared jobs to its
+/// own: `service` writes the own plists (`--write-own-plists`), the own
+/// daemon starts and must answer on its socket, then the shared agents of
+/// `uids` stop and the own ones start, and last the shared plists go and
+/// the shared daemon (the one running this script) stops. If the own daemon
+/// doesn't come up, the own plists go again and the shared jobs stay.
+pub fn move_script(exe: &str, service: &str, uids: &[u32]) -> String {
+    let shared = stem(exe, false);
+    let own = stem(exe, true);
+    let uid_list = uids.iter().map(u32::to_string).collect::<Vec<_>>().join(" ");
+    format!(
+        r#"#!/bin/sh
+own_daemon_plist='{own_daemon_plist}'
+own_agent_plist='{own_agent_plist}'
+shared_daemon_plist='{shared_daemon_plist}'
+shared_agent_plist='{shared_agent_plist}'
+'{service}' --write-own-plists || exit 1
+launchctl bootstrap system "$own_daemon_plist" 2>/dev/null || launchctl load -w "$own_daemon_plist"
+ready=0
+for _ in $(/usr/bin/seq 1 30); do
+    if [ -S '/tmp/{own}-service/ipc_service' ] && launchctl print system/{own_daemon_label} >/dev/null 2>&1; then
+        ready=1
+        break
+    fi
+    sleep 1
+done
+if [ "$ready" -ne 1 ]; then
+    echo 'The own daemon did not come up; the shared jobs stay' >&2
+    launchctl bootout system/{own_daemon_label} 2>/dev/null || launchctl unload -w "$own_daemon_plist" 2>/dev/null
+    rm -f "$own_daemon_plist" "$own_agent_plist"
+    exit 1
+fi
+for uid in {uid_list}; do
+    launchctl bootout gui/$uid/{shared_agent_label} 2>/dev/null || launchctl bootout user/$uid/{shared_agent_label} 2>/dev/null || true
+    launchctl bootstrap gui/$uid "$own_agent_plist" 2>/dev/null || launchctl bootstrap user/$uid "$own_agent_plist" 2>/dev/null || true
+done
+rm -f "$shared_agent_plist"
+rm -f "$shared_daemon_plist"
+rm -rf '/tmp/{shared}-service' 2>/dev/null
+launchctl bootout system/{shared_daemon_label} 2>/dev/null || true
+"#,
+        own_daemon_plist = daemon_plist(&own),
+        own_agent_plist = agent_plist(&own),
+        shared_daemon_plist = daemon_plist(&shared),
+        shared_agent_plist = agent_plist(&shared),
+        own_daemon_label = daemon_label(&own),
+        shared_agent_label = agent_label(&shared),
+        shared_daemon_label = daemon_label(&shared),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const UPDATE: &str = include_str!("../privileges_scripts/update.scpt");
+    const INSTALL: &str = include_str!("../privileges_scripts/install.scpt");
+    const UNINSTALL: &str = include_str!("../privileges_scripts/uninstall.scpt");
+    const DAEMON: &str = include_str!("../privileges_scripts/daemon.plist");
+    const AGENT: &str = include_str!("../privileges_scripts/agent.plist");
+
+    #[test]
+    fn desktop_keeps_its_names_and_the_companion_gets_its_own() {
+        assert_eq!(daemon_plist(&stem("neodesk", false)), "/Library/LaunchDaemons/sk.neode.neodesk_service.plist");
+        assert_eq!(agent_plist(&stem("neodesk", false)), "/Library/LaunchAgents/sk.neode.neodesk_server.plist");
+        assert_eq!(
+            daemon_plist(&stem("neodesk", true)),
+            "/Library/LaunchDaemons/sk.neode.neodesk-companion_service.plist"
+        );
+        assert_eq!(agent_label(&stem("neodesk", true)), "sk.neode.neodesk-companion_server");
+    }
+
+    /// neodesk#812: the Companion's scripts and plists named Desktop's jobs
+    /// and sockets, so installing the second app replaced the first one's.
+    #[test]
+    fn the_companions_scripts_name_none_of_desktops_jobs_or_sockets() {
+        for (name, text) in [
+            ("update.scpt", UPDATE),
+            ("install.scpt", INSTALL),
+            ("uninstall.scpt", UNINSTALL),
+            ("daemon.plist", DAEMON),
+            ("agent.plist", AGENT),
+        ] {
+            let own = own_names_in(text, "neodesk");
+            for shared in ["sk.neode.neodesk_service", "sk.neode.neodesk_server", "/tmp/neodesk-service", "/tmp/neodesk-$uid"] {
+                assert!(!own.contains(shared), "{name} still names {shared}");
+            }
+            // Nothing but the names changed
+            assert_eq!(own.replace("neodesk-companion", "neodesk"), text, "{name}");
+        }
+        let update = own_names_in(UPDATE, "neodesk");
+        for wanted in [
+            "/Library/LaunchDaemons/sk.neode.neodesk-companion_service.plist",
+            "/Library/LaunchAgents/sk.neode.neodesk-companion_server.plist",
+            "/tmp/neodesk-companion-service/ipc_service",
+            "/tmp/neodesk-companion-$uid/ipc",
+            // The update's own temp folder is no socket folder
+            "/tmp/.neodeskupdate-verified.XXXXXX",
+        ] {
+            assert!(update.contains(wanted), "update.scpt lacks {wanted}");
+        }
+        // Applied twice it stays the same
+        assert_eq!(own_names_in(&update, "neodesk"), update);
+    }
+
+    #[test]
+    fn a_companion_on_desktops_jobs_keeps_them_until_it_moved() {
+        let bundle = "/Applications/NeoDesk Companion.app";
+        let shared = DAEMON.replace("/Applications/RustDesk.app", bundle);
+        assert!(on_shared_jobs(Some(&shared), false, bundle));
+        // Moved: its own plist is there
+        assert!(!on_shared_jobs(Some(&shared), true, bundle));
+        // Desktop's daemon, or none
+        let desktop = DAEMON.replace("/Applications/RustDesk.app", "/Applications/NeoDesk Desktop.app");
+        assert!(!on_shared_jobs(Some(&desktop), false, bundle));
+        assert!(!on_shared_jobs(None, false, bundle));
+        // A bundle whose name starts like the Companion's is another one
+        let other = DAEMON.replace("/Applications/RustDesk.app", "/Applications/NeoDesk Companion.app.old.123");
+        assert!(!on_shared_jobs(Some(&other), false, bundle));
+    }
+
+    #[test]
+    fn a_running_update_holds_the_move_back() {
+        let bundle = "/Applications/NeoDesk Companion.app";
+        assert!(!update_leftovers(bundle, &["NeoDesk Companion.app", "NeoDesk Desktop.app"]));
+        for leftover in [
+            "NeoDesk Companion.app.bak",
+            "NeoDesk Companion.app.failed-update",
+            "NeoDesk Companion.app.new.4711",
+            "NeoDesk Companion.app.old.4711",
+        ] {
+            assert!(update_leftovers(bundle, &["NeoDesk Companion.app", leftover]), "{leftover}");
+        }
+        assert!(!update_leftovers(bundle, &["NeoDesk Desktop.app.bak"]));
+    }
+
+    #[test]
+    fn the_move_starts_the_own_daemon_before_the_shared_jobs_go() {
+        let script = move_script("neodesk", "/Applications/NeoDesk Companion.app/Contents/MacOS/service", &[501, 502]);
+        let at = |needle: &str| script.find(needle).unwrap_or_else(|| panic!("no {needle}"));
+        assert!(at("--write-own-plists") < at("launchctl bootstrap system \"$own_daemon_plist\""));
+        assert!(at("ready=1") < at("rm -f \"$shared_daemon_plist\""));
+        // The shared daemon runs the script: it stops last
+        assert!(script.trim_end().ends_with("launchctl bootout system/sk.neode.neodesk_service 2>/dev/null || true"));
+        assert!(script.contains("for uid in 501 502; do"));
+        assert!(script.contains("launchctl bootout gui/$uid/sk.neode.neodesk_server"));
+        assert!(script.contains("bootstrap gui/$uid \"$own_agent_plist\""));
+        // A daemon that doesn't come up leaves the shared jobs alone
+        let failed = &script[at("if [ \"$ready\" -ne 1 ]")..at("for uid in")];
+        assert!(failed.contains("exit 1") && !failed.contains("shared_daemon_plist\""));
+    }
+}

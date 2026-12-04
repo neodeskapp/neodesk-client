@@ -96,6 +96,7 @@ use windows_service::{
 use winreg::{enums::*, RegKey};
 
 mod acl;
+pub mod app_links;
 mod install_commands;
 mod link_schemes;
 mod installer_handoff;
@@ -778,6 +779,8 @@ async fn serve() -> ResultType<()> {
     let mut h_process = launch_server(session_id, true).await.unwrap_or(NULL);
     let started = Instant::now();
     let mut tray_check_at = Some(started + Duration::from_secs(5));
+    // neodesk:// and the marker font next to the other NeoDesk app (#812)
+    let mut links_check_at = started;
     let mut incoming = None;
     let mut pipe_retry_at = Instant::now();
     let mut pipe_failed = false;
@@ -790,6 +793,10 @@ async fn serve() -> ResultType<()> {
         if tray_check_at.map_or(false, |at| Instant::now() >= at) {
             tray_check_at = bring_back_tray(session_id, started.elapsed())
                 .then(|| Instant::now() + Duration::from_secs(10));
+        }
+        if Instant::now() >= links_check_at {
+            app_links::settle_installed();
+            links_check_at = Instant::now() + Duration::from_secs(600);
         }
         if incoming.is_none() && Instant::now() >= pipe_retry_at {
             match ipc::new_listener(crate::POSTFIX_SERVICE).await {
@@ -1816,12 +1823,7 @@ fn get_after_install(
     {desktop_shortcuts}
     {start_menu_shortcuts}
     {reg_printer}
-    reg add HKEY_CLASSES_ROOT\\{uri_scheme} /f
-    reg add HKEY_CLASSES_ROOT\\{uri_scheme} /f /v \"URL Protocol\" /t REG_SZ /d \"\"
-    reg add HKEY_CLASSES_ROOT\\{uri_scheme}\\shell /f
-    reg add HKEY_CLASSES_ROOT\\{uri_scheme}\\shell\\open /f
-    reg add HKEY_CLASSES_ROOT\\{uri_scheme}\\shell\\open\\command /f
-    reg add HKEY_CLASSES_ROOT\\{uri_scheme}\\shell\\open\\command /f /ve /t REG_SZ /d \"\\\"{nested_exe}\\\" \\\"%%1\\\"\"
+    {uri_scheme}
     {legacy_uri_scheme}
     netsh advfirewall firewall add rule name=\"{app_name} Service\" dir=out action=allow program=\"{exe}\" enable=yes
     netsh advfirewall firewall add rule name=\"{app_name} Service\" dir=in action=allow program=\"{exe}\" enable=yes
@@ -1830,7 +1832,8 @@ fn get_after_install(
     ",
         app_classes = install_commands::add_app_classes(&ext, exe),
         create_service = get_create_service(&exe),
-        uri_scheme = hbb_common::config::URI_SCHEME,
+        // Desktop keeps neodesk:// next to the Companion (neodesk#812)
+        uri_scheme = app_links::install_commands(&nested_exe, exe),
         legacy_uri_scheme = add_rustdesk_scheme_commands(&nested_exe),
     )
 }
@@ -2314,7 +2317,7 @@ pub fn run_before_uninstall() -> ResultType<()> {
 fn get_before_uninstall(kill_self: bool) -> String {
     let app_name = crate::get_app_name();
     let ext = app_name.to_lowercase();
-    let (_, path, _, _) = get_install_info();
+    let (_, path, _, installed_exe) = get_install_info();
     let filter = kill_filter(&[path.as_str()], kill_self);
     // Stock RustDesk registers rustdesk:// too: the entry goes only while it
     // still starts NeoDesk.
@@ -2332,7 +2335,7 @@ fn get_before_uninstall(kill_self: bool) -> String {
     taskkill /F /IM {broker_exe}{filter}
     {kill_processes}
     {delete_app_classes}
-    reg delete HKEY_CLASSES_ROOT\\{uri_scheme} /f
+    {uri_scheme}
     {delete_legacy_uri_scheme}
     netsh advfirewall firewall delete rule name=\"{app_name} Service\"
     ",
@@ -2341,7 +2344,8 @@ fn get_before_uninstall(kill_self: bool) -> String {
         broker_exe = WIN_TOPMOST_INJECTED_PROCESS_EXE,
         kill_processes = install_commands::kill_processes(&crate::get_exe_name(), &filter),
         delete_app_classes = install_commands::delete_app_classes(&ext),
-        uri_scheme = hbb_common::config::URI_SCHEME,
+        // neodesk:// goes to the other NeoDesk app if one stays (neodesk#812)
+        uri_scheme = app_links::uninstall_commands(&installed_exe),
     )
 }
 
@@ -2413,10 +2417,16 @@ pub fn ensure_user_uri_schemes() {
     };
     let machine = open_command(&RegKey::predef(HKEY_LOCAL_MACHINE));
     let user = open_command(&hcu);
+    // The computer's entry starts the other installed NeoDesk app: Desktop
+    // next to the Companion (neodesk#812)
+    let machine_app_installed = machine.as_deref().map_or(false, |command| {
+        std::path::Path::new(link_schemes::command_program(command)).is_file()
+    });
     match link_schemes::user_scheme_entry(
         installed_exe.as_deref(),
         machine.as_deref(),
         user.as_deref(),
+        machine_app_installed,
     ) {
         link_schemes::UserSchemeEntry::Write => register_user_uri_scheme(&hcu, scheme, &command),
         link_schemes::UserSchemeEntry::Remove => {
@@ -2474,7 +2484,7 @@ fn register_user_uri_scheme(hcu: &RegKey, scheme: &str, command: &str) {
 /// is included in the generated uninstall script. If `uninstall_printer` is `false`, the printer
 /// related command is omitted from the script.
 fn get_uninstall(kill_self: bool, uninstall_printer: bool) -> ResultType<String> {
-    let (subkey, path, start_menu, _) = get_install_info();
+    let (subkey, path, start_menu, installed_exe) = get_install_info();
     let installer_state = get_windows_installer_state(&subkey)?;
     if let Some(product_code) = get_msi_product_code(&subkey, installer_state)? {
         return Ok(build_msi_uninstall_command(&product_code));
@@ -2511,7 +2521,12 @@ fn get_uninstall(kill_self: bool, uninstall_printer: bool) -> ResultType<String>
         before_uninstall=get_before_uninstall(kill_self),
         subkey = install_commands::quoted(&subkey),
         uninstall_amyuni_idd=get_uninstall_amyuni_idd(),
-        remove_marker_font = install_commands::remove_marker_font(),
+        // The other NeoDesk app keeps showing the console it is installed
+        remove_marker_font = if app_links::keeps_marker_font(&installed_exe) {
+            String::new()
+        } else {
+            install_commands::remove_marker_font()
+        },
         app_name = crate::get_app_name(),
     ))
 }

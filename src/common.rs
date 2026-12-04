@@ -1160,11 +1160,12 @@ pub fn is_supported_uni_link(arg: &str) -> bool {
 
 #[cfg(target_os = "macos")]
 pub fn get_full_name() -> String {
-    format!(
-        "{}.{}",
-        hbb_common::config::ORG.read().unwrap(),
-        hbb_common::config::EXE_NAME,
-    )
+    // The Companion's launchd jobs have names of their own (neodesk#812)
+    #[cfg(target_os = "macos")]
+    let name = crate::platform::macos::job_stem();
+    #[cfg(not(target_os = "macos"))]
+    let name = hbb_common::config::EXE_NAME.to_owned();
+    format!("{}.{}", hbb_common::config::ORG.read().unwrap(), name)
 }
 
 pub fn is_setup(name: &str) -> bool {
