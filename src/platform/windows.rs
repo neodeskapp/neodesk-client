@@ -773,7 +773,7 @@ async fn run_service(_arguments: Vec<OsString>) -> ResultType<()> {
 /// can't be made (another process holds its name), it says so in its log
 /// and the Application log and keeps trying, and still stops on request.
 async fn serve() -> ResultType<()> {
-    let mut session_id = unsafe { get_current_session(share_rdp()) };
+    let mut session_id = session_to_serve();
     log::info!("session id {}", session_id);
     let mut h_process = launch_server(session_id, true).await.unwrap_or(NULL);
     let started = Instant::now();
@@ -823,7 +823,7 @@ async fn serve() -> ResultType<()> {
             .map(|e| e.sid)
             .collect();
         if !sids.contains(&session_id) || !is_share_rdp() {
-            let current_active_session = unsafe { get_current_session(share_rdp()) };
+            let current_active_session = session_to_serve();
             if session_id != current_active_session {
                 session_id = current_active_session;
                 // https://github.com/rustdesk/rustdesk/discussions/10039
@@ -887,7 +887,7 @@ async fn serve() -> ResultType<()> {
             None => {
                 // timeout
                 unsafe {
-                    let tmp = get_current_session(share_rdp());
+                    let tmp = session_to_serve();
                     if tmp == 0xFFFFFFFF {
                         continue;
                     }
@@ -926,6 +926,53 @@ async fn serve() -> ResultType<()> {
         unsafe { CloseHandle(h_process) };
     }
     Ok(())
+}
+
+/// The session the service runs the server process in: the active
+/// console or Remote Desktop session (get_current_session), but the
+/// person's Remote Desktop session while the console shows the sign-in
+/// screen (platform/person_session.rs session_to_serve). The viewer can
+/// still switch under Windows sessions; the loop keeps that pick.
+fn session_to_serve() -> DWORD {
+    preferred_session(is_share_rdp())
+}
+
+/// The session of the person signed in at the console or over Remote
+/// Desktop, for running something as them: [`session_to_serve`] with
+/// Remote Desktop sessions always counted.
+pub fn signed_in_session() -> DWORD {
+    preferred_session(true)
+}
+
+fn preferred_session(share_rdp: bool) -> DWORD {
+    static SAID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::MAX);
+    let current = get_current_session_id(share_rdp);
+    let current_user = if share_rdp && current != u32::MAX {
+        get_session_username(current)
+    } else {
+        String::new()
+    };
+    // Sessions are listed only when the console shows the sign-in screen
+    let served = if share_rdp
+        && current != u32::MAX
+        && !super::person_session::signed_in(&current_user)
+    {
+        super::person_session::session_to_serve(
+            current,
+            &current_user,
+            &active_session_users(),
+            share_rdp,
+        )
+    } else {
+        current
+    };
+    let moved = if served != current { served } else { u32::MAX };
+    if SAID.swap(moved, std::sync::atomic::Ordering::Relaxed) != moved && moved != u32::MAX {
+        log::info!(
+            "Session {current} shows the sign-in screen; using session {served} of the person signed in there"
+        );
+    }
+    served
 }
 
 /// Starts the tray in `session`, or the person's session beside it

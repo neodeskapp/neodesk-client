@@ -79,14 +79,15 @@ pub fn ps(script: &str) -> Result<String, String> {
     outcome_text(powershell(script, Duration::from_secs(120)).map_err(|err| err.to_string())?)
 }
 
-/// Runs `script` as the user signed in at the console or over RDP. A
-/// client that does not run as SYSTEM already is that user.
+/// Runs `script` as the user signed in at the console or over RDP (the
+/// person's Remote Desktop session while the console shows the sign-in
+/// screen). A client that does not run as SYSTEM already is that user.
 pub fn ps_as_user(script: &str) -> Result<String, String> {
     let timeout = Duration::from_secs(120);
     if !crate::platform::windows::is_root() {
         return ps(script);
     }
-    let session = crate::platform::windows::get_current_session_id(true);
+    let session = crate::platform::windows::signed_in_session();
     if session == u32::MAX {
         return Err("Nobody is signed in to this computer.".to_owned());
     }

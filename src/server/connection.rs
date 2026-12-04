@@ -4895,7 +4895,7 @@ impl Connection {
 
     #[cfg(target_os = "windows")]
     fn handle_installed_user(&mut self) -> Option<&'static str> {
-        let session_id = crate::platform::get_current_session_id(true);
+        let session_id = crate::platform::windows::signed_in_session();
         if session_id == 0xFFFFFFFF {
             return Some("Failed to get current session id.");
         }
