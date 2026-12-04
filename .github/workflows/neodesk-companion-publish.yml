@@ -1,0 +1,85 @@
+# Publishes the Companion a run of neodesk-companion-release.yml built, when
+# that run's own release job could not: a new run with a new token, and no
+# second build. The publish of companion-v0.0.17 was refused with HTTP 403
+# on the reruns of its release job (neodeskapp/neodesk#761).
+#
+#   gh workflow run neodesk-companion-publish.yml -f run_id=<run id>
+#
+# The run must have packaged and checked the Companion (its package job and
+# its macOS check succeeded); the release takes the tag of the bundle's
+# manifest.json and points at the commit the run built.
+name: Publish a Companion build
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Run of neodesk-companion-release.yml whose bundle to publish"
+        required: true
+        type: string
+      commit:
+        description: "The commit it built, when the run had a source_ref (empty: the run's commit)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: The run, its commit and its bundle
+        id: run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          set -euo pipefail
+          run="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}")"
+          path="$(jq -r .path <<<"${run}")"
+          if [ "${path}" != ".github/workflows/neodesk-companion-release.yml" ]; then
+            echo "::error::run ${RUN_ID} is ${path}, not the Companion release workflow"
+            exit 1
+          fi
+          jobs="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/attempts/$(jq -r .run_attempt <<<"${run}")/jobs?per_page=100")"
+          for job in "Package and verify the Companion" "Check the macOS packages are notarised"; do
+            conclusion="$(jq -r --arg n "${job}" '[.jobs[] | select(.name == $n) | .conclusion][0]' <<<"${jobs}")"
+            if [ "${conclusion}" != "success" ]; then
+              echo "::error::${job} of run ${RUN_ID}: ${conclusion}"
+              exit 1
+            fi
+          done
+          sha="$(jq -r .head_sha <<<"${run}")"
+          echo "artifact=neodesk-companion-generic-${sha}" >> "${GITHUB_OUTPUT}"
+          echo "commit=${COMMIT:-${sha}}" >> "${GITHUB_OUTPUT}"
+          echo "url=$(jq -r .html_url <<<"${run}")" >> "${GITHUB_OUTPUT}"
+
+      - name: Checkout the built commit
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ steps.run.outputs.commit }}
+          fetch-depth: 1
+
+      - name: Download the Companion release bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ steps.run.outputs.artifact }}
+          path: out
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ steps.run.outputs.commit }}
+          RUN_URL: ${{ steps.run.outputs.url }}
+        run: |
+          set -euo pipefail
+          version="$(python3 -c 'import json; print(json.load(open("out/manifest.json"))["version"])')"
+          bash scripts/publish_companion_release.sh out "companion-v${version}" "${COMMIT}" "${RUN_URL}"
