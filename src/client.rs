@@ -758,103 +758,93 @@ impl Client {
     }
 
     /// Establish secure connection with the server.
+    ///
+    /// With a server key in the settings every gap ends the connection, as in NeoDesk Viewer
+    /// (neodeskapp/neodesk#786): the server must send the device's identity key signed for
+    /// this ID, and the device must sign its session key with that identity. RustDesk instead
+    /// goes on unencrypted when the device's signature doesn't match ("pk mismatch, fall back
+    /// to non-secure") and asks the operator first, so someone on the way who changes one byte
+    /// gets the session in the clear. RustDesk's fallback is there for a device whose key the
+    /// server hasn't taken yet: the empty PublicKey it sends makes the device register its key
+    /// again. That message still goes out before the connection ends, so such a device on a
+    /// RustDesk server connects at the next attempt, encrypted.
+    ///
+    /// Without a server key nothing can be checked: the connection goes on unencrypted and
+    /// the operator is asked first, as in RustDesk. NeoDesk Desktop has no built-in key.
     async fn secure_connection(
         peer_id: &str,
         signed_id_pk: Vec<u8>,
         key: &str,
         conn: &mut Stream,
     ) -> ResultType<Option<Vec<u8>>> {
-        let rs_pk = if key.is_empty() {
-            None
-        } else {
-            get_rs_pk(key)
-        };
-        let mut sign_pk = None;
-        let mut option_pk = None;
-        if !signed_id_pk.is_empty() {
-            if let Some(rs_pk) = rs_pk {
-                if let Ok((id, pk)) = decode_id_pk(&signed_id_pk, &rs_pk) {
-                    if id == peer_id {
-                        sign_pk = Some(sign::PublicKey(pk));
-                        option_pk = Some(pk.to_vec());
-                    }
-                }
-            }
-            if sign_pk.is_none() {
-                log::error!("Handshake failed: invalid public key from rendezvous server");
-            }
+        if key.is_empty() {
+            log::warn!("No server key in the settings: the device can't be checked, and the connection won't be encrypted");
+            // send an empty message out in case server is setting up secure and waiting for first message
+            conn.send(&Message::new()).await?;
+            return Ok(None);
         }
-        let sign_pk = match sign_pk {
-            Some(v) => v,
-            None => {
-                // send an empty message out in case server is setting up secure and waiting for first message
-                conn.send(&Message::new()).await?;
-                return Ok(option_pk);
+        let sign_pk = match peer_identity_key(peer_id, &signed_id_pk, key) {
+            Ok(pk) => pk,
+            Err(refusal) => {
+                log::error!("{}", refusal);
+                bail!(refusal);
             }
         };
-        match timeout(READ_TIMEOUT, conn.next()).await? {
-            Some(res) => {
-                let bytes = res?;
-                if let Ok(msg_in) = Message::parse_from_bytes(&bytes) {
-                    if let Some(message::Union::SignedId(si)) = msg_in.union {
-                        if let Ok((id, their_pk_b, kx_version)) =
-                            crate::common::decode_id_pk_kx(&si.id, &sign_pk)
-                        {
-                            if id == peer_id {
-                                let (asymmetric_value, symmetric_value, key) =
-                                    create_symmetric_key_msg(their_pk_b);
-                                // The highest version both speak. The peer's offer is inside its
-                                // signed identity, and the pick goes into the transcript, so a
-                                // change to either in transit leaves the two sides unable to read
-                                // each other rather than on an older version.
-                                let picked = hbb_common::tcp::kx_version_for(kx_version);
-                                let mut msg_out = Message::new();
-                                msg_out.set_public_key(PublicKey {
-                                    asymmetric_value: asymmetric_value.clone(),
-                                    symmetric_value,
-                                    kx_version: picked,
-                                    ..Default::default()
-                                });
-                                timeout(CONNECT_TIMEOUT, conn.send(&msg_out)).await??;
-                                conn.set_negotiated_key(
-                                    key,
-                                    true,
-                                    &hbb_common::tcp::KxTranscript {
-                                        initiator_pk: &asymmetric_value,
-                                        responder_pk: &their_pk_b,
-                                        advertised: kx_version,
-                                        picked,
-                                    },
-                                )?;
-                                log::info!(
-                                    "Peer connection secured with key exchange version {} (peer offered {})",
-                                    picked,
-                                    kx_version
-                                );
-                            } else {
-                                log::error!("Handshake failed: sign failure");
-                                conn.send(&Message::new()).await?;
-                            }
-                        } else {
-                            // fall back to non-secure connection in case pk mismatch
-                            log::info!("pk mismatch, fall back to non-secure");
-                            let mut msg_out = Message::new();
-                            msg_out.set_public_key(PublicKey::new());
-                            conn.send(&msg_out).await?;
-                        }
-                    } else {
-                        log::error!("Handshake failed: invalid message type");
-                        conn.send(&Message::new()).await?;
-                    }
-                } else {
-                    log::error!("Handshake failed: invalid message format");
-                    conn.send(&Message::new()).await?;
-                }
+        let option_pk = Some(sign_pk.0.to_vec());
+        let bytes = match timeout(READ_TIMEOUT, conn.next()).await? {
+            Some(res) => res?,
+            None => bail!("Reset by the peer"),
+        };
+        let si = match Message::parse_from_bytes(&bytes).ok().and_then(|m| m.union) {
+            Some(message::Union::SignedId(si)) => si,
+            _ => {
+                log::error!("{}", HANDSHAKE_NO_SIGNED_ID);
+                bail!(HANDSHAKE_NO_SIGNED_ID);
             }
-            None => {
-                bail!("Reset by the peer");
-            }
+        };
+        let Ok((id, their_pk_b, kx_version)) = crate::common::decode_id_pk_kx(&si.id, &sign_pk)
+        else {
+            log::error!("{}", HANDSHAKE_SIGNATURE_MISMATCH);
+            // RustDesk's "update your key" message, so a device whose key changed registers it
+            // again; the connection ends all the same (see above).
+            let mut msg_out = Message::new();
+            msg_out.set_public_key(PublicKey::new());
+            allow_err!(timeout(CONNECT_TIMEOUT, conn.send(&msg_out)).await);
+            bail!(HANDSHAKE_SIGNATURE_MISMATCH);
+        };
+        if id != peer_id {
+            log::error!("{}", HANDSHAKE_OTHER_ID);
+            bail!(HANDSHAKE_OTHER_ID);
         }
+        let (asymmetric_value, symmetric_value, key) = create_symmetric_key_msg(their_pk_b);
+        // The highest version both speak. The peer's offer is inside its
+        // signed identity, and the pick goes into the transcript, so a
+        // change to either in transit leaves the two sides unable to read
+        // each other rather than on an older version.
+        let picked = hbb_common::tcp::kx_version_for(kx_version);
+        let mut msg_out = Message::new();
+        msg_out.set_public_key(PublicKey {
+            asymmetric_value: asymmetric_value.clone(),
+            symmetric_value,
+            kx_version: picked,
+            ..Default::default()
+        });
+        timeout(CONNECT_TIMEOUT, conn.send(&msg_out)).await??;
+        conn.set_negotiated_key(
+            key,
+            true,
+            &hbb_common::tcp::KxTranscript {
+                initiator_pk: &asymmetric_value,
+                responder_pk: &their_pk_b,
+                advertised: kx_version,
+                picked,
+            },
+        )?;
+        log::info!(
+            "Peer connection secured with key exchange version {} (peer offered {})",
+            picked,
+            kx_version
+        );
         Ok(option_pk)
     }
 
@@ -4014,6 +4004,7 @@ pub async fn confirm_insecure_connection(
     interface: &impl Interface,
     receiver: &mut UnboundedReceiver<Data>,
 ) -> bool {
+    log::warn!("The connection is not encrypted: asking the operator before the session starts");
     interface.msgbox(
         "insecure-connection-nocancel-hasclose",
         "Insecure Connection",
@@ -4214,6 +4205,38 @@ pub fn punch_hole_refusal(other_failure: &str) -> &str {
 /// sent. A person who ended the session there, at the computer or from the
 /// web console, ended it on purpose: the box says the session ended. Every
 /// other reason is a connection error.
+/// Why the controller ended a connection whose device it couldn't check
+/// (neodeskapp/neodesk#786). The texts are NeoDesk Viewer's.
+const HANDSHAKE_NO_SERVER_KEY: &str =
+    "Handshake failed: the server key in the settings can't be read, so the device cannot be checked";
+const HANDSHAKE_NO_SIGNED_KEY: &str =
+    "Handshake failed: the server sent no signed key for the device";
+const HANDSHAKE_NOT_SIGNED_BY_SERVER: &str =
+    "Handshake failed: the device key is not signed by this server";
+const HANDSHAKE_NO_SIGNED_ID: &str = "Handshake failed: the device sent no signed identity";
+const HANDSHAKE_SIGNATURE_MISMATCH: &str =
+    "Handshake failed: the device signature does not match its key";
+const HANDSHAKE_OTHER_ID: &str = "Handshake failed: the device answered for another ID";
+
+/// The device's identity key as the server in the settings (`key`, not
+/// empty) signed it for `peer_id`, or why there is none.
+fn peer_identity_key(
+    peer_id: &str,
+    signed_id_pk: &[u8],
+    key: &str,
+) -> Result<sign::PublicKey, &'static str> {
+    let rs_pk = get_rs_pk(key).ok_or(HANDSHAKE_NO_SERVER_KEY)?;
+    if signed_id_pk.is_empty() {
+        return Err(HANDSHAKE_NO_SIGNED_KEY);
+    }
+    let (id, pk) =
+        decode_id_pk(signed_id_pk, &rs_pk).map_err(|_| HANDSHAKE_NOT_SIGNED_BY_SERVER)?;
+    if id != peer_id {
+        return Err(HANDSHAKE_OTHER_ID);
+    }
+    Ok(sign::PublicKey(pk))
+}
+
 pub fn close_reason_msgbox(reason: &str) -> (&'static str, &'static str) {
     match reason {
         "Closed manually by the peer" | "Closed manually by web console" => {
@@ -4737,6 +4760,228 @@ mod nd_caller_secret_tests {
         assert_ne!(lc.create_login_msg(String::new(), String::new(), Vec::new()).login_request().nd_caller_secret, "");
         lc.note_stream_secured(false);
         assert_eq!(lc.create_login_msg(String::new(), String::new(), Vec::new()).login_request().nd_caller_secret, "");
+    }
+}
+
+/// The controller ends every connection whose device it can't check when a server key is set
+/// (neodeskapp/neodesk#786). Before, a changed signed identity made it go on unencrypted.
+#[cfg(test)]
+mod signed_id_tests {
+    use super::*;
+    use hbb_common::{sodiumoxide::crypto::box_, tcp::FramedStream};
+
+    const PEER_ID: &str = "123456789";
+
+    fn id_pk(id: &str, pk: &[u8]) -> Vec<u8> {
+        IdPk {
+            id: id.to_owned(),
+            pk: pk.to_vec().into(),
+            ..Default::default()
+        }
+        .write_to_bytes()
+        .unwrap()
+    }
+
+    fn signed_id(signed: Vec<u8>) -> Message {
+        let mut msg = Message::new();
+        msg.set_signed_id(SignedId {
+            id: signed.into(),
+            ..Default::default()
+        });
+        msg
+    }
+
+    /// A device on loopback that sends `first` and hands back the controller's next message,
+    /// None when the controller closed without one.
+    async fn device(first: Message) -> (String, tokio::sync::oneshot::Receiver<Option<Message>>) {
+        let listener = hbb_common::tcp::new_listener("127.0.0.1:0", false)
+            .await
+            .unwrap();
+        let host = listener.local_addr().unwrap().to_string();
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        tokio::spawn(async move {
+            let (stream, addr) = listener.accept().await.unwrap();
+            let mut s = FramedStream::from(stream, addr);
+            // The controller may already have ended the connection
+            let _ = s.send(&first).await;
+            let next = match timeout(3000, s.next()).await {
+                Ok(Some(Ok(bytes))) => Message::parse_from_bytes(&bytes).ok(),
+                _ => None,
+            };
+            tx.send(next).ok();
+        });
+        (host, rx)
+    }
+
+    struct Outcome {
+        result: ResultType<Option<Vec<u8>>>,
+        secured: bool,
+        device_got: Option<Message>,
+    }
+
+    async fn connect(first: Message, signed_id_pk: Vec<u8>, key: &str) -> Outcome {
+        let (host, got) = device(first).await;
+        let mut conn = hbb_common::socket_client::connect_tcp(host, 3000)
+            .await
+            .unwrap();
+        let result = Client::secure_connection(PEER_ID, signed_id_pk, key, &mut conn).await;
+        let secured = conn.is_secured();
+        drop(conn);
+        Outcome {
+            result,
+            secured,
+            device_got: got.await.unwrap(),
+        }
+    }
+
+    /// A server key, a device identity key the server signed for PEER_ID, and what the device
+    /// would sign its session key with.
+    struct Setup {
+        key: String,
+        signed_id_pk: Vec<u8>,
+        device_sk: sign::SecretKey,
+        rs_sk: sign::SecretKey,
+    }
+
+    fn setup() -> Setup {
+        let (rs_pk, rs_sk) = sign::gen_keypair();
+        let (device_pk, device_sk) = sign::gen_keypair();
+        Setup {
+            key: crate::encode64(rs_pk.0),
+            signed_id_pk: sign::sign(&id_pk(PEER_ID, &device_pk.0), &rs_sk),
+            device_sk,
+            rs_sk,
+        }
+    }
+
+    fn session_key() -> Vec<u8> {
+        box_::gen_keypair().0 .0.to_vec()
+    }
+
+    fn refused(o: &Outcome, why: &str) {
+        match &o.result {
+            Err(e) => assert_eq!(e.to_string(), why),
+            Ok(pk) => panic!(
+                "went on (pk {:?}, secured {}) instead of: {}",
+                pk, o.secured, why
+            ),
+        }
+        assert!(!o.secured);
+    }
+
+    #[tokio::test]
+    async fn a_device_that_signs_with_its_key_gets_an_encrypted_connection() {
+        let s = setup();
+        let first = signed_id(sign::sign(&id_pk(PEER_ID, &session_key()), &s.device_sk));
+        let o = connect(first, s.signed_id_pk, &s.key).await;
+        assert!(o.result.unwrap().is_some() && o.secured);
+        assert!(matches!(
+            o.device_got.and_then(|m| m.union),
+            Some(message::Union::PublicKey(pk)) if pk.asymmetric_value.len() == box_::PUBLICKEYBYTES
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_changed_byte_in_the_signed_identity_ends_the_connection() {
+        let s = setup();
+        let mut signed = sign::sign(&id_pk(PEER_ID, &session_key()), &s.device_sk);
+        signed[0] ^= 1;
+        let o = connect(signed_id(signed), s.signed_id_pk, &s.key).await;
+        refused(&o, HANDSHAKE_SIGNATURE_MISMATCH);
+        // RustDesk's "update your key" message still reaches the device
+        assert!(matches!(
+            o.device_got.and_then(|m| m.union),
+            Some(message::Union::PublicKey(pk)) if pk.asymmetric_value.is_empty()
+        ));
+    }
+
+    #[tokio::test]
+    async fn an_identity_signed_by_another_key_ends_the_connection() {
+        let s = setup();
+        let (_, other_sk) = sign::gen_keypair();
+        let first = signed_id(sign::sign(&id_pk(PEER_ID, &session_key()), &other_sk));
+        refused(
+            &connect(first, s.signed_id_pk, &s.key).await,
+            HANDSHAKE_SIGNATURE_MISMATCH,
+        );
+    }
+
+    #[tokio::test]
+    async fn a_device_that_answers_for_another_id_ends_the_connection() {
+        let s = setup();
+        let first = signed_id(sign::sign(
+            &id_pk("987654321", &session_key()),
+            &s.device_sk,
+        ));
+        let o = connect(first, s.signed_id_pk, &s.key).await;
+        refused(&o, HANDSHAKE_OTHER_ID);
+        assert!(o.device_got.is_none(), "no key went to the device");
+    }
+
+    #[tokio::test]
+    async fn a_device_that_sends_no_signed_identity_ends_the_connection() {
+        let s = setup();
+        let mut first = Message::new();
+        first.set_test_delay(TestDelay::default());
+        refused(
+            &connect(first, s.signed_id_pk, &s.key).await,
+            HANDSHAKE_NO_SIGNED_ID,
+        );
+    }
+
+    #[tokio::test]
+    async fn no_signed_key_from_the_server_ends_the_connection() {
+        let s = setup();
+        let first = signed_id(sign::sign(&id_pk(PEER_ID, &session_key()), &s.device_sk));
+        let o = connect(first, Vec::new(), &s.key).await;
+        refused(&o, HANDSHAKE_NO_SIGNED_KEY);
+        assert!(o.device_got.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_device_key_signed_by_another_server_ends_the_connection() {
+        let s = setup();
+        let (_, other_rs_sk) = sign::gen_keypair();
+        let (device_pk, _) = sign::gen_keypair();
+        let signed_id_pk = sign::sign(&id_pk(PEER_ID, &device_pk.0), &other_rs_sk);
+        let first = signed_id(sign::sign(&id_pk(PEER_ID, &session_key()), &s.device_sk));
+        refused(
+            &connect(first, signed_id_pk, &s.key).await,
+            HANDSHAKE_NOT_SIGNED_BY_SERVER,
+        );
+    }
+
+    #[tokio::test]
+    async fn a_device_key_the_server_signed_for_another_id_ends_the_connection() {
+        let s = setup();
+        let (device_pk, _) = sign::gen_keypair();
+        let signed_id_pk = sign::sign(&id_pk("987654321", &device_pk.0), &s.rs_sk);
+        let first = signed_id(sign::sign(&id_pk(PEER_ID, &session_key()), &s.device_sk));
+        refused(
+            &connect(first, signed_id_pk, &s.key).await,
+            HANDSHAKE_OTHER_ID,
+        );
+    }
+
+    #[tokio::test]
+    async fn a_server_key_that_cant_be_read_ends_the_connection() {
+        let s = setup();
+        let first = signed_id(sign::sign(&id_pk(PEER_ID, &session_key()), &s.device_sk));
+        refused(
+            &connect(first, s.signed_id_pk, "not a key").await,
+            HANDSHAKE_NO_SERVER_KEY,
+        );
+    }
+
+    /// Without a server key nothing can be checked: RustDesk's way, unencrypted, and the
+    /// operator is asked before the session starts (io_loop).
+    #[tokio::test]
+    async fn without_a_server_key_the_connection_goes_on_unencrypted() {
+        let s = setup();
+        let first = signed_id(sign::sign(&id_pk(PEER_ID, &session_key()), &s.device_sk));
+        let o = connect(first, s.signed_id_pk, "").await;
+        assert!(matches!(o.result, Ok(None)));
+        assert!(!o.secured);
     }
 }
 
