@@ -3,15 +3,11 @@ use super::{OpticalRule, Outcome, Policy, UsbRule, COMPLIANT, NONCOMPLIANT, PART
 use hbb_common::{config::Config, log};
 
 // The disk and usage rules of neodeskapp/neodesk#708 and #709, one file each
+mod bandwidth;
 mod health;
 mod programs;
+mod volumes;
 
-/// What macOS can't do for the disk and usage rules, in words an admin
-/// reads in the report.
-pub const NO_READONLY: &str = "macOS: NeoDesk can't make disks read-only yet";
-pub const NO_HIDING: &str =
-    "macOS can hide a volume only by mounting it differently, which NeoDesk doesn't do";
-pub const NO_BANDWIDTH: &str = "macOS: NeoDesk can't limit each user's bandwidth yet";
 
 extern "C" {
     fn neodesk_macos_resource_rules(
@@ -98,19 +94,19 @@ impl super::Backend for Checks {
         )
     }
     fn readonly_disks(&mut self, on: bool) -> Outcome {
-        super::nothing_to_do_or(on, NO_READONLY)
+        volumes::readonly(on, system_disk_on_usb)
     }
     fn disk_health(&mut self) -> Option<Result<Vec<super::health::Disk>, String>> {
         health::disks()
     }
     fn hidden_partitions(&mut self, entries: &[String]) -> Outcome {
-        super::nothing_to_do_or(!entries.is_empty(), NO_HIDING)
+        volumes::hidden(entries)
     }
     fn user_limits(&mut self, limits: &super::UserLimits) -> Outcome {
         super::nothing_to_do_or(limits.limits(), super::jobs::MACOS)
     }
     fn bandwidth(&mut self, bps: Option<u64>) -> Outcome {
-        super::nothing_to_do_or(bps.is_some(), NO_BANDWIDTH)
+        bandwidth::apply(bps)
     }
     fn disk_quota(&mut self, bytes: Option<u64>) -> Outcome {
         super::nothing_to_do_or(bytes.is_some(), super::disk_quota::MACOS)
@@ -188,6 +184,14 @@ pub(super) fn apply(
                 saved.rules.insert(kind.to_owned(), rule.clone());
             }
         }
+    }
+    // Read-only disks and hidden volumes live in this process's Disk
+    // Arbitration session: kept for the next service start too
+    let disks_limit = policy
+        .rule::<super::DisksRule>("disks")
+        .map_or(false, |rule| rule.readonly || !super::entries(&rule.hidden_partitions).is_empty());
+    if let Some(value) = policy.rules.get("disks").filter(|_| disks_limit) {
+        saved.rules.insert("disks".to_owned(), value.clone());
     }
     let saved_ok = result >= 0
         && (saved == previous
