@@ -1051,7 +1051,9 @@ def build_flutter_windows(version, features, skip_portable_pack):
     # leave a stale copy if the previous run locked librustdesk.dll).
     shutil.copy2(os.path.join(_cargo_target, 'release', 'librustdesk.dll'),
                  os.path.join(flutter_build_dir_2, 'librustdesk.dll'))
-    shutil.copy2(os.path.join(_cargo_target, 'release', 'deps', 'dylib_virtual_display.dll'),
+    # cargo's own copy in release/: newer cargo keeps release/deps for its
+    # build files only
+    shutil.copy2(os.path.join(_cargo_target, 'release', 'dylib_virtual_display.dll'),
                  flutter_build_dir_2)
     if skip_portable_pack:
         return
