@@ -17,7 +17,7 @@
 //! - as the controlled side (server.rs `identity_handshake`), the version the
 //!   controller picked, and it tells the controller why it ends.
 
-use hbb_common::config::Config;
+use hbb_common::{config::Config, log};
 use serde_json::Value;
 use std::collections::HashMap;
 
