@@ -79,14 +79,27 @@ fn set_limits(job: &Owned, limits: &UserLimits, total: u64) -> Result<(), String
         memory.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_JOB_MEMORY;
         memory.JobMemoryLimit = jobs::memory_limit(total, percent) as usize;
     }
-    unsafe {
+    let set_cpu = |info: &JOBOBJECT_CPU_RATE_CONTROL_INFORMATION| unsafe {
         SetInformationJobObject(
             job.0,
             JobObjectCpuRateControlInformation,
-            (&cpu as *const JOBOBJECT_CPU_RATE_CONTROL_INFORMATION).cast(),
+            (info as *const JOBOBJECT_CPU_RATE_CONTROL_INFORMATION).cast(),
             size_of::<JOBOBJECT_CPU_RATE_CONTROL_INFORMATION>() as u32,
         )
-        .map_err(|err| format!("CPU limit: {err}"))?;
+    };
+    if let Err(err) = set_cpu(&cpu) {
+        if limits.cpu_percent.is_some() {
+            return Err(format!("CPU limit: {err}"));
+        }
+        // Where Windows doesn't take the cap off, a cap of all of the
+        // processors is none
+        let all = JOBOBJECT_CPU_RATE_CONTROL_INFORMATION {
+            ControlFlags: JOB_OBJECT_CPU_RATE_CONTROL_ENABLE | JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP,
+            Anonymous: JOBOBJECT_CPU_RATE_CONTROL_INFORMATION_0 { CpuRate: 10_000 },
+        };
+        set_cpu(&all).map_err(|again| format!("CPU limit: {err}, then {again}"))?;
+    }
+    unsafe {
         SetInformationJobObject(
             job.0,
             JobObjectExtendedLimitInformation,
@@ -170,13 +183,24 @@ fn lift_all() -> Result<(), String> {
         .collect();
     sids.sort();
     sids.dedup();
+    let mut failed = None;
     for sid in sids {
         let name = HSTRING::from(jobs::job_name(&sid));
-        if let Ok(job) = unsafe { OpenJobObjectW(JOB_OBJECT_SET_ATTRIBUTES, false, &name) } {
-            set_limits(&Owned(job), &UserLimits::default(), 0)?;
+        match unsafe { OpenJobObjectW(JOB_OBJECT_SET_ATTRIBUTES, false, &name) } {
+            Ok(job) => {
+                if let Err(err) = set_limits(&Owned(job), &UserLimits::default(), 0) {
+                    hbb_common::log::warn!("resource control: lifting the limits of {sid}: {err}");
+                    failed = Some(err);
+                } else {
+                    hbb_common::log::info!("resource control: usage limits of {sid} lifted");
+                }
+            }
+            Err(err) => {
+                hbb_common::log::debug!("resource control: no usage limits job for {sid}: {err}")
+            }
         }
     }
-    Ok(())
+    failed.map_or(Ok(()), Err)
 }
 
 pub fn apply(limits: &UserLimits) -> Outcome {

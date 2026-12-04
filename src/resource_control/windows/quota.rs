@@ -48,7 +48,8 @@ function Open-Quota($vol) {
   $dq = New-Object -ComObject Microsoft.DiskQuota
   $dq.Initialize("$vol\", $true)
   $dq.UserNameResolution = 0
-  $dq
+  # The object lists its users: unrolled, the caller would get those
+  return ,$dq
 }
 function Set-Quota($vol, $sid, [double]$warn, [double]$limit) {
   $dq = Open-Quota $vol
@@ -75,7 +76,7 @@ fn saved_path() -> std::path::PathBuf {
 }
 
 fn ps(script: &str) -> Result<String, String> {
-    crate::fleet::win::ps(script).map_err(|err| err.lines().next().unwrap_or_default().to_owned())
+    crate::fleet::win::ps(script).map_err(|err| crate::resource_control::disk_quota::ps_error(&err))
 }
 
 /// A limit for the COM object, which takes -1 for none.

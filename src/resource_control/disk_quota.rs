@@ -223,18 +223,45 @@ pub fn windows_volume(text: &str) -> Option<WindowsVolume> {
                 let flags = u32::from_str_radix(flags.trim(), 16).unwrap_or(0);
                 out.counting = flags & 0x300 != 0;
             }
-            ["user", sid, used, hard, soft] if valid_sid(sid) => {
-                out.users.push(User {
-                    id: sid.to_string(),
-                    used: used.trim().parse().unwrap_or(0),
-                    hard: limit(hard),
-                    soft: limit(soft),
-                })
-            }
+            ["user", sid, used, hard, soft] if valid_sid(sid) => out.users.push(User {
+                id: sid.to_string(),
+                used: used.trim().parse().unwrap_or(0),
+                hard: limit(hard),
+                soft: limit(soft),
+            }),
             _ => {}
         }
     }
     (out.volume.len() == 2 && out.volume.ends_with(':')).then_some(out)
+}
+
+/// The message of a PowerShell error, also when it comes as CLIXML (the
+/// serialized error stream: `#< CLIXML` and `<S S="Error">` lines).
+pub fn ps_error(text: &str) -> String {
+    if !text.trim_start().starts_with("#< CLIXML") {
+        return text.lines().next().unwrap_or_default().trim().to_owned();
+    }
+    let mut out = String::new();
+    for part in text.split("<S S=\"Error\">").skip(1) {
+        let Some(line) = part.split("</S>").next() else {
+            continue;
+        };
+        out.push_str(line);
+    }
+    let out = out
+        .replace("_x000D_", "")
+        .replace("_x000A_", " ")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&");
+    out.split("At line:")
+        .next()
+        .unwrap_or_default()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 pub const MACOS: &str = "APFS, the file system of macOS, has no limits per user";
@@ -448,5 +475,15 @@ mod tests {
                 soft: None
             }]
         );
+    }
+
+    #[test]
+    fn powershell_errors_are_read_out_of_clixml() {
+        let clixml = "#< CLIXML\r\n<Objs Version=\"1.1.0.1\" xmlns=\"http://schemas.microsoft.com/powershell/2004/04\"><S S=\"Error\">Exception calling &quot;Initialize&quot; with &quot;2&quot; argument(s): _x000D__x000A_</S><S S=\"Error\">&quot;Access is denied.&quot;_x000D__x000A_</S><S S=\"Error\">At line:4 char:1_x000D__x000A_</S></Objs>";
+        assert_eq!(
+            ps_error(clixml),
+            "Exception calling \"Initialize\" with \"2\" argument(s): \"Access is denied.\""
+        );
+        assert_eq!(ps_error("plain failure\nmore"), "plain failure");
     }
 }
