@@ -3391,7 +3391,13 @@ impl Connection {
             #[cfg(all(windows, feature = "flutter"))]
             std::thread::spawn(move || {
                 if crate::is_server() && !crate::check_process("--tray", false) {
-                    crate::platform::run_as_user(vec!["--tray"]).ok();
+                    // In the person's session, also while the server serves
+                    // the sign-in screen (neodesk#821)
+                    crate::platform::windows::run_as_person(
+                        vec!["--tray"],
+                        crate::platform::windows::person_session_beside_own(),
+                    )
+                    .ok();
                 }
             });
         }
@@ -7049,6 +7055,21 @@ async fn start_ipc(
 ) -> ResultType<()> {
     use hbb_common::anyhow::anyhow;
 
+    // On the sign-in screen the window waits for someone to sign in, unless
+    // the person works over Remote Desktop: then it goes to their session,
+    // where they hear about the session (neodesk#821)
+    #[cfg(windows)]
+    let person_session = loop {
+        if !crate::platform::is_prelogin() {
+            break None;
+        }
+        if let Some(session) = crate::platform::windows::person_session_beside_own() {
+            log::info!("The sign-in screen is served; the connection window goes to session {session}");
+            break Some(session);
+        }
+        sleep(1.).await;
+    };
+    #[cfg(not(windows))]
     loop {
         if !crate::platform::is_prelogin() {
             break;
@@ -7065,7 +7086,12 @@ async fn start_ipc(
         if crate::platform::is_root() {
             let mut res = Ok(None);
             for _ in 0..10 {
-                #[cfg(not(any(target_os = "linux")))]
+                #[cfg(windows)]
+                {
+                    log::debug!("Start cm");
+                    res = crate::platform::windows::run_as_person(args.clone(), person_session);
+                }
+                #[cfg(not(any(target_os = "linux", windows)))]
                 {
                     log::debug!("Start cm");
                     res = crate::platform::run_as_user(args.clone());
