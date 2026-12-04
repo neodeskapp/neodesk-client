@@ -1797,7 +1797,7 @@ fn the_start_mode_follows_the_file_name_and_the_config() {
                 hard: &hard,
                 companion_env: None,
                 debug: false,
-                generic_build: false,
+                companion_build: false,
                 windows: true,
                 companion_takes: &nobody_takes,
             };
@@ -1831,7 +1831,7 @@ fn the_start_mode_follows_the_file_name_and_the_config() {
                 hard: &hard,
                 companion_env: None,
                 debug: false,
-                generic_build: false,
+                companion_build: false,
                 windows: false,
                 companion_takes: &nobody_takes,
             });
@@ -1846,7 +1846,7 @@ fn the_start_mode_follows_the_file_name_and_the_config() {
             hard: &hard,
             companion_env: None,
             debug: false,
-            generic_build: false,
+            companion_build: false,
             windows: true,
             companion_takes: &nobody_takes,
         });
@@ -1862,7 +1862,7 @@ fn the_start_mode_follows_the_file_name_and_the_config() {
                 hard: &hard,
                 companion_env: None,
                 debug: false,
-                generic_build: false,
+                companion_build: false,
                 windows: true,
                 companion_takes: &nobody_takes,
             });
@@ -1889,7 +1889,7 @@ fn the_start_mode_follows_the_file_name_and_the_config() {
             hard: &hard,
             companion_env: None,
             debug: false,
-            generic_build: false,
+            companion_build: false,
             windows: true,
             companion_takes: &own_server,
         });
@@ -1905,7 +1905,7 @@ fn the_start_mode_follows_the_file_name_and_the_config() {
         hard: &none,
         companion_env: Some("1"),
         debug: true,
-        generic_build: false,
+        companion_build: false,
         windows: false,
         companion_takes: &nobody_takes,
     });
@@ -2503,7 +2503,7 @@ fn the_companions_program_opens_its_home_also_before_it_is_installed() {
             hard: &generic,
             companion_env: None,
             debug: false,
-            generic_build: true,
+            companion_build: true,
             windows,
             companion_takes: &nobody_takes,
         };
@@ -2511,7 +2511,7 @@ fn the_companions_program_opens_its_home_also_before_it_is_installed() {
         assert_eq!(mode, Companion, "{exe}");
         assert!(invite.is_none(), "{exe}");
         let (mode, _, _) = start_mode(&StartFacts {
-            generic_build: false,
+            companion_build: false,
             ..facts
         });
         assert_eq!(mode, IncomingOnly, "{exe} of an incoming-only bundle");
@@ -2554,7 +2554,7 @@ fn the_companions_program_opens_its_home_also_before_it_is_installed() {
             hard: &generic,
             companion_env: None,
             debug: false,
-            generic_build: true,
+            companion_build: true,
             windows: true,
             companion_takes: &nobody_takes,
         });
@@ -2573,7 +2573,7 @@ fn the_companions_program_opens_its_home_also_before_it_is_installed() {
         hard: &none,
         companion_env: None,
         debug: false,
-        generic_build: false,
+        companion_build: false,
         windows: true,
         companion_takes: &nobody_takes,
     });

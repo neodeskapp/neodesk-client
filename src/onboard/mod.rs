@@ -318,25 +318,30 @@ pub fn is_installed_companion() -> bool {
 }
 
 /// True when this program is the Companion's package: the installed
-/// Companion, and the generic Companion build started without installing
-/// it (the program .exe, the portable zip, the app from the dmg, the Linux
-/// tar.gz). It opens the Companion's home window and its tray menu, and
+/// Companion, and the generic Companion build or an embedded build of the
+/// console started without installing it (the program .exe, the portable
+/// zip, the app from the dmg, the Linux tar.gz), or installed on macOS and
+/// Linux, where nothing adds `companion=Y`. It opens the Companion's home window and its tray menu, and
 /// gives no way in but the person's click. What only an installed,
 /// managed computer does follows [`is_installed_companion`]. A quick
 /// support process started from it is quick support, not the Companion.
 pub fn is_companion_package() -> bool {
-    companion_package(is_installed_companion(), generic_build(), is_quick_support())
+    companion_package(is_installed_companion(), companion_build(), is_quick_support())
 }
 
-/// Whether this is the generic Companion build
-/// ([`crate::common::is_generic_support_client`]). A test sets it for its
-/// own thread ([`GENERIC_BUILD_FOR_TEST`]).
-fn generic_build() -> bool {
+/// Whether this build is the Companion's package by itself
+/// ([`companion_policy::companion_build`]): the generic Companion build or
+/// an embedded build of the console. A test sets it for its own thread
+/// ([`GENERIC_BUILD_FOR_TEST`]).
+fn companion_build() -> bool {
     #[cfg(test)]
     if let Some(generic) = GENERIC_BUILD_FOR_TEST.with(std::cell::Cell::get) {
         return generic;
     }
-    crate::common::is_generic_support_client()
+    companion_policy::companion_build(
+        crate::common::is_generic_support_client(),
+        crate::common::has_embedded_support_config(),
+    )
 }
 
 #[cfg(test)]
@@ -347,9 +352,9 @@ thread_local! {
 }
 
 /// [`is_companion_package`] for whether this is the installed Companion,
-/// the generic Companion build, and quick support.
-fn companion_package(installed: bool, generic_build: bool, quick: bool) -> bool {
-    !quick && (installed || generic_build)
+/// a Companion build ([`companion_build`]), and quick support.
+fn companion_package(installed: bool, companion_build: bool, quick: bool) -> bool {
+    !quick && (installed || companion_build)
 }
 
 /// The config's Companion value: `companion`, or `receiver` of a config
@@ -422,9 +427,10 @@ pub(crate) struct StartFacts<'a> {
     /// NEODESK_COMPANION (debug builds only).
     pub companion_env: Option<&'a str>,
     pub debug: bool,
-    /// The generic Companion build (NEODESK_GENERIC_SUPPORT): the
-    /// Companion's package also before anything installed it.
-    pub generic_build: bool,
+    /// A Companion build ([`companion_build`]): the generic build or an
+    /// embedded build of the console, the Companion's package also before
+    /// anything installed it.
+    pub companion_build: bool,
     /// File names carry invites on Windows only.
     pub windows: bool,
     /// Whether the installed Companion runs this support invite itself: a
@@ -441,7 +447,7 @@ pub(crate) fn start_mode(facts: &StartFacts) -> (StartMode, Option<Invite>, Opti
         }
         let companion_value = companion_value(facts.hard);
         if companion_mode(companion_value, facts.companion_env, facts.debug, false)
-            || facts.generic_build
+            || facts.companion_build
         {
             return StartMode::Companion;
         }
@@ -546,7 +552,7 @@ pub fn init_process_mode() {
         hard: &hard,
         companion_env: env.as_deref(),
         debug: cfg!(debug_assertions),
-        generic_build: generic_build(),
+        companion_build: companion_build(),
         windows: cfg!(windows),
         companion_takes: &companion_takes,
     });
