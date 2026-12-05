@@ -151,8 +151,30 @@ impl Screens for Mac {
 /// worked.
 pub fn helper(args: &[String]) -> i32 {
     use core_graphics::display::{CGConfigureOption, CGDisplay, CGDisplayMode};
+    // core-graphics' all_display_modes takes the modes from the array without
+    // retaining them, so each was released twice and the helper crashed
+    // (neodeskapp/neodesk#837): each mode is retained here
     let modes = |id: u32| -> Vec<CGDisplayMode> {
-        CGDisplayMode::all_display_modes(id, std::ptr::null()).unwrap_or_default()
+        use core_foundation::{
+            array::CFArray,
+            base::{CFRetain, TCFType},
+        };
+        use foreign_types::ForeignType;
+        unsafe {
+            let array = core_graphics::display::CGDisplayCopyAllDisplayModes(id, std::ptr::null());
+            if array.is_null() {
+                return vec![];
+            }
+            let array: CFArray = CFArray::wrap_under_create_rule(array);
+            array
+                .iter()
+                .map(|item| {
+                    let mode = *item as *mut core_graphics::sys::CGDisplayMode;
+                    CFRetain(mode as *const _);
+                    CGDisplayMode::from_ptr(mode)
+                })
+                .collect()
+        }
     };
     let pixels = |mode: &CGDisplayMode| (mode.pixel_width() as u32, mode.pixel_height() as u32);
     match args.first().map(String::as_str) {
