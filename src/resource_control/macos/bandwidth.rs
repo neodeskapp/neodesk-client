@@ -22,6 +22,8 @@ const DNCTL: &str = "/usr/sbin/dnctl";
 struct State {
     token: Option<String>,
     pipes: Vec<u32>,
+    /// NeoDesk loaded /etc/pf.conf into an empty main ruleset
+    main: bool,
 }
 
 fn load() -> State {
@@ -30,6 +32,7 @@ fn load() -> State {
         match line.split_once(' ') {
             Some(("token", token)) => state.token = Some(token.to_owned()),
             Some(("pipe", pipe)) => state.pipes.extend(pipe.parse::<u32>().ok()),
+            Some(("main", "loaded")) => state.main = true,
             _ => {}
         }
     }
@@ -37,7 +40,7 @@ fn load() -> State {
 }
 
 fn save(state: &State) -> std::io::Result<()> {
-    if state.token.is_none() && state.pipes.is_empty() {
+    if state.token.is_none() && state.pipes.is_empty() && !state.main {
         return match std::fs::remove_file(STATE) {
             Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(err),
             _ => Ok(()),
@@ -49,6 +52,9 @@ fn save(state: &State) -> std::io::Result<()> {
     }
     for pipe in &state.pipes {
         text.push_str(&format!("pipe {pipe}\n"));
+    }
+    if state.main {
+        text.push_str("main loaded\n");
     }
     std::fs::write(STATE, text)
 }
@@ -102,6 +108,13 @@ fn lift(state: &mut State) -> Result<(), String> {
     for pipe in std::mem::take(&mut state.pipes) {
         run(DNCTL, &["pipe", "delete", &pipe.to_string()], None).ok();
     }
+    // The main ruleset was empty before NeoDesk loaded pf.conf: empty again
+    if state.main {
+        match run(PFCTL, &["-f", "-"], Some("")) {
+            Ok(_) => state.main = false,
+            Err(err) => log::warn!("pf's main rules stay as NeoDesk loaded them: {err}"),
+        }
+    }
     if let Some(token) = state.token.take().filter(|token| !token.is_empty()) {
         if let Err(err) = run(PFCTL, &["-X", &token], None) {
             log::warn!("pf's enable reference stays: {err}");
@@ -151,6 +164,26 @@ fn enforce(bps: u64, state: &mut State) -> Result<(), String> {
     }
     state.pipes = pipes.iter().map(|(pipe, _)| *pipe).collect();
     save(state).map_err(|err| format!("{STATE}: {err}"))?;
+    let mut main = String::new();
+    for what in ["rules", "nat", "dummynet"] {
+        main.push_str(&run(PFCTL, &["-s", what], None)?);
+        main.push('\n');
+    }
+    match bandwidth::pf_main(&main) {
+        bandwidth::PfMain::Anchored => {}
+        bandwidth::PfMain::Empty => {
+            // What macOS itself loads when something turns pf on
+            run(PFCTL, &["-f", "/etc/pf.conf"], None)?;
+            state.main = true;
+            save(state).map_err(|err| format!("{STATE}: {err}"))?;
+        }
+        bandwidth::PfMain::Other => {
+            return Err(
+                "pf's main rules on this Mac were changed and don't evaluate Apple's dummynet anchor"
+                    .to_owned(),
+            )
+        }
+    }
     run(PFCTL, &["-a", bandwidth::PF_ANCHOR, "-f", "-"], Some(&rules))?;
     if state.token.is_none() {
         let output = run(PFCTL, &["-E"], None)?;

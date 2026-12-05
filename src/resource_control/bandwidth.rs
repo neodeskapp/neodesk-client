@@ -173,6 +173,40 @@ pub fn pf_token(output: &str) -> Option<String> {
     })
 }
 
+/// What pf's main ruleset holds, from `pfctl -s rules`, `-s nat` and
+/// `-s dummynet` put together.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PfMain {
+    /// Nothing loaded: pf.conf was never loaded, so Apple's
+    /// `dummynet-anchor "com.apple/*"`, and NeoDesk's anchor under it, are
+    /// never evaluated. NeoDesk loads /etc/pf.conf and empties the main
+    /// ruleset again when the limit goes.
+    Empty,
+    /// Apple's dummynet anchor is there: NeoDesk's anchor is evaluated.
+    Anchored,
+    /// Someone loaded rules without it: NeoDesk leaves them alone.
+    Other,
+}
+
+pub fn pf_main(listing: &str) -> PfMain {
+    let rules: Vec<&str> = listing
+        .lines()
+        .map(str::trim)
+        .filter(|line| {
+            !line.is_empty()
+                && !line.starts_with("No ALTQ support")
+                && !line.starts_with("ALTQ related functions")
+        })
+        .collect();
+    if rules.iter().any(|line| line.starts_with(PF_DUMMYNET_ANCHOR)) {
+        PfMain::Anchored
+    } else if rules.is_empty() {
+        PfMain::Empty
+    } else {
+        PfMain::Other
+    }
+}
+
 /// The report's reason for a limit macOS follows.
 pub fn pf_detail(bps: u64) -> String {
     format!(
@@ -265,6 +299,21 @@ mod tests {
         let (pipes, rules) = pf_plan(8_000_000, &[], &[]);
         assert!(pipes.is_empty());
         assert!(rules.contains("table <neodesk_exempt> persist\n"));
+    }
+
+    /// neodesk#837: on a Mac where nothing loaded pf.conf the main ruleset
+    /// is empty, Apple's dummynet anchor isn't evaluated and NeoDesk's
+    /// pipes saw no packet
+    #[test]
+    fn pfs_main_ruleset_says_whether_neodesks_anchor_is_evaluated() {
+        let altq = "No ALTQ support in kernel\nALTQ related functions disabled\n";
+        assert_eq!(pf_main(""), PfMain::Empty);
+        assert_eq!(pf_main(altq), PfMain::Empty);
+        let apple = format!(
+            "{altq}scrub-anchor \"com.apple/*\" all fragment reassemble\nanchor \"com.apple/*\" all\n{altq}nat-anchor \"com.apple/*\" all\nrdr-anchor \"com.apple/*\" all\n{altq}dummynet-anchor \"com.apple/*\" all\n"
+        );
+        assert_eq!(pf_main(&apple), PfMain::Anchored);
+        assert_eq!(pf_main(&format!("{altq}pass in all\nblock out proto udp all\n")), PfMain::Other);
     }
 
     #[test]
