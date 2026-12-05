@@ -35,9 +35,14 @@ fn console_uid() -> Option<String> {
 fn in_session(args: &[&str]) -> Result<String, String> {
     let uid = console_uid().ok_or_else(|| NOBODY.to_owned())?;
     let exe = std::env::current_exe().map_err(|err| err.to_string())?;
+    // In the person's session and as the person: started as root there,
+    // the app ends before it gets to the screens (neodeskapp/neodesk#837)
     let out = Command::new("/bin/launchctl")
         .arg("asuser")
         .arg(&uid)
+        .args(["/usr/bin/sudo", "-n", "-u"])
+        .arg(format!("#{uid}"))
+        .arg("--")
         .arg(exe)
         .arg(ARG)
         .args(args)

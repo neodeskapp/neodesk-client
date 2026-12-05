@@ -450,6 +450,22 @@ std::string root_whole_disk() {
     return name;
 }
 
+// Waits up to 15 seconds for the unmounts and mounts NeoDesk started to
+// finish, so the report and a short-lived process (--lift-resource-rules,
+// which the uninstall runs) see them done.
+void settle() {
+    for (int i = 0; i < 75; i++) {
+        __block bool busy = false;
+        dispatch_sync(queue, ^{
+            busy = !pending.empty();
+        });
+        if (!busy) {
+            return;
+        }
+        usleep(200000);
+    }
+}
+
 // Starts the Disk Arbitration session the rules share. False when it can't.
 bool start_session(bool &starting) {
     starting = !session;
@@ -545,7 +561,15 @@ extern "C" int neodesk_macos_resource_rules(bool usb, const uint32_t *allowed, s
         for (const auto &[name, disk] : disks) {
             reconcile(disk, name);
         }
+    });
+    settle();
+    dispatch_sync(queue, ^{
         for (const auto &name : pending) {
+            if (auto found = disks.find(name); found != disks.end()) {
+                incomplete |= restriction(found->second);
+            }
+        }
+        for (const auto &name : failed) {
             if (auto found = disks.find(name); found != disks.end()) {
                 incomplete |= restriction(found->second);
             }
@@ -605,7 +629,15 @@ extern "C" int neodesk_macos_volume_rules(int readonly, bool images, const char 
         for (const auto &[name, disk] : disks) {
             reconcile(disk, name);
         }
+    });
+    settle();
+    dispatch_sync(queue, ^{
         for (const auto &name : pending) {
+            if (auto found = disks.find(name); found != disks.end()) {
+                incomplete |= wanted(found->second);
+            }
+        }
+        for (const auto &name : failed) {
             if (auto found = disks.find(name); found != disks.end()) {
                 incomplete |= wanted(found->second);
             }

@@ -6,11 +6,7 @@
 //! down to it. Traffic to and from the NeoDesk server is never limited, so
 //! the app's own connection stays up, and system services aren't either.
 //!
-//! macOS holds it with pf and dummynet (neodeskapp/neodesk#831): a pipe
-//! each way for each local user, and rules in an anchor of NeoDesk's own
-//! under Apple's `dummynet-anchor "com.apple/*"` send the user's sockets'
-//! traffic through them ([`pf_plan`]). Loopback and the NeoDesk server are
-//! never limited.
+//! macOS can't hold it per user ([`MACOS_UNSUPPORTED`]).
 //!
 //! Standard library only, so `rustc --test` runs this file on its own.
 
@@ -110,110 +106,16 @@ pub fn mbit(bps: u64) -> String {
     }
 }
 
-/// The pf anchor NeoDesk owns on macOS; flushing it lifts the limit.
+/// The pf anchor an earlier NeoDesk build loaded its rules into on macOS;
+/// flushing it takes them away.
 pub const PF_ANCHOR: &str = "com.apple/neodesk";
-/// The anchor macOS's own pf.conf evaluates NeoDesk's under.
-pub const PF_DUMMYNET_ANCHOR: &str = "dummynet-anchor \"com.apple/*\"";
-/// The first dummynet pipe NeoDesk uses; each user has two, up and down.
-pub const PF_FIRST_PIPE: u32 = 41_000;
 
-/// macOS: the dummynet pipes (number and bits per second) and the pf rules
-/// for a limit of `bps` per user and direction, for the local users `uids`
-/// (people, from 501), with `exempt` (the NeoDesk server) left out.
-pub fn pf_plan(bps: u64, uids: &[u32], exempt: &[IpAddr]) -> (Vec<(u32, u64)>, String) {
-    let mut uids: Vec<u32> = uids.iter().copied().filter(|uid| (501..60_000).contains(uid)).collect();
-    uids.sort();
-    uids.dedup();
-    let mut exempt: Vec<String> = exempt.iter().map(IpAddr::to_string).collect();
-    exempt.sort();
-    exempt.dedup();
-    let mut rules = String::from(
-        "# NeoDesk resource control: each user's bandwidth, written by NeoDesk from\n\
-# the server's usage limits, removed when they go.\n",
-    );
-    rules.push_str(&if exempt.is_empty() {
-        "table <neodesk_exempt> persist\n".to_owned()
-    } else {
-        format!("table <neodesk_exempt> persist {{ {} }}\n", exempt.join(", "))
-    });
-    let mut pipes = Vec::new();
-    for (i, uid) in uids.iter().enumerate() {
-        let up = PF_FIRST_PIPE + 2 * i as u32;
-        let down = up + 1;
-        pipes.push((up, bps));
-        pipes.push((down, bps));
-        rules.push_str(&format!(
-            "dummynet out on ! lo0 proto {{ tcp, udp }} from any to ! <neodesk_exempt> user {uid} pipe {up}\n\
-dummynet in on ! lo0 proto {{ tcp, udp }} from ! <neodesk_exempt> to any user {uid} pipe {down}\n"
-        ));
-    }
-    (pipes, rules)
-}
-
-/// The local users of `dscl . -list /Users UniqueID`: people from 501.
-pub fn macos_users(listing: &str) -> Vec<u32> {
-    listing
-        .lines()
-        .filter_map(|line| {
-            let mut parts = line.split_whitespace();
-            let name = parts.next()?;
-            let uid = parts.next()?.parse::<u32>().ok()?;
-            (!name.starts_with('_') && (501..60_000).contains(&uid)).then_some(uid)
-        })
-        .collect()
-}
-
-/// The token `pfctl -E` prints ("Token : 12345"), which `pfctl -X` takes to
-/// give the enable back.
-pub fn pf_token(output: &str) -> Option<String> {
-    output.lines().find_map(|line| {
-        let (key, value) = line.split_once(':')?;
-        (key.trim() == "Token" && value.trim().chars().all(|c| c.is_ascii_digit()) && !value.trim().is_empty())
-            .then(|| value.trim().to_owned())
-    })
-}
-
-/// What pf's main ruleset holds, from `pfctl -s rules`, `-s nat` and
-/// `-s dummynet` put together.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PfMain {
-    /// Nothing loaded: pf.conf was never loaded, so Apple's
-    /// `dummynet-anchor "com.apple/*"`, and NeoDesk's anchor under it, are
-    /// never evaluated. NeoDesk loads /etc/pf.conf and empties the main
-    /// ruleset again when the limit goes.
-    Empty,
-    /// Apple's dummynet anchor is there: NeoDesk's anchor is evaluated.
-    Anchored,
-    /// Someone loaded rules without it: NeoDesk leaves them alone.
-    Other,
-}
-
-pub fn pf_main(listing: &str) -> PfMain {
-    let rules: Vec<&str> = listing
-        .lines()
-        .map(str::trim)
-        .filter(|line| {
-            !line.is_empty()
-                && !line.starts_with("No ALTQ support")
-                && !line.starts_with("ALTQ related functions")
-        })
-        .collect();
-    if rules.iter().any(|line| line.starts_with(PF_DUMMYNET_ANCHOR)) {
-        PfMain::Anchored
-    } else if rules.is_empty() {
-        PfMain::Empty
-    } else {
-        PfMain::Other
-    }
-}
-
-/// The report's reason for a limit macOS follows.
-pub fn pf_detail(bps: u64) -> String {
-    format!(
-        "{} Mbit/s each way for each user (pf and dummynet), the NeoDesk server exempt",
-        mbit(bps)
-    )
-}
+/// Why macOS doesn't follow the limit: pf matches a rule's user only in its
+/// filter rules, and the dummynet rules that slow traffic down run before
+/// them and ignore it (xnu bsd/net/pf.c, pf_test_dummynet), so a limit
+/// can't be held per user (neodeskapp/neodesk#837).
+pub const MACOS_UNSUPPORTED: &str =
+    "macOS can't limit bandwidth per user: its packet filter doesn't tell users apart when it slows traffic down";
 
 #[cfg(test)]
 mod tests {
@@ -282,45 +184,5 @@ mod tests {
     fn the_reason_names_the_limit() {
         assert!(detail(25_000_000).starts_with("25 Mbit/s each way for each user"));
         assert_eq!(mbit(1_500_000), "1.5");
-    }
-
-    /// neodesk#831: macOS limits each user's sockets with a pipe each way
-    #[test]
-    fn macos_sends_each_users_traffic_through_pipes_of_its_own() {
-        let exempt: Vec<IpAddr> = vec!["203.0.113.7".parse().unwrap(), "2001:db8::7".parse().unwrap()];
-        let (pipes, rules) = pf_plan(8_000_000, &[502, 501, 0, 248, 501], &exempt);
-        assert_eq!(pipes, vec![(41_000, 8_000_000), (41_001, 8_000_000), (41_002, 8_000_000), (41_003, 8_000_000)]);
-        assert!(rules.contains("table <neodesk_exempt> persist { 2001:db8::7, 203.0.113.7 }"), "{rules}");
-        assert!(rules.contains("dummynet out on ! lo0 proto { tcp, udp } from any to ! <neodesk_exempt> user 501 pipe 41000"));
-        assert!(rules.contains("dummynet in on ! lo0 proto { tcp, udp } from ! <neodesk_exempt> to any user 501 pipe 41001"));
-        assert!(rules.contains("user 502 pipe 41002") && rules.contains("user 502 pipe 41003"));
-        // root and system accounts are never limited
-        assert!(!rules.contains("user 0 ") && !rules.contains("user 248 "));
-        let (pipes, rules) = pf_plan(8_000_000, &[], &[]);
-        assert!(pipes.is_empty());
-        assert!(rules.contains("table <neodesk_exempt> persist\n"));
-    }
-
-    /// neodesk#837: on a Mac where nothing loaded pf.conf the main ruleset
-    /// is empty, Apple's dummynet anchor isn't evaluated and NeoDesk's
-    /// pipes saw no packet
-    #[test]
-    fn pfs_main_ruleset_says_whether_neodesks_anchor_is_evaluated() {
-        let altq = "No ALTQ support in kernel\nALTQ related functions disabled\n";
-        assert_eq!(pf_main(""), PfMain::Empty);
-        assert_eq!(pf_main(altq), PfMain::Empty);
-        let apple = format!(
-            "{altq}scrub-anchor \"com.apple/*\" all fragment reassemble\nanchor \"com.apple/*\" all\n{altq}nat-anchor \"com.apple/*\" all\nrdr-anchor \"com.apple/*\" all\n{altq}dummynet-anchor \"com.apple/*\" all\n"
-        );
-        assert_eq!(pf_main(&apple), PfMain::Anchored);
-        assert_eq!(pf_main(&format!("{altq}pass in all\nblock out proto udp all\n")), PfMain::Other);
-    }
-
-    #[test]
-    fn macos_users_and_the_pf_token_are_read() {
-        let listing = "_mbsetupuser 248\nroot 0\nnobody -2\nrunner 501\nanna 502\n_spotlight 89\n";
-        assert_eq!(macos_users(listing), vec![501, 502]);
-        assert_eq!(pf_token("No ALTQ support in kernel\npf enabled\nToken : 1234567890\n"), Some("1234567890".to_owned()));
-        assert_eq!(pf_token("pf already enabled\n"), None);
     }
 }
