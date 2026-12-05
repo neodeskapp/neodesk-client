@@ -420,8 +420,9 @@ fn next_sequence() -> Result<u64, String> {
     .filter_map(|value| value.parse::<u64>().ok())
     .max()
     .unwrap_or(0);
-    let sequence = crate::hbbs_http::seal_sequence::next(&sequence_file(), floor)
-        .map_err(|err| format!("sequence counter unavailable: {err}"))?;
+    let file = sequence_file();
+    let sequence = crate::hbbs_http::seal_sequence::next(&file, floor)
+        .map_err(|err| format!("sequence counter unavailable: {err} ({})", file.display()))?;
     LocalConfig::set_option(TELEMETRY_SEQUENCE.to_owned(), sequence.to_string());
     Ok(sequence)
 }
