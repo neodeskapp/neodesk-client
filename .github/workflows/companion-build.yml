@@ -7,7 +7,12 @@
 #
 # support-build.yml calls it with names "support" for consoles of 3.6.0 and
 # older, which dispatch that file and read the Support Agent's names.
+#
+# A console that passes request_id finds its run by the run's name, which
+# ends in it, so two builds at one commit never take each other's run
+# (neodeskapp/neodesk#847).
 name: NeoDesk Companion embedded build
+run-name: ${{ inputs.request_id && format('NeoDesk Companion embedded build {0}', inputs.request_id) || 'NeoDesk Companion embedded build' }}
 
 on:
   workflow_dispatch:
@@ -37,6 +42,13 @@ on:
           The console's custom-client signing key (base64), whose seed
           signed config_b64. The build and the app check the config, and
           the app its updates, with it. Empty keeps the key in the source.
+        required: false
+        default: ""
+        type: string
+      request_id:
+        description: >-
+          The console's ID of this build request, which the run's name
+          ends in. Empty for consoles from before it.
         required: false
         default: ""
         type: string
@@ -94,6 +106,13 @@ jobs:
             companion|support) echo "names: ${NAMES:-companion} (${NAME_PREFIX})" ;;
             *) echo "::error::names must be companion or support, not ${NAMES}"; exit 1 ;;
           esac
+      - name: Check the request ID
+        shell: bash
+        env:
+          REQUEST_ID: ${{ inputs.request_id }}
+        run: |
+          [[ -z "$REQUEST_ID" || "$REQUEST_ID" =~ ^[A-Za-z0-9._-]{1,160}$ ]] || {
+            echo "::error::request_id may hold letters, digits, dot, dash and underscore only"; exit 1; }
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.client_commit }}
