@@ -2418,49 +2418,63 @@ pub fn retire_renamed_bundles() {
     }
 }
 
-/// In NeoDesk Desktop: starts the installed Companion with `link` when it
-/// is one of the Companion's links (link_handover.rs), as on Windows. The
-/// Companion is the bundle its own launchd daemon plist starts (root's),
-/// else the one the plist it shared with Desktop starts, else the generic
-/// Companion in /Applications. Its program is started directly with the
-/// link as its one argument; macOS picks the app for a link by bundle ID,
-/// which both apps share, so Launch Services isn't asked. True when it
+/// Hands a neodesk:// link to the other NeoDesk app on this Mac, as on
+/// Windows (link_handover.rs): Desktop starts the installed Companion with
+/// one of the Companion's links, the Companion starts Desktop with one of
+/// Desktop's. Both apps carry one bundle ID, so macOS may start either for
+/// a link. The other app is the bundle its launchd daemon plist starts
+/// (root's), else its generic bundle in /Applications; its program is
+/// started directly with the link as its one argument. True when it
 /// started.
-pub fn hand_to_companion(link: &str) -> bool {
+pub fn hand_link_on(link: &str) -> bool {
     use super::link_handover;
-    if crate::onboard::is_companion_package() || !link_handover::may_hand_over(link) {
-        return false;
-    }
     let exe = hbb_common::config::EXE_NAME;
     let read_bundle = |plist: String| {
         std::fs::read_to_string(plist)
             .ok()
             .and_then(|body| renamed_bundle::plist_bundle(&body))
     };
-    let own = read_bundle(job_names::daemon_plist(&job_names::stem(exe, true)));
+    let exists = |bundle: &'static str| std::path::Path::new(bundle).is_dir().then_some(bundle);
+    let own_bundle = renamed_bundle::bundle_of(&crate::get_app_name());
     let shared = read_bundle(job_names::daemon_plist(&job_names::stem(exe, false)));
-    let generic = "/Applications/NeoDesk Companion.app";
-    let desktop = renamed_bundle::bundle_of(&crate::get_app_name());
-    let Some(bundle) = link_handover::mac_companion_bundle(
-        own.as_deref(),
-        shared.as_deref(),
-        std::path::Path::new(generic).is_dir().then_some(generic),
-        &desktop,
-    ) else {
+    let other = if crate::onboard::is_companion_package() {
+        if !link_handover::may_hand_to_desktop(link) {
+            return false;
+        }
+        link_handover::mac_desktop_bundle(
+            shared.as_deref(),
+            exists("/Applications/NeoDesk Desktop.app"),
+            &own_bundle,
+        )
+        .map(str::to_owned)
+    } else {
+        if !link_handover::may_hand_over(link) {
+            return false;
+        }
+        let own = read_bundle(job_names::daemon_plist(&job_names::stem(exe, true)));
+        link_handover::mac_companion_bundle(
+            own.as_deref(),
+            shared.as_deref(),
+            exists("/Applications/NeoDesk Companion.app"),
+            &own_bundle,
+        )
+        .map(str::to_owned)
+    };
+    let Some(bundle) = other else {
         return false;
     };
-    let Some(program) = link_handover::mac_bundle_program(bundle)
+    let Some(program) = link_handover::mac_bundle_program(&bundle)
         .filter(|program| std::path::Path::new(program).is_file())
     else {
         return false;
     };
     match std::process::Command::new(&program).arg(link).spawn() {
         Ok(_) => {
-            log::info!("Handed a Companion link to {bundle}");
+            log::info!("Handed a neodesk:// link to {bundle}");
             true
         }
         Err(err) => {
-            log::warn!("The Companion at {bundle} did not start: {err}");
+            log::warn!("{bundle} did not start: {err}");
             false
         }
     }
