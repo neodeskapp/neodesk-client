@@ -27,8 +27,18 @@ fn system_disk_on_usb() -> Result<bool, String> {
     }
 }
 
+/// The rules the root service keeps for its next start, in root's
+/// preferences whatever HOME says: the uninstall's --lift-resource-rules
+/// runs as root with the person's HOME (neodeskapp/neodesk#837).
 fn state_path() -> std::path::PathBuf {
-    Config::file().with_file_name("resource-control.json")
+    let file = Config::file();
+    let folder = file.parent().and_then(|dir| dir.file_name()).map(|name| name.to_owned());
+    match folder {
+        Some(folder) => std::path::Path::new("/var/root/Library/Preferences")
+            .join(folder)
+            .join("resource-control.json"),
+        None => file.with_file_name("resource-control.json"),
+    }
 }
 
 fn load() -> Policy {

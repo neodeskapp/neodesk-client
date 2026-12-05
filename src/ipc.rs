@@ -565,6 +565,13 @@ pub enum Data {
     /// The device token, for the root service to fetch its own resource policy.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     ResourcePolicyToken(ResourcePolicyToken),
+    /// The root service's answer to [`Data::ResourcePolicyToken`]: whether
+    /// it reads the rules with that token. The sender waits for it, so the
+    /// connection is still open while the service checks who sent it: macOS
+    /// names the process of a closed connection's peer no more
+    /// (neodeskapp/neodesk#837).
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    ResourcePolicyTokenTaken(bool),
     #[cfg(target_os = "windows")]
     ClipboardFile(ClipboardFile),
     ClipboardFileEnabled(bool),
@@ -2236,8 +2243,9 @@ async fn handle_service_sync(data: Data, stream: &mut Connection, peer: &Peer) {
             return;
         }
         Data::ResourcePolicyToken(token) if peer.is_service_peer() => {
-            crate::hbbs_http::resource_policy::take_service_token(token);
-            return;
+            Data::ResourcePolicyTokenTaken(crate::hbbs_http::resource_policy::take_service_token(
+                token,
+            ))
         }
         _ => return,
     };
@@ -3534,6 +3542,51 @@ pub(crate) mod device_key_tests {
         DEVICE_KEY_TEST_LOCK
             .lock()
             .unwrap_or_else(|err| err.into_inner())
+    }
+
+    /// The session host hands the root service its device token and waits
+    /// for the answer, so the connection is still open while the service
+    /// checks who sent it. A Mac names the process of a closed connection's
+    /// peer no more, and the service turned every token away
+    /// (neodeskapp/neodesk#837).
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn the_root_service_answers_the_device_token_it_takes() {
+        let _lock = lock();
+        let _files = ConfigFilesGuard::new();
+        let postfix = ipc_lock::TEST_SESSION_HOST_POSTFIX;
+        let api = "https://desk.example.com:21443";
+        Config::set_option("api-server".to_owned(), api.to_owned());
+        Config::set_id("123456789");
+        crate::hbbs_http::enrollment::clear_token();
+        start_test_listener(postfix);
+        let offer = |device_id: &str| {
+            request(&Data::ResourcePolicyToken(ResourcePolicyToken {
+                api: api.to_owned(),
+                device_id: device_id.to_owned(),
+                token: "device-token".to_owned(),
+            }))
+        };
+
+        let answers = ask(postfix, &[offer("123456789")]).expect("the test IPC server answers");
+        assert!(
+            matches!(
+                answer_of(answers.first()),
+                Some(Data::ResourcePolicyTokenTaken(true))
+            ),
+            "the root service didn't answer the token it takes"
+        );
+        assert_eq!(
+            crate::hbbs_http::enrollment::StoredToken::load().usable_for("123456789", api),
+            Some("device-token")
+        );
+        // A token of another ID: the service says it doesn't take it
+        let answers = ask(postfix, &[offer("987654321")]).expect("the test IPC server answers");
+        assert!(matches!(
+            answer_of(answers.first()),
+            Some(Data::ResourcePolicyTokenTaken(false))
+        ));
+        crate::hbbs_http::enrollment::clear_token();
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]

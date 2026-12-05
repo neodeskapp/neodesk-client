@@ -170,12 +170,24 @@ unsigned mounted_with(const std::string &point) {
     return ((info.f_flags & MNT_RDONLY) ? ReadOnly : 0) | ((info.f_flags & MNT_DONTBROWSE) ? Hidden : 0);
 }
 
+// One line on the service's stderr per mount or unmount NeoDesk asked for
+void note(const char *what, const char *name, unsigned options, DADissenterRef error) {
+    if (error) {
+        fprintf(stderr, "resource control: %s %s (options %u) failed: 0x%x %s\n", what, name ? name : "?", options,
+            DADissenterGetStatus(error), text(DADissenterGetStatusString(error)).c_str());
+    } else {
+        fprintf(stderr, "resource control: %s %s (options %u)\n", what, name ? name : "?", options);
+    }
+    fflush(stderr);
+}
+
 void mounted(DADiskRef disk, DADissenterRef error, void *context) {
     const char *name = DADiskGetBSDName(disk);
+    const unsigned options = static_cast<unsigned>(reinterpret_cast<uintptr_t>(context));
+    note("mounted", name, options, error);
     if (!name) {
         return;
     }
-    const unsigned options = static_cast<unsigned>(reinterpret_cast<uintptr_t>(context));
     ours.erase(name);
     pending.erase(name);
     if (error) {
@@ -309,9 +321,13 @@ void reconcile_options(DADiskRef disk, const std::string &name) {
         return;
     }
     pending.insert(name);
+    // The disk goes along as the context and is released there: the disk the
+    // callback gets is Disk Arbitration's own and may be another object
     CFRetain(disk);
-    DADiskUnmount(disk, kDADiskUnmountOptionDefault, [](DADiskRef disk, DADissenterRef error, void *) {
+    DADiskUnmount(disk, kDADiskUnmountOptionDefault, [](DADiskRef, DADissenterRef error, void *context) {
+        auto disk = static_cast<DADiskRef>(context);
         const char *bsd = DADiskGetBSDName(disk);
+        note("unmounted", bsd, 0, error);
         if (bsd) {
             pending.erase(bsd);
             if (error) {
@@ -321,7 +337,7 @@ void reconcile_options(DADiskRef disk, const std::string &name) {
             }
         }
         CFRelease(disk);
-    }, nullptr);
+    }, const_cast<void *>(static_cast<const void *>(disk)));
 }
 
 void reconciled(DADiskRef disk, DADissenterRef error, void *) {
@@ -434,6 +450,22 @@ std::string root_whole_disk() {
     return name;
 }
 
+// Waits up to 15 seconds for the unmounts and mounts NeoDesk started to
+// finish, so the report and a short-lived process (--lift-resource-rules,
+// which the uninstall runs) see them done.
+void settle() {
+    for (int i = 0; i < 75; i++) {
+        __block bool busy = false;
+        dispatch_sync(queue, ^{
+            busy = !pending.empty();
+        });
+        if (!busy) {
+            return;
+        }
+        usleep(200000);
+    }
+}
+
 // Starts the Disk Arbitration session the rules share. False when it can't.
 bool start_session(bool &starting) {
     starting = !session;
@@ -521,13 +553,23 @@ extern "C" int neodesk_macos_resource_rules(bool usb, const uint32_t *allowed, s
         }
         // Report the last observed failures before attempting reconciliation again.
         for (const auto &name : failed) {
-            incomplete |= restriction(disks.at(name));
+            if (auto found = disks.find(name); found != disks.end()) {
+                incomplete |= restriction(found->second);
+            }
         }
         failed.clear();
         for (const auto &[name, disk] : disks) {
             reconcile(disk, name);
         }
+    });
+    settle();
+    dispatch_sync(queue, ^{
         for (const auto &name : pending) {
+            if (auto found = disks.find(name); found != disks.end()) {
+                incomplete |= restriction(found->second);
+            }
+        }
+        for (const auto &name : failed) {
             if (auto found = disks.find(name); found != disks.end()) {
                 incomplete |= restriction(found->second);
             }
@@ -587,7 +629,15 @@ extern "C" int neodesk_macos_volume_rules(int readonly, bool images, const char 
         for (const auto &[name, disk] : disks) {
             reconcile(disk, name);
         }
+    });
+    settle();
+    dispatch_sync(queue, ^{
         for (const auto &name : pending) {
+            if (auto found = disks.find(name); found != disks.end()) {
+                incomplete |= wanted(found->second);
+            }
+        }
+        for (const auto &name : failed) {
             if (auto found = disks.find(name); found != disks.end()) {
                 incomplete |= wanted(found->second);
             }

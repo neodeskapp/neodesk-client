@@ -35,9 +35,14 @@ fn console_uid() -> Option<String> {
 fn in_session(args: &[&str]) -> Result<String, String> {
     let uid = console_uid().ok_or_else(|| NOBODY.to_owned())?;
     let exe = std::env::current_exe().map_err(|err| err.to_string())?;
+    // In the person's session and as the person: started as root there,
+    // the app ends before it gets to the screens (neodeskapp/neodesk#837)
     let out = Command::new("/bin/launchctl")
         .arg("asuser")
         .arg(&uid)
+        .args(["/usr/bin/sudo", "-n", "-u"])
+        .arg(format!("#{uid}"))
+        .arg("--")
         .arg(exe)
         .arg(ARG)
         .args(args)
@@ -146,8 +151,30 @@ impl Screens for Mac {
 /// worked.
 pub fn helper(args: &[String]) -> i32 {
     use core_graphics::display::{CGConfigureOption, CGDisplay, CGDisplayMode};
+    // core-graphics' all_display_modes takes the modes from the array without
+    // retaining them, so each was released twice and the helper crashed
+    // (neodeskapp/neodesk#837): each mode is retained here
     let modes = |id: u32| -> Vec<CGDisplayMode> {
-        CGDisplayMode::all_display_modes(id, std::ptr::null()).unwrap_or_default()
+        use core_foundation::{
+            array::CFArray,
+            base::{CFRetain, TCFType},
+        };
+        use foreign_types::ForeignType;
+        unsafe {
+            let array = core_graphics::display::CGDisplayCopyAllDisplayModes(id, std::ptr::null());
+            if array.is_null() {
+                return vec![];
+            }
+            let array: CFArray = CFArray::wrap_under_create_rule(array);
+            array
+                .iter()
+                .map(|item| {
+                    let mode = *item as *mut core_graphics::sys::CGDisplayMode;
+                    CFRetain(mode as *const _);
+                    CGDisplayMode::from_ptr(mode)
+                })
+                .collect()
+        }
     };
     let pixels = |mode: &CGDisplayMode| (mode.pixel_width() as u32, mode.pixel_height() as u32);
     match args.first().map(String::as_str) {
@@ -163,7 +190,16 @@ pub fn helper(args: &[String]) -> i32 {
             let list: Vec<Value> = ids
                 .into_iter()
                 .filter_map(|id| {
-                    let current = CGDisplay::new(id).display_mode()?;
+                    let display = CGDisplay::new(id);
+                    // Right after a change of mode a screen can have none to
+                    // read for a while: its size in pixels then
+                    let current = match display.display_mode() {
+                        Some(mode) => pixels(&mode),
+                        None => (display.pixels_wide() as u32, display.pixels_high() as u32),
+                    };
+                    if current.0 == 0 || current.1 == 0 {
+                        return None;
+                    }
                     let mut sizes: Vec<Size> = Vec::new();
                     for mode in modes(id) {
                         let size = pixels(&mode);
@@ -174,7 +210,7 @@ pub fn helper(args: &[String]) -> i32 {
                     Some(json!({
                         "id": id.to_string(),
                         "primary": id == main,
-                        "size": [pixels(&current).0, pixels(&current).1],
+                        "size": [current.0, current.1],
                         "sizes": sizes.iter().map(|(w, h)| json!([w, h])).collect::<Vec<_>>(),
                     }))
                 })
