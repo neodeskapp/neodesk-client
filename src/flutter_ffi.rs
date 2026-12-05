@@ -2409,6 +2409,19 @@ pub fn main_is_installed() -> SyncReturn<bool> {
     SyncReturn(is_installed())
 }
 
+/// On a Mac, hands a neodesk:// link meant for the other NeoDesk app to it
+/// (neodeskapp/neodesk#812): true when it did, and this app then leaves the
+/// link alone.
+pub fn main_hand_link_on(link: String) -> SyncReturn<bool> {
+    #[cfg(target_os = "macos")]
+    return SyncReturn(crate::platform::macos::hand_link_on(&link));
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = link;
+        SyncReturn(false)
+    }
+}
+
 pub fn main_init_input_source() -> SyncReturn<()> {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     crate::keyboard::input_source::init_input_source();

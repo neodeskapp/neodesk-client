@@ -2018,6 +2018,18 @@ bool isSupportedUniLink(String value) {
 
 // uri link handler
 bool handleUriLink({List<String>? cmdArgs, Uri? uri, String? uriString}) {
+  // On a Mac each NeoDesk app hands the other's links on: macOS may start
+  // either for a link, as both have one bundle ID (neodesk#812)
+  if (isMacOS) {
+    final link = uriString ??
+        uri?.toString() ??
+        (cmdArgs != null && cmdArgs.isNotEmpty && isSupportedUniLink(cmdArgs[0])
+            ? cmdArgs[0]
+            : null);
+    if (link != null && bind.mainHandLinkOn(link: link)) {
+      return true;
+    }
+  }
   List<String>? args;
   if (cmdArgs != null && cmdArgs.isNotEmpty) {
     args = cmdArgs;
