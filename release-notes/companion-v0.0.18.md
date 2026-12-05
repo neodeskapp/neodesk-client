@@ -20,6 +20,7 @@ NeoDesk Companion 0.0.18 goes with the NeoDesk server 4.0.0-rc.3. The Companion 
 
 ### Session encryption
 
+- Both changes to session encryption fix security problems of every earlier release: [GHSA-h8vq-m7m7-49gm](https://github.com/neodeskapp/neodesk/security/advisories/GHSA-h8vq-m7m7-49gm) (one key for both directions) and [GHSA-j72h-5fph-5rh2](https://github.com/neodeskapp/neodesk/security/advisories/GHSA-j72h-5fph-5rh2) (a session going on without encryption).
 - Each direction of a remote session, and of the Companion's connection to the server, has its own encryption key when the other side supports it: NeoDesk Desktop or the Companion from this release on, the NeoDesk server 4.0.0-rc.3, or a RustDesk client that has it. Sessions with older apps and servers work as before, with the old scheme.
 - When the server's **Oldest key exchange** is set to version 1, the Companion refuses sessions with apps that know only the old scheme and says why.
 
