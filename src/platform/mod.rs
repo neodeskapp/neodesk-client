@@ -11,6 +11,9 @@ pub mod windows;
 #[cfg(any(windows, target_os = "macos"))]
 pub mod marker_font;
 
+#[cfg(any(windows, target_os = "macos", test))]
+pub mod link_handover;
+
 #[cfg(windows)]
 pub mod win_device;
 

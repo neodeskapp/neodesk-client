@@ -277,14 +277,14 @@ pub fn uninstall_commands(leaving: &str) -> String {
 }
 
 /// In NeoDesk Desktop: starts the installed Companion with `link` when it
-/// is one of the Companion's links (link_schemes.rs [`companion_link`]).
+/// is one of the Companion's links (link_handover.rs [`companion_link`]).
 /// Nothing in the link picks the program: it is the Companion's recorded
 /// exe, started directly (no shell) with the link as its one argument.
 /// True when the Companion took it.
 ///
-/// [`companion_link`]: link_schemes::companion_link
+/// [`companion_link`]: crate::platform::link_handover::companion_link
 pub fn hand_to_companion(link: &str) -> bool {
-    if crate::onboard::is_companion_package() || !link_schemes::may_hand_over(link) {
+    if crate::onboard::is_companion_package() || !crate::platform::link_handover::may_hand_over(link) {
         return false;
     }
     let Some(exe) = companion_exe() else {

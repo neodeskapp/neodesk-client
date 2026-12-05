@@ -2018,6 +2018,18 @@ bool isSupportedUniLink(String value) {
 
 // uri link handler
 bool handleUriLink({List<String>? cmdArgs, Uri? uri, String? uriString}) {
+  // Desktop on a Mac hands the Companion's links (support invites, joins,
+  // its pages) on to the installed Companion, as on Windows (neodesk#812)
+  if (isMacOS && !ndCompanionMode) {
+    final link = uriString ??
+        uri?.toString() ??
+        (cmdArgs != null && cmdArgs.isNotEmpty && isSupportedUniLink(cmdArgs[0])
+            ? cmdArgs[0]
+            : null);
+    if (link != null && bind.mainHandLinkToCompanion(link: link)) {
+      return true;
+    }
+  }
   List<String>? args;
   if (cmdArgs != null && cmdArgs.isNotEmpty) {
     args = cmdArgs;

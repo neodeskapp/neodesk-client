@@ -5,7 +5,7 @@
 //!
 //! NeoDesk Desktop and the NeoDesk Companion on one computer
 //! (neodeskapp/neodesk#812, the owner's call of 4 Dec 2026): Desktop opens
-//! neodesk:// links and hands the Companion's on to it ([`companion_link`]);
+//! neodesk:// links and hands the Companion's on to it (link_handover.rs);
 //! with only the Companion installed it opens them itself
 //! ([`scheme_program`]).
 //!
@@ -97,39 +97,6 @@ pub fn user_scheme_entry(
 /// else the Companion, else nobody (the entry goes).
 pub fn scheme_program<'a>(desktop: Option<&'a str>, companion: Option<&'a str>) -> Option<&'a str> {
     desktop.or(companion)
-}
-
-/// The longest link Desktop hands to the Companion.
-pub const HANDOVER_MAX: usize = 2048;
-
-/// Whether `link` is one of the Companion's neodesk:// links: a support
-/// invite (`support/<host>/<code>`), a join (`join/<host>/<code>`), or a
-/// page of its window (`help`, `tickets/<id>`). Desktop's own links
-/// (connections, settings, chat) and anything else are not.
-pub fn companion_link(link: &str) -> bool {
-    const SCHEME: &str = "neodesk://";
-    if link.len() <= SCHEME.len() || !link[..SCHEME.len()].eq_ignore_ascii_case(SCHEME) {
-        return false;
-    }
-    let rest = &link[SCHEME.len()..];
-    let authority = rest
-        .split(['/', '?', '#'])
-        .next()
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    matches!(authority.as_str(), "support" | "join" | "help" | "tickets")
-}
-
-/// Whether Desktop may start the Companion with `link` as its one
-/// argument: one of the Companion's links, short, and with nothing a
-/// command line could read as more than that one argument (no quotes, no
-/// control characters, no spaces).
-pub fn may_hand_over(link: &str) -> bool {
-    companion_link(link)
-        && link.len() <= HANDOVER_MAX
-        && !link
-            .chars()
-            .any(|c| c.is_control() || c.is_whitespace() || c == '"' || c == '\\')
 }
 
 /// Whether `exe`, the Companion's exe as its install recorded it, is one
@@ -300,55 +267,6 @@ mod tests {
         assert_eq!(scheme_program(Some(DESKTOP_EXE), None), Some(DESKTOP_EXE));
         assert_eq!(scheme_program(None, Some(COMPANION_EXE)), Some(COMPANION_EXE));
         assert_eq!(scheme_program(None, None), None);
-    }
-
-    #[test]
-    fn support_invites_joins_and_the_companions_pages_are_the_companions() {
-        for link in [
-            "neodesk://support/desk.example.com/ABCDEF23",
-            "NEODESK://Support/desk.example.com:8443/ABCDEF23?http=1",
-            "neodesk://join/desk.example.com/ABCDEF23",
-            "neodesk://join/[fd00::5]:8443/ABCDEF23/",
-            "neodesk://help",
-            "neodesk://tickets/24",
-        ] {
-            assert!(companion_link(link), "{link}");
-            assert!(may_hand_over(link), "{link}");
-        }
-        for link in [
-            "neodesk://connect/123456789",
-            "neodesk://connection/new/123456789",
-            "neodesk://settings",
-            "neodesk://settings/about",
-            "neodesk://chat",
-            "neodesk://",
-            "neodesk:support/x/y",
-            "rustdesk://support/desk.example.com/ABCDEF23",
-            "https://desk.example.com/s/ABCDEF23",
-            "neodesk://supporter/x",
-            "",
-        ] {
-            assert!(!companion_link(link), "{link}");
-            assert!(!may_hand_over(link), "{link}");
-        }
-    }
-
-    /// A link must not make Desktop start the Companion with more than that
-    /// one argument.
-    #[test]
-    fn a_link_that_could_carry_more_arguments_is_not_handed_over() {
-        for link in [
-            "neodesk://support/x/ABCDEF23\" --uninstall",
-            "neodesk://support/x/ABCDEF23 --uninstall",
-            "neodesk://support/x/ABCDEF23\t--uninstall",
-            "neodesk://support/x/ABCDEF23\n",
-            "neodesk://support/x/ABCDEF23\\\"",
-        ] {
-            assert!(companion_link(link));
-            assert!(!may_hand_over(link), "{link:?}");
-        }
-        let long = format!("neodesk://support/{}/ABCDEF23", "a".repeat(HANDOVER_MAX));
-        assert!(!may_hand_over(&long));
     }
 
     #[test]
