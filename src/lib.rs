@@ -107,6 +107,16 @@ mod fleet;
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 mod resource_control;
 
+/// The monitor rule's screen helper on macOS (`--resource-screens`): Some
+/// exit code when `args`, without the program, ask for it. The root service
+/// is the bundle's `service` binary and starts that as the signed-in person
+/// (neodeskapp/neodesk#837).
+#[cfg(target_os = "macos")]
+pub fn resource_screens(args: &[String]) -> Option<i32> {
+    (args.first().map(String::as_str) == Some(resource_control::monitors::macos::ARG))
+        .then(|| resource_control::monitors::macos::helper(&args[1..]))
+}
+
 #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
 pub mod clipboard_file;
 
