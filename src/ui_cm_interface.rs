@@ -1160,6 +1160,7 @@ pub(crate) async fn handle_fs(
         }
         ipc::FS::CancelWrite { id } => {
             if let Some(job) = fs::remove_job(id, write_jobs) {
+                audit_write_job(tx, &job, 2);
                 job.remove_download_file();
                 if let Some(tx) = tx_log {
                     if let Err(e) = tx.send(serialize_transfer_job(&job, false, true, "")) {
@@ -1170,6 +1171,7 @@ pub(crate) async fn handle_fs(
         }
         ipc::FS::WriteDone { id, file_num } => {
             if let Some(job) = fs::remove_job(id, write_jobs) {
+                audit_write_job(tx, &job, 0);
                 job.modify_time();
                 send_raw(fs::new_done(id, file_num), tx);
                 tx_log.map(|tx| tx.send(serialize_transfer_job(&job, true, false, "")));
@@ -1177,6 +1179,7 @@ pub(crate) async fn handle_fs(
         }
         ipc::FS::WriteError { id, file_num, err } => {
             if let Some(job) = fs::remove_job(id, write_jobs) {
+                audit_write_job(tx, &job, 1);
                 tx_log.map(|tx| tx.send(serialize_transfer_job(&job, false, false, &err)));
                 send_raw(fs::new_error(job.id(), err, file_num), tx);
             }
@@ -1749,6 +1752,24 @@ async fn remove_dir(path: String, id: i32, recursive: bool, tx: &UnboundedSender
 }
 
 #[cfg(not(any(target_os = "ios")))]
+/// Tells the connection what this write job wrote, for the device audit
+/// file: its result (0 done, 1 failed, 2 cancelled), the files written
+/// (all of them when done, those before the current one otherwise) and the
+/// bytes.
+fn audit_write_job(tx: &UnboundedSender<Data>, job: &fs::TransferJob, result: u8) {
+    let files = if result == 0 {
+        job.files().len() as u64
+    } else {
+        job.file_num().max(0) as u64
+    };
+    allow_err!(tx.send(Data::DeviceAuditWriteJob {
+        id: job.id(),
+        result,
+        files,
+        bytes: job.finished_size(),
+    }));
+}
+
 fn send_raw(msg: Message, tx: &UnboundedSender<Data>) {
     match msg.write_to_bytes() {
         Ok(bytes) => {

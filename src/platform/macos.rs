@@ -1067,6 +1067,9 @@ pub fn start_os_service() {
     // Silent auto-update — runs as root via LaunchDaemon, no osascript dialog needed
     crate::updater::start_auto_update_macos();
     crate::hbbs_http::resource_policy::start_root_service();
+    crate::device_audit::stop_on_sigterm();
+    crate::device_audit::start(true);
+    crate::device_audit::service_started();
     if let Err(err) = crate::ipc::start("_service") {
         log::error!("Failed to start ipc_service: {}", err);
     }

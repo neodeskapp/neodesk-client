@@ -101,14 +101,22 @@ async fn ask_to_move_device(
     }
 }
 
+/// The meta of a connection the ID server at `rendezvous` brought: peer to
+/// peer until a relay takes it (create_relay_connection).
 fn connection_meta(
     control_permissions: Option<ControlPermissions>,
     controlled_context: Option<ControlledContext>,
+    rendezvous: &str,
 ) -> ConnectionMeta {
     ConnectionMeta {
         control_permissions,
         controlled_context,
         relay_uuid: None,
+        audit_via: Some(hbb_common::audit::Via {
+            route: hbb_common::audit::Route::P2p,
+            rendezvous: rendezvous.to_owned(),
+            relay: String::new(),
+        }),
     }
 }
 
@@ -732,6 +740,7 @@ impl RendezvousMediator {
         let meta = connection_meta(
             rr.control_permissions.into_option(),
             rr.controlled_context.into_option(),
+            &self.host,
         );
 
         self.create_relay(
@@ -806,6 +815,7 @@ impl RendezvousMediator {
         let meta = connection_meta(
             fla.control_permissions.clone().into_option(),
             fla.controlled_context.clone().into_option(),
+            &self.host,
         );
         if peer_addr_v6.port() > 0 && !relay {
             socket_addr_v6 = start_ipv6(
@@ -898,6 +908,7 @@ impl RendezvousMediator {
         let meta = connection_meta(
             ph.control_permissions.into_option(),
             ph.controlled_context.into_option(),
+            &self.host,
         );
         // Whether the v4 legs relay is known here, and decides whether a v4 place is taken at
         // all: the relay branch below runs the whole session, and a place held across it would
@@ -1603,7 +1614,7 @@ mod tests {
                 host,
                 crate::server::new_for_test(),
                 msg_punch,
-                connection_meta(None, None),
+                connection_meta(None, None, ""),
                 None,
             )
             .await
@@ -1637,7 +1648,7 @@ mod tests {
                 peer,
                 peer,
                 crate::server::new_for_test(),
-                connection_meta(None, None),
+                connection_meta(None, None, ""),
                 slot,
             )
             .await;
