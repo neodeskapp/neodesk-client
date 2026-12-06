@@ -11,6 +11,7 @@
 
 mod compliance;
 mod host;
+mod identity;
 mod process;
 mod resources;
 mod run;
@@ -37,6 +38,14 @@ const LEDGER_KEPT: usize = 64;
 const LEDGER_OPTION: &str = "nd-fleet-runs";
 /// Results of a heartbeat that did not reach the server wait this long
 const RETRY_AFTER: Duration = Duration::from_secs(15);
+
+pub(crate) fn device_identity() -> identity::FleetIdentity {
+    identity::fields(
+        crate::onboard::is_installed_companion(),
+        host::is_elevated(),
+        std::env::consts::OS,
+    )
+}
 
 pub fn is_fleet_command(name: &str) -> bool {
     matches!(name, RUN | RESOURCES | COMPLIANCE)

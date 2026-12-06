@@ -134,6 +134,22 @@ pub fn device_identity_fields() -> Value {
         "app_name": crate::get_app_name(),
         "capabilities": device_capabilities(),
     });
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    {
+        let fleet = crate::fleet::device_identity();
+        out["companion"] = serde_json::json!(fleet.companion);
+        out["fleet_admin"] = serde_json::json!(fleet.admin);
+    }
+    #[cfg(not(any(
+        windows,
+        target_os = "linux",
+        target_os = "macos",
+        target_os = "android",
+        target_os = "ios"
+    )))]
+    {
+        out["companion"] = serde_json::json!(crate::onboard::is_installed_companion());
+    }
     if config::is_remote_connection_mode_controlled() {
         if let Some(object) = connection_policy_fields().as_object() {
             for (key, value) in object {

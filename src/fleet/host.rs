@@ -45,6 +45,10 @@ pub fn is_elevated() -> bool {
     }
 }
 
+pub(super) fn can_run_admin_tasks() -> bool {
+    super::identity::can_run_admin(is_elevated(), std::env::consts::OS)
+}
+
 /// `value` in single quotes for PowerShell
 pub fn ps_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "''"))
