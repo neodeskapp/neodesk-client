@@ -52,6 +52,14 @@ fn the_settings_watcher_runs_where_the_settings_change() {
 }
 
 #[test]
+fn the_service_reads_the_switch_from_disk_where_its_copy_is_stale() {
+    assert!(reads_settings_from_disk(true, false, true));
+    assert!(reads_settings_from_disk(false, true, true));
+    assert!(!reads_settings_from_disk(false, false, true), "the root service is synced");
+    assert!(!reads_settings_from_disk(true, false, false), "the server process is live");
+}
+
+#[test]
 fn the_product_follows_headless_companion_and_incoming_only() {
     assert_eq!(product_of(true, false, false), Product::Headless);
     assert_eq!(product_of(false, true, true), Product::Companion);

@@ -59,10 +59,18 @@ pub fn file_names() -> bool {
     Config::get_option(OPTION_AUDIT_FILE_NAMES) == "Y"
 }
 
-/// The switch as the writer reads it when a batch arrives: live settings,
-/// or on the Windows service, whose copy nobody updates, the config file.
+/// Whether this process's copy of the settings is never updated by the
+/// process that changes them: the service on Windows and in NeoDesk
+/// Headless, whose server process takes the changes (on Linux and macOS
+/// desktops the session host syncs every change to the root service).
+pub fn reads_settings_from_disk(windows: bool, headless: bool, service_process: bool) -> bool {
+    service_process && (windows || headless)
+}
+
+/// The switch as the writer reads it when a batch arrives: the live
+/// settings, or the config file where this process's copy is stale.
 fn switch_now() -> bool {
-    if cfg!(windows) && SERVICE_PROCESS.load(Ordering::SeqCst) {
+    if reads_settings_from_disk(cfg!(windows), crate::headless::ENABLED, SERVICE_PROCESS.load(Ordering::SeqCst)) {
         return Config::get_option_from_disk(OPTION_AUDIT_FILE) == "Y";
     }
     enabled()
