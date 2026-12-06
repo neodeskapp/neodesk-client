@@ -1,0 +1,7 @@
+# Measured on a 4.10.5 deb agent while connected (2026-12-06)
+status='connected'
+last_keepalive='2026-12-06 20:31:28'
+last_ack='2026-12-06 20:31:30'
+msg_count='54'
+msg_sent='58'
+msg_buffer='0'
