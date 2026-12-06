@@ -527,12 +527,9 @@ impl audit::Deliver for Forward {
             let conn = &mut self.conn;
             rt.block_on(async {
                 if conn.is_none() {
-                    let c = crate::ipc::connect(1000, config::SERVICE_AUDIT_POSTFIX)
+                    let c = crate::ipc::connect_audit(1000)
                         .await
                         .map_err(|e| std::io::Error::new(std::io::ErrorKind::NotConnected, e.to_string()))?;
-                    if c.peer_uid() != Some(0) {
-                        return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "the audit channel isn't root's"));
-                    }
                     *conn = Some(c);
                 }
                 let c = conn.as_mut().unwrap();
@@ -651,7 +648,6 @@ fn serve_audit_channel() {
                 }
             };
             rt.block_on(async {
-                use hbb_common::futures::StreamExt;
                 use std::sync::{Arc, Mutex};
                 let mut incoming = match crate::ipc::new_listener(config::SERVICE_AUDIT_POSTFIX).await {
                     Ok(i) => i,

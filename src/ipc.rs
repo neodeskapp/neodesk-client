@@ -145,6 +145,17 @@ pub async fn connect_service(ms_timeout: u64) -> ResultType<ConnectionTmpl<ConnC
     Ok(conn)
 }
 
+/// Connects to the root service's audit channel (device_audit.rs); the
+/// other end must be root, as for [`connect_service`].
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub async fn connect_audit(ms_timeout: u64) -> ResultType<ConnectionTmpl<ConnClient>> {
+    let conn = connect(ms_timeout, config::SERVICE_AUDIT_POSTFIX).await?;
+    if conn.peer_uid() != Some(0) {
+        bail!("The audit channel's peer is not root");
+    }
+    Ok(conn)
+}
+
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) fn protect_session_host() -> std::io::Result<()> {
     use hbb_common::libc;
