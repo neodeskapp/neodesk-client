@@ -41,7 +41,7 @@ const LEDGER_OPTION: &str = "nd-fleet-runs";
 const RETRY_AFTER: Duration = Duration::from_secs(15);
 
 pub fn can_run_admin_tasks() -> bool {
-    if host::is_elevated() {
+    if host::can_run_admin_locally() {
         return true;
     }
     #[cfg(target_os = "macos")]

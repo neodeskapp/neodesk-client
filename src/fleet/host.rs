@@ -45,6 +45,15 @@ pub fn is_elevated() -> bool {
     }
 }
 
+/// On Linux only the Headless service runs fleet work as root.
+pub fn can_run_admin_locally() -> bool {
+    #[cfg(target_os = "linux")]
+    if !crate::headless::ENABLED {
+        return false;
+    }
+    is_elevated()
+}
+
 /// `value` in single quotes for PowerShell
 pub fn ps_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "''"))
