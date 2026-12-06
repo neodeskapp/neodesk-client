@@ -1042,25 +1042,6 @@ mod tests {
     }
 
     #[test]
-    fn the_server_switches_the_device_audit_file_and_the_window_cannot() {
-        let mut options = map(&[("nd-audit-file", "N")]);
-        let strategy = map(&[("nd-audit-file", "Y"), ("nd-audit-file-names", "maybe")]);
-        apply_strategy_options(&mut options, &strategy, &HashMap::new(), |_| false);
-        assert_eq!(options["nd-audit-file"], "Y");
-        assert!(is_server_managed(&options, "nd-audit-file"));
-        // A value the switch doesn't take isn't managed
-        assert!(!is_server_managed(&options, "nd-audit-file-names"));
-        // The window sends it switched off: the server's value stays
-        let mut sent = map(&[("nd-audit-file", "N")]);
-        keep_server_managed(&mut sent, &options);
-        assert_eq!(sent["nd-audit-file"], "Y");
-        // The server stops setting it: the device's own value comes back
-        apply_strategy_options(&mut options, &HashMap::new(), &HashMap::new(), |_| false);
-        assert_eq!(options["nd-audit-file"], "N");
-        assert!(!is_server_managed(&options, "nd-audit-file"));
-    }
-
-    #[test]
     fn neither_a_strategy_nor_the_window_writes_the_own_values() {
         assert!(super::strategy_option_locked(OPTION_SERVER_MANAGED_OWN));
         let current = map(&[
@@ -1372,5 +1353,36 @@ mod switch_sides {
                 }
             }
         }
+    }
+}
+
+/// The device audit file's switches as managed options; outside the
+/// flutter-only tests above, so the Linux test job runs it.
+#[cfg(test)]
+mod audit_switch_tests {
+    use super::{apply_strategy_options, is_server_managed, keep_server_managed};
+    use std::collections::HashMap;
+
+    fn audit_map(pairs: &[(&str, &str)]) -> HashMap<String, String> {
+        pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+
+    #[test]
+    fn the_server_switches_the_device_audit_file_and_the_window_cannot() {
+        let mut options = audit_map(&[("nd-audit-file", "N")]);
+        let strategy = audit_map(&[("nd-audit-file", "Y"), ("nd-audit-file-names", "maybe")]);
+        apply_strategy_options(&mut options, &strategy, &HashMap::new(), |_| false);
+        assert_eq!(options["nd-audit-file"], "Y");
+        assert!(is_server_managed(&options, "nd-audit-file"));
+        // A value the switch doesn't take isn't managed
+        assert!(!is_server_managed(&options, "nd-audit-file-names"));
+        // The window sends it switched off: the server's value stays
+        let mut sent = audit_map(&[("nd-audit-file", "N")]);
+        keep_server_managed(&mut sent, &options);
+        assert_eq!(sent["nd-audit-file"], "Y");
+        // The server stops setting it: the device's own value comes back
+        apply_strategy_options(&mut options, &HashMap::new(), &HashMap::new(), |_| false);
+        assert_eq!(options["nd-audit-file"], "N");
+        assert!(!is_server_managed(&options, "nd-audit-file"));
     }
 }
