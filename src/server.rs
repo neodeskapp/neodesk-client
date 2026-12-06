@@ -98,6 +98,9 @@ pub struct ConnectionMeta {
     /// The relay session's UUID (RequestRelay.uuid) of a relayed
     /// connection; a saved sign-in names it (L469)
     pub relay_uuid: Option<String>,
+    /// The servers the connection came through, for the device audit
+    /// file; None for one straight to the device's own port
+    pub audit_via: Option<hbb_common::audit::Via>,
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -465,8 +468,18 @@ async fn create_relay_connection_(
         ..Default::default()
     });
     stream.send(&msg_out).await?;
+    let audit_via = Some(hbb_common::audit::Via {
+        route: hbb_common::audit::Route::Relay,
+        rendezvous: meta
+            .audit_via
+            .as_ref()
+            .map(|v| v.rendezvous.clone())
+            .unwrap_or_default(),
+        relay: relay_server,
+    });
     let meta = ConnectionMeta {
         relay_uuid: Some(uuid),
+        audit_via,
         ..meta
     };
     create_tcp_connection(server, stream, peer_addr, secure, meta).await?;
@@ -725,6 +738,9 @@ pub async fn start_server(is_server: bool, no_server: bool) {
 
     if is_server {
         crate::common::set_server_running(true);
+        // The settings watcher of the device audit file, where this
+        // process holds the settings (Windows, NeoDesk Headless)
+        crate::device_audit::start(false);
         std::thread::spawn(move || {
             if let Err(err) = crate::ipc::start("") {
                 log::error!("Failed to start ipc: {}", err);

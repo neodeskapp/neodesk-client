@@ -696,13 +696,25 @@ fn heartbeat_url() -> String {
 /// The config option of the update channel ("stable" or "beta").
 pub const OPTION_UPDATE_CHANNEL: &str = "update-channel";
 
+/// The device audit file is written while this option is `Y`
+/// (device_audit.rs).
+pub const OPTION_AUDIT_FILE: &str = "nd-audit-file";
+/// File transfers in the device audit file carry file names while this
+/// option is `Y`.
+pub const OPTION_AUDIT_FILE_NAMES: &str = "nd-audit-file-names";
+
 /// Settings a NeoDesk server may set on a managed computer through its
-/// strategy options (A267): Install updates automatically and the update
-/// channel. While the last strategy sets one, its value is the server's,
-/// the window shows it as managed by the administrator, and neither the
-/// window nor another process changes it through the service.
-pub const SERVER_MANAGED_OPTIONS: [&str; 2] =
-    [keys::OPTION_ALLOW_AUTO_UPDATE, OPTION_UPDATE_CHANNEL];
+/// strategy options (A267): Install updates automatically, the update
+/// channel and the two switches of the device audit file. While the last
+/// strategy sets one, its value is the server's, the window shows it as
+/// managed by the administrator, and neither the window nor another
+/// process changes it through the service.
+pub const SERVER_MANAGED_OPTIONS: [&str; 4] = [
+    keys::OPTION_ALLOW_AUTO_UPDATE,
+    OPTION_UPDATE_CHANNEL,
+    OPTION_AUDIT_FILE,
+    OPTION_AUDIT_FILE_NAMES,
+];
 
 /// Config option with the keys of [`SERVER_MANAGED_OPTIONS`] the last
 /// strategy set, comma separated. Only the strategy writes it.
@@ -718,7 +730,9 @@ pub const OPTION_SERVER_MANAGED_OWN: &str = "nd-server-managed-own";
 /// Install updates automatically, stable or beta for the channel.
 fn managed_value_valid(key: &str, value: &str) -> bool {
     match key {
-        keys::OPTION_ALLOW_AUTO_UPDATE => matches!(value, "Y" | "N"),
+        keys::OPTION_ALLOW_AUTO_UPDATE | OPTION_AUDIT_FILE | OPTION_AUDIT_FILE_NAMES => {
+            matches!(value, "Y" | "N")
+        }
         OPTION_UPDATE_CHANNEL => matches!(value, "stable" | "beta"),
         _ => false,
     }
@@ -1025,6 +1039,25 @@ mod tests {
         let policy = map(&[("allow-auto-update", "")]);
         apply_strategy_options(&mut options, &policy, &HashMap::new(), |_| false);
         assert_eq!(options["allow-auto-update"], "N");
+    }
+
+    #[test]
+    fn the_server_switches_the_device_audit_file_and_the_window_cannot() {
+        let mut options = map(&[("nd-audit-file", "N")]);
+        let strategy = map(&[("nd-audit-file", "Y"), ("nd-audit-file-names", "maybe")]);
+        apply_strategy_options(&mut options, &strategy, &HashMap::new(), |_| false);
+        assert_eq!(options["nd-audit-file"], "Y");
+        assert!(is_server_managed(&options, "nd-audit-file"));
+        // A value the switch doesn't take isn't managed
+        assert!(!is_server_managed(&options, "nd-audit-file-names"));
+        // The window sends it switched off: the server's value stays
+        let mut sent = map(&[("nd-audit-file", "N")]);
+        keep_server_managed(&mut sent, &options);
+        assert_eq!(sent["nd-audit-file"], "Y");
+        // The server stops setting it: the device's own value comes back
+        apply_strategy_options(&mut options, &HashMap::new(), &HashMap::new(), |_| false);
+        assert_eq!(options["nd-audit-file"], "N");
+        assert!(!is_server_managed(&options, "nd-audit-file"));
     }
 
     #[test]

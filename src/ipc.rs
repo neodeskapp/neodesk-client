@@ -572,6 +572,16 @@ pub enum Data {
     /// (neodeskapp/neodesk#837).
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     ResourcePolicyTokenTaken(bool),
+    /// An event of the device audit file from the session host, which runs
+    /// as the person, to the root service, which writes the file
+    /// (device_audit.rs).
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    DeviceAudit(Box<hbb_common::audit::Record>),
+    /// The root service's answer to [`Data::DeviceAudit`]: whether it took
+    /// the event. The sender waits for it, as for
+    /// [`Data::ResourcePolicyTokenTaken`].
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    DeviceAuditTaken(bool),
     #[cfg(target_os = "windows")]
     ClipboardFile(ClipboardFile),
     ClipboardFileEnabled(bool),
@@ -860,6 +870,7 @@ pub async fn start(postfix: &str) -> ResultType<()> {
                                                     HandOver::Secrets(_) | HandOver::Settings(_)
                                                 )
                                                 | Data::ResourcePolicyToken(_)
+                                                | Data::DeviceAudit(_)
                                         ) {
                                             handle_service_sync(data, &mut stream, &peer).await;
                                         } else {
@@ -2247,6 +2258,12 @@ async fn handle_service_sync(data: Data, stream: &mut Connection, peer: &Peer) {
                 token,
             ))
         }
+        // Only from the session host this service started: another process
+        // of the person's could otherwise write what it likes
+        Data::DeviceAudit(record) if peer.is_service_peer() => {
+            Data::DeviceAuditTaken(crate::device_audit::take_forwarded(*record))
+        }
+        Data::DeviceAudit(_) => Data::DeviceAuditTaken(false),
         _ => return,
     };
     allow_err!(stream.send(&response).await);

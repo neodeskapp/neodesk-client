@@ -526,6 +526,49 @@ pub struct Connection {
     // NeoDesk Headless (A282): the account the server vouched the terminal
     // to run as
     nd_shell_run_as: Option<String>,
+    // The device audit file (device_audit.rs)
+    nd_audit: NdAudit,
+}
+
+/// What the device audit file (device_audit.rs) keeps of a connection.
+struct NdAudit {
+    /// The connection's own id in the file.
+    id: String,
+    /// The servers it came through.
+    via: hbb_common::audit::Via,
+    /// When it was let in.
+    started: Option<Instant>,
+    /// A refusal was written for it.
+    refused: bool,
+    /// The reason of the next refusal, where the message doesn't tell it.
+    next_refusal: Option<hbb_common::audit::Refusal>,
+}
+
+/// Writes `event` to the device audit file when it is on.
+#[inline]
+fn nd_audit_emit(event: hbb_common::audit::DeviceEvent) {
+    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+    crate::device_audit::emit(event);
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+    let _ = event;
+}
+
+impl ConnAuditPrimaryAuth {
+    /// How the device audit file names this way in: `unattended` when the
+    /// server vouched and the device's rule let the caller in without a
+    /// click, `server_vouched` for NeoDesk Headless.
+    fn let_in(self, unattended: bool, server_vouched: bool) -> hbb_common::audit::LetIn {
+        use hbb_common::audit::LetIn;
+        match self {
+            ConnAuditPrimaryAuth::PermanentPassword => LetIn::PermanentPassword,
+            ConnAuditPrimaryAuth::TemporaryPassword => LetIn::OneTimePassword,
+            ConnAuditPrimaryAuth::SwitchSides => LetIn::SwitchSides,
+            ConnAuditPrimaryAuth::Click if unattended => LetIn::Unattended,
+            ConnAuditPrimaryAuth::Click if server_vouched => LetIn::ServerVouched,
+            ConnAuditPrimaryAuth::Click => LetIn::Click,
+            ConnAuditPrimaryAuth::None => LetIn::Unknown,
+        }
+    }
 }
 
 impl ConnInner {
@@ -597,6 +640,7 @@ impl Connection {
             control_permissions,
             controlled_context,
             relay_uuid,
+            audit_via,
         } = meta;
         #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
         let _ = relay_uuid;
@@ -749,6 +793,17 @@ impl Connection {
             #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
             nd_hiding_guarded: false,
             nd_shell_run_as: None,
+            nd_audit: NdAudit {
+                id: uuid::Uuid::new_v4().simple().to_string(),
+                via: audit_via.unwrap_or(hbb_common::audit::Via {
+                    route: hbb_common::audit::Route::Direct,
+                    rendezvous: String::new(),
+                    relay: String::new(),
+                }),
+                started: None,
+                refused: false,
+                next_refusal: None,
+            },
         };
         let addr = hbb_common::try_into_v4(addr);
         if !conn.on_open(addr).await {
@@ -1751,6 +1806,170 @@ impl Connection {
         }
     }
 
+    /// The connection as the device audit file names it.
+    fn nd_audit_session(&self) -> hbb_common::audit::Session {
+        let kind = (!self.lr.my_id.is_empty() || self.authorized).then(|| self.nd_audit_kind());
+        hbb_common::audit::Session {
+            id: self.nd_audit.id.clone(),
+            reference: self.conn_audit_ref().unwrap_or_default().to_owned(),
+            kind,
+            peer: hbb_common::audit::Peer {
+                id: self.lr.my_id.clone(),
+                name: self.lr.my_name.clone(),
+                ip: self.ip.clone(),
+            },
+            via: self.nd_audit.via.clone(),
+        }
+    }
+
+    fn nd_audit_kind(&self) -> hbb_common::audit::SessionKind {
+        use hbb_common::audit::SessionKind;
+        match self.lr.union {
+            Some(login_request::Union::FileTransfer(_)) => SessionKind::File,
+            Some(login_request::Union::PortForward(_)) => SessionKind::PortForward,
+            Some(login_request::Union::ViewCamera(_)) => SessionKind::Camera,
+            Some(login_request::Union::Terminal(_)) => SessionKind::Terminal,
+            None => SessionKind::Remote,
+        }
+    }
+
+    /// The session was let in.
+    fn nd_audit_started(&mut self) {
+        use hbb_common::audit::{DeviceEvent, SecondFactor, SessionKind, Start};
+        self.nd_audit.started = Some(Instant::now());
+        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+        let (unattended, operator) = match (&self.nd_unattended, &self.nd_caller) {
+            (Some(u), _) => (true, u.username.clone()),
+            (None, Some(helper)) => (false, helper.name.clone()),
+            (None, None) => (false, String::new()),
+        };
+        #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+        let (unattended, operator) = (false, String::new());
+        let kind = self.nd_audit_kind();
+        nd_audit_emit(DeviceEvent::SessionStarted(Start {
+            session: self.nd_audit_session(),
+            control: match kind {
+                SessionKind::Remote => Some(self.keyboard),
+                SessionKind::Camera => Some(false),
+                _ => None,
+            },
+            let_in: self
+                .conn_audit_primary_auth
+                .let_in(unattended, self.nd_shell_run_as.is_some()),
+            second_factor: match self.conn_audit_two_factor {
+                ConnAuditTwoFactor::Totp => Some(SecondFactor::Totp),
+                ConnAuditTwoFactor::TrustedDevice => Some(SecondFactor::TrustedDevice),
+                ConnAuditTwoFactor::None => None,
+            },
+            operator,
+        }));
+    }
+
+    /// A login error sent before the session was let in: a refusal, unless
+    /// it only asks for more.
+    fn nd_audit_login_error(&mut self, message: &str) {
+        let next = self.nd_audit.next_refusal.take();
+        if self.authorized {
+            return;
+        }
+        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+        let reason = next.or_else(|| crate::device_audit::refusal_of(message));
+        #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+        let reason = next.or_else(|| {
+            let _ = message;
+            None
+        });
+        if let Some(reason) = reason {
+            self.nd_audit.refused = true;
+            nd_audit_emit(hbb_common::audit::DeviceEvent::SessionRefused {
+                session: self.nd_audit_session(),
+                reason,
+            });
+        }
+    }
+
+    /// The connection closed: the session's end, or the refusal of a login
+    /// that never got in and wasn't refused yet (the person said no, nobody
+    /// answered, the caller left). A connection that never sent a login is
+    /// left out.
+    fn nd_audit_closed(&mut self, reason: &str) {
+        use hbb_common::audit::DeviceEvent;
+        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+        if let Some(started) = self.nd_audit.started {
+            nd_audit_emit(DeviceEvent::SessionEnded {
+                session: self.nd_audit_session(),
+                duration_s: started.elapsed().as_secs(),
+                reason: crate::device_audit::end_reason_of(reason),
+            });
+        } else if !self.nd_audit.refused && !self.lr.my_id.is_empty() {
+            self.nd_audit.refused = true;
+            nd_audit_emit(DeviceEvent::SessionRefused {
+                session: self.nd_audit_session(),
+                reason: crate::device_audit::refusal_at_close(reason),
+            });
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+        let _ = reason;
+    }
+
+    /// A file transfer job: direction, count and size; the folder and the
+    /// largest file's name only with the file-names switch on.
+    fn nd_audit_files(&self, t: &FileAuditType, path: &str, files: &[(String, i64)]) {
+        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+        {
+            use hbb_common::audit::{DeviceEvent, Direction, FileTransfer};
+            let (count, bytes, largest) = crate::device_audit::file_summary(files);
+            let names = crate::device_audit::file_names();
+            nd_audit_emit(DeviceEvent::FileTransfer(FileTransfer {
+                session: self.nd_audit_session(),
+                direction: match t {
+                    FileAuditType::RemoteSend => Direction::Download,
+                    FileAuditType::RemoteReceive => Direction::Upload,
+                },
+                count,
+                bytes,
+                path: if names { path.to_owned() } else { String::new() },
+                largest: if names { largest } else { String::new() },
+            }));
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+        let _ = (t, path, files);
+    }
+
+    /// A terminal opened (with whether it worked) or closed.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    fn nd_audit_terminal<E>(
+        &self,
+        action: &TerminalAction,
+        handled: &std::result::Result<Option<TerminalResponse>, E>,
+    ) {
+        use hbb_common::audit::DeviceEvent;
+        match &action.union {
+            Some(terminal_action::Union::Open(open)) => {
+                let ok = match handled {
+                    Ok(Some(TerminalResponse {
+                        union: Some(terminal_response::Union::Opened(opened)),
+                        ..
+                    })) => opened.success,
+                    Ok(_) => true,
+                    Err(_) => false,
+                };
+                nd_audit_emit(DeviceEvent::TerminalOpened {
+                    session: self.nd_audit_session(),
+                    terminal_id: open.terminal_id,
+                    ok,
+                });
+            }
+            Some(terminal_action::Union::Close(close)) => {
+                nd_audit_emit(DeviceEvent::TerminalClosed {
+                    session: self.nd_audit_session(),
+                    terminal_id: close.terminal_id,
+                });
+            }
+            _ => {}
+        }
+    }
+
     fn post_conn_audit(&self, v: Value) {
         if self.server_audit_conn.is_empty() {
             return;
@@ -1795,6 +2014,7 @@ impl Connection {
             path,
             &files,
         );
+        self.nd_audit_files(&r#type, path, &files);
         if self.server_audit_file.is_empty() {
             return;
         }
@@ -2112,6 +2332,7 @@ impl Connection {
         if self.file_transfer.is_none() && self.port_forward_socket.is_none() && !self.terminal {
             if let Some(refusal) = crate::hbbs_http::recording_rule::check_session().await {
                 log::info!("session refused: {refusal}");
+                self.nd_audit.next_refusal = Some(hbb_common::audit::Refusal::RecordingUnavailable);
                 self.send_login_error(&refusal).await;
                 return false;
             }
@@ -2156,6 +2377,7 @@ impl Connection {
             audit["two_factor"] = json!(self.conn_audit_two_factor.as_i64());
         }
         self.post_conn_audit(audit);
+        self.nd_audit_started();
         #[allow(unused_mut)]
         let mut username = crate::platform::get_active_username();
         let mut res = LoginResponse::new();
@@ -2818,6 +3040,7 @@ impl Connection {
     }
 
     async fn send_login_error<T: std::string::ToString>(&mut self, err: T) {
+        self.nd_audit_login_error(&err.to_string());
         let mut msg_out = Message::new();
         let mut res = LoginResponse::new();
         res.set_error(err.to_string());
@@ -3589,6 +3812,8 @@ impl Connection {
                         return true;
                     }
                     crate::headless::Decision::Refuse(words) => {
+                        self.nd_audit.next_refusal =
+                            Some(hbb_common::audit::Refusal::BlockedByPolicy);
                         self.send_login_error(words).await;
                         sleep(1.).await;
                         return false;
@@ -5388,6 +5613,11 @@ impl Connection {
             }
         }
 
+        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+        nd_audit_emit(hbb_common::audit::DeviceEvent::Elevation {
+            session: self.nd_audit_session(),
+            result: crate::device_audit::elevation_of(&err),
+        });
         let mut misc = Misc::new();
         misc.set_elevation_response(err);
         let mut msg = Message::new();
@@ -5989,6 +6219,7 @@ impl Connection {
             return;
         }
         self.closed = true;
+        self.nd_audit_closed(reason);
         // If voice A,B -> C, and A,B has voice call
         // B disconnects, C will reset the voice call input.
         //
@@ -6969,7 +7200,9 @@ impl Connection {
             user_token.to_terminal_service_token(),
         );
 
-        match proxy.handle_action(&action) {
+        let handled = proxy.handle_action(&action);
+        self.nd_audit_terminal(&action, &handled);
+        match handled {
             Ok(Some(response)) => {
                 let mut msg_out = Message::new();
                 msg_out.set_terminal_response(response);
@@ -7883,6 +8116,23 @@ mod test {
 
     fn unauthorized_count() -> usize {
         UNAUTHORIZED_CONNS.lock().unwrap().len()
+    }
+
+    #[test]
+    fn the_device_audit_file_names_how_a_session_got_in() {
+        use hbb_common::audit::LetIn;
+        use ConnAuditPrimaryAuth::*;
+        assert_eq!(PermanentPassword.let_in(false, false), LetIn::PermanentPassword);
+        assert_eq!(TemporaryPassword.let_in(false, false), LetIn::OneTimePassword);
+        assert_eq!(SwitchSides.let_in(false, false), LetIn::SwitchSides);
+        assert_eq!(Click.let_in(false, false), LetIn::Click);
+        // A click the server vouched for under the device's unattended rule
+        assert_eq!(Click.let_in(true, false), LetIn::Unattended);
+        // NeoDesk Headless: the server vouched for the shell account
+        assert_eq!(Click.let_in(false, true), LetIn::ServerVouched);
+        assert_eq!(ConnAuditPrimaryAuth::None.let_in(false, false), LetIn::Unknown);
+        assert_eq!(LetIn::Unattended.unattended(), Some(true));
+        assert_eq!(LetIn::Click.unattended(), Some(false));
     }
 
     #[test]

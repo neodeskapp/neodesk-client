@@ -1423,6 +1423,9 @@ pub fn start_os_service() {
     std::thread::spawn(|| {
         allow_err!(crate::ipc::start(crate::POSTFIX_SERVICE));
     });
+    crate::device_audit::stop_on_sigterm();
+    crate::device_audit::service_started();
+    crate::device_audit::start(true);
 
     let running = Arc::new(AtomicBool::new(true));
     let r = running.clone();
@@ -1552,6 +1555,7 @@ pub fn start_os_service() {
     if let Some(ps) = server.take().as_mut() {
         allow_err!(ps.kill());
     }
+    crate::device_audit::service_stopped();
     log::info!("Exit");
 }
 
@@ -1563,6 +1567,9 @@ fn run_headless_service() {
     std::thread::spawn(|| {
         allow_err!(crate::ipc::start(crate::POSTFIX_SERVICE));
     });
+    crate::device_audit::stop_on_sigterm();
+    crate::device_audit::service_started();
+    crate::device_audit::start(true);
     let running = Arc::new(AtomicBool::new(true));
     let r = running.clone();
     if let Err(err) = ctrlc::set_handler(move || {
@@ -1588,6 +1595,7 @@ fn run_headless_service() {
     if let Some(ps) = server.take().as_mut() {
         allow_err!(ps.kill());
     }
+    crate::device_audit::service_stopped();
     log::info!("Exit");
 }
 
