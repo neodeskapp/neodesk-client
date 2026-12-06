@@ -272,6 +272,15 @@ pub fn read_report(p: &Paths) -> Report {
         return report;
     }
     report.installed = installed(p);
+    if !report.installed && p.dir.is_dir() && std::fs::read_dir(&p.dir).is_err() {
+        // The agent's folder is there but closed to this process (a
+        // Desktop without full rights on Linux): it can't tell more
+        report.installed = true;
+        report.state = "unknown".to_owned();
+        report.service = Service::Unknown.name().to_owned();
+        report.error = "not_readable".to_owned();
+        return report;
+    }
     let service = if report.installed {
         service(p)
     } else {
@@ -765,6 +774,36 @@ mod tests {
             "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A Desktop without full rights on Linux sees the agent's folder but
+    /// not into it: the report says so instead of "not installed".
+    #[cfg(unix)]
+    #[test]
+    fn a_closed_agent_folder_is_reported_as_not_readable() {
+        use std::os::unix::fs::PermissionsExt;
+        if unsafe { hbb_common::libc::geteuid() } == 0 {
+            return; // root reads every folder
+        }
+        let dir = std::env::temp_dir().join(format!(
+            "neodesk-wazuh-test-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        std::fs::write(dir.join("bin/wazuh-agentd"), b"").unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let p = Paths {
+            conf: dir.join("etc/ossec.conf"),
+            keys: dir.join("etc/client.keys"),
+            state: dir.join("var/run/wazuh-agentd.state"),
+            dir: dir.clone(),
+        };
+        let report = read_report(&p);
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(report.installed && !report.readable, "{report:?}");
+        assert_eq!(report.error, "not_readable");
+        assert_eq!(report.state, "unknown");
     }
 
     #[cfg(unix)]
