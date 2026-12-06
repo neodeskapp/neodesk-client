@@ -45,13 +45,8 @@ pub fn is_elevated() -> bool {
     }
 }
 
-/// On Linux only the Headless service runs fleet work as root.
-pub fn can_run_admin_locally() -> bool {
-    #[cfg(target_os = "linux")]
-    if !crate::headless::ENABLED {
-        return false;
-    }
-    is_elevated()
+pub(super) fn can_run_admin_tasks() -> bool {
+    super::identity::can_run_admin(is_elevated(), std::env::consts::OS)
 }
 
 /// `value` in single quotes for PowerShell

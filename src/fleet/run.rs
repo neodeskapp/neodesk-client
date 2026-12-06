@@ -377,7 +377,7 @@ pub fn execute(task: &Task) -> (String, Value) {
 type Done = (String, Option<i32>, String, Option<&'static str>);
 
 fn carry_out(task: &Task) -> Result<Done, Refusal> {
-    if task.needs_admin() && !host::can_run_admin_locally() {
+    if task.needs_admin() && !host::can_run_admin_tasks() {
         return Err(admin_required());
     }
     match task.kind {
@@ -1286,7 +1286,7 @@ mod tests {
 
     #[test]
     fn tasks_that_change_the_computer_need_full_rights() {
-        if host::can_run_admin_locally() {
+        if host::can_run_admin_tasks() {
             return;
         }
         let path = if cfg!(windows) { r"C:\fleet-test" } else { "/fleet-test" };
@@ -1297,7 +1297,10 @@ mod tests {
             ("install", "htop"),
             ("file_deploy", file.as_str()),
         ];
-        for (kind, script) in tasks.into_iter().chain(cfg!(windows).then_some(("registry", "reg"))) {
+        for (kind, script) in tasks
+            .into_iter()
+            .chain(cfg!(windows).then_some(("registry", "reg")))
+        {
             let task = parse(&args(kind, script)).unwrap();
             let (status, result) = execute(&task);
             assert_eq!(status, "permission_denied", "{kind}");

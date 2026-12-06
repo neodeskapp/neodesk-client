@@ -538,10 +538,6 @@ pub enum Data {
     CompanionUpdateAnswer(Result<String, String>),
     #[cfg(target_os = "macos")]
     CompanionUpdateFailure(String),
-    #[cfg(target_os = "macos")]
-    FleetRootRun(crate::fleet::macos::Request),
-    #[cfg(target_os = "macos")]
-    FleetRootResult(Option<(String, serde_json::Value)>),
     /// The device's secrets an older version left in the person's profile,
     /// handed to the process that holds them (L442), see
     /// [`settle_device_secrets`].
@@ -844,7 +840,7 @@ pub async fn start(postfix: &str) -> ResultType<()> {
                                 }
                                 Ok(Some(data)) => {
                                     // On Linux/macOS, the protected `_service` channel is used only for
-                                    // requests explicitly authorized for the root service.
+                                    // syncing config between root service and the active user process.
                                     //
                                     // NOTE: `is_service_ipc_postfix()` also includes `_uinput_*`, but those
                                     // channels are handled by the dedicated uinput listener/protocol in
@@ -856,16 +852,6 @@ pub async fn start(postfix: &str) -> ResultType<()> {
                                     // uinput IPC paths while still minimizing exposed message surface here.
                                     #[cfg(any(target_os = "linux", target_os = "macos"))]
                                     if is_service_sync_postfix(&postfix) {
-                                        #[cfg(target_os = "macos")]
-                                        if let Data::FleetRootRun(request) = data {
-                                            let result = if peer.is_service_peer() {
-                                                crate::fleet::macos::run_in_service(request).await
-                                            } else {
-                                                None
-                                            };
-                                            allow_err!(stream.send(&Data::FleetRootResult(result)).await);
-                                            break;
-                                        }
                                         if matches!(
                                             &data,
                                             Data::SyncConfig(_)

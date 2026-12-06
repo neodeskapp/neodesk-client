@@ -11,8 +11,7 @@
 
 mod compliance;
 mod host;
-#[cfg(target_os = "macos")]
-pub(crate) mod macos;
+mod identity;
 mod process;
 mod resources;
 mod run;
@@ -40,15 +39,12 @@ const LEDGER_OPTION: &str = "nd-fleet-runs";
 /// Results of a heartbeat that did not reach the server wait this long
 const RETRY_AFTER: Duration = Duration::from_secs(15);
 
-pub fn can_run_admin_tasks() -> bool {
-    if host::can_run_admin_locally() {
-        return true;
-    }
-    #[cfg(target_os = "macos")]
-    return crate::onboard::is_installed_companion()
-        && crate::platform::macos::is_installed_daemon(false);
-    #[cfg(not(target_os = "macos"))]
-    return false;
+pub(crate) fn device_identity() -> identity::FleetIdentity {
+    identity::fields(
+        crate::onboard::is_installed_companion(),
+        host::is_elevated(),
+        std::env::consts::OS,
+    )
 }
 
 pub fn is_fleet_command(name: &str) -> bool {
@@ -103,13 +99,7 @@ fn entry(id: i64, status: &str, result: Value) -> Value {
 /// commands has not seen yet. Returns the result to send at once, if any:
 /// a refusal, an argument error, "running" for a fleet.run that started,
 /// or the result of a command that ran before.
-pub fn accept(
-    id: i64,
-    command: &str,
-    args: &Value,
-    refused: bool,
-    #[cfg(target_os = "macos")] envelope: Option<&std::sync::Arc<macos::Envelope>>,
-) -> Option<Value> {
+pub fn accept(id: i64, command: &str, args: &Value, refused: bool) -> Option<Value> {
     // An incoming-only app takes no fleet work (fleet-contract.md); the
     // Companion takes it like the full client
     if refused {
@@ -136,12 +126,7 @@ pub fn accept(
         }
     }
     match command {
-        RUN => accept_run(
-            id,
-            args,
-            #[cfg(target_os = "macos")]
-            envelope.cloned(),
-        ),
+        RUN => accept_run(id, args),
         RESOURCES => {
             let args = args.clone();
             start(Job::Command(id), id, move || resources::apply(&args));
@@ -155,11 +140,7 @@ pub fn accept(
     }
 }
 
-fn accept_run(
-    id: i64,
-    args: &Value,
-    #[cfg(target_os = "macos")] envelope: Option<std::sync::Arc<macos::Envelope>>,
-) -> Option<Value> {
+fn accept_run(id: i64, args: &Value) -> Option<Value> {
     let task = match run::parse(args) {
         Ok(task) => task,
         Err(refusal) => {
@@ -192,13 +173,7 @@ fn accept_run(
         state.jobs.insert(job, vec![id]);
     }
     ledger_put(id, "running");
-    spawn(job, move || {
-        #[cfg(target_os = "macos")]
-        if task.needs_admin() && !host::is_elevated() && crate::onboard::is_installed_companion() {
-            return macos::execute(id, &task, envelope);
-        }
-        run::execute(&task)
-    });
+    spawn(job, move || run::execute(&task));
     Some(running)
 }
 
@@ -370,18 +345,6 @@ fn entry_from_ledger(id: i64, run_id: i64, status: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn accept(id: i64, command: &str, args: &Value, refused: bool) -> Option<Value> {
-        super::accept(
-            id,
-            command,
-            args,
-            refused,
-            #[cfg(target_os = "macos")]
-            None,
-        )
-    }
-
 
     /// Waits until the result of command `id` is in the queue and takes it
     /// out, leaving the others.

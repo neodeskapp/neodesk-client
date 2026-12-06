@@ -432,18 +432,7 @@ async fn start_hbbs_sync_async() {
                     crate::fleet::requeue(fleet_results);
                 }
                 if let Ok(s) = response {
-                    #[cfg(target_os = "macos")]
-                    let mut fleet_envelope = None;
-                    if let Some(answer) = read_heartbeat_answer(&s, |envelope| {
-                        let response = telemetry::open_response(envelope)?;
-                        #[cfg(target_os = "macos")]
-                        if response.get("telemetry_commands").is_some()
-                            && crate::onboard::is_installed_companion()
-                        {
-                            fleet_envelope = crate::fleet::macos::Envelope::from_heartbeat(envelope);
-                        }
-                        Ok(response)
-                    }) {
+                    if let Some(answer) = read_heartbeat_answer(&s, telemetry::open_response) {
                         let HeartbeatAnswer { fields: mut rsp, mut sealed_only, sealed: secure_response } = answer;
                         if secure_response {
                             let note = pause_report_note(&url, &sealed_only);
@@ -546,11 +535,7 @@ async fn start_hbbs_sync_async() {
                         }
                         if let Some(commands) = sealed_only.remove("telemetry_commands") {
                             if let Ok(commands) = serde_json::from_value::<Vec<Value>>(commands) {
-                                telemetry_results.extend(telemetry::process_commands(
-                                    &commands,
-                                    #[cfg(target_os = "macos")]
-                                    fleet_envelope.as_ref(),
-                                ));
+                                telemetry_results.extend(telemetry::process_commands(&commands));
                             }
                         }
                     }

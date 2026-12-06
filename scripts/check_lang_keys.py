@@ -94,7 +94,6 @@ NOT_TEXT = {
     "nd-min-kx-version": "kx_minimum.rs OPTION, the server's minimum key exchange version",
     "nd-fleet-resources": "src/fleet/resources.rs STATE_OPTION",
     "nd-fleet-runs": "src/fleet/mod.rs LEDGER_OPTION",
-    "nd-fleet-root-receipts": "src/fleet/macos.rs RECEIPTS",
     "nd-update-notice-closed": "desktop_home_page.dart local option",
     "nd-org-managed": "onboard/mod.rs OPTION_ORG_MANAGED / scam_warning.dart",
     "nd-org-session-rules": "onboard/companion.rs SESSION_RULES_OPTION",
