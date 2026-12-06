@@ -145,6 +145,17 @@ pub async fn connect_service(ms_timeout: u64) -> ResultType<ConnectionTmpl<ConnC
     Ok(conn)
 }
 
+/// Connects to the root service's audit channel (device_audit.rs); the
+/// other end must be root, as for [`connect_service`].
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub async fn connect_audit(ms_timeout: u64) -> ResultType<ConnectionTmpl<ConnClient>> {
+    let conn = connect(ms_timeout, config::SERVICE_AUDIT_POSTFIX).await?;
+    if conn.peer_uid() != Some(0) {
+        bail!("The audit channel's peer is not root");
+    }
+    Ok(conn)
+}
+
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) fn protect_session_host() -> std::io::Result<()> {
     use hbb_common::libc;
@@ -572,6 +583,23 @@ pub enum Data {
     /// (neodeskapp/neodesk#837).
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     ResourcePolicyTokenTaken(bool),
+    /// An event of the device audit file from the session host to the root
+    /// service, on the audit channel of its own (device_audit.rs).
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    DeviceAudit(Box<hbb_common::audit::Record>),
+    /// The root service's answer to [`Data::DeviceAudit`]: whether its
+    /// writer took the record.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    DeviceAuditTaken(bool),
+    /// The connection manager's result of a write job (files the peer sent
+    /// here), for the device audit file: what this side wrote.
+    DeviceAuditWriteJob {
+        id: i32,
+        /// 0 done, 1 failed, 2 cancelled.
+        result: u8,
+        files: u64,
+        bytes: u64,
+    },
     #[cfg(target_os = "windows")]
     ClipboardFile(ClipboardFile),
     ClipboardFileEnabled(bool),
@@ -2072,6 +2100,12 @@ where
         }
     }
 
+    /// Refuses frames over `n` bytes at their header, before anything of
+    /// them is read or allocated.
+    pub fn limit_frames(&mut self, n: usize) {
+        self.inner.codec_mut().set_max_packet_length(n);
+    }
+
     pub async fn send(&mut self, data: &Data) -> ResultType<()> {
         let v = serde_json::to_vec(data)?;
         self.inner.send(bytes::Bytes::from(v)).await?;
@@ -2192,6 +2226,20 @@ fn is_service_sync_postfix(postfix: &str) -> bool {
 /// The root service's IPC. The session host receives a private snapshot
 /// after it proves it was started by the service or LaunchAgent. Other
 /// clients get the same redacted snapshot they get on the main channel.
+/// The process at the other end of a connection to the audit channel,
+/// when it is the session host this root service started (or root): its
+/// process id. Checked at accept by peer credentials, as for `_service`.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) fn audit_channel_peer(stream: &Connection) -> Option<u32> {
+    if !authorize_service_scoped_ipc_connection(stream, crate::POSTFIX_SERVICE) {
+        return None;
+    }
+    if !Peer::of(stream, crate::POSTFIX_SERVICE).is_service_peer() {
+        return None;
+    }
+    stream.peer_pid()
+}
+
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 async fn handle_service_sync(data: Data, stream: &mut Connection, peer: &Peer) {
     let public_config = || {

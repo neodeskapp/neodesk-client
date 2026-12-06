@@ -98,6 +98,8 @@ NOT_TEXT = {
     "nd-org-managed": "onboard/mod.rs OPTION_ORG_MANAGED / scam_warning.dart",
     "nd-org-session-rules": "onboard/companion.rs SESSION_RULES_OPTION",
     "nd-install-preset": "onboard/companion.rs PRESET_TAKEN",
+    "nd-audit-file": "hbbs_http/sync.rs OPTION_AUDIT_FILE, the device audit file switch",
+    "nd-audit-file-names": "hbbs_http/sync.rs OPTION_AUDIT_FILE_NAMES, file names in that file",
     "nd-companion-just-installed": "onboard/mod.rs OPTION_JUST_INSTALLED, local option",
     "nd-scam-warning-session": "onboard/scam_guard.rs SESSION_SEEN, local option",
     "nd-scam-warning-password": "onboard/scam_guard.rs PASSWORD_SEEN, local option",

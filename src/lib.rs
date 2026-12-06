@@ -100,6 +100,8 @@ mod restart_notice;
 mod restart_watch;
 
 mod hbbs_http;
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+mod device_audit;
 #[cfg(not(target_os = "ios"))]
 mod telemetry;
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]

@@ -84,6 +84,9 @@ pub const LOCKED_OPTIONS: &[&str] = &[
     "preset-note",
     "preset-user-name",
     "preset-strategy-name",
+    // The device audit file (device_audit.rs): a person can't switch it off
+    "nd-audit-file",
+    "nd-audit-file-names",
 ];
 
 /// The options of the server the computer is on. The first setup is open
@@ -263,6 +266,16 @@ mod tests {
             .iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect()
+    }
+
+    #[test]
+    fn a_person_cannot_switch_the_device_audit_file_off() {
+        let current = options(&[("nd-audit-file", "Y"), ("nd-audit-file-names", "Y")]);
+        let mut sent = options(&[("nd-audit-file", "N")]);
+        let kept = keep_locked_options(&mut sent, &current);
+        assert_eq!(sent.get("nd-audit-file").map(String::as_str), Some("Y"));
+        assert_eq!(sent.get("nd-audit-file-names").map(String::as_str), Some("Y"));
+        assert_eq!(kept.len(), 2, "{kept:?}");
     }
 
     #[test]
