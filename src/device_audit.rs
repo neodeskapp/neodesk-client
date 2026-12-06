@@ -420,8 +420,8 @@ fn watch_settings() {
                             on,
                         });
                     }
-                    // Without a folder yet (the writer makes it with the
-                    // "on" line) the same step comes again next time
+                    // When the folder can't be had, the same step comes
+                    // again next time
                     if compare.map_or(true, compare_settings) {
                         last_on = Some(on);
                     }
@@ -434,10 +434,12 @@ fn watch_settings() {
 }
 
 /// Compares the settings with the folder's state and writes what changed
-/// (`diff_it`), or takes them as the baseline. False when there is no
-/// folder yet.
+/// (`diff_it`), or takes them as the baseline. Runs only while the file is
+/// on, in the privileged writer's process, so it makes the folder itself
+/// when the writer hasn't yet: the baseline is the settings at the moment
+/// the switch was seen on. False when the folder can't be had.
 fn compare_settings(diff_it: bool) -> bool {
-    let Ok(Some(folder)) = audit::Folder::open_existing(&audit::file::dir()) else {
+    let Ok(folder) = audit::Folder::open_or_create(&audit::file::dir()) else {
         return false;
     };
     let Some(key) = digest_key(&folder) else {
