@@ -1829,7 +1829,7 @@ impl Connection {
             Some(login_request::Union::PortForward(_)) => SessionKind::PortForward,
             Some(login_request::Union::ViewCamera(_)) => SessionKind::Camera,
             Some(login_request::Union::Terminal(_)) => SessionKind::Terminal,
-            None => SessionKind::Remote,
+            _ => SessionKind::Remote,
         }
     }
 

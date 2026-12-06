@@ -455,6 +455,7 @@ async fn create_relay_connection_(
     ipv4: bool,
     meta: ConnectionMeta,
 ) -> ResultType<()> {
+    let audit_relay = relay_server.clone();
     let mut stream = socket_client::connect_tcp(
         socket_client::ipv4_to_ipv6(crate::check_port(relay_server, RELAY_PORT), ipv4),
         CONNECT_TIMEOUT,
@@ -475,7 +476,7 @@ async fn create_relay_connection_(
             .as_ref()
             .map(|v| v.rendezvous.clone())
             .unwrap_or_default(),
-        relay: relay_server,
+        relay: audit_relay,
     });
     let meta = ConnectionMeta {
         relay_uuid: Some(uuid),
