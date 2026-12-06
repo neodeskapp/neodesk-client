@@ -11,8 +11,10 @@ pub(super) fn fields(installed_companion: bool, elevated: bool, system: &str) ->
     }
 }
 
-pub(super) fn can_run_admin(elevated: bool, system: &str) -> bool {
-    system != "macos" && elevated
+/// A process with full rights runs administrator tasks on every system.
+/// A Companion on a Mac runs as the signed-in user, so it reports none.
+pub(super) fn can_run_admin(elevated: bool, _system: &str) -> bool {
+    elevated
 }
 
 #[cfg(test)]
@@ -49,7 +51,7 @@ mod tests {
     }
 
     #[test]
-    fn macos_reports_no_administrator_execution() {
-        check_identity("macos", false);
+    fn macos_reports_its_elevation() {
+        check_identity("macos", true);
     }
 }
