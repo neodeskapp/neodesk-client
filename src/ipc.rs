@@ -572,16 +572,6 @@ pub enum Data {
     /// (neodeskapp/neodesk#837).
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     ResourcePolicyTokenTaken(bool),
-    /// An event of the device audit file from the session host, which runs
-    /// as the person, to the root service, which writes the file
-    /// (device_audit.rs).
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    DeviceAudit(Box<hbb_common::audit::Record>),
-    /// The root service's answer to [`Data::DeviceAudit`]: whether it took
-    /// the event. The sender waits for it, as for
-    /// [`Data::ResourcePolicyTokenTaken`].
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    DeviceAuditTaken(bool),
     #[cfg(target_os = "windows")]
     ClipboardFile(ClipboardFile),
     ClipboardFileEnabled(bool),
@@ -828,19 +818,6 @@ pub async fn start(postfix: &str) -> ResultType<()> {
                             continue;
                         }
                     }
-                    // The root service's channel is bounded before anything
-                    // on it is parsed: in frame size and in connections
-                    #[cfg(any(target_os = "linux", target_os = "macos"))]
-                    let _slot = if is_service_sync_postfix(&postfix) {
-                        let Some(slot) = ServiceSlot::take() else {
-                            log::warn!("Refused a connection on {postfix}: {MAX_SERVICE_CONNECTIONS} are open");
-                            continue;
-                        };
-                        stream.limit_frames(MAX_SERVICE_FRAME);
-                        Some(slot)
-                    } else {
-                        None
-                    };
                     #[cfg(windows)]
                     if postfix.is_empty() {
                         // Windows main IPC (`postfix == ""`) is authorized here.
@@ -855,30 +832,8 @@ pub async fn start(postfix: &str) -> ResultType<()> {
                     // server process on Windows holds the lock
                     let peer = Peer::of(&stream, &postfix);
                     tokio::spawn(async move {
-                        #[cfg(any(target_os = "linux", target_os = "macos"))]
-                        let _slot = _slot;
                         loop {
-                            // A device audit record from anyone but the
-                            // session host this service started is refused
-                            // before it is parsed
-                            #[cfg(any(target_os = "linux", target_os = "macos"))]
-                            let next = if is_service_sync_postfix(&postfix) {
-                                match stream.next_raw().await {
-                                    Ok(bytes) if is_device_audit_frame(&bytes) && !peer.is_service_peer() => {
-                                        allow_err!(stream.send(&Data::DeviceAuditTaken(false)).await);
-                                        continue;
-                                    }
-                                    Ok(bytes) => Ok(std::str::from_utf8(&bytes)
-                                        .ok()
-                                        .and_then(|s| serde_json::from_str::<Data>(s).ok())),
-                                    Err(err) => Err(err),
-                                }
-                            } else {
-                                stream.next().await
-                            };
-                            #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-                            let next = stream.next().await;
-                            match next {
+                            match stream.next().await {
                                 Err(err) => {
                                     log::trace!("ipc '{}' connection closed: {}", postfix, err);
                                     break;
@@ -905,7 +860,6 @@ pub async fn start(postfix: &str) -> ResultType<()> {
                                                     HandOver::Secrets(_) | HandOver::Settings(_)
                                                 )
                                                 | Data::ResourcePolicyToken(_)
-                                                | Data::DeviceAudit(_)
                                         ) {
                                             handle_service_sync(data, &mut stream, &peer).await;
                                         } else {
@@ -2118,12 +2072,6 @@ where
         }
     }
 
-    /// Refuses frames over `n` bytes at their header, before anything of
-    /// them is read or allocated.
-    pub fn limit_frames(&mut self, n: usize) {
-        self.inner.codec_mut().set_max_packet_length(n);
-    }
-
     pub async fn send(&mut self, data: &Data) -> ResultType<()> {
         let v = serde_json::to_vec(data)?;
         self.inner.send(bytes::Bytes::from(v)).await?;
@@ -2244,73 +2192,6 @@ fn is_service_sync_postfix(postfix: &str) -> bool {
 /// The root service's IPC. The session host receives a private snapshot
 /// after it proves it was started by the service or LaunchAgent. Other
 /// clients get the same redacted snapshot they get on the main channel.
-/// The largest frame the root service's channel takes. The largest
-/// legitimate message on it is the whole configuration of the session host
-/// (`SyncConfig`, `HandOverSecrets(Settings)`: Config and Config2 with
-/// every option), a few kilobytes and well under this; a device audit
-/// record is under 64 KiB, its texts cut by the session host.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(crate) const MAX_SERVICE_FRAME: usize = 4 * 1024 * 1024;
-
-/// Connections the root service's channel holds open at most.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(crate) const MAX_SERVICE_CONNECTIONS: usize = 64;
-
-/// A bounded count of open connections.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(crate) struct Slots {
-    open: std::sync::atomic::AtomicUsize,
-    max: usize,
-}
-
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-impl Slots {
-    pub(crate) const fn new(max: usize) -> Self {
-        Self {
-            open: std::sync::atomic::AtomicUsize::new(0),
-            max,
-        }
-    }
-
-    /// A slot, given back when dropped; None when all are taken.
-    pub(crate) fn take(&'static self) -> Option<ServiceSlot> {
-        use std::sync::atomic::Ordering;
-        self.open
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| (n < self.max).then_some(n + 1))
-            .ok()
-            .map(|_| ServiceSlot(self))
-    }
-}
-
-/// The root service channel's connections.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-static SERVICE_CONNECTIONS: Slots = Slots::new(MAX_SERVICE_CONNECTIONS);
-
-/// One of a [`Slots`]' connections, given back when dropped.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(crate) struct ServiceSlot(&'static Slots);
-
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-impl ServiceSlot {
-    pub(crate) fn take() -> Option<Self> {
-        SERVICE_CONNECTIONS.take()
-    }
-}
-
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-impl Drop for ServiceSlot {
-    fn drop(&mut self) {
-        self.0.open.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
-    }
-}
-
-/// Whether a frame is a device audit record, read from its first bytes:
-/// `Data` is written as `{"t":"<variant>",...}`.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(crate) fn is_device_audit_frame(bytes: &[u8]) -> bool {
-    bytes.starts_with(br#"{"t":"DeviceAudit""#)
-}
-
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 async fn handle_service_sync(data: Data, stream: &mut Connection, peer: &Peer) {
     let public_config = || {
@@ -2366,12 +2247,6 @@ async fn handle_service_sync(data: Data, stream: &mut Connection, peer: &Peer) {
                 token,
             ))
         }
-        // Only from the session host this service started: another process
-        // of the person's could otherwise write what it likes
-        Data::DeviceAudit(record) if peer.is_service_peer() => {
-            Data::DeviceAuditTaken(crate::device_audit::take_forwarded(*record, stream.peer_pid()).await)
-        }
-        Data::DeviceAudit(_) => Data::DeviceAuditTaken(false),
         _ => return,
     };
     allow_err!(stream.send(&response).await);
@@ -4471,42 +4346,3 @@ mod companion_socket_tests {
         assert_eq!(path(true, ""), "/tmp/neodesk-test-companion-1000/ipc");
     }
 }
-
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
-mod device_audit_channel_tests {
-    use super::*;
-
-    #[test]
-    fn an_audit_frame_is_known_by_its_first_bytes() {
-        let record = hbb_common::audit::Record::now(hbb_common::audit::DeviceEvent::ServiceStarted);
-        let frame = serde_json::to_vec(&Data::DeviceAudit(Box::new(record))).unwrap();
-        assert!(is_device_audit_frame(&frame));
-        let answer = serde_json::to_vec(&Data::DeviceAuditTaken(true)).unwrap();
-        assert!(!is_device_audit_frame(&answer));
-        let sync = serde_json::to_vec(&Data::SyncConfig(None)).unwrap();
-        assert!(!is_device_audit_frame(&sync));
-    }
-
-    #[test]
-    fn the_whole_configuration_fits_a_frame_of_the_service_channel() {
-        // The largest legitimate message: every option set, long values
-        let mut config2 = Config2::default();
-        for n in 0..500 {
-            config2.options.insert(format!("option-{n}"), "v".repeat(200));
-        }
-        let frame = serde_json::to_vec(&Data::SyncConfig(Some(Box::new((Config::default(), config2))))).unwrap();
-        assert!(frame.len() > 100_000);
-        assert!(frame.len() < MAX_SERVICE_FRAME);
-    }
-
-    #[test]
-    fn a_bounded_number_of_connections_and_each_given_back() {
-        static TEST: Slots = Slots::new(3);
-        let slots: Vec<_> = std::iter::from_fn(|| TEST.take()).take(10).collect();
-        assert_eq!(slots.len(), 3);
-        assert!(TEST.take().is_none());
-        drop(slots);
-        assert!(TEST.take().is_some());
-    }
-}
-
