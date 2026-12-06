@@ -1,6 +1,6 @@
 //! The device audit file in the app (hbb_common::audit): which process
 //! writes it, the switches that turn it on, and the events only this app
-//! knows of (its settings, its service, the session hosts it watches).
+//! knows of (its settings, its service, the session hosts it hears from).
 //!
 //! # Switches
 //!
@@ -12,43 +12,48 @@
 //!
 //! # One authority
 //!
-//! Only a process with full rights writes the file (root, or LocalSystem
-//! on Windows), and its writer decides, under the folder's lock, whether a
-//! line is written: it reads the switch as its process has it at that
-//! moment, writes the "on" line first and the "off" line last, and nothing
-//! after "off" (hbb_common audit `FileDeliver`).
+//! Only the privileged process of an installed client writes the file
+//! (root, or LocalSystem on Windows), and its writer decides, under the
+//! folder's lock, whether a line is written: it reads the switch then,
+//! writes the "on" line first and the "off" line last, and nothing after
+//! "off" (hbb_common audit `FileDeliver`).
 //!
 //! - Windows: the service and the server process it starts, both
 //!   LocalSystem. The service has no live copy of the settings, so its
-//!   writer reads the switch from the config file at each batch. A client
-//!   that isn't installed writes nothing and makes no folder.
+//!   writer reads the switch from the config file.
 //! - Linux and macOS: sessions are handled by the session host, which runs
-//!   as the signed-in person. It forwards what it observed while its own
-//!   copy of the switch is on (`Data::DeviceAudit`), and decides nothing
-//!   else. The root service takes records only from the session host it
-//!   started and only of what happens in a session, marks them as observed
-//!   by the session host, and writes the end of a session whose host went
-//!   away first.
-//! - NeoDesk Headless: its server process runs as root and writes itself.
+//!   as the signed-in person. It forwards what it observed, whatever its own
+//!   copy of the switch says, over an audit channel of the root service's
+//!   own (`_service_audit`): frames of at most 64 KiB, one connection per
+//!   session host, and only from the session host the service started
+//!   (peer credentials at accept). The root service marks the records as
+//!   observed by the session host, and when that connection closes it ends
+//!   the sessions it took a start of from it.
+//! - NeoDesk Headless: its server process runs as root and writes itself;
+//!   its service reads the switch from the config file.
+//! - A client that isn't installed writes nothing, also as root.
 
 use hbb_common::{
     audit::{
         self, AccessChange, ApproveMode, AuditSetting, Context, DeviceEvent, Direction, Elevation,
-        EndReason, Pipeline, Product, Record, Refusal, ServerSetting, Session, TransferResult,
-        VerificationMethod,
+        EndReason, Pipeline, Product, Record, Refusal, ServerSetting, Session, StateMode,
+        TransferResult, VerificationMethod,
     },
     config::{self, keys, Config},
     log,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 pub use crate::hbbs_http::sync::{OPTION_AUDIT_FILE, OPTION_AUDIT_FILE_NAMES};
 
 /// This process is the service (`--service`), not its server process.
 static SERVICE_PROCESS: AtomicBool = AtomicBool::new(false);
+
+/// The largest frame on the audit channel.
+pub const MAX_AUDIT_FRAME: usize = 64 * 1024;
 
 /// The switch as this process's copy of the settings has it.
 pub fn enabled() -> bool {
@@ -67,8 +72,8 @@ pub fn reads_settings_from_disk(windows: bool, headless: bool, service_process: 
     service_process && (windows || headless)
 }
 
-/// The switch as the writer reads it when a batch arrives: the live
-/// settings, or the config file where this process's copy is stale.
+/// The switch as the writer reads it under its lock: the live settings,
+/// or the config file where this process's copy is stale.
 fn switch_now() -> bool {
     if reads_settings_from_disk(cfg!(windows), crate::headless::ENABLED, SERVICE_PROCESS.load(Ordering::SeqCst)) {
         return Config::get_option_from_disk(OPTION_AUDIT_FILE) == "Y";
@@ -78,9 +83,15 @@ fn switch_now() -> bool {
 
 /// Whether this process records anything now: the cheap check every hook
 /// makes before it builds an event, clones a value or scans a file list.
+/// A session host forwards whatever its copy of the switch says; a writer
+/// looks at the switch; anything else records nothing.
 #[inline]
 pub fn recording() -> bool {
-    switch_now()
+    match mode() {
+        Mode::Forward => true,
+        Mode::Write => switch_now(),
+        Mode::Off => false,
+    }
 }
 
 /// Where this process's events go.
@@ -95,28 +106,33 @@ pub enum Mode {
 }
 
 /// The mode of a process: `privileged` (root, LocalSystem), `installed`
-/// (a service runs that could write) on `os`.
+/// (the client is installed, a service runs) on `os`. Only the privileged
+/// process of an installed client writes; an uninstalled one writes
+/// nothing, also as root or elevated.
 pub fn mode_for(os: &str, privileged: bool, installed: bool) -> Mode {
     match (os, privileged, installed) {
-        (_, true, _) => Mode::Write,
+        (_, _, false) => Mode::Off,
+        (_, true, true) => Mode::Write,
         ("linux" | "macos", false, true) => Mode::Forward,
         _ => Mode::Off,
     }
 }
 
 fn mode() -> Mode {
-    mode_for(
-        std::env::consts::OS,
-        crate::platform::is_root(),
-        crate::platform::is_installed(),
-    )
+    static MODE: OnceLock<Mode> = OnceLock::new();
+    *MODE.get_or_init(|| {
+        mode_for(
+            std::env::consts::OS,
+            crate::platform::is_root(),
+            crate::platform::is_installed(),
+        )
+    })
 }
 
 /// Whether the settings watcher runs in this process: in the process that
 /// holds the device's settings as they change. On Linux and macOS that is
 /// the root service, which the session host keeps in sync; on Windows and
-/// in NeoDesk Headless it is the server process, which takes the window's
-/// and the server's changes.
+/// in NeoDesk Headless it is the server process.
 pub fn watcher_here(os: &str, headless: bool, service_process: bool, privileged: bool) -> bool {
     if !privileged {
         return false;
@@ -151,10 +167,14 @@ pub fn emit(event: DeviceEvent) {
     }
 }
 
-fn submit(event: DeviceEvent) {
-    if let Some(p) = pipeline() {
-        p.submit(Record::now(event));
-    }
+fn submit(event: DeviceEvent) -> bool {
+    pipeline().map_or(false, |p| p.submit(Record::now(event)))
+}
+
+/// Why the audit file is unavailable in this process, for the service to
+/// report ("audit file unavailable: <reason>"); None while it is usable.
+pub fn status() -> Option<String> {
+    audit::file::status()
 }
 
 /// The envelope of every line, read when it is written.
@@ -204,13 +224,13 @@ pub fn product_of(headless: bool, incoming_only: bool, companion: bool) -> Produ
 /// first event.
 pub fn start(service_process: bool) {
     SERVICE_PROCESS.store(service_process, Ordering::SeqCst);
-    if watcher_here(
-        std::env::consts::OS,
-        crate::headless::ENABLED,
-        service_process,
-        crate::platform::is_root(),
-    ) {
+    let privileged = mode() == Mode::Write;
+    if watcher_here(std::env::consts::OS, crate::headless::ENABLED, service_process, privileged) {
         watch_settings();
+    }
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if service_process && privileged && !crate::headless::ENABLED {
+        serve_audit_channel();
     }
 }
 
@@ -260,12 +280,15 @@ pub fn stop_on_sigterm() {
 }
 
 /// The settings the watcher compares, as parsed values: servers as
-/// host[:port] or scheme://host[:port], modes by name, the password only
-/// as a keyed digest (HMAC-SHA256 with a random key kept in the audit
-/// folder, [`KEY_NAME`]): enough to tell a change, nothing to test a guess
-/// against without that root-only key.
+/// written in lines, modes by name, the password only as a keyed digest
+/// (HMAC-SHA256 with a random key kept in the audit folder, [`KEY_NAME`],
+/// mode 0600): enough to tell a change, nothing to test a guess against
+/// without that key. `key` names the key the digest was made with; with
+/// another key the state is a new baseline, not a change.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde_derive::Serialize, serde_derive::Deserialize)]
 pub struct Settings {
+    #[serde(default)]
+    pub key: String,
     pub password: String,
     pub approve_mode: Option<ApproveMode>,
     pub verification_method: Option<VerificationMethod>,
@@ -280,7 +303,7 @@ const STATE_NAME: &str = "device-audit.state";
 /// The key of the password digest, in the audit folder.
 const KEY_NAME: &str = "device-audit.key";
 
-/// A server setting as parsed: the endpoint, or a marker for a value that
+/// A server setting as parsed: the host, or a marker for a value that
 /// isn't one (the line then says changed, without values).
 fn parsed_server(raw: &str) -> String {
     if raw.trim().is_empty() {
@@ -293,6 +316,7 @@ impl Settings {
     fn read(key: &[u8]) -> Self {
         let (storage, _) = Config::get_local_permanent_password_storage_and_salt();
         Self {
+            key: key_id(key),
             password: if storage.is_empty() {
                 String::new()
             } else {
@@ -312,6 +336,12 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// A name for a key: the first bytes of its SHA-256.
+fn key_id(key: &[u8]) -> String {
+    use hbb_common::sha2::{Digest, Sha256};
+    hex(&Sha256::digest(key)[..8])
+}
+
 /// HMAC-SHA256 (RFC 2104).
 pub fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
     use hbb_common::sha2::{Digest, Sha256};
@@ -328,9 +358,13 @@ pub fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
 }
 
 /// What changed from `old` to `new`, as events. The audit file's own
-/// switch is not among them: the writer orders that transition.
+/// switch is not among them: the writer orders that transition. A state
+/// made with another key is a new baseline: nothing.
 pub fn diff(old: &Settings, new: &Settings) -> Vec<DeviceEvent> {
     use hbb_common::audit::PasswordChange;
+    if old.key != new.key {
+        return Vec::new();
+    }
     let mut out = Vec::new();
     match (old.password.is_empty(), new.password.is_empty()) {
         (true, false) => out.push(DeviceEvent::UnattendedChanged(AccessChange::Password(PasswordChange::Set))),
@@ -390,7 +424,7 @@ pub fn watch_step(last_on: Option<bool>, on: bool) -> (bool, Option<bool>) {
     (nudge, compare)
 }
 
-/// The key of the password digest: made once, in the folder.
+/// The key of the password digest: made once, in the folder, 0600.
 fn digest_key(folder: &audit::Folder) -> Option<Vec<u8>> {
     if let Ok(Some(k)) = folder.read_state(KEY_NAME) {
         if k.len() == 32 {
@@ -398,7 +432,7 @@ fn digest_key(folder: &audit::Folder) -> Option<Vec<u8>> {
         }
     }
     let k: Vec<u8> = (0..32).map(|_| hbb_common::rand::random::<u8>()).collect();
-    folder.write_state(KEY_NAME, &k).ok()?;
+    folder.write_state_mode(KEY_NAME, &k, StateMode::Private).ok()?;
     Some(k)
 }
 
@@ -435,9 +469,10 @@ fn watch_settings() {
 
 /// Compares the settings with the folder's state and writes what changed
 /// (`diff_it`), or takes them as the baseline. Runs only while the file is
-/// on, in the privileged writer's process, so it makes the folder itself
-/// when the writer hasn't yet: the baseline is the settings at the moment
-/// the switch was seen on. False when the folder can't be had.
+/// on, in the privileged writer's process, so it opens (or makes) the
+/// folder itself under the same rules as the writer: the baseline is the
+/// settings at the moment the switch was seen on. False when the folder
+/// can't be had.
 fn compare_settings(diff_it: bool) -> bool {
     let Ok(folder) = audit::Folder::open_or_create(&audit::file::dir()) else {
         return false;
@@ -466,11 +501,14 @@ fn compare_settings(diff_it: bool) -> bool {
     true
 }
 
-/// Hands records to the root service over its IPC (Linux and macOS, a
-/// process without rights).
+/// Hands records to the root service over the audit channel (Linux and
+/// macOS, the session host). One connection, held while the session host
+/// runs: the root service ends this host's sessions when it closes.
 #[derive(Default)]
 struct Forward {
     runtime: Option<hbb_common::tokio::runtime::Runtime>,
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    conn: Option<crate::ipc::ConnectionTmpl<parity_tokio_ipc::ConnectionClient>>,
 }
 
 impl audit::Deliver for Forward {
@@ -486,28 +524,32 @@ impl audit::Deliver for Forward {
             let Some(rt) = &self.runtime else {
                 return Err(std::io::Error::new(std::io::ErrorKind::Other, "no runtime"));
             };
+            let conn = &mut self.conn;
             rt.block_on(async {
-                let mut conn = crate::ipc::connect_service(1000)
-                    .await
-                    .map_err(|e| std::io::Error::new(std::io::ErrorKind::NotConnected, e.to_string()))?;
+                if conn.is_none() {
+                    let c = crate::ipc::connect(1000, config::SERVICE_AUDIT_POSTFIX)
+                        .await
+                        .map_err(|e| std::io::Error::new(std::io::ErrorKind::NotConnected, e.to_string()))?;
+                    if c.peer_uid() != Some(0) {
+                        return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "the audit channel isn't root's"));
+                    }
+                    *conn = Some(c);
+                }
+                let c = conn.as_mut().unwrap();
                 let mut delivered = 0;
                 for r in records {
-                    let sent = conn
-                        .send(&crate::ipc::Data::DeviceAudit(Box::new(r.clone())))
-                        .await
-                        .is_ok();
-                    // The root service answers each one: on macOS it can't
-                    // tell who sent a message on a connection already
-                    // closed (no peer pid)
-                    let taken = sent
-                        && matches!(
-                            conn.next_timeout(3000).await,
-                            Ok(Some(crate::ipc::Data::DeviceAuditTaken(true)))
-                        );
-                    if !taken {
-                        break;
+                    let sent = c.send(&crate::ipc::Data::DeviceAudit(Box::new(r.clone()))).await.is_ok();
+                    let answer = if sent { c.next_timeout(3000).await } else { Ok(None) };
+                    match answer {
+                        Ok(Some(crate::ipc::Data::DeviceAuditTaken(_))) => delivered += 1,
+                        _ => {
+                            // The connection is gone: the next batch opens a
+                            // new one (the root service ended this host's
+                            // sessions with the old one)
+                            *conn = None;
+                            break;
+                        }
                     }
-                    delivered += 1;
                 }
                 Ok(audit::Delivered::all(delivered))
             })
@@ -527,23 +569,48 @@ pub fn may_take(record: &Record) -> bool {
     record.event.may_be_forwarded()
 }
 
-/// Sessions the root service took a start of from a session host, by the
-/// session's id: the host's process, when the service took the start, and
-/// the session. Ended by the service when the host goes away first.
+/// Sessions the root service took a start of over one connection of a
+/// session host, ended by the service when that connection closes.
 #[derive(Default)]
 pub struct HostSessions {
-    open: HashMap<String, (u32, Instant, Session)>,
+    open: HashMap<String, (Instant, Session)>,
 }
 
-/// More open sessions than this from session hosts are not watched.
-const MAX_WATCHED: usize = 1000;
+/// Sessions ended by the root service when their host's connection closed:
+/// a late end of one of them writes nothing.
+#[derive(Default)]
+pub struct EndedByService {
+    ids: HashSet<String>,
+    order: std::collections::VecDeque<String>,
+}
+
+/// More open or ended sessions than this are not followed.
+const MAX_FOLLOWED: usize = 1000;
+
+impl EndedByService {
+    fn insert(&mut self, id: String) {
+        if self.ids.insert(id.clone()) {
+            self.order.push_back(id);
+            if self.order.len() > MAX_FOLLOWED {
+                if let Some(old) = self.order.pop_front() {
+                    self.ids.remove(&old);
+                }
+            }
+        }
+    }
+
+    /// Whether `event` is the late end of a session the service ended.
+    pub fn is_late_end(&self, event: &DeviceEvent) -> bool {
+        matches!(event, DeviceEvent::SessionEnded { session, .. } if self.ids.contains(&session.id))
+    }
+}
 
 impl HostSessions {
-    /// Notes a forwarded record from the host process `pid`.
-    pub fn note(&mut self, pid: u32, event: &DeviceEvent, now: Instant) {
+    /// Notes a record the writer took (`accepted`) from this connection.
+    pub fn note(&mut self, event: &DeviceEvent, accepted: bool, now: Instant) {
         match event {
-            DeviceEvent::SessionStarted(start) if self.open.len() < MAX_WATCHED => {
-                self.open.insert(start.session.id.clone(), (pid, now, start.session.clone()));
+            DeviceEvent::SessionStarted(start) if accepted && self.open.len() < MAX_FOLLOWED => {
+                self.open.insert(start.session.id.clone(), (now, start.session.clone()));
             }
             DeviceEvent::SessionEnded { session, .. } => {
                 self.open.remove(&session.id);
@@ -552,93 +619,98 @@ impl HostSessions {
         }
     }
 
-    /// The ends of the sessions whose host is gone (`alive` says which
-    /// processes still run), with the service's own clock.
-    pub fn ended(&mut self, alive: impl Fn(u32) -> bool, now: Instant) -> Vec<DeviceEvent> {
-        let gone: Vec<String> = self
-            .open
-            .iter()
-            .filter(|(_, (pid, _, _))| !alive(*pid))
-            .map(|(id, _)| id.clone())
-            .collect();
-        gone.into_iter()
-            .filter_map(|id| self.open.remove(&id))
-            .map(|(_, since, session)| DeviceEvent::SessionEnded {
-                session,
-                duration_s: now.saturating_duration_since(since).as_secs(),
-                reason: EndReason::SessionHostStopped,
+    /// The connection closed: the ends of its open sessions, with the
+    /// service's own clock, once; noted as ended by the service.
+    pub fn close(&mut self, ended: &mut EndedByService, now: Instant) -> Vec<DeviceEvent> {
+        self.open
+            .drain()
+            .map(|(id, (since, session))| {
+                ended.insert(id);
+                DeviceEvent::SessionEnded {
+                    session,
+                    duration_s: now.saturating_duration_since(since).as_secs(),
+                    reason: EndReason::SessionHostStopped,
+                }
             })
             .collect()
     }
 }
 
+/// The root service's audit channel: accepts the session host it started,
+/// one connection per process, frames of at most [`MAX_AUDIT_FRAME`].
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-static HOST_SESSIONS: Mutex<Option<HostSessions>> = Mutex::new(None);
-
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-fn process_alive(pid: u32) -> bool {
-    use hbb_common::libc;
-    let r = unsafe { libc::kill(pid as libc::pid_t, 0) };
-    r == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
-}
-
-/// The root service's side of [`Forward`]: takes a record from the session
-/// host `pid` when it may be forwarded. When its own copy of the switch
-/// says off, it reads again for up to a second (the session host's change
-/// reaches it within one sync), then hands the record to its writer,
-/// which decides. True when it was queued.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub async fn take_forwarded(mut record: Record, pid: Option<u32>) -> bool {
-    if !may_take(&record) {
-        return false;
-    }
-    for _ in 0..10 {
-        if enabled() {
-            break;
-        }
-        hbb_common::tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    record.forwarded = true;
-    if let Some(pid) = pid {
-        let mut guard = HOST_SESSIONS.lock().unwrap();
-        let first = guard.is_none();
-        guard.get_or_insert_with(HostSessions::default).note(pid, &record.event, Instant::now());
-        if first {
-            watch_hosts();
-        }
-    }
-    pipeline().map_or(false, |p| p.submit(record))
-}
-
-/// Ends the sessions of session hosts that went away, every five seconds.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-fn watch_hosts() {
+fn serve_audit_channel() {
     std::thread::Builder::new()
-        .name("device-audit-hosts".to_owned())
-        .spawn(|| loop {
-            std::thread::sleep(Duration::from_secs(5));
-            let ended = HOST_SESSIONS
-                .lock()
-                .unwrap()
-                .as_mut()
-                .map(|h| h.ended(process_alive, Instant::now()))
-                .unwrap_or_default();
-            for e in ended {
-                submit(e);
-            }
+        .name("device-audit-channel".to_owned())
+        .spawn(|| {
+            let rt = match hbb_common::tokio::runtime::Builder::new_current_thread().enable_all().build() {
+                Ok(rt) => rt,
+                Err(err) => {
+                    log::error!("device audit: no runtime for the audit channel: {err}");
+                    return;
+                }
+            };
+            rt.block_on(async {
+                use hbb_common::futures::StreamExt;
+                use std::sync::{Arc, Mutex};
+                let mut incoming = match crate::ipc::new_listener(config::SERVICE_AUDIT_POSTFIX).await {
+                    Ok(i) => i,
+                    Err(err) => {
+                        log::error!("device audit: no audit channel: {err}");
+                        return;
+                    }
+                };
+                let hosts: Arc<Mutex<HashSet<u32>>> = Default::default();
+                let ended: Arc<Mutex<EndedByService>> = Default::default();
+                while let Some(stream) = incoming.next().await {
+                    let Ok(stream) = stream else { continue };
+                    let mut stream = crate::ipc::Connection::new(stream);
+                    let Some(pid) = crate::ipc::audit_channel_peer(&stream) else {
+                        log::warn!("device audit: refused a connection to the audit channel");
+                        continue;
+                    };
+                    if !hosts.lock().unwrap().insert(pid) {
+                        log::warn!("device audit: process {pid} already has an audit connection");
+                        continue;
+                    }
+                    stream.limit_frames(MAX_AUDIT_FRAME);
+                    let (hosts, ended) = (hosts.clone(), ended.clone());
+                    hbb_common::tokio::spawn(async move {
+                        let mut sessions = HostSessions::default();
+                        while let Ok(Some(crate::ipc::Data::DeviceAudit(record))) = stream.next().await {
+                            let mut record = *record;
+                            let taken = may_take(&record)
+                                && !ended.lock().unwrap().is_late_end(&record.event)
+                                && {
+                                    record.forwarded = true;
+                                    pipeline().map_or(false, |p| p.submit(record.clone()))
+                                };
+                            sessions.note(&record.event, taken, Instant::now());
+                            if stream.send(&crate::ipc::Data::DeviceAuditTaken(taken)).await.is_err() {
+                                break;
+                            }
+                        }
+                        for e in sessions.close(&mut ended.lock().unwrap(), Instant::now()) {
+                            submit(e);
+                        }
+                        hosts.lock().unwrap().remove(&pid);
+                    });
+                }
+            });
         })
+        .map_err(|err| log::error!("device audit: no audit channel thread: {err}"))
         .ok();
 }
 
-/// File transfer jobs of one connection, written when they end: the files
-/// and bytes that moved and how the job ended.
+/// File transfer jobs of one connection, written when this side's job
+/// ends, from what this side read or wrote. Keyed per direction, so a
+/// message about one direction can't touch the other.
 #[derive(Default)]
 pub struct Transfers {
-    jobs: HashMap<i32, Job>,
+    jobs: HashMap<(bool, i32), Job>,
 }
 
 struct Job {
-    direction: Direction,
     path: String,
     files: Vec<(String, i64)>,
     bytes: u64,
@@ -659,10 +731,14 @@ pub struct Ended {
 /// More open jobs than this per connection are not followed.
 const MAX_JOBS: usize = 256;
 
+fn key(direction: Direction, id: i32) -> (bool, i32) {
+    (direction == Direction::Upload, id)
+}
+
 impl Transfers {
-    /// A job begins: its folder or file and its files with their sizes,
-    /// as the job lists them. Cut to the line's limits here.
-    pub fn begin(&mut self, id: i32, direction: Direction, path: &str, files: Vec<(String, i64)>) {
+    /// A job of this side begins: its folder or file and its files with
+    /// their sizes. Cut to the line's limits here.
+    pub fn begin(&mut self, direction: Direction, id: i32, path: &str, files: Vec<(String, i64)>) {
         if self.jobs.len() >= MAX_JOBS {
             return;
         }
@@ -672,9 +748,8 @@ impl Transfers {
             .map(|(n, s)| (audit::clip(&n, audit::MAX_VALUE).to_owned(), s))
             .collect();
         self.jobs.insert(
-            id,
+            key(direction, id),
             Job {
-                direction,
                 path: audit::clip(path, audit::MAX_VALUE).to_owned(),
                 files,
                 bytes: 0,
@@ -683,31 +758,38 @@ impl Transfers {
         );
     }
 
-    /// Bytes of a file of the job moved.
-    pub fn moved(&mut self, id: i32, file_num: i32, bytes: usize) {
-        if let Some(job) = self.jobs.get_mut(&id) {
-            job.bytes = job.bytes.saturating_add(bytes as u64);
-            job.moved.insert(file_num);
+    /// Bytes of a file this side read went out (the connection manager's
+    /// reads on Windows). A file number outside the job is not counted.
+    pub fn moved(&mut self, direction: Direction, id: i32, file_num: i32, bytes: usize) {
+        if let Some(job) = self.jobs.get_mut(&key(direction, id)) {
+            if file_num >= 0 && (file_num as usize) < job.files.len() {
+                job.bytes = job.bytes.saturating_add(bytes as u64);
+                job.moved.insert(file_num);
+            }
         }
     }
 
-    /// The job ended; `bytes` replaces what was counted when the reader
-    /// knows it exactly. None for a job never begun.
-    pub fn end(&mut self, id: i32, result: TransferResult, bytes: Option<u64>) -> Option<Ended> {
-        let job = self.jobs.remove(&id)?;
+    /// This side's job ended. `files` and `bytes` are this side's own count
+    /// when it has one; otherwise what was counted here. None for a job
+    /// never begun.
+    pub fn end(
+        &mut self,
+        direction: Direction,
+        id: i32,
+        result: TransferResult,
+        files: Option<u64>,
+        bytes: Option<u64>,
+    ) -> Option<Ended> {
+        let job = self.jobs.remove(&key(direction, id))?;
         let largest = job
             .files
             .iter()
             .max_by_key(|(_, size)| *size)
             .map(|(name, _)| name.clone())
             .unwrap_or_default();
-        let count = if result == TransferResult::Done {
-            job.files.len() as u64
-        } else {
-            job.moved.len() as u64
-        };
+        let count = files.unwrap_or(job.moved.len() as u64).min(job.files.len() as u64);
         Some(Ended {
-            direction: job.direction,
+            direction,
             result,
             count,
             bytes: bytes.unwrap_or(job.bytes),
@@ -718,10 +800,22 @@ impl Transfers {
 
     /// The connection closed: every job still running failed.
     pub fn end_all(&mut self) -> Vec<Ended> {
-        let ids: Vec<i32> = self.jobs.keys().copied().collect();
-        ids.into_iter()
-            .filter_map(|id| self.end(id, TransferResult::Failed, None))
+        let keys: Vec<(bool, i32)> = self.jobs.keys().copied().collect();
+        keys.into_iter()
+            .filter_map(|(upload, id)| {
+                let d = if upload { Direction::Upload } else { Direction::Download };
+                self.end(d, id, TransferResult::Failed, None, None)
+            })
             .collect()
+    }
+}
+
+/// The result of a write job as the connection manager reports it.
+pub fn write_result(code: u8) -> TransferResult {
+    match code {
+        0 => TransferResult::Done,
+        2 => TransferResult::Cancelled,
+        _ => TransferResult::Failed,
     }
 }
 

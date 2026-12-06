@@ -953,6 +953,18 @@ impl Connection {
                                 break;
                             }
                         }
+                        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+                        ipc::Data::DeviceAuditWriteJob { id, result, files, bytes } => {
+                            // What the connection manager wrote of a job the
+                            // peer sent: this side's result
+                            conn.nd_audit_transfer_end(
+                                true,
+                                id,
+                                crate::device_audit::write_result(result),
+                                Some(files),
+                                Some(bytes),
+                            );
+                        }
                         ipc::Data::ChatMessage{text} => {
                             // The person's own line, for the quick support end screen
                             #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -1239,7 +1251,7 @@ impl Connection {
                                     } else {
                                         hbb_common::audit::TransferResult::Done
                                     };
-                                    conn.nd_audit_transfer_end(job.id, result, Some(job.bytes));
+                                    conn.nd_audit_transfer_end(false, job.id, result, Some(job.files as u64), Some(job.bytes));
                                 }
                                 if !log.is_empty() {
                                     conn.send_to_cm(ipc::Data::FileTransferLog(("transfer".to_string(), log)));
@@ -1960,36 +1972,52 @@ impl Connection {
         let _ = reason;
     }
 
-    /// A file transfer job begins: followed to its end, nothing written yet.
+    /// A job of this side begins (`upload`: the peer sends files here,
+    /// the connection manager writes them): followed to its end, nothing
+    /// written yet.
     fn nd_audit_transfer_begins(&mut self, id: i32, upload: bool, path: &str, files: impl FnOnce() -> Vec<(String, i64)>) {
         #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
         if nd_audit_on() {
             use hbb_common::audit::Direction;
             let direction = if upload { Direction::Upload } else { Direction::Download };
-            self.nd_audit.transfers.begin(id, direction, path, files());
+            self.nd_audit.transfers.begin(direction, id, path, files());
         }
         #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
         let _ = (id, upload, path, files);
     }
 
-    /// Bytes of a job moved.
+    /// Bytes of a file this side read went out (the connection manager's
+    /// reads).
     #[inline]
-    fn nd_audit_transfer_moved(&mut self, id: i32, file_num: i32, bytes: usize) {
+    fn nd_audit_transfer_read(&mut self, id: i32, file_num: i32, bytes: usize) {
         #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
-        self.nd_audit.transfers.moved(id, file_num, bytes);
+        self.nd_audit
+            .transfers
+            .moved(hbb_common::audit::Direction::Download, id, file_num, bytes);
         #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
         let _ = (id, file_num, bytes);
     }
 
-    /// A job ended: written with what moved. A job never begun writes
-    /// nothing.
-    fn nd_audit_transfer_end(&mut self, id: i32, result: hbb_common::audit::TransferResult, bytes: Option<u64>) {
+    /// This side's job ended: written from this side's own count (`files`,
+    /// `bytes`, or what was counted here). A job never begun writes nothing.
+    fn nd_audit_transfer_end(
+        &mut self,
+        upload: bool,
+        id: i32,
+        result: hbb_common::audit::TransferResult,
+        files: Option<u64>,
+        bytes: Option<u64>,
+    ) {
         #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
-        if let Some(ended) = self.nd_audit.transfers.end(id, result, bytes) {
-            self.nd_audit_transfer_ended(ended);
+        {
+            use hbb_common::audit::Direction;
+            let direction = if upload { Direction::Upload } else { Direction::Download };
+            if let Some(ended) = self.nd_audit.transfers.end(direction, id, result, files, bytes) {
+                self.nd_audit_transfer_ended(ended);
+            }
         }
         #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
-        let _ = (id, result, bytes);
+        let _ = (upload, id, result, files, bytes);
     }
 
     #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
@@ -2548,8 +2576,9 @@ impl Connection {
             let mut msg_out = Message::new();
             res.set_peer_info(pi);
             msg_out.set_login_response(res);
-            self.send(msg_out).await;
-            self.nd_audit_started();
+            if self.stream.send(&msg_out).await.is_ok() {
+                self.nd_audit_started();
+            }
             return true;
         }
         #[cfg(target_os = "linux")]
@@ -2706,10 +2735,11 @@ impl Connection {
         let let_in = !res.has_error();
         let mut msg_out = Message::new();
         msg_out.set_login_response(res);
-        self.send(msg_out).await;
-        if let_in {
+        // The start is written once the answer that lets the peer in went out
+        let sent = self.stream.send(&msg_out).await.is_ok();
+        if let_in && sent {
             self.nd_audit_started();
-        } else {
+        } else if !let_in {
             self.nd_audit_refused(hbb_common::audit::Refusal::Other);
         }
         self.update_scoped_login_options().await;
@@ -4766,14 +4796,31 @@ impl Connection {
                                 )));
                             }
                             Some(file_action::Union::Cancel(c)) => {
-                                self.nd_audit_transfer_end(c.id, hbb_common::audit::TransferResult::Cancelled, None);
                                 self.send_fs(ipc::FS::CancelWrite { id: c.id });
-                                let _ = self.cm_read_job_ids.remove(&c.id);
+                                if self.cm_read_job_ids.remove(&c.id) {
+                                    // The connection manager's read for this
+                                    // side stopped: what went out
+                                    self.nd_audit_transfer_end(
+                                        false,
+                                        c.id,
+                                        hbb_common::audit::TransferResult::Cancelled,
+                                        None,
+                                        None,
+                                    );
+                                }
                                 self.send_fs(ipc::FS::CancelRead {
                                     id: c.id,
                                     conn_id: self.inner.id(),
                                 });
                                 if let Some(job) = fs::remove_job(c.id, &mut self.read_jobs) {
+                                    // This side's read job stopped: what it read
+                                    self.nd_audit_transfer_end(
+                                        false,
+                                        c.id,
+                                        hbb_common::audit::TransferResult::Cancelled,
+                                        None,
+                                        Some(job.finished_size()),
+                                    );
                                     self.send_to_cm(ipc::Data::FileTransferLog((
                                         "transfer".to_string(),
                                         fs::serialize_transfer_job(&job, false, true, ""),
@@ -4820,7 +4867,6 @@ impl Connection {
                 }
                 Some(message::Union::FileResponse(fr)) => match fr.union {
                     Some(file_response::Union::Block(block)) => {
-                        self.nd_audit_transfer_moved(block.id, block.file_num, block.data.len());
                         self.send_fs(ipc::FS::WriteBlock {
                             id: block.id,
                             file_num: block.file_num,
@@ -4829,7 +4875,6 @@ impl Connection {
                         });
                     }
                     Some(file_response::Union::Done(d)) => {
-                        self.nd_audit_transfer_end(d.id, hbb_common::audit::TransferResult::Done, None);
                         self.send_fs(ipc::FS::WriteDone {
                             id: d.id,
                             file_num: d.file_num,
@@ -4844,7 +4889,6 @@ impl Connection {
                         is_resume: d.is_resume,
                     }),
                     Some(file_response::Union::Error(e)) => {
-                        self.nd_audit_transfer_end(e.id, hbb_common::audit::TransferResult::Failed, None);
                         self.send_fs(ipc::FS::WriteError {
                             id: e.id,
                             file_num: e.file_num,
@@ -6426,7 +6470,7 @@ impl Connection {
             return;
         }
 
-        self.nd_audit_transfer_moved(id, file_num, data.len());
+        self.nd_audit_transfer_read(id, file_num, data.len());
         // Forward file block to client
         let mut block = FileTransferBlock::new();
         block.id = id;
@@ -6452,7 +6496,7 @@ impl Connection {
             return;
         }
 
-        self.nd_audit_transfer_end(id, hbb_common::audit::TransferResult::Done, None);
+        self.nd_audit_transfer_end(false, id, hbb_common::audit::TransferResult::Done, None, None);
         // Forward done message to client
         let mut done = FileTransferDone::new();
         done.id = id;
@@ -6476,7 +6520,7 @@ impl Connection {
             return;
         }
 
-        self.nd_audit_transfer_end(id, hbb_common::audit::TransferResult::Failed, None);
+        self.nd_audit_transfer_end(false, id, hbb_common::audit::TransferResult::Failed, None, None);
         // Forward error to client
         self.send(fs::new_error(id, err, file_num)).await;
     }

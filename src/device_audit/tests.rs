@@ -3,6 +3,7 @@ use hbb_common::audit::{PasswordChange, Peer, Route, SessionKind, Start, Via};
 
 fn s() -> Settings {
     Settings {
+        key: key_id(b"k"),
         password: hex(&hmac_sha256(b"k", b"stored")),
         approve_mode: Some(ApproveMode::Password),
         verification_method: Some(VerificationMethod::PermanentPassword),
@@ -37,6 +38,10 @@ fn each_process_writes_or_forwards_where_it_may() {
     assert_eq!(mode_for("linux", false, true), Mode::Forward);
     assert_eq!(mode_for("macos", false, true), Mode::Forward);
     assert_eq!(mode_for("linux", false, false), Mode::Off);
+    // An uninstalled client writes nothing, also as root or elevated
+    assert_eq!(mode_for("windows", true, false), Mode::Off);
+    assert_eq!(mode_for("linux", true, false), Mode::Off);
+    assert_eq!(mode_for("macos", true, false), Mode::Off);
 }
 
 #[test]
@@ -107,8 +112,18 @@ fn the_password_digest_is_keyed_and_tells_changes_apart() {
 }
 
 #[test]
+fn a_new_digest_key_is_a_new_baseline_not_a_change() {
+    let mut new = s();
+    new.key = key_id(b"another key");
+    new.password = hex(&hmac_sha256(b"another key", b"stored"));
+    assert!(diff(&s(), &new).is_empty(), "the same password under another key");
+    assert_ne!(key_id(b"k"), key_id(b"another key"));
+}
+
+#[test]
 fn settings_are_kept_and_written_as_parsed_values() {
-    assert_eq!(parsed_server("https://bob:pw@desk.example.com/x?token=t"), "https://desk.example.com");
+    assert_eq!(parsed_server("https://bob:pw@desk.example.com/x?token=t"), "(unparsed)");
+    assert_eq!(parsed_server("https://desk.example.com/"), "https://desk.example.com");
     assert_eq!(parsed_server("desk.example.com:21116"), "desk.example.com:21116");
     assert_eq!(parsed_server("bob:pw@desk.example.com"), "(unparsed)");
     assert_eq!(parsed_server(""), "");
@@ -174,8 +189,9 @@ fn the_root_service_takes_only_session_events() {
 }
 
 #[test]
-fn the_service_ends_the_sessions_of_a_session_host_that_went_away() {
+fn the_service_ends_a_hosts_sessions_when_its_connection_closes_once() {
     let mut h = HostSessions::default();
+    let mut ended = EndedByService::default();
     let t0 = Instant::now();
     let start = |id: &str| {
         DeviceEvent::SessionStarted(Start {
@@ -186,41 +202,38 @@ fn the_service_ends_the_sessions_of_a_session_host_that_went_away() {
             operator: String::new(),
         })
     };
-    h.note(100, &start("a"), t0);
-    h.note(100, &start("b"), t0);
-    h.note(200, &start("c"), t0);
-    // b ended normally
-    h.note(
-        100,
-        &DeviceEvent::SessionEnded {
-            session: session("b"),
-            duration_s: 3,
-            reason: EndReason::PeerLeft,
-        },
-        t0,
-    );
-    let later = t0 + Duration::from_secs(42);
-    assert!(h.ended(|_| true, later).is_empty(), "every host runs");
-    let ended = h.ended(|pid| pid != 100, later);
+    let end = |id: &str| DeviceEvent::SessionEnded {
+        session: session(id),
+        duration_s: 3,
+        reason: EndReason::PeerLeft,
+    };
+    h.note(&start("a"), true, t0);
+    h.note(&start("b"), true, t0);
+    // A start the writer didn't take isn't known
+    h.note(&start("c"), false, t0);
+    h.note(&end("b"), true, t0);
+    let closed = h.close(&mut ended, t0 + Duration::from_secs(42));
     assert_eq!(
-        ended,
+        closed,
         vec![DeviceEvent::SessionEnded {
             session: session("a"),
             duration_s: 42,
             reason: EndReason::SessionHostStopped,
         }]
     );
-    assert!(h.ended(|pid| pid != 100, later).is_empty(), "ended once");
+    assert!(h.close(&mut ended, t0).is_empty(), "ended once");
+    // The host's own end of "a" arrives late: nothing more is written
+    assert!(ended.is_late_end(&end("a")));
+    assert!(!ended.is_late_end(&end("b")));
 }
 
 #[test]
-fn a_transfer_is_written_when_it_ends_with_what_moved() {
+fn a_transfer_is_written_from_this_sides_own_result() {
     let mut t = Transfers::default();
     let files = vec![("a.txt".to_owned(), 10), ("big.iso".to_owned(), 4000)];
-    t.begin(7, Direction::Upload, "C:\\in", files.clone());
-    t.moved(7, 0, 10);
-    t.moved(7, 1, 4000);
-    let done = t.end(7, TransferResult::Done, None).unwrap();
+    t.begin(Direction::Upload, 7, "C:\\in", files.clone());
+    // The connection manager's result: what it wrote
+    let done = t.end(Direction::Upload, 7, write_result(0), Some(2), Some(4010)).unwrap();
     assert_eq!(
         done,
         Ended {
@@ -232,33 +245,37 @@ fn a_transfer_is_written_when_it_ends_with_what_moved() {
             largest: "big.iso".into(),
         }
     );
-    assert!(t.end(7, TransferResult::Done, None).is_none(), "written once");
-    // A request that never began writes nothing
-    assert!(t.end(99, TransferResult::Cancelled, None).is_none());
-    // Cancelled after one file moved part-way
-    t.begin(8, Direction::Download, "/home/ana", files.clone());
-    t.moved(8, 1, 1500);
-    let c = t.end(8, TransferResult::Cancelled, None).unwrap();
+    assert!(t.end(Direction::Upload, 7, TransferResult::Done, None, None).is_none(), "written once");
+    // A message about the other direction can't end this job
+    t.begin(Direction::Download, 8, "/home/ana", files.clone());
+    assert!(t.end(Direction::Upload, 8, TransferResult::Done, None, None).is_none());
+    // Counted here from blocks this side read: a file number outside the
+    // job counts nothing
+    t.moved(Direction::Download, 8, 1, 1500);
+    t.moved(Direction::Download, 8, 99, 1_000_000);
+    t.moved(Direction::Download, 8, -1, 1_000_000);
+    let c = t.end(Direction::Download, 8, TransferResult::Cancelled, None, None).unwrap();
     assert_eq!((c.result, c.count, c.bytes), (TransferResult::Cancelled, 1, 1500));
-    // The reader's exact byte count wins
-    t.begin(9, Direction::Download, "/x", files.clone());
-    assert_eq!(t.end(9, TransferResult::Done, Some(4010)).unwrap().bytes, 4010);
-    // The connection closed: what still ran failed
-    t.begin(10, Direction::Upload, "/y", files);
+    // A count above the job's files is capped at them
+    t.begin(Direction::Upload, 9, "/x", files.clone());
+    assert_eq!(t.end(Direction::Upload, 9, TransferResult::Done, Some(50), Some(1)).unwrap().count, 2);
+    t.begin(Direction::Upload, 10, "/y", files);
     let rest = t.end_all();
     assert_eq!(rest.len(), 1);
     assert_eq!(rest[0].result, TransferResult::Failed);
+    assert_eq!(write_result(1), TransferResult::Failed);
+    assert_eq!(write_result(2), TransferResult::Cancelled);
 }
 
 #[test]
 fn a_transfer_cuts_what_the_peer_sent_before_keeping_it() {
     let mut t = Transfers::default();
     let long = "x\"".repeat(10_000);
-    t.begin(1, Direction::Upload, &long, vec![(long.clone(), 1)]);
-    let e = t.end(1, TransferResult::Done, None).unwrap();
+    t.begin(Direction::Upload, 1, &long, vec![(long.clone(), 1)]);
+    let e = t.end(Direction::Upload, 1, TransferResult::Done, None, None).unwrap();
     assert!(e.path.len() <= audit::MAX_VALUE && e.largest.len() <= audit::MAX_VALUE);
     for id in 0..300 {
-        t.begin(id, Direction::Upload, "/", vec![]);
+        t.begin(Direction::Upload, id, "/", vec![]);
     }
     assert_eq!(t.jobs.len(), MAX_JOBS);
 }
