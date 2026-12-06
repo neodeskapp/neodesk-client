@@ -465,6 +465,11 @@ fn response_keypair() -> Result<(box_::PublicKey, box_::SecretKey), String> {
     Ok((public, secret))
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) fn fleet_response_key() -> Result<box_::SecretKey, String> {
+    response_keypair().map(|(_, secret)| secret)
+}
+
 pub fn open_response(envelope: &Value) -> Result<Value, String> {
     open_response_with_key(envelope, None)
 }
@@ -1188,7 +1193,10 @@ fn command_refused(command: &str) -> bool {
     return config::is_incoming_only() && command != "collect.metrics";
 }
 
-pub fn process_commands(commands: &[Value]) -> Vec<Value> {
+pub fn process_commands(
+    commands: &[Value],
+    #[cfg(target_os = "macos")] envelope: Option<&std::sync::Arc<crate::fleet::macos::Envelope>>,
+) -> Vec<Value> {
     let mut results = Vec::new();
     for command in commands {
         let id = match command.get("id").and_then(Value::as_i64) {
@@ -1206,7 +1214,14 @@ pub fn process_commands(commands: &[Value]) -> Vec<Value> {
                 config::is_incoming_only(),
                 crate::onboard::is_installed_companion(),
             );
-            if let Some(result) = crate::fleet::accept(id, command_name, &args, refused) {
+            if let Some(result) = crate::fleet::accept(
+                id,
+                command_name,
+                &args,
+                refused,
+                #[cfg(target_os = "macos")]
+                envelope,
+            ) {
                 results.push(result);
             }
             continue;
@@ -1252,6 +1267,15 @@ pub fn process_commands(commands: &[Value]) -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn process_commands(commands: &[Value]) -> Vec<Value> {
+        super::process_commands(
+            commands,
+            #[cfg(target_os = "macos")]
+            None,
+        )
+    }
+
 
     /// A file read takes the server's decimal limits: 1 MB at most and
     /// 64 kB without a length (1,000,000 and 64,000 bytes).

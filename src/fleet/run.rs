@@ -46,6 +46,20 @@ pub struct Task {
     pub timeout: Duration,
 }
 
+impl Task {
+    pub fn needs_admin(&self) -> bool {
+        self.kind != Kind::Script
+    }
+}
+
+pub(super) fn admin_required() -> Refusal {
+    refuse(
+        "permission_denied",
+        "not_elevated",
+        "This device can't run tasks that need administrator rights.",
+    )
+}
+
 /// Why a task does not start
 #[derive(Debug, PartialEq, Eq)]
 pub struct Refusal {
@@ -363,13 +377,8 @@ pub fn execute(task: &Task) -> (String, Value) {
 type Done = (String, Option<i32>, String, Option<&'static str>);
 
 fn carry_out(task: &Task) -> Result<Done, Refusal> {
-    let needs_rights = !matches!(task.kind, Kind::Script);
-    if needs_rights && !host::is_elevated() {
-        return Err(refuse(
-            "permission_denied",
-            "not_elevated",
-            "The NeoDesk service does not run with administrator rights on this computer.",
-        ));
+    if task.needs_admin() && !host::is_elevated() {
+        return Err(admin_required());
     }
     match task.kind {
         Kind::Script => run_script(&task.script, task.shell, task.timeout),
@@ -862,8 +871,7 @@ fn download(url: &str, target: &Path, timeout: Duration) -> Result<(u64, String)
     }
     let mut file = std::fs::OpenOptions::new()
         .write(true)
-        .create(true)
-        .truncate(true)
+        .create_new(true)
         .open(target)
         .map_err(|err| {
             refuse(
@@ -1286,6 +1294,10 @@ mod tests {
             let (status, result) = execute(&task);
             assert_eq!(status, "permission_denied", "{kind}");
             assert_eq!(result["code"], "not_elevated");
+            assert_eq!(
+                result["output"],
+                "This device can't run tasks that need administrator rights."
+            );
         }
     }
 
