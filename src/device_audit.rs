@@ -1,6 +1,6 @@
 //! The device audit file in the app (hbb_common::audit): which process
 //! writes it, the switches that turn it on, and the events only this app
-//! knows of (its settings, its service).
+//! knows of (its settings, its service, the session hosts it watches).
 //!
 //! # Switches
 //!
@@ -9,48 +9,70 @@
 //! options: while the strategy sets them, nobody changes them on the
 //! device. Locally only an administrator sets them (`--option`, or a
 //! process unlocked like for the other locked settings, settings_lock.rs).
-//! A change takes effect at the next event, without a restart.
 //!
-//! - [`OPTION_AUDIT_FILE`] (`nd-audit-file`): the file is written.
-//! - [`OPTION_AUDIT_FILE_NAMES`] (`nd-audit-file-names`): file transfers
-//!   carry the folder and the largest file's name. File names are personal
-//!   data; without it a transfer has its direction, count and size.
-//!
-//! # Who writes
+//! # One authority
 //!
 //! Only a process with full rights writes the file (root, or LocalSystem
-//! on Windows), so a person without them can't change or delete it:
+//! on Windows), and its writer decides, under the folder's lock, whether a
+//! line is written: it reads the switch as its process has it at that
+//! moment, writes the "on" line first and the "off" line last, and nothing
+//! after "off" (hbb_common audit `FileDeliver`).
 //!
 //! - Windows: the service and the server process it starts, both
-//!   LocalSystem. A client that isn't installed writes nothing.
-//! - Linux and macOS: sessions are handled by the server process in the
-//!   person's session (the session host), which runs as that person. It
-//!   hands its events to the root service over the service's IPC
-//!   (`Data::DeviceAudit`), which takes them only from the session host it
-//!   started and only for what happens in a session
-//!   ([`DeviceEvent::may_be_forwarded`]). The root service writes them,
-//!   its own start and stop, and the changes of settings.
+//!   LocalSystem. The service has no live copy of the settings, so its
+//!   writer reads the switch from the config file at each batch. A client
+//!   that isn't installed writes nothing and makes no folder.
+//! - Linux and macOS: sessions are handled by the session host, which runs
+//!   as the signed-in person. It forwards what it observed while its own
+//!   copy of the switch is on (`Data::DeviceAudit`), and decides nothing
+//!   else. The root service takes records only from the session host it
+//!   started and only of what happens in a session, marks them as observed
+//!   by the session host, and writes the end of a session whose host went
+//!   away first.
 //! - NeoDesk Headless: its server process runs as root and writes itself.
 
 use hbb_common::{
     audit::{
-        self, AccessChange, AuditSetting, Context, DeviceEvent, Elevation, EndReason,
-        PasswordChange, Pipeline, Product, Record, Refusal, ServerSetting,
+        self, AccessChange, ApproveMode, AuditSetting, Context, DeviceEvent, Direction, Elevation,
+        EndReason, Pipeline, Product, Record, Refusal, ServerSetting, Session, TransferResult,
+        VerificationMethod,
     },
     config::{self, keys, Config},
     log,
 };
-use std::sync::OnceLock;
-use std::time::Duration;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 pub use crate::hbbs_http::sync::{OPTION_AUDIT_FILE, OPTION_AUDIT_FILE_NAMES};
 
+/// This process is the service (`--service`), not its server process.
+static SERVICE_PROCESS: AtomicBool = AtomicBool::new(false);
+
+/// The switch as this process's copy of the settings has it.
 pub fn enabled() -> bool {
     Config::get_option(OPTION_AUDIT_FILE) == "Y"
 }
 
 pub fn file_names() -> bool {
     Config::get_option(OPTION_AUDIT_FILE_NAMES) == "Y"
+}
+
+/// The switch as the writer reads it when a batch arrives: live settings,
+/// or on the Windows service, whose copy nobody updates, the config file.
+fn switch_now() -> bool {
+    if cfg!(windows) && SERVICE_PROCESS.load(Ordering::SeqCst) {
+        return Config::get_option_from_disk(OPTION_AUDIT_FILE) == "Y";
+    }
+    enabled()
+}
+
+/// Whether this process records anything now: the cheap check every hook
+/// makes before it builds an event, clones a value or scans a file list.
+#[inline]
+pub fn recording() -> bool {
+    switch_now()
 }
 
 /// Where this process's events go.
@@ -105,21 +127,18 @@ fn pipeline() -> Option<&'static Pipeline> {
     PIPELINE
         .get_or_init(|| match mode() {
             Mode::Write => Some(Pipeline::start(
-                audit::FileDeliver::new(audit::FileSink::new(audit::file::dir()), context),
+                audit::FileDeliver::new(audit::FileSink::new(audit::file::dir()), context, switch_now),
                 audit::pipeline::DEFAULT_CAPACITY,
             )),
-            Mode::Forward => Some(Pipeline::start(
-                Forward::default(),
-                audit::pipeline::DEFAULT_CAPACITY,
-            )),
+            Mode::Forward => Some(Pipeline::start(Forward::default(), audit::pipeline::DEFAULT_CAPACITY)),
             Mode::Off => None,
         })
         .as_ref()
 }
 
-/// Records `event` when the audit file is on. Never waits.
+/// Records `event` when this process records anything. Never waits.
 pub fn emit(event: DeviceEvent) {
-    if enabled() {
+    if recording() {
         submit(event);
     }
 }
@@ -172,6 +191,21 @@ pub fn product_of(headless: bool, incoming_only: bool, companion: bool) -> Produ
     }
 }
 
+/// Starts what this process does for the audit file. `service_process` is
+/// the service (`--service`), not the server process. Call it before the
+/// first event.
+pub fn start(service_process: bool) {
+    SERVICE_PROCESS.store(service_process, Ordering::SeqCst);
+    if watcher_here(
+        std::env::consts::OS,
+        crate::headless::ENABLED,
+        service_process,
+        crate::platform::is_root(),
+    ) {
+        watch_settings();
+    }
+}
+
 /// The service started: written by the service process.
 pub fn service_started() {
     emit(DeviceEvent::ServiceStarted);
@@ -181,7 +215,7 @@ pub fn service_started() {
 pub fn service_stopped() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
-        if enabled() {
+        if recording() {
             submit(DeviceEvent::ServiceStopped);
             if let Some(p) = pipeline() {
                 p.flush(Duration::from_secs(2));
@@ -195,7 +229,6 @@ pub fn service_stopped() {
 /// then ends the process as SIGTERM would.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub fn stop_on_sigterm() {
-    use std::sync::atomic::{AtomicBool, Ordering};
     static TERM: AtomicBool = AtomicBool::new(false);
     extern "C" fn on_term(_: hbb_common::libc::c_int) {
         TERM.store(true, Ordering::SeqCst);
@@ -218,60 +251,79 @@ pub fn stop_on_sigterm() {
         .ok();
 }
 
-/// The settings the watcher compares. The password is kept as a SHA-256
-/// of its stored form: the watcher must tell a change, never the value.
+/// The settings the watcher compares, as parsed values: servers as
+/// host[:port] or scheme://host[:port], modes by name, the password only
+/// as a keyed digest (HMAC-SHA256 with a random key kept in the audit
+/// folder, [`KEY_NAME`]): enough to tell a change, nothing to test a guess
+/// against without that root-only key.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde_derive::Serialize, serde_derive::Deserialize)]
 pub struct Settings {
     pub password: String,
-    pub approve_mode: String,
-    pub verification_method: String,
+    pub approve_mode: Option<ApproveMode>,
+    pub verification_method: Option<VerificationMethod>,
     pub rendezvous: String,
     pub relay: String,
     pub api: String,
-    pub audit_file: bool,
     pub audit_file_names: bool,
 }
 
+/// The watcher's last settings, in the audit folder.
+const STATE_NAME: &str = "device-audit.state";
+/// The key of the password digest, in the audit folder.
+const KEY_NAME: &str = "device-audit.key";
+
+/// A server setting as parsed: the endpoint, or a marker for a value that
+/// isn't one (the line then says changed, without values).
+fn parsed_server(raw: &str) -> String {
+    if raw.trim().is_empty() {
+        return String::new();
+    }
+    audit::endpoint(raw).unwrap_or_else(|| "(unparsed)".to_owned())
+}
+
 impl Settings {
-    fn read() -> Self {
+    fn read(key: &[u8]) -> Self {
         let (storage, _) = Config::get_local_permanent_password_storage_and_salt();
         Self {
-            password: fingerprint(&storage),
-            approve_mode: Config::get_option(keys::OPTION_APPROVE_MODE),
-            verification_method: Config::get_option(keys::OPTION_VERIFICATION_METHOD),
-            rendezvous: Config::get_option(keys::OPTION_CUSTOM_RENDEZVOUS_SERVER),
-            relay: Config::get_option(keys::OPTION_RELAY_SERVER),
-            api: Config::get_option(keys::OPTION_API_SERVER),
-            audit_file: enabled(),
+            password: if storage.is_empty() {
+                String::new()
+            } else {
+                hex(&hmac_sha256(key, storage.as_bytes()))
+            },
+            approve_mode: ApproveMode::parse(&Config::get_option(keys::OPTION_APPROVE_MODE)),
+            verification_method: VerificationMethod::parse(&Config::get_option(keys::OPTION_VERIFICATION_METHOD)),
+            rendezvous: parsed_server(&Config::get_option(keys::OPTION_CUSTOM_RENDEZVOUS_SERVER)),
+            relay: parsed_server(&Config::get_option(keys::OPTION_RELAY_SERVER)),
+            api: parsed_server(&Config::get_option(keys::OPTION_API_SERVER)),
             audit_file_names: file_names(),
         }
     }
 }
 
-/// SHA-256 of a stored password in hex; empty for no password.
-pub fn fingerprint(storage: &str) -> String {
-    use hbb_common::sha2::{Digest, Sha256};
-    if storage.is_empty() {
-        return String::new();
-    }
-    Sha256::digest(storage.as_bytes())
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// What changed from `old` to `new`, as events. Switching the audit file
-/// on comes first, so the changes made with it are in the file; switching
-/// it off comes last and is the file's last line.
-pub fn diff(old: &Settings, new: &Settings) -> Vec<DeviceEvent> {
-    let mut out = Vec::new();
-    let audit_switch = |on| DeviceEvent::AuditChanged {
-        setting: AuditSetting::AuditFile,
-        on,
-    };
-    if !old.audit_file && new.audit_file {
-        out.push(audit_switch(true));
+/// HMAC-SHA256 (RFC 2104).
+pub fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
+    use hbb_common::sha2::{Digest, Sha256};
+    let mut k = [0u8; 64];
+    if key.len() > 64 {
+        k[..32].copy_from_slice(&Sha256::digest(key));
+    } else {
+        k[..key.len()].copy_from_slice(key);
     }
+    let pad = |b: u8| k.iter().map(|x| x ^ b).collect::<Vec<u8>>();
+    let inner = Sha256::new().chain_update(pad(0x36)).chain_update(message).finalize();
+    let outer = Sha256::new().chain_update(pad(0x5c)).chain_update(inner).finalize();
+    outer.into()
+}
+
+/// What changed from `old` to `new`, as events. The audit file's own
+/// switch is not among them: the writer orders that transition.
+pub fn diff(old: &Settings, new: &Settings) -> Vec<DeviceEvent> {
+    use hbb_common::audit::PasswordChange;
+    let mut out = Vec::new();
     match (old.password.is_empty(), new.password.is_empty()) {
         (true, false) => out.push(DeviceEvent::UnattendedChanged(AccessChange::Password(PasswordChange::Set))),
         (false, true) => out.push(DeviceEvent::UnattendedChanged(AccessChange::Password(PasswordChange::Removed))),
@@ -282,14 +334,14 @@ pub fn diff(old: &Settings, new: &Settings) -> Vec<DeviceEvent> {
     }
     if old.approve_mode != new.approve_mode {
         out.push(DeviceEvent::UnattendedChanged(AccessChange::ApproveMode {
-            old: old.approve_mode.clone(),
-            new: new.approve_mode.clone(),
+            old: old.approve_mode,
+            new: new.approve_mode,
         }));
     }
     if old.verification_method != new.verification_method {
         out.push(DeviceEvent::UnattendedChanged(AccessChange::VerificationMethod {
-            old: old.verification_method.clone(),
-            new: new.verification_method.clone(),
+            old: old.verification_method,
+            new: new.verification_method,
         }));
     }
     for (setting, o, n) in [
@@ -311,76 +363,59 @@ pub fn diff(old: &Settings, new: &Settings) -> Vec<DeviceEvent> {
             on: new.audit_file_names,
         });
     }
-    if old.audit_file && !new.audit_file {
-        out.push(audit_switch(false));
-    }
     out
 }
 
-/// Which of `events` (from [`diff`]) are written: none while the file is
-/// off before and after; with the switch going off, everything up to and
-/// with that line.
-pub fn to_write(old_on: bool, new_on: bool, events: Vec<DeviceEvent>) -> Vec<DeviceEvent> {
-    if old_on || new_on {
-        events
-    } else {
-        Vec::new()
-    }
+/// What the watcher does on one look at the switch: whether it nudges the
+/// writer (on its first look and at every change of the switch, so the
+/// writer can write the transition), and whether it compares the
+/// settings with the folder's state (`Some(true)`), takes them as the new
+/// baseline (`Some(false)`, right after switching on: changes made while
+/// off are not written), or leaves the state alone (`None`, while off).
+pub fn watch_step(last_on: Option<bool>, on: bool) -> (bool, Option<bool>) {
+    let nudge = last_on != Some(on);
+    let compare = match (last_on, on) {
+        (_, false) => None,
+        (Some(false), true) => Some(false),
+        (_, true) => Some(true),
+    };
+    (nudge, compare)
 }
 
-/// Where the watcher keeps the last settings it saw, so a change made
-/// while the service was stopped is written at the next start: next to
-/// the audit file, in the folder only root or LocalSystem may write.
-fn state_path() -> std::path::PathBuf {
-    audit::file::dir().join("device-audit.state")
-}
-
-fn load_state() -> Option<Settings> {
-    let text = std::fs::read_to_string(state_path()).ok()?;
-    hbb_common::serde_json::from_str(&text).ok()
-}
-
-fn save_state(s: &Settings) {
-    let dir = audit::file::dir();
-    if !dir.is_dir() {
-        // The writer makes and secures the folder with its first line;
-        // the state waits until then
-        return;
-    }
-    if let Ok(text) = hbb_common::serde_json::to_string(s) {
-        let tmp = dir.join("device-audit.state.tmp");
-        if std::fs::write(&tmp, text).is_ok() {
-            let _ = std::fs::rename(&tmp, state_path());
+/// The key of the password digest: made once, in the folder.
+fn digest_key(folder: &audit::Folder) -> Option<Vec<u8>> {
+    if let Ok(Some(k)) = folder.read_state(KEY_NAME) {
+        if k.len() == 32 {
+            return Some(k);
         }
     }
+    let k: Vec<u8> = (0..32).map(|_| hbb_common::rand::random::<u8>()).collect();
+    folder.write_state(KEY_NAME, &k).ok()?;
+    Some(k)
 }
 
-/// Watches the device's settings in this process (see [`watcher_here`])
-/// and writes what changes. Started once.
-pub fn watch_settings() {
+/// Watches the switch and, while it is on, the device's settings, in this
+/// process (see [`watcher_here`]). Started once.
+fn watch_settings() {
     static STARTED: std::sync::Once = std::sync::Once::new();
     STARTED.call_once(|| {
         std::thread::Builder::new()
             .name("device-audit-settings".to_owned())
             .spawn(|| {
-                let mut last = load_state();
+                let mut last_on: Option<bool> = None;
                 loop {
-                    let now = Settings::read();
-                    match &last {
-                        Some(old) if *old != now => {
-                            for e in to_write(old.audit_file, now.audit_file, diff(old, &now)) {
-                                // The switch's own line and what came with
-                                // it are written whatever the switch says now
-                                submit(e);
-                            }
-                            save_state(&now);
-                            last = Some(now);
-                        }
-                        Some(_) => {}
-                        None => {
-                            save_state(&now);
-                            last = Some(now);
-                        }
+                    let on = enabled();
+                    let (nudge, compare) = watch_step(last_on, on);
+                    if nudge {
+                        submit(DeviceEvent::AuditChanged {
+                            setting: AuditSetting::AuditFile,
+                            on,
+                        });
+                    }
+                    // Without a folder yet (the writer makes it with the
+                    // "on" line) the same step comes again next time
+                    if compare.map_or(true, compare_settings) {
+                        last_on = Some(on);
                     }
                     std::thread::sleep(Duration::from_secs(2));
                 }
@@ -390,18 +425,35 @@ pub fn watch_settings() {
     });
 }
 
-/// Starts what this process does for the audit file: the settings watcher
-/// where it belongs. `service_process` is the service (`--service`), not
-/// the server process.
-pub fn start(service_process: bool) {
-    if watcher_here(
-        std::env::consts::OS,
-        crate::headless::ENABLED,
-        service_process,
-        crate::platform::is_root(),
-    ) {
-        watch_settings();
+/// Compares the settings with the folder's state and writes what changed
+/// (`diff_it`), or takes them as the baseline. False when there is no
+/// folder yet.
+fn compare_settings(diff_it: bool) -> bool {
+    let Ok(Some(folder)) = audit::Folder::open_existing(&audit::file::dir()) else {
+        return false;
+    };
+    let Some(key) = digest_key(&folder) else {
+        return false;
+    };
+    let now = Settings::read(&key);
+    let old: Option<Settings> = folder
+        .read_state(STATE_NAME)
+        .ok()
+        .flatten()
+        .and_then(|b| hbb_common::serde_json::from_slice(&b).ok());
+    match old {
+        Some(old) if diff_it && old != now => {
+            for e in diff(&old, &now) {
+                submit(e);
+            }
+        }
+        Some(old) if old == now => return true,
+        _ => {}
     }
+    if let Ok(text) = hbb_common::serde_json::to_vec(&now) {
+        let _ = folder.write_state(STATE_NAME, &text);
+    }
+    true
 }
 
 /// Hands records to the root service over its IPC (Linux and macOS, a
@@ -412,7 +464,7 @@ struct Forward {
 }
 
 impl audit::Deliver for Forward {
-    fn deliver(&mut self, records: &[Record]) -> std::io::Result<usize> {
+    fn deliver(&mut self, records: &[Record]) -> std::io::Result<audit::Delivered> {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         {
             if self.runtime.is_none() {
@@ -439,7 +491,7 @@ impl audit::Deliver for Forward {
                     // closed (no peer pid)
                     let taken = sent
                         && matches!(
-                            conn.next_timeout(2000).await,
+                            conn.next_timeout(3000).await,
                             Ok(Some(crate::ipc::Data::DeviceAuditTaken(true)))
                         );
                     if !taken {
@@ -447,33 +499,220 @@ impl audit::Deliver for Forward {
                     }
                     delivered += 1;
                 }
-                Ok(delivered)
+                Ok(audit::Delivered::all(delivered))
             })
         }
         #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         {
-            let _ = records;
+            let _ = (records, &self.runtime);
             Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "no root service"))
         }
     }
 }
 
-/// The root service's side of [`Forward`]: takes a record from the session
-/// host when it may be forwarded and the file is on here. True when it was
-/// queued.
+/// Whether the root service takes a forwarded record: only what happens
+/// in a session (never a change of settings or of the switch, never the
+/// service's own events).
+pub fn may_take(record: &Record) -> bool {
+    record.event.may_be_forwarded()
+}
+
+/// Sessions the root service took a start of from a session host, by the
+/// session's id: the host's process, when the service took the start, and
+/// the session. Ended by the service when the host goes away first.
+#[derive(Default)]
+pub struct HostSessions {
+    open: HashMap<String, (u32, Instant, Session)>,
+}
+
+/// More open sessions than this from session hosts are not watched.
+const MAX_WATCHED: usize = 1000;
+
+impl HostSessions {
+    /// Notes a forwarded record from the host process `pid`.
+    pub fn note(&mut self, pid: u32, event: &DeviceEvent, now: Instant) {
+        match event {
+            DeviceEvent::SessionStarted(start) if self.open.len() < MAX_WATCHED => {
+                self.open.insert(start.session.id.clone(), (pid, now, start.session.clone()));
+            }
+            DeviceEvent::SessionEnded { session, .. } => {
+                self.open.remove(&session.id);
+            }
+            _ => {}
+        }
+    }
+
+    /// The ends of the sessions whose host is gone (`alive` says which
+    /// processes still run), with the service's own clock.
+    pub fn ended(&mut self, alive: impl Fn(u32) -> bool, now: Instant) -> Vec<DeviceEvent> {
+        let gone: Vec<String> = self
+            .open
+            .iter()
+            .filter(|(_, (pid, _, _))| !alive(*pid))
+            .map(|(id, _)| id.clone())
+            .collect();
+        gone.into_iter()
+            .filter_map(|id| self.open.remove(&id))
+            .map(|(_, since, session)| DeviceEvent::SessionEnded {
+                session,
+                duration_s: now.saturating_duration_since(since).as_secs(),
+                reason: EndReason::SessionHostStopped,
+            })
+            .collect()
+    }
+}
+
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub fn take_forwarded(record: Record) -> bool {
-    if !may_take(&record, enabled()) {
+static HOST_SESSIONS: Mutex<Option<HostSessions>> = Mutex::new(None);
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn process_alive(pid: u32) -> bool {
+    use hbb_common::libc;
+    let r = unsafe { libc::kill(pid as libc::pid_t, 0) };
+    r == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+}
+
+/// The root service's side of [`Forward`]: takes a record from the session
+/// host `pid` when it may be forwarded. When its own copy of the switch
+/// says off, it reads again for up to a second (the session host's change
+/// reaches it within one sync), then hands the record to its writer,
+/// which decides. True when it was queued.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub async fn take_forwarded(mut record: Record, pid: Option<u32>) -> bool {
+    if !may_take(&record) {
         return false;
+    }
+    for _ in 0..10 {
+        if enabled() {
+            break;
+        }
+        hbb_common::tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    record.forwarded = true;
+    if let Some(pid) = pid {
+        let mut guard = HOST_SESSIONS.lock().unwrap();
+        let first = guard.is_none();
+        guard.get_or_insert_with(HostSessions::default).note(pid, &record.event, Instant::now());
+        if first {
+            watch_hosts();
+        }
     }
     pipeline().map_or(false, |p| p.submit(record))
 }
 
-/// Whether the root service takes a forwarded record: only what happens
-/// in a session (never a change of settings or of the switch, never the
-/// service's own events), and only while its own switch is on.
-pub fn may_take(record: &Record, on: bool) -> bool {
-    on && record.event.may_be_forwarded()
+/// Ends the sessions of session hosts that went away, every five seconds.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn watch_hosts() {
+    std::thread::Builder::new()
+        .name("device-audit-hosts".to_owned())
+        .spawn(|| loop {
+            std::thread::sleep(Duration::from_secs(5));
+            let ended = HOST_SESSIONS
+                .lock()
+                .unwrap()
+                .as_mut()
+                .map(|h| h.ended(process_alive, Instant::now()))
+                .unwrap_or_default();
+            for e in ended {
+                submit(e);
+            }
+        })
+        .ok();
+}
+
+/// File transfer jobs of one connection, written when they end: the files
+/// and bytes that moved and how the job ended.
+#[derive(Default)]
+pub struct Transfers {
+    jobs: HashMap<i32, Job>,
+}
+
+struct Job {
+    direction: Direction,
+    path: String,
+    files: Vec<(String, i64)>,
+    bytes: u64,
+    moved: std::collections::BTreeSet<i32>,
+}
+
+/// A job that ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ended {
+    pub direction: Direction,
+    pub result: TransferResult,
+    pub count: u64,
+    pub bytes: u64,
+    pub path: String,
+    pub largest: String,
+}
+
+/// More open jobs than this per connection are not followed.
+const MAX_JOBS: usize = 256;
+
+impl Transfers {
+    /// A job begins: its folder or file and its files with their sizes,
+    /// as the job lists them. Cut to the line's limits here.
+    pub fn begin(&mut self, id: i32, direction: Direction, path: &str, files: Vec<(String, i64)>) {
+        if self.jobs.len() >= MAX_JOBS {
+            return;
+        }
+        let files = files
+            .into_iter()
+            .take(10_000)
+            .map(|(n, s)| (audit::clip(&n, audit::MAX_VALUE).to_owned(), s))
+            .collect();
+        self.jobs.insert(
+            id,
+            Job {
+                direction,
+                path: audit::clip(path, audit::MAX_VALUE).to_owned(),
+                files,
+                bytes: 0,
+                moved: Default::default(),
+            },
+        );
+    }
+
+    /// Bytes of a file of the job moved.
+    pub fn moved(&mut self, id: i32, file_num: i32, bytes: usize) {
+        if let Some(job) = self.jobs.get_mut(&id) {
+            job.bytes = job.bytes.saturating_add(bytes as u64);
+            job.moved.insert(file_num);
+        }
+    }
+
+    /// The job ended; `bytes` replaces what was counted when the reader
+    /// knows it exactly. None for a job never begun.
+    pub fn end(&mut self, id: i32, result: TransferResult, bytes: Option<u64>) -> Option<Ended> {
+        let job = self.jobs.remove(&id)?;
+        let largest = job
+            .files
+            .iter()
+            .max_by_key(|(_, size)| *size)
+            .map(|(name, _)| name.clone())
+            .unwrap_or_default();
+        let count = if result == TransferResult::Done {
+            job.files.len() as u64
+        } else {
+            job.moved.len() as u64
+        };
+        Some(Ended {
+            direction: job.direction,
+            result,
+            count,
+            bytes: bytes.unwrap_or(job.bytes),
+            path: job.path,
+            largest,
+        })
+    }
+
+    /// The connection closed: every job still running failed.
+    pub fn end_all(&mut self) -> Vec<Ended> {
+        let ids: Vec<i32> = self.jobs.keys().copied().collect();
+        ids.into_iter()
+            .filter_map(|id| self.end(id, TransferResult::Failed, None))
+            .collect()
+    }
 }
 
 /// The refusal a login error the device sends tells, or None for what
@@ -544,252 +783,5 @@ pub fn elevation_of(answer: &str) -> Elevation {
     }
 }
 
-/// Count, total size (when every size is known) and the largest file's
-/// name of a transfer's files.
-pub fn file_summary(files: &[(String, i64)]) -> (u64, Option<u64>, String) {
-    let count = files.len() as u64;
-    let bytes = files
-        .iter()
-        .try_fold(0u64, |sum, (_, size)| u64::try_from(*size).ok().map(|s| sum.saturating_add(s)));
-    let largest = files
-        .iter()
-        .max_by_key(|(_, size)| *size)
-        .map(|(name, _)| name.clone())
-        .unwrap_or_default();
-    (count, bytes, largest)
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use hbb_common::audit::{Peer, Route, Session, SessionKind, Via};
-
-    fn s() -> Settings {
-        Settings {
-            password: fingerprint("stored"),
-            approve_mode: "password".into(),
-            verification_method: "use-permanent-password".into(),
-            rendezvous: "desk.example.com".into(),
-            relay: String::new(),
-            api: String::new(),
-            audit_file: true,
-            audit_file_names: false,
-        }
-    }
-
-    fn types(events: &[DeviceEvent]) -> Vec<String> {
-        events
-            .iter()
-            .map(|e| hbb_common::serde_json::to_string(e).unwrap())
-            .collect()
-    }
-
-    #[test]
-    fn each_process_writes_or_forwards_where_it_may() {
-        assert_eq!(mode_for("windows", true, true), Mode::Write);
-        // A Windows client that isn't installed has nobody to write for it
-        assert_eq!(mode_for("windows", false, false), Mode::Off);
-        assert_eq!(mode_for("windows", false, true), Mode::Off);
-        assert_eq!(mode_for("linux", true, true), Mode::Write);
-        assert_eq!(mode_for("linux", false, true), Mode::Forward);
-        assert_eq!(mode_for("macos", false, true), Mode::Forward);
-        assert_eq!(mode_for("linux", false, false), Mode::Off);
-        assert_eq!(mode_for("macos", false, false), Mode::Off);
-    }
-
-    #[test]
-    fn the_settings_watcher_runs_where_the_settings_change() {
-        // Linux and macOS desktops: the root service
-        assert!(watcher_here("linux", false, true, true));
-        assert!(!watcher_here("linux", false, false, false));
-        assert!(watcher_here("macos", false, true, true));
-        assert!(!watcher_here("macos", false, false, false));
-        // A root server process on the Linux login screen isn't it
-        assert!(!watcher_here("linux", false, false, true));
-        // Headless: the root server process, not the service
-        assert!(watcher_here("linux", true, false, true));
-        assert!(!watcher_here("linux", true, true, true));
-        // Windows: the LocalSystem server process
-        assert!(watcher_here("windows", false, false, true));
-        assert!(!watcher_here("windows", false, true, true));
-        assert!(!watcher_here("windows", false, false, false));
-    }
-
-    #[test]
-    fn the_product_follows_headless_companion_and_incoming_only() {
-        assert_eq!(product_of(true, false, false), Product::Headless);
-        assert_eq!(product_of(false, true, true), Product::Companion);
-        assert_eq!(product_of(false, true, false), Product::Support);
-        assert_eq!(product_of(false, false, false), Product::Desktop);
-    }
-
-    #[test]
-    fn password_changes_are_told_apart_without_the_value() {
-        let mut new = s();
-        new.password = fingerprint("other");
-        assert_eq!(
-            diff(&s(), &new),
-            vec![DeviceEvent::UnattendedChanged(AccessChange::Password(PasswordChange::Changed))]
-        );
-        new.password = String::new();
-        assert_eq!(
-            diff(&s(), &new),
-            vec![DeviceEvent::UnattendedChanged(AccessChange::Password(PasswordChange::Removed))]
-        );
-        assert_eq!(
-            diff(&new, &s()),
-            vec![DeviceEvent::UnattendedChanged(AccessChange::Password(PasswordChange::Set))]
-        );
-        // The fingerprint is not the stored form
-        assert_ne!(fingerprint("stored"), "stored");
-        assert_eq!(fingerprint("stored").len(), 64);
-        assert_eq!(fingerprint(""), "");
-    }
-
-    #[test]
-    fn server_changes_carry_old_and_new() {
-        let mut new = s();
-        new.rendezvous = "other.example.net".into();
-        new.api = "https://other.example.net".into();
-        assert_eq!(
-            diff(&s(), &new),
-            vec![
-                DeviceEvent::ServerChanged {
-                    setting: ServerSetting::RendezvousServer,
-                    old: "desk.example.com".into(),
-                    new: "other.example.net".into(),
-                },
-                DeviceEvent::ServerChanged {
-                    setting: ServerSetting::ApiServer,
-                    old: String::new(),
-                    new: "https://other.example.net".into(),
-                },
-            ]
-        );
-        assert!(diff(&s(), &s()).is_empty());
-    }
-
-    #[test]
-    fn switching_off_is_the_last_line_and_switching_on_the_first() {
-        let mut off = s();
-        off.audit_file = false;
-        off.rendezvous = "other.example.net".into();
-        let events = diff(&s(), &off);
-        assert_eq!(events.len(), 2);
-        assert_eq!(
-            events.last().unwrap(),
-            &DeviceEvent::AuditChanged {
-                setting: AuditSetting::AuditFile,
-                on: false
-            }
-        );
-        // Written although the switch is off now
-        assert_eq!(to_write(true, false, events.clone()), events);
-        let on = diff(&off, &s());
-        assert_eq!(
-            on.first().unwrap(),
-            &DeviceEvent::AuditChanged {
-                setting: AuditSetting::AuditFile,
-                on: true
-            }
-        );
-        // Changes while it stays off are not written
-        let mut off2 = off.clone();
-        off2.rendezvous = "third.example.org".into();
-        assert!(to_write(false, false, diff(&off, &off2)).is_empty());
-        assert_eq!(types(&to_write(false, true, on.clone())), types(&on));
-    }
-
-    #[test]
-    fn the_root_service_takes_only_session_events_while_on() {
-        let session = Session {
-            id: "1".into(),
-            reference: String::new(),
-            kind: Some(SessionKind::Remote),
-            peer: Peer::default(),
-            via: Via {
-                route: Route::Direct,
-                rendezvous: String::new(),
-                relay: String::new(),
-            },
-        };
-        let refused = Record::now(DeviceEvent::SessionRefused {
-            session,
-            reason: audit::Refusal::WrongPassword,
-        });
-        assert!(may_take(&refused, true));
-        assert!(!may_take(&refused, false));
-        for forged in [
-            DeviceEvent::AuditChanged {
-                setting: AuditSetting::AuditFile,
-                on: false,
-            },
-            DeviceEvent::ServiceStopped,
-            DeviceEvent::ServerChanged {
-                setting: ServerSetting::RendezvousServer,
-                old: String::new(),
-                new: "evil.example".into(),
-            },
-            DeviceEvent::UnattendedChanged(AccessChange::Password(PasswordChange::Removed)),
-        ] {
-            assert!(!may_take(&Record::now(forged), true));
-        }
-    }
-
-    #[test]
-    fn login_errors_name_their_refusal_and_prompts_none() {
-        use crate::client::*;
-        assert_eq!(refusal_of(LOGIN_MSG_PASSWORD_WRONG), Some(Refusal::WrongPassword));
-        assert_eq!(refusal_of(LOGIN_MSG_2FA_WRONG), Some(Refusal::SecondFactorFailed));
-        assert_eq!(refusal_of("Too many wrong attempts"), Some(Refusal::TooManyTries));
-        assert_eq!(
-            refusal_of("Too many wrong attempts for IPv6 prefix /64"),
-            Some(Refusal::TooManyTries)
-        );
-        assert_eq!(refusal_of("Please try 1 minute later"), Some(Refusal::TooManyTries));
-        assert_eq!(refusal_of("Your ip is blocked by the peer"), Some(Refusal::IpNotAllowed));
-        assert_eq!(refusal_of("Your ID is blocked by the peer"), Some(Refusal::IdNotAllowed));
-        assert_eq!(
-            refusal_of(crate::onboard::POLICY_PASSWORD_REFUSED),
-            Some(Refusal::BlockedByPolicy)
-        );
-        assert_eq!(refusal_of("No permission of terminal"), Some(Refusal::FeatureDisabled));
-        assert_eq!(refusal_of(LOGIN_MSG_OFFLINE), Some(Refusal::WrongId));
-        assert_eq!(refusal_of("something new"), Some(Refusal::Other));
-        // Prompts are no refusal: the caller is asked for more
-        assert_eq!(refusal_of(REQUIRE_2FA), None);
-        assert_eq!(refusal_of(LOGIN_MSG_NO_PASSWORD_ACCESS), None);
-        assert_eq!(refusal_of(LOGIN_MSG_PASSWORD_EMPTY), None);
-    }
-
-    #[test]
-    fn close_reasons_map_to_end_and_refusal_reasons() {
-        assert_eq!(end_reason_of("Peer close"), EndReason::PeerLeft);
-        assert_eq!(end_reason_of("connection manager"), EndReason::LocalUser);
-        assert_eq!(end_reason_of("web console"), EndReason::ServerDisconnect);
-        assert_eq!(end_reason_of("Timeout"), EndReason::Timeout);
-        assert_eq!(end_reason_of("auto disconnect"), EndReason::Idle);
-        assert_eq!(end_reason_of("recording stopped"), EndReason::Policy);
-        assert_eq!(end_reason_of("Session scope violation"), EndReason::Policy);
-        assert_eq!(end_reason_of("stop service"), EndReason::ServiceStopped);
-        assert_eq!(end_reason_of("switch sides"), EndReason::SwitchSides);
-        assert_eq!(end_reason_of("Connection reset by peer (os error 104)"), EndReason::Error);
-        assert_eq!(refusal_at_close("connection manager"), Refusal::UserDenied);
-        assert_eq!(refusal_at_close("Timeout"), Refusal::Timeout);
-        assert_eq!(refusal_at_close("Reset by the peer"), Refusal::PeerLeft);
-    }
-
-    #[test]
-    fn elevation_answers_and_file_summaries() {
-        assert_eq!(elevation_of(""), Elevation::Started);
-        assert_eq!(elevation_of("No need to elevate"), Elevation::NotNeeded);
-        assert_eq!(elevation_of("No permission"), Elevation::NoPermission);
-        assert_eq!(elevation_of("Access is denied. (os error 5)"), Elevation::Failed);
-        let files = vec![("a.txt".to_owned(), 10), ("big.iso".to_owned(), 4000), ("c".to_owned(), 0)];
-        assert_eq!(file_summary(&files), (3, Some(4010), "big.iso".to_owned()));
-        // A size the device doesn't know: no total
-        let files = vec![("a".to_owned(), 10), ("b".to_owned(), -1)];
-        assert_eq!(file_summary(&files).1, None);
-        assert_eq!(file_summary(&[]), (0, Some(0), String::new()));
-    }
-}
+mod tests;

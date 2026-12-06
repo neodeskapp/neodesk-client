@@ -1424,8 +1424,8 @@ pub fn start_os_service() {
         allow_err!(crate::ipc::start(crate::POSTFIX_SERVICE));
     });
     crate::device_audit::stop_on_sigterm();
-    crate::device_audit::service_started();
     crate::device_audit::start(true);
+    crate::device_audit::service_started();
 
     let running = Arc::new(AtomicBool::new(true));
     let r = running.clone();
@@ -1568,8 +1568,8 @@ fn run_headless_service() {
         allow_err!(crate::ipc::start(crate::POSTFIX_SERVICE));
     });
     crate::device_audit::stop_on_sigterm();
-    crate::device_audit::service_started();
     crate::device_audit::start(true);
+    crate::device_audit::service_started();
     let running = Arc::new(AtomicBool::new(true));
     let r = running.clone();
     if let Err(err) = ctrlc::set_handler(move || {

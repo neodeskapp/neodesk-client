@@ -747,8 +747,8 @@ async fn run_service(_arguments: Vec<OsString>) -> ResultType<()> {
     // Tell the system that the service is running now
     status_handle.set_service_status(next_status)?;
 
-    crate::device_audit::service_started();
     crate::device_audit::start(true);
+    crate::device_audit::service_started();
     let served = serve().await;
     if let Err(err) = &served {
         log::error!("The service stops: {err}");
