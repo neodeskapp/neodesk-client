@@ -209,6 +209,9 @@ The [contributing guide](https://github.com/neodeskapp/.github/blob/main/CONTRIB
 has the build steps, the checks to run and how commit messages look, and
 the [code of conduct](https://github.com/neodeskapp/.github/blob/main/CODE_OF_CONDUCT.md)
 applies.
+Every author of a pull request signs the
+[Contributor License Agreement](https://github.com/neodeskapp/cla/blob/main/CLA.md)
+once; a bot asks for it on the first pull request.
 
 ## Attribution and license
 
