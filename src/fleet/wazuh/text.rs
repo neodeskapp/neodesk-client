@@ -167,20 +167,21 @@ impl Block {
 /// break). None when there is no block. The scan knows XML comments and
 /// CDATA sections: a marker inside either is text. A begin without an
 /// end, a second begin, or an end without a begin before it is an error,
-/// and nothing is guessed.
+/// and nothing is guessed. It works on bytes, so any UTF-8 text is safe,
+/// and both ends of the range are line starts.
 pub fn find_block(conf: &str) -> Result<Option<(usize, usize)>, Invalid> {
+    let bytes = conf.as_bytes();
     let mut begin: Option<usize> = None;
     let mut block: Option<(usize, usize)> = None;
-    let bytes = conf.as_bytes();
     let mut at = 0;
     let mut line_start = true;
     while at < bytes.len() {
         if line_start {
             line_start = false;
-            let line_end = conf[at..].find('\n').map_or(conf.len(), |n| at + n);
-            let line = conf[at..line_end].trim_matches([' ', '\t', '\r']);
-            let after = (line_end + 1).min(conf.len());
-            if line == BEGIN {
+            let line_end = find_bytes(&bytes[at..], b"\n").map_or(bytes.len(), |n| at + n);
+            let line = trim_bytes(&bytes[at..line_end]);
+            let after = (line_end + 1).min(bytes.len());
+            if line == BEGIN.as_bytes() {
                 if begin.is_some() || block.is_some() {
                     return Err(Invalid("block_damaged"));
                 }
@@ -189,7 +190,7 @@ pub fn find_block(conf: &str) -> Result<Option<(usize, usize)>, Invalid> {
                 line_start = true;
                 continue;
             }
-            if line == END {
+            if line == END.as_bytes() {
                 let Some(start) = begin.take() else {
                     return Err(Invalid("block_damaged"));
                 };
@@ -199,11 +200,11 @@ pub fn find_block(conf: &str) -> Result<Option<(usize, usize)>, Invalid> {
                 continue;
             }
         }
-        let rest = &conf[at..];
-        let skip_to = if rest.starts_with("<!--") {
-            rest[4..].find("-->").map(|n| at + 4 + n + 3)
-        } else if rest.starts_with("<![CDATA[") {
-            rest[9..].find("]]>").map(|n| at + 9 + n + 3)
+        let rest = &bytes[at..];
+        let skip_to = if rest.starts_with(b"<!--") {
+            find_bytes(&rest[4..], b"-->").map(|n| at + 4 + n + 3)
+        } else if rest.starts_with(b"<![CDATA[") {
+            find_bytes(&rest[9..], b"]]>").map(|n| at + 9 + n + 3)
         } else {
             if bytes[at] == b'\n' {
                 line_start = true;
@@ -213,12 +214,62 @@ pub fn find_block(conf: &str) -> Result<Option<(usize, usize)>, Invalid> {
         };
         // An unclosed comment or CDATA runs to the end of the file. Both
         // end in '>', so no line starts right after them.
-        at = skip_to.unwrap_or(conf.len());
+        at = skip_to.unwrap_or(bytes.len());
     }
     if begin.is_some() {
         return Err(Invalid("block_damaged"));
     }
     Ok(block)
+}
+
+fn find_bytes(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    hay.windows(needle.len()).position(|w| w == needle)
+}
+
+fn trim_bytes(mut b: &[u8]) -> &[u8] {
+    while let [b' ' | b'\t' | b'\r', rest @ ..] = b {
+        b = rest;
+    }
+    while let [rest @ .., b' ' | b'\t' | b'\r'] = b {
+        b = rest;
+    }
+    b
+}
+
+/// Whether a block's text (from its begin line to its end line) holds
+/// exactly one `<ossec_config>` element between the markers, with only
+/// white space and comments around it.
+pub fn single_element(block: &str) -> bool {
+    let Some(first) = block.find('\n') else {
+        return false;
+    };
+    let body = &block[first + 1..];
+    let body = body.trim_end_matches(['\n', '\r', ' ', '\t']);
+    let Some(last) = body.rfind('\n') else {
+        return false;
+    };
+    if trim_bytes(body[last + 1..].as_bytes()) != END.as_bytes() {
+        return false;
+    }
+    // Comments and white space out, then the inner text must be one
+    // element: one opening at the start, its close at the end, no other
+    // ossec_config inside
+    let mut inner = String::new();
+    let mut rest = &body[..last];
+    while let Some(at) = rest.find("<!--") {
+        inner.push_str(&rest[..at]);
+        let Some(close) = rest[at + 4..].find("-->") else {
+            return false;
+        };
+        rest = &rest[at + 4 + close + 3..];
+    }
+    inner.push_str(rest);
+    let inner = inner.trim();
+    inner.starts_with("<ossec_config>")
+        && inner.ends_with("</ossec_config>")
+        && inner.matches("<ossec_config").count() == 1
+        && inner.matches("</ossec_config>").count() == 1
+        && !inner.contains("<![CDATA[")
 }
 
 /// The line break the file uses: CRLF when its first line ends in one.
@@ -230,13 +281,23 @@ pub fn newline_of(conf: &str) -> &'static str {
 }
 
 /// The configuration with `block` in place of NeoDesk's block, or after
-/// the rest when it has none. Nothing outside the block changes. Returns
-/// None when the text would stay the same.
-pub fn with_block(conf: &str, block: &Block) -> Result<Option<String>, Invalid> {
+/// the rest when it has none, and the block's text as written. `existing`
+/// gets the text of the block found (None without one) and refuses it
+/// when it is not the one NeoDesk wrote; nothing outside the block
+/// changes. A result longer than `max` bytes is refused (the next read
+/// would refuse it). The text is None when it would stay the same.
+pub fn with_block(
+    conf: &str,
+    block: &Block,
+    existing: impl FnOnce(Option<&str>) -> Result<(), Invalid>,
+    max: usize,
+) -> Result<(Option<String>, String), Invalid> {
     block.check()?;
     let newline = newline_of(conf);
     let text = block.render(newline);
-    let out = match find_block(conf)? {
+    let found = find_block(conf)?;
+    existing(found.map(|(start, end)| &conf[start..end]))?;
+    let out = match found {
         Some((start, end)) => {
             let mut out = String::with_capacity(conf.len() + text.len());
             out.push_str(&conf[..start]);
@@ -254,7 +315,10 @@ pub fn with_block(conf: &str, block: &Block) -> Result<Option<String>, Invalid> 
             out
         }
     };
-    Ok(if out == conf { None } else { Some(out) })
+    if out.len() > max {
+        return Err(Invalid("too_large"));
+    }
+    Ok((if out == conf { None } else { Some(out) }, text))
 }
 
 /// The first `<server>`'s address and port of a configuration: of
@@ -500,6 +564,11 @@ mod tests {
 
     const STOCK_LINUX: &str = "<!--\n  Wazuh - Agent - Default configuration for debian 12\n-->\n\n<ossec_config>\n  <client>\n    <server>\n      <address>10.219.0.10</address>\n      <port>1514</port>\n      <protocol>tcp</protocol>\n    </server>\n  </client>\n</ossec_config>\n";
 
+    /// with_block taking any block it finds, under the read limit.
+    fn wb(conf: &str, block: &Block) -> Result<Option<String>, Invalid> {
+        with_block(conf, block, |_| Ok(()), 1 << 20).map(|(text, _)| text)
+    }
+
     fn block() -> Block {
         Block {
             address: "wazuh.example.com".to_owned(),
@@ -516,9 +585,7 @@ mod tests {
 
     #[test]
     fn the_block_goes_after_the_rest_and_a_second_run_changes_nothing() {
-        let once = with_block(STOCK_LINUX, &block())
-            .unwrap()
-            .expect("a change");
+        let once = wb(STOCK_LINUX, &block()).unwrap().expect("a change");
         assert!(once.starts_with(STOCK_LINUX), "the stock part changed");
         assert!(once.ends_with(&format!("{END}\n")));
         assert_eq!(once.matches(BEGIN).count(), 1);
@@ -527,24 +594,20 @@ mod tests {
         assert!(once.contains("<log_format>json</log_format>"));
         assert!(once.contains("<only-future-events>no</only-future-events>"));
         assert!(once.contains("<enabled>no</enabled>"));
-        assert_eq!(
-            with_block(&once, &block()).unwrap(),
-            None,
-            "a second run wrote"
-        );
+        assert_eq!(wb(&once, &block()).unwrap(), None, "a second run wrote");
     }
 
     #[test]
     fn a_changed_block_is_replaced_as_a_whole_and_the_rest_stays() {
         let before = format!("{STOCK_LINUX}\n<!-- the admin's own -->\n");
-        let once = with_block(&before, &block()).unwrap().unwrap();
+        let once = wb(&before, &block()).unwrap().unwrap();
         // The admin adds something after the block
         let edited = format!("{once}<ossec_config><syscheck/></ossec_config>\n");
         let mut other = block();
         other.address = "10.0.0.9".to_owned();
         other.labels[2] = String::new();
         other.audit_file = None;
-        let twice = with_block(&edited, &other).unwrap().unwrap();
+        let twice = wb(&edited, &other).unwrap().unwrap();
         let (start, end) = find_block(&twice).unwrap().unwrap();
         assert_eq!(
             &twice[..start],
@@ -562,31 +625,28 @@ mod tests {
     #[test]
     fn crlf_files_get_a_crlf_block() {
         let windows = STOCK_LINUX.replace('\n', "\r\n");
-        let out = with_block(&windows, &block()).unwrap().unwrap();
+        let out = wb(&windows, &block()).unwrap().unwrap();
         assert!(
             !out.replace("\r\n", "").contains('\n'),
             "a bare LF in a CRLF file"
         );
-        assert_eq!(with_block(&out, &block()).unwrap(), None);
+        assert_eq!(wb(&out, &block()).unwrap(), None);
     }
 
     #[test]
     fn a_damaged_block_is_not_guessed_at() {
-        let once = with_block(STOCK_LINUX, &block()).unwrap().unwrap();
+        let once = wb(STOCK_LINUX, &block()).unwrap().unwrap();
         let no_end = once.replace(END, "");
-        assert_eq!(with_block(&no_end, &block()), Err(Invalid("block_damaged")));
+        assert_eq!(wb(&no_end, &block()), Err(Invalid("block_damaged")));
         let two = format!("{once}{once}");
-        assert_eq!(with_block(&two, &block()), Err(Invalid("block_damaged")));
+        assert_eq!(wb(&two, &block()), Err(Invalid("block_damaged")));
         let no_begin = once.replace(BEGIN, "");
-        assert_eq!(
-            with_block(&no_begin, &block()),
-            Err(Invalid("block_damaged"))
-        );
+        assert_eq!(wb(&no_begin, &block()), Err(Invalid("block_damaged")));
     }
 
     #[test]
     fn a_marker_inside_a_comment_or_cdata_is_text() {
-        let once = with_block(STOCK_LINUX, &block()).unwrap().unwrap();
+        let once = wb(STOCK_LINUX, &block()).unwrap().unwrap();
         // Markers someone put into a comment or CDATA are no block. A
         // comment ends at the first "-->", the marker's own (XML comments
         // don't nest), so the marker is that comment's text
@@ -598,7 +658,7 @@ mod tests {
         ] {
             let conf = format!("{STOCK_LINUX}{wrapped}");
             assert_eq!(find_block(&conf), Ok(None), "{wrapped}");
-            let out = with_block(&conf, &block()).unwrap().unwrap();
+            let out = wb(&conf, &block()).unwrap().unwrap();
             assert!(out.starts_with(&conf), "{wrapped}: something was replaced");
         }
         // ...and don't break the real block either
@@ -617,19 +677,19 @@ mod tests {
 
     #[test]
     fn nothing_after_the_end_line_is_consumed() {
-        let once = with_block(STOCK_LINUX, &block()).unwrap().unwrap();
+        let once = wb(STOCK_LINUX, &block()).unwrap().unwrap();
         let tail = "<ossec_config><syscheck/></ossec_config>\n";
         let edited = format!("{once}{tail}");
         let mut other = block();
         other.port = 1515;
-        let out = with_block(&edited, &other).unwrap().unwrap();
+        let out = wb(&edited, &other).unwrap().unwrap();
         assert!(out.ends_with(&format!("{END}\n{tail}")), "{out}");
         assert!(out.starts_with(STOCK_LINUX));
     }
 
     #[test]
     fn markers_out_of_order_are_refused() {
-        let once = with_block(STOCK_LINUX, &block()).unwrap().unwrap();
+        let once = wb(STOCK_LINUX, &block()).unwrap().unwrap();
         let block_text = &once[STOCK_LINUX.len() + 1..];
         let cases = [
             format!("{STOCK_LINUX}{END}\n{block_text}"),
@@ -654,15 +714,11 @@ mod tests {
         ] {
             let mut b = block();
             b.labels[2] = label.to_owned();
-            assert_eq!(
-                with_block(STOCK_LINUX, &b),
-                Err(Invalid("labels")),
-                "{label:?}"
-            );
+            assert_eq!(wb(STOCK_LINUX, &b), Err(Invalid("labels")), "{label:?}");
         }
         let mut long = block();
         long.labels[0] = "x".repeat(257);
-        assert!(with_block(STOCK_LINUX, &long).is_err());
+        assert!(wb(STOCK_LINUX, &long).is_err());
         for address in [
             "",
             "wazuh example",
@@ -675,7 +731,7 @@ mod tests {
             let mut b = block();
             b.address = address.to_owned();
             assert_eq!(
-                with_block(STOCK_LINUX, &b),
+                wb(STOCK_LINUX, &b),
                 Err(Invalid("manager.address")),
                 "{address:?}"
             );
@@ -683,25 +739,25 @@ mod tests {
         for address in ["10.0.0.1", "fd00::5", "wazuh-1.lan", "wazuh."] {
             let mut b = block();
             b.address = address.to_owned();
-            assert!(with_block(STOCK_LINUX, &b).is_ok(), "{address:?}");
+            assert!(wb(STOCK_LINUX, &b).is_ok(), "{address:?}");
         }
         let mut b = block();
         b.audit_file = Some("relative/path.json".to_owned());
-        assert_eq!(with_block(STOCK_LINUX, &b), Err(Invalid("audit_file")));
+        assert_eq!(wb(STOCK_LINUX, &b), Err(Invalid("audit_file")));
         b.audit_file = Some("C:\\Program Files\\NeoDesk Audit\\device-audit.json".to_owned());
-        assert!(with_block(STOCK_LINUX, &b).is_ok());
+        assert!(wb(STOCK_LINUX, &b).is_ok());
         assert_eq!(xml_escape("<a&b>\"'"), "&lt;a&amp;b&gt;&quot;&apos;");
     }
 
     #[test]
     fn the_manager_comes_from_the_block_first() {
-        let once = with_block(STOCK_LINUX, &block()).unwrap().unwrap();
+        let once = wb(STOCK_LINUX, &block()).unwrap().unwrap();
         assert_eq!(manager_of(STOCK_LINUX).as_deref(), Some("10.219.0.10:1514"));
         assert_eq!(manager_of(&once).as_deref(), Some("wazuh.example.com:1514"));
         let mut v6 = block();
         v6.address = "fd00::5".to_owned();
         v6.port = 1515;
-        let out = with_block(STOCK_LINUX, &v6).unwrap().unwrap();
+        let out = wb(STOCK_LINUX, &v6).unwrap().unwrap();
         assert_eq!(manager_of(&out).as_deref(), Some("[fd00::5]:1515"));
         // The installer's placeholder is no address
         assert_eq!(
@@ -800,5 +856,97 @@ mod tests {
         assert_eq!(parse_version("4.x.1"), None);
         assert!(Version(4, 10, 5) < Version(4, 14, 11));
         assert!(Version(4, 9, 99) < Version(4, 10, 0));
+    }
+
+    #[test]
+    fn any_utf8_around_and_inside_the_block_is_scanned_safely() {
+        let once = wb(STOCK_LINUX, &block()).unwrap().unwrap();
+        let (start, end) = find_block(&once).unwrap().unwrap();
+        // A multibyte character before, inside (in a comment of the
+        // block) and after the block, at every offset of a line
+        let inside = once[start..end].replacen(
+            "<ossec_config>",
+            "<ossec_config>\n  <!-- Grüße, 日本 -->",
+            1,
+        );
+        let conf = format!("<!-- é -->ü日\n{}{inside}ß after 日本\n", &once[..start]);
+        let (s2, e2) = find_block(&conf).unwrap().unwrap();
+        assert!(conf[s2..e2].starts_with(BEGIN) && conf[s2..e2].contains("日本"));
+        let out = wb(&conf, &block()).unwrap().unwrap();
+        assert!(out.ends_with("ß after 日本\n") && out.starts_with("<!-- é -->ü日\n"));
+        for cut in 0..conf.len() {
+            if conf.is_char_boundary(cut) {
+                let _ = find_block(&conf[..cut]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_result_over_the_read_limit_is_refused() {
+        let big = format!("{STOCK_LINUX}<!-- {} -->\n", "x".repeat(4000));
+        let limit = big.len() + 100;
+        assert_eq!(
+            with_block(&big, &block(), |_| Ok(()), limit),
+            Err(Invalid("too_large"))
+        );
+        assert!(with_block(&big, &block(), |_| Ok(()), limit + 2000).is_ok());
+    }
+
+    #[test]
+    fn the_block_found_is_handed_over_before_anything_is_written() {
+        let once = wb(STOCK_LINUX, &block()).unwrap().unwrap();
+        let mut seen = None;
+        let (_, text) = with_block(
+            &once,
+            &block(),
+            |b| {
+                seen = b.map(str::to_owned);
+                Ok(())
+            },
+            1 << 20,
+        )
+        .unwrap();
+        let (start, end) = find_block(&once).unwrap().unwrap();
+        assert_eq!(seen.as_deref(), Some(&once[start..end]));
+        assert_eq!(text, &once[start..end]);
+        assert_eq!(
+            with_block(&once, &block(), |_| Err(Invalid("block_changed")), 1 << 20),
+            Err(Invalid("block_changed"))
+        );
+        let mut none = Some(String::new());
+        with_block(
+            STOCK_LINUX,
+            &block(),
+            |b| {
+                none = b.map(str::to_owned);
+                Ok(())
+            },
+            1 << 20,
+        )
+        .unwrap();
+        assert_eq!(none, None);
+    }
+
+    #[test]
+    fn only_one_element_between_the_markers_is_neodesks() {
+        let text = block().render("\n");
+        assert!(single_element(&text));
+        assert!(single_element(&block().render("\r\n")));
+        let commented = text.replacen("<ossec_config>", "<!-- c -->\n<ossec_config>", 1);
+        assert!(single_element(&commented));
+        for bad in [
+            text.replacen(
+                "</ossec_config>",
+                "</ossec_config>\n<ossec_config></ossec_config>",
+                1,
+            ),
+            text.replacen("<ossec_config>", "<other/>\n<ossec_config>", 1),
+            text.replacen("</ossec_config>", "</ossec_config>\ntext", 1),
+            text.replacen("  <client>", "  <ossec_config>", 1),
+            text.replacen("  <client>", "  <![CDATA[x]]>\n  <client>", 1),
+            text.replacen(END, "", 1),
+        ] {
+            assert!(!single_element(&bad), "{bad}");
+        }
     }
 }
