@@ -86,19 +86,20 @@ pub fn lock_screen() -> Outcome {
 
 #[cfg(windows)]
 fn lock_platform() -> Outcome {
-    if crate::platform::get_active_username().is_empty()
-        || crate::platform::windows::is_logon_ui().unwrap_or(false)
-    {
+    use crate::platform::windows as win;
+    if crate::platform::get_active_username().is_empty() {
         return Outcome::refused(code::NO_USER_SESSION);
     }
-    if crate::platform::windows::is_locked() {
+    let session = win::get_current_session_id(true);
+    if win::session_locked(session) {
         return Outcome::done(json!({"locked": 1}));
     }
-    crate::platform::windows::try_change_desktop();
-    crate::platform::lock_screen();
+    if !win::lock_session(session) {
+        return Outcome::failed(code::FAILED, "The lock could not be started in the session.");
+    }
     let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(5) {
-        if crate::platform::windows::is_locked() {
+    while start.elapsed() < Duration::from_secs(8) {
+        if win::session_locked(session) {
             return Outcome::done(json!({"locked": 1}));
         }
         std::thread::sleep(Duration::from_millis(200));
@@ -209,9 +210,7 @@ fn show_platform(args: &MessageArgs, it_name: &str, shown: impl FnOnce()) -> Pre
     const MB_TOPMOST: u32 = 0x40000;
     const IDOK: u32 = 1;
     const IDTIMEOUT: u32 = 32000;
-    if crate::platform::get_active_username().is_empty()
-        || crate::platform::windows::is_logon_ui().unwrap_or(false)
-    {
+    if crate::platform::get_active_username().is_empty() {
         return Pressed::NoUser;
     }
     let session = crate::platform::windows::get_current_session_id(true);
