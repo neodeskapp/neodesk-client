@@ -530,6 +530,18 @@ impl Lasting {
         }
     }
 
+    /// Rules with no saved isolation behind them go, once after a start: a
+    /// process stopped in the middle of an isolation left them without
+    /// saving it, and nothing would ever report or release them.
+    pub fn drop_unsaved_rules(&mut self, enf: &mut dyn Enforcer) {
+        if self.saved.isolation.is_some() || self.release_pending || !enf.rules_present() {
+            return;
+        }
+        hbb_common::log::info!("response: removing isolation rules that no saved state stands behind");
+        self.release_pending = true;
+        self.release_isolation(enf, "");
+    }
+
     /// Whether the isolation is in force: saved and not waiting to be put
     /// back after a start.
     fn isolation_in_force(&self) -> bool {
@@ -804,6 +816,27 @@ mod tests {
         assert_eq!(fw.releases, releases, "kept rules must not be removed");
         assert!(fw.rules.is_some());
         assert_eq!(s.report(at(101))["isolated"], true);
+    }
+
+    #[test]
+    fn rules_without_a_saved_isolation_go_after_a_start() {
+        let (s, mut fw) = (fresh(), Fake::default());
+        // A process stopped in the middle of an isolation: the rules are
+        // there, the state never said so
+        fw.rules = Some(Plan::default());
+        let mut s = Lasting::load(s.saved.clone(), at(100));
+        s.restore(&mut fw, at(100));
+        s.drop_unsaved_rules(&mut fw);
+        assert!(fw.rules.is_none(), "rules nothing stands behind must go");
+        assert_eq!(fw.releases, 1);
+        assert_eq!(s.report(at(101))["isolated"], false);
+        // With a saved isolation they stay
+        let (mut t, mut fw) = (fresh(), Fake::default());
+        t.on_answer(Some(&state(2, false, true, None, 'c')), &me(), at(0), &mut fw);
+        let releases = fw.releases;
+        t.drop_unsaved_rules(&mut fw);
+        assert_eq!(fw.releases, releases);
+        assert!(fw.rules.is_some());
     }
 
     #[test]

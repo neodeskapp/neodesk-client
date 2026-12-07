@@ -96,7 +96,9 @@ again at every tick for five minutes and reports not isolated meanwhile;
 only then it gives the isolation up and reports `failed`. A restart inside
 the confirmation window starts the 10 minutes anew; `until` counts from
 the saved end on the wall clock, since the monotonic clock doesn't survive
-a restart.
+a restart. Rules with no saved isolation behind them (a process stopped in
+the middle of an isolation, before it saved the state) are removed once
+after the start; the server sends the isolation again if it still stands.
 
 A new revision that keeps a confirmed isolation stays confirmed, also when
 the list changes: the device's own configured servers and the addresses

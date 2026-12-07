@@ -248,13 +248,23 @@ pub fn start() {
     });
     let spawned = std::thread::Builder::new()
         .name("response-timers".to_owned())
-        .spawn(|| loop {
-            std::thread::sleep(TICK);
-            if with_lasting(|lasting, fw, at| {
-                let changed = lasting.tick(at, fw);
-                (changed, changed)
-            }) {
-                REPORT_DUE.store(true, Ordering::SeqCst);
+        .spawn(|| {
+            // Off the start: on Windows the listing takes a PowerShell
+            // process. Only where the device isolates (it owns the rules)
+            if capabilities().contains(&CAP_ISOLATE) {
+                with_lasting(|lasting, fw, _| {
+                    lasting.drop_unsaved_rules(fw);
+                    (false, ())
+                });
+            }
+            loop {
+                std::thread::sleep(TICK);
+                if with_lasting(|lasting, fw, at| {
+                    let changed = lasting.tick(at, fw);
+                    (changed, changed)
+                }) {
+                    REPORT_DUE.store(true, Ordering::SeqCst);
+                }
             }
         });
     if let Err(err) = spawned {
