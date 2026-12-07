@@ -27,7 +27,7 @@ pub use http_client::{
     create_http_client_async_with_url_strict, create_http_client_with_url,
     get_url_for_tls,
 };
-pub use http_client::create_http_client_with_url_strict;
+pub use http_client::{create_http_client_with_url_strict, create_pinned_https_client, same_https_origin};
 
 #[derive(Debug)]
 pub enum HbbHttpResponse<T> {

@@ -139,6 +139,58 @@ pub fn create_http_client_with_url(url: &str) -> SyncClient {
     )
 }
 
+/// Whether a request of a pinned download may go to `next`: https, the
+/// same host and port as `first`, no user part.
+pub fn same_https_origin(first: &url::Url, next: &url::Url) -> bool {
+    next.scheme() == "https"
+        && first.scheme() == "https"
+        && next.host_str().is_some()
+        && next.host_str() == first.host_str()
+        && next.port_or_known_default() == first.port_or_known_default()
+        && next.username().is_empty()
+        && next.password().is_none()
+}
+
+/// A client for a download from one https origin: no preliminary request,
+/// https only, rustls with certificate checks, and a redirect followed
+/// only to the same origin over https (at most 10). The proxy of the
+/// configuration applies, as for every other client.
+pub fn create_pinned_https_client(url: &str) -> ResultType<SyncClient> {
+    let first = url::Url::parse(url)?;
+    if first.scheme() != "https" || first.host_str().is_none() {
+        bail!("A pinned download needs an https address");
+    }
+    let policy = reqwest::redirect::Policy::custom(move |attempt| {
+        if attempt.previous().len() >= 10 {
+            attempt.error("too many redirects")
+        } else if same_https_origin(&first, attempt.url()) {
+            attempt.follow()
+        } else {
+            attempt.error("a redirect away from the package's https origin")
+        }
+    });
+    let mut builder = SyncClient::builder()
+        .no_proxy()
+        .https_only(true)
+        .redirect(policy)
+        .use_rustls_tls();
+    if let Some(conf) = Config::get_socks() {
+        let proxy = Proxy::from_conf(&conf, None)?;
+        let mut p = match &proxy.intercept {
+            ProxyScheme::Http { host, .. } => reqwest::Proxy::all(format!("http://{}", host)),
+            ProxyScheme::Https { host, .. } => reqwest::Proxy::all(format!("https://{}", host)),
+            ProxyScheme::Socks5 { addr, .. } => reqwest::Proxy::all(&format!("socks5://{}", addr)),
+        }?;
+        if let Some(auth) = proxy.intercept.maybe_auth() {
+            if !auth.username().is_empty() && !auth.password().is_empty() {
+                p = p.basic_auth(auth.username(), auth.password());
+            }
+        }
+        builder = builder.proxy(p);
+    }
+    Ok(builder.build()?)
+}
+
 pub fn create_http_client_with_url_strict(url: &str) -> ResultType<SyncClient> {
     let parsed_url = url::Url::parse(url)?;
     if parsed_url.scheme() != "https" {
@@ -388,4 +440,54 @@ async fn create_http_client_async_with_url_(
         );
     }
     client
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pinned_download_follows_only_its_own_https_origin() {
+        let first = url::Url::parse("https://packages.wazuh.com/4.x/a.deb").unwrap();
+        for (next, ok) in [
+            ("https://packages.wazuh.com/4.x/b.deb", true),
+            ("https://packages.wazuh.com:443/4.x/b.deb", true),
+            ("http://packages.wazuh.com/4.x/b.deb", false),
+            ("https://mirror.example.com/4.x/b.deb", false),
+            ("https://packages.wazuh.com.evil.example/b.deb", false),
+            ("https://packages.wazuh.com:8443/b.deb", false),
+            ("https://user@packages.wazuh.com/b.deb", false),
+        ] {
+            let next = url::Url::parse(next).unwrap();
+            assert_eq!(same_https_origin(&first, &next), ok, "{next}");
+        }
+        let mirror = url::Url::parse("https://mirror.lan:8443/w.deb").unwrap();
+        let same = url::Url::parse("https://mirror.lan:8443/x/w.deb").unwrap();
+        assert!(same_https_origin(&mirror, &same));
+        assert!(create_pinned_https_client("http://packages.wazuh.com/a.deb").is_err());
+    }
+
+    /// The client sends nothing over plain http: not the first request,
+    /// and not a redirect's.
+    #[test]
+    fn a_pinned_client_refuses_plain_http() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        listener.set_nonblocking(true).unwrap();
+        let client = create_pinned_https_client("https://packages.wazuh.com/a.deb").unwrap();
+        let err = client
+            .get(format!("http://127.0.0.1:{port}/a.deb"))
+            .timeout(std::time::Duration::from_secs(5))
+            .send()
+            .unwrap_err();
+        assert!(err.is_builder() || err.to_string().contains("https"), "{err}");
+        // Nothing reached the listener
+        let mut got = Vec::new();
+        if let Ok((mut stream, _)) = listener.accept() {
+            let _ = stream.read_to_end(&mut got);
+            let _ = stream.write_all(b"");
+        }
+        assert!(got.is_empty(), "a plain http request went out");
+    }
 }
