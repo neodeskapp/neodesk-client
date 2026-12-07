@@ -316,6 +316,10 @@ pub fn windows(plan: &Plan, generation: u64) -> Vec<WinRule> {
     // Per address: its TCP and UDP ports
     let mut ports: BTreeMap<IpAddr, (BTreeSet<u16>, BTreeSet<u16>)> = BTreeMap::new();
     for t in &all {
+        // Loopback stays open whole: no rule names it
+        if t.addr.is_loopback() {
+            continue;
+        }
         let entry = ports.entry(t.addr).or_default();
         if t.tcp {
             entry.0.insert(t.port);
@@ -555,6 +559,11 @@ localport=1-67,69-545,547-65535",
 remoteip=::-fe7f:ffff:ffff:ffff:ffff:ffff:ffff:ffff,fec0::-feff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
         ];
         assert_eq!(text, expected);
+        // A loopback address of the device's own configuration gets no
+        // rule: loopback stays open
+        let mut with_loopback = plan();
+        with_loopback.targets.insert(Target { addr: "127.0.0.1".parse().unwrap(), port: 21116, tcp: true });
+        assert_eq!(windows(&with_loopback, 3), windows(&plan(), 3));
         // Every rule NeoDesk adds carries its prefix and blocks
         for rule in windows(&plan(), 3) {
             assert!(rule.name.starts_with(WIN_PREFIX));
