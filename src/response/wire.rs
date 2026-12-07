@@ -139,11 +139,11 @@ pub fn check_common(
     let issued_at = time("issued_at")?;
     let expires_at = time("expires_at")?;
     let server_time = time("server_time")?;
-    // The command's own expires_at must say the same where it is in the
-    // wire format's form; servers write it in Go's time.String() form,
-    // which the sealed args' value stands in for
+    // The command's own expires_at must say the same, to the second: the
+    // server stores it rounded, and the sealed args' value is the one that
+    // counts. A form other than the wire format's isn't compared.
     if let Some(outer) = command_expires_at.and_then(parse_time) {
-        if outer != expires_at {
+        if (outer - expires_at).num_milliseconds().abs() >= 1000 {
             return Err(invalid("expires_at of the command"));
         }
     }
@@ -536,6 +536,8 @@ mod tests {
             check_common(&args(), Some("2026-12-07T10:16:00.000Z"), &me(), 0),
             Err(code::INVALID_COMMAND)
         );
+        // Rounded by the server, it still says the same
+        assert!(check_common(&args(), Some("2026-12-07T10:14:59.546Z"), &me(), 0).is_ok());
         // A server that writes it as Go's time.String() is read by the args
         assert!(check_common(&args(), Some("2026-12-07 10:15:00.0004 +0000 UTC"), &me(), 0).is_ok());
         assert_eq!(check_common(&json!([]), None, &me(), 0), Err(code::INVALID_COMMAND));
