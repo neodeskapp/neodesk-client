@@ -107,6 +107,8 @@ mod telemetry;
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 mod fleet;
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+mod response;
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 mod resource_control;
 
 /// The monitor rule's screen helper on macOS (`--resource-screens`): Some

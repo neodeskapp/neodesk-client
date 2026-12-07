@@ -3759,6 +3759,14 @@ impl Connection {
             if !self.check_login_scope(&lr).await {
                 return false;
             }
+            // A block of the device's IT refuses every new session, direct
+            // or relayed (response/mod.rs); running ones go on
+            #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+            if crate::response::sessions_blocked() {
+                log::info!("#{} Refused: new sessions are blocked by the device's IT", self.inner.id);
+                self.send_login_error(crate::response::BLOCKED_TEXT).await;
+                return false;
+            }
             self.awaiting_2fa = false;
             self.handle_login_request_without_validation(&lr).await;
             if self.authorized {

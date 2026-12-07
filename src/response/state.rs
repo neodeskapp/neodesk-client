@@ -1,0 +1,859 @@
+//! The lasting state (wire format sections 5 and 6): which revision the
+//! device applied, the block, the isolation with its confirmation window
+//! and its end, the release after a silent server, and the report. The
+//! clock and the firewall come from outside ([`Now`], [`Enforcer`]), so
+//! the tests drive every rule with a fake clock and a fake firewall.
+
+use std::collections::BTreeSet;
+
+use chrono::{DateTime, Duration as ChronoDuration, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use super::rules::{Plan, Target};
+use super::wire::{self, code, AllowList, Me, StateRefusal};
+
+/// How long an isolation waits for a sealed answer that confirms it.
+pub const CONFIRM_WINDOW_MS: u64 = 10 * 60 * 1000;
+/// How often the allow list's names are resolved again.
+pub const RESOLVE_EVERY_MS: u64 = 5 * 60 * 1000;
+/// Sealed answers without a state in a row, and the time they span, that
+/// release a lasting state.
+pub const SILENT_ANSWERS: usize = 3;
+pub const SILENT_SPAN_MS: u64 = 5 * 60 * 1000;
+
+/// The device's clocks at one moment: the monotonic one in milliseconds
+/// since any start, and the wall clock, used only to say times in the
+/// report and to carry `until` across a restart.
+#[derive(Clone, Copy, Debug)]
+pub struct Now {
+    pub mono_ms: u64,
+    pub wall: DateTime<Utc>,
+}
+
+/// An error of the firewall: a code of section 4.3 or 6 and a short text.
+pub type FwError = (&'static str, String);
+
+/// What applies the isolation on the computer.
+pub trait Enforcer {
+    /// The allow list resolved, with the device's own servers on top and
+    /// the system's resolvers. `keep` holds addresses allowed before, which
+    /// stay. With `resolve` false the names are not looked up again (only
+    /// the resolvers are read). Err when the server's own entries don't
+    /// resolve (`server_unresolved`) or the platform can't isolate.
+    fn plan(&mut self, allow: &AllowList, keep: &BTreeSet<Target>, resolve: bool) -> Result<Plan, FwError>;
+    /// Puts the rules for `plan` in force, replacing NeoDesk's earlier
+    /// ones. On Err nothing of NeoDesk's is left in force.
+    fn isolate(&mut self, plan: &Plan) -> Result<(), FwError>;
+    /// Removes every rule of NeoDesk's.
+    fn release(&mut self) -> Result<(), String>;
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedBlock {
+    pub action_id: String,
+    /// When the device put it in force, device clock.
+    pub since: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedIsolation {
+    pub action_id: String,
+    pub since: String,
+    /// The revision that started this isolation; the confirmation is for
+    /// it or a higher one.
+    pub revision: u64,
+    pub confirmed: bool,
+    /// When it ends by itself, device clock, carried across a restart.
+    pub until: Option<String>,
+    pub allow: Value,
+    pub allow_version: String,
+    pub targets: Vec<(String, u16, bool)>,
+    pub resolvers: Vec<String>,
+}
+
+/// What survives a restart, in the state file.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Saved {
+    pub revision: u64,
+    pub outcome: String,
+    pub code: String,
+    pub message: String,
+    pub it_name: String,
+    pub block: Option<SavedBlock>,
+    pub isolation: Option<SavedIsolation>,
+    pub released_by: String,
+}
+
+/// The lasting state of the device.
+pub struct Lasting {
+    pub saved: Saved,
+    confirm_deadline: Option<u64>,
+    until_deadline: Option<u64>,
+    last_resolve: Option<u64>,
+    /// Monotonic times of the sealed answers without a state, in a row.
+    silent: Vec<u64>,
+    /// A release of the rules failed and waits for the next try.
+    release_pending: bool,
+}
+
+fn allow_to_json(allow: &AllowList) -> Value {
+    json!({
+        "version": allow.version,
+        "entries": allow.entries.iter().map(|e| json!({
+            "role": e.role,
+            "host": e.host,
+            "ports": e.ports.iter().map(|p| json!({"port": p.port, "proto": if p.tcp {"tcp"} else {"udp"}})).collect::<Vec<_>>(),
+        })).collect::<Vec<_>>(),
+    })
+}
+
+fn allow_from_json(value: &Value) -> Option<AllowList> {
+    // The saved list was checked when it came; read it the same way
+    let me = Me { device_id: "d".into(), key_fp: "0".repeat(64) };
+    let state = json!({"v": 1, "device_id": "d", "key_fp": "0".repeat(64), "revision": 0,
+        "server_time": "2000-01-01T00:00:00.000Z",
+        "isolation": {"action_id": "0".repeat(32), "allow": value}});
+    wire::parse_state(&state, &me).ok()?.isolation.map(|i| i.allow)
+}
+
+fn plan_to_saved(plan: &Plan) -> (Vec<(String, u16, bool)>, Vec<String>) {
+    (
+        plan.targets.iter().map(|t| (t.addr.to_string(), t.port, t.tcp)).collect(),
+        plan.resolvers.iter().map(|r| r.to_string()).collect(),
+    )
+}
+
+pub fn saved_plan(iso: &SavedIsolation) -> Plan {
+    Plan {
+        targets: iso
+            .targets
+            .iter()
+            .filter_map(|(a, port, tcp)| Some(Target { addr: a.parse().ok()?, port: *port, tcp: *tcp }))
+            .collect(),
+        resolvers: iso.resolvers.iter().filter_map(|r| r.parse().ok()).collect(),
+    }
+}
+
+fn is_refusal(code: &str) -> bool {
+    matches!(
+        code,
+        code::SERVER_UNRESOLVED | code::FIREWALL_UNAVAILABLE | code::UNSUPPORTED_OS | code::NOT_ELEVATED
+    )
+}
+
+impl Lasting {
+    /// The state as the file had it, after a start: the 10 minutes of an
+    /// unconfirmed isolation begin anew, and `until` counts from the saved
+    /// end on the wall clock (the monotonic clock doesn't survive a
+    /// restart).
+    pub fn load(saved: Saved, now: Now) -> Self {
+        let mut s = Self {
+            saved,
+            confirm_deadline: None,
+            until_deadline: None,
+            last_resolve: None,
+            silent: Vec::new(),
+            release_pending: false,
+        };
+        if let Some(iso) = &s.saved.isolation {
+            if !iso.confirmed {
+                s.confirm_deadline = Some(now.mono_ms + CONFIRM_WINDOW_MS);
+            }
+            if let Some(until) = iso.until.as_deref().and_then(wire::parse_time) {
+                let left = (until - now.wall).num_milliseconds().max(0) as u64;
+                s.until_deadline = Some(now.mono_ms + left);
+            }
+        }
+        s
+    }
+
+    pub fn blocked(&self) -> bool {
+        self.saved.block.is_some()
+    }
+
+    pub fn isolated(&self) -> bool {
+        self.saved.isolation.is_some()
+    }
+
+    pub fn in_force(&self) -> bool {
+        self.blocked() || self.isolated()
+    }
+
+    /// Whether an isolation waits for its confirmation: the device then
+    /// sends a sealed heartbeat at least every minute.
+    pub fn awaiting_confirmation(&self) -> bool {
+        self.saved.isolation.as_ref().map_or(false, |i| !i.confirmed)
+    }
+
+    pub fn it_name(&self) -> &str {
+        &self.saved.it_name
+    }
+
+    /// When the isolation ends by itself, device clock.
+    pub fn isolated_until(&self, now: Now) -> Option<DateTime<Utc>> {
+        let deadline = self.until_deadline?;
+        self.saved.isolation.as_ref()?;
+        Some(now.wall + ChronoDuration::milliseconds(deadline.saturating_sub(now.mono_ms) as i64))
+    }
+
+    fn set_outcome(&mut self, outcome: &str, code: &str, message: &str) {
+        self.saved.outcome = outcome.to_owned();
+        self.saved.code = code.to_owned();
+        self.saved.message = message.chars().take(200).collect();
+    }
+
+    fn release_isolation(&mut self, enf: &mut dyn Enforcer, by: &str) {
+        if self.saved.isolation.is_none() && !self.release_pending {
+            return;
+        }
+        match enf.release() {
+            Ok(()) => {
+                self.release_pending = false;
+            }
+            Err(err) => {
+                // The rules may still be there: try again at every tick
+                hbb_common::log::error!("response: the isolation rules were not removed: {err}");
+                self.release_pending = true;
+            }
+        }
+        self.saved.isolation = None;
+        self.confirm_deadline = None;
+        self.until_deadline = None;
+        if !by.is_empty() {
+            self.saved.released_by = by.to_owned();
+        }
+    }
+
+    /// A sealed answer arrived. `state` is its `response_state`, None when
+    /// it had none. Returns whether anything changed.
+    pub fn on_answer(&mut self, state: Option<&Value>, me: &Me, now: Now, enf: &mut dyn Enforcer) -> bool {
+        let Some(value) = state else {
+            if !self.in_force() {
+                self.silent.clear();
+                return false;
+            }
+            self.silent.push(now.mono_ms);
+            let n = self.silent.len();
+            if n >= SILENT_ANSWERS && now.mono_ms - self.silent[n - SILENT_ANSWERS] >= SILENT_SPAN_MS {
+                self.silent.clear();
+                self.saved.block = None;
+                self.release_isolation(enf, "server_silent");
+                self.saved.released_by = "server_silent".to_owned();
+                return true;
+            }
+            return false;
+        };
+        self.silent.clear();
+        let state = match wire::parse_state(value, me) {
+            Ok(state) => state,
+            Err(StateRefusal::UnknownVersion) => return false,
+            Err(StateRefusal::Mismatch(c)) => {
+                self.set_outcome("refused", c, "");
+                return true;
+            }
+            Err(StateRefusal::Invalid) => {
+                self.set_outcome("refused", code::INVALID_COMMAND, "");
+                return true;
+            }
+        };
+        let arrived = now.mono_ms;
+        let left_ms = |until: DateTime<Utc>| (until - state.server_time).num_milliseconds();
+        // A sealed answer that carries the isolating revision or a higher
+        // one confirms it; the answer that brought it doesn't
+        let mut changed = false;
+        if let Some(iso) = self.saved.isolation.as_mut() {
+            if !iso.confirmed && state.revision >= iso.revision {
+                iso.confirmed = true;
+                self.confirm_deadline = None;
+                changed = true;
+            }
+        }
+        if state.revision < self.saved.revision {
+            return changed;
+        }
+        if state.revision == self.saved.revision {
+            // Only the allow list and the time left change
+            if let (Some(new), Some(iso)) = (state.isolation.as_ref(), self.saved.isolation.as_mut()) {
+                if let Some(until) = new.until {
+                    let left = left_ms(until).max(0) as u64;
+                    self.until_deadline = Some(arrived + left);
+                    iso.until = Some(wire::format_time(now.wall + ChronoDuration::milliseconds(left as i64)));
+                }
+                if new.allow.version != iso.allow_version {
+                    changed |= self.refresh(&new.allow, now, enf, true);
+                }
+            }
+            return changed;
+        }
+        // A higher revision: apply it
+        self.saved.revision = state.revision;
+        self.saved.released_by.clear();
+        self.saved.it_name = state.it_name.clone();
+        self.set_outcome("done", "", "");
+        match &state.block {
+            Some(block) => {
+                let since = self
+                    .saved
+                    .block
+                    .as_ref()
+                    .map(|b| b.since.clone())
+                    .unwrap_or_else(|| wire::format_time(now.wall));
+                self.saved.block = Some(SavedBlock { action_id: block.action_id.clone(), since });
+            }
+            None => self.saved.block = None,
+        }
+        match &state.isolation {
+            None => self.release_isolation(enf, ""),
+            Some(new) => {
+                let until_left = new.until.map(left_ms);
+                if until_left.map_or(false, |left| left <= 0) {
+                    // Its end has passed already
+                    self.release_isolation(enf, "until");
+                    self.saved.released_by = "until".to_owned();
+                    return true;
+                }
+                let keep = self
+                    .saved
+                    .isolation
+                    .as_ref()
+                    .map(|i| saved_plan(i).targets)
+                    .unwrap_or_default();
+                let applied = enf
+                    .plan(&new.allow, &keep, true)
+                    .and_then(|plan| enf.isolate(&plan).map(|()| plan));
+                match applied {
+                    Ok(plan) => {
+                        let (targets, resolvers) = plan_to_saved(&plan);
+                        let until = until_left.map(|left| {
+                            self.until_deadline = Some(arrived + left as u64);
+                            wire::format_time(now.wall + ChronoDuration::milliseconds(left))
+                        });
+                        if until.is_none() {
+                            self.until_deadline = None;
+                        }
+                        // An isolation in force stays confirmed when a new
+                        // revision keeps it; a new one waits for its
+                        // confirmation
+                        let (since, confirmed, revision) = match self.saved.isolation.as_ref() {
+                            Some(old) if old.confirmed => (old.since.clone(), true, old.revision),
+                            Some(old) => (old.since.clone(), false, state.revision),
+                            None => (wire::format_time(now.wall), false, state.revision),
+                        };
+                        if !confirmed {
+                            self.confirm_deadline = Some(arrived + CONFIRM_WINDOW_MS);
+                        }
+                        self.saved.isolation = Some(SavedIsolation {
+                            action_id: new.action_id.clone(),
+                            since,
+                            revision,
+                            confirmed,
+                            until,
+                            allow: allow_to_json(&new.allow),
+                            allow_version: new.allow.version.clone(),
+                            targets,
+                            resolvers,
+                        });
+                        self.last_resolve = Some(arrived);
+                    }
+                    Err((c, message)) => {
+                        // Never half isolated: an isolation in force from an
+                        // earlier revision stays as it was, a new one isn't
+                        // there at all (the enforcer removed what it added)
+                        let outcome = if is_refusal(c) { "refused" } else { "failed" };
+                        self.set_outcome(outcome, c, &message);
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    /// Applies `allow` in place, keeping every address allowed before.
+    fn refresh(&mut self, allow: &AllowList, now: Now, enf: &mut dyn Enforcer, resolve: bool) -> bool {
+        let Some(iso) = self.saved.isolation.as_ref() else {
+            return false;
+        };
+        let old = saved_plan(iso);
+        if resolve {
+            self.last_resolve = Some(now.mono_ms);
+        }
+        let plan = match enf.plan(allow, &old.targets, resolve) {
+            Ok(plan) => plan,
+            Err((c, message)) => {
+                hbb_common::log::warn!("response: the allow list was not refreshed: {c} {message}");
+                return false;
+            }
+        };
+        if plan == old && iso.allow_version == allow.version {
+            return false;
+        }
+        if plan != old {
+            if let Err((c, message)) = enf.isolate(&plan) {
+                // The enforcer left nothing in force: put the old rules back
+                hbb_common::log::error!("response: the refreshed rules failed ({c}): {message}");
+                if enf.isolate(&old).is_err() {
+                    self.release_isolation(enf, "");
+                    self.set_outcome("failed", c, &message);
+                }
+                return true;
+            }
+        }
+        let (targets, resolvers) = plan_to_saved(&plan);
+        let iso = self.saved.isolation.as_mut().unwrap();
+        iso.targets = targets;
+        iso.resolvers = resolvers;
+        iso.allow = allow_to_json(allow);
+        iso.allow_version = allow.version.clone();
+        true
+    }
+
+    /// Runs the timers: the confirmation window, the end of the isolation,
+    /// the new resolution of names every 5 minutes and of the system's
+    /// resolvers each time. Returns whether anything changed.
+    pub fn tick(&mut self, now: Now, enf: &mut dyn Enforcer) -> bool {
+        if self.release_pending && self.saved.isolation.is_none() {
+            self.release_isolation(enf, "");
+        }
+        if self.saved.isolation.is_none() {
+            return false;
+        }
+        if self.confirm_deadline.map_or(false, |at| now.mono_ms >= at) {
+            self.release_isolation(enf, "server_unreachable");
+            return true;
+        }
+        if self.until_deadline.map_or(false, |at| now.mono_ms >= at) {
+            self.release_isolation(enf, "until");
+            return true;
+        }
+        let resolve = self
+            .last_resolve
+            .map_or(true, |at| now.mono_ms.saturating_sub(at) >= RESOLVE_EVERY_MS);
+        let allow = self
+            .saved
+            .isolation
+            .as_ref()
+            .and_then(|i| allow_from_json(&i.allow));
+        match allow {
+            Some(allow) => self.refresh(&allow, now, enf, resolve),
+            None => false,
+        }
+    }
+
+    /// Puts the saved isolation back in force after a start, before any
+    /// other connection: with the addresses saved, without asking DNS.
+    pub fn restore(&mut self, enf: &mut dyn Enforcer) {
+        let Some(iso) = self.saved.isolation.as_ref() else {
+            return;
+        };
+        let plan = saved_plan(iso);
+        if let Err((c, message)) = enf.isolate(&plan) {
+            hbb_common::log::error!("response: the isolation was not restored ({c}): {message}");
+            self.saved.isolation = None;
+            self.confirm_deadline = None;
+            self.until_deadline = None;
+            self.set_outcome("failed", c, &message);
+        }
+    }
+
+    /// An administrator of the device released block and isolation
+    /// (section 5.4). Returns whether anything was in force.
+    pub fn release_local(&mut self, enf: &mut dyn Enforcer) -> bool {
+        let was = self.in_force();
+        self.saved.block = None;
+        // The rules go even when the state says nothing is in force
+        self.release_pending = true;
+        self.release_isolation(enf, "");
+        if was {
+            self.saved.released_by = "local_admin".to_owned();
+        }
+        was
+    }
+
+    /// `response_report` (section 6).
+    pub fn report(&self, now: Now) -> Value {
+        let s = &self.saved;
+        json!({
+            "v": 1,
+            "revision": s.revision,
+            "outcome": s.outcome,
+            "code": s.code,
+            "message": s.message,
+            "blocked": s.block.is_some(),
+            "blocked_since": s.block.as_ref().map(|b| b.since.clone()).unwrap_or_default(),
+            "isolated": s.isolation.is_some(),
+            "isolated_since": s.isolation.as_ref().map(|i| i.since.clone()).unwrap_or_default(),
+            "isolated_until": self.isolated_until(now).map(wire::format_time).unwrap_or_default(),
+            "allow_version": s.isolation.as_ref().map(|i| i.allow_version.clone()).unwrap_or_default(),
+            "confirmed": s.isolation.as_ref().map_or(false, |i| i.confirmed),
+            "released_by": s.released_by,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::IpAddr;
+
+    /// A firewall that remembers what is in force.
+    #[derive(Default)]
+    struct Fake {
+        rules: Option<Plan>,
+        fail_isolate: Option<&'static str>,
+        unresolved: bool,
+        resolves: usize,
+        /// The address the server's name resolves to now
+        api_addr: Option<&'static str>,
+        resolvers: Vec<&'static str>,
+    }
+
+    impl Enforcer for Fake {
+        fn plan(&mut self, allow: &AllowList, keep: &BTreeSet<Target>, resolve: bool) -> Result<Plan, FwError> {
+            if self.unresolved {
+                return Err((code::SERVER_UNRESOLVED, "no address".into()));
+            }
+            if resolve {
+                self.resolves += 1;
+            }
+            let mut targets = keep.clone();
+            for e in &allow.entries {
+                let addr: IpAddr = match e.host.parse() {
+                    Ok(a) => a,
+                    Err(_) => self.api_addr.unwrap_or("192.0.2.10").parse().unwrap(),
+                };
+                for p in &e.ports {
+                    targets.insert(Target { addr, port: p.port, tcp: p.tcp });
+                }
+            }
+            Ok(Plan { targets, resolvers: self.resolvers.iter().map(|r| r.parse().unwrap()).collect() })
+        }
+        fn isolate(&mut self, plan: &Plan) -> Result<(), FwError> {
+            if let Some(c) = self.fail_isolate {
+                self.rules = None;
+                return Err((c, "broken".into()));
+            }
+            self.rules = Some(plan.clone());
+            Ok(())
+        }
+        fn release(&mut self) -> Result<(), String> {
+            self.rules = None;
+            Ok(())
+        }
+    }
+
+    fn me() -> Me {
+        Me { device_id: "123456789".into(), key_fp: "a".repeat(64) }
+    }
+
+    fn at(mono_s: u64) -> Now {
+        Now {
+            mono_ms: mono_s * 1000,
+            wall: wire::parse_time("2026-12-07T10:00:00.000Z").unwrap()
+                + ChronoDuration::seconds(mono_s as i64),
+        }
+    }
+
+    fn state(revision: u64, block: bool, isolate: bool, until: Option<&str>, version: char) -> Value {
+        json!({
+            "v": 1, "device_id": "123456789", "key_fp": "a".repeat(64),
+            "revision": revision,
+            "server_time": "2026-12-07T10:00:00.000Z",
+            "it_name": "Example Ltd",
+            "block_sessions": if block { json!({"since": "2026-12-07T09:58:00.000Z", "action_id": "b".repeat(32)}) } else { Value::Null },
+            "isolation": if isolate { json!({
+                "since": "2026-12-07T10:00:00.000Z",
+                "until": until,
+                "action_id": "1".repeat(32),
+                "allow": {"version": version.to_string().repeat(64), "entries": [
+                    {"role": "api", "host": "desk.example.com", "ports": [{"port": 443, "proto": "tcp"}]}
+                ]}
+            }) } else { Value::Null },
+        })
+    }
+
+    fn fresh() -> Lasting {
+        Lasting::load(Saved::default(), at(0))
+    }
+
+    #[test]
+    fn a_higher_revision_isolates_and_reports_it_unconfirmed() {
+        let (mut s, mut fw) = (fresh(), Fake::default());
+        assert!(s.on_answer(Some(&state(1, true, true, None, 'c')), &me(), at(0), &mut fw));
+        assert!(fw.rules.is_some());
+        let r = s.report(at(1));
+        assert_eq!(r["revision"], 1);
+        assert_eq!(r["outcome"], "done");
+        assert_eq!(r["blocked"], true);
+        assert_eq!(r["isolated"], true);
+        assert_eq!(r["confirmed"], false);
+        assert_eq!(r["allow_version"], "c".repeat(64));
+        assert_eq!(r["isolated_until"], "");
+    }
+
+    #[test]
+    fn a_lower_or_equal_revision_changes_nothing() {
+        let (mut s, mut fw) = (fresh(), Fake::default());
+        s.on_answer(Some(&state(5, true, false, None, 'c')), &me(), at(0), &mut fw);
+        // A lower revision that would release is ignored
+        s.on_answer(Some(&state(4, false, false, None, 'c')), &me(), at(1), &mut fw);
+        assert!(s.blocked());
+        // So is an equal one that says something else
+        s.on_answer(Some(&state(5, false, true, None, 'c')), &me(), at(2), &mut fw);
+        assert!(s.blocked());
+        assert!(!s.isolated());
+        assert!(fw.rules.is_none());
+        assert_eq!(s.report(at(3))["revision"], 5);
+    }
+
+    #[test]
+    fn a_state_for_another_device_or_key_is_ignored_and_reported() {
+        let (mut s, mut fw) = (fresh(), Fake::default());
+        let mut other = state(3, true, false, None, 'c');
+        other["device_id"] = json!("1");
+        s.on_answer(Some(&other), &me(), at(0), &mut fw);
+        assert!(!s.blocked());
+        assert_eq!(s.report(at(0))["code"], "wrong_device");
+        let mut other = state(3, true, false, None, 'c');
+        other["key_fp"] = json!("f".repeat(64));
+        s.on_answer(Some(&other), &me(), at(0), &mut fw);
+        assert!(!s.blocked());
+        assert_eq!(s.report(at(0))["code"], "wrong_key");
+    }
+
+    #[test]
+    fn an_unconfirmed_isolation_rolls_back_after_ten_minutes() {
+        let (mut s, mut fw) = (fresh(), Fake::default());
+        s.on_answer(Some(&state(2, false, true, None, 'c')), &me(), at(0), &mut fw);
+        assert!(!s.tick(at(599), &mut fw));
+        assert!(fw.rules.is_some());
+        assert!(s.tick(at(600), &mut fw));
+        assert!(fw.rules.is_none());
+        let r = s.report(at(601));
+        assert_eq!(r["isolated"], false);
+        assert_eq!(r["released_by"], "server_unreachable");
+        // The same revision is not applied again, only a higher one
+        s.on_answer(Some(&state(2, false, true, None, 'c')), &me(), at(700), &mut fw);
+        assert!(fw.rules.is_none());
+        s.on_answer(Some(&state(3, false, true, None, 'c')), &me(), at(800), &mut fw);
+        assert!(fw.rules.is_some());
+        assert_eq!(s.report(at(801))["released_by"], "");
+    }
+
+    #[test]
+    fn a_confirmed_isolation_holds_when_the_server_goes_away() {
+        let (mut s, mut fw) = (fresh(), Fake::default());
+        s.on_answer(Some(&state(2, false, true, None, 'c')), &me(), at(0), &mut fw);
+        // The next sealed answer carries the revision: confirmed
+        s.on_answer(Some(&state(2, false, true, None, 'c')), &me(), at(60), &mut fw);
+        assert_eq!(s.report(at(61))["confirmed"], true);
+        assert!(!s.awaiting_confirmation());
+        // No answer for hours: still isolated
+        for minute in 2..600 {
+            s.tick(at(minute * 60), &mut fw);
+        }
+        assert!(fw.rules.is_some());
+        assert_eq!(s.report(at(36_000))["isolated"], true);
+    }
+
+    #[test]
+    fn a_higher_revision_that_keeps_a_confirmed_isolation_doesnt_roll_it_back() {
+        let (mut s, mut fw) = (fresh(), Fake::default());
+        s.on_answer(Some(&state(2, false, true, None, 'c')), &me(), at(0), &mut fw);
+        s.on_answer(Some(&state(2, false, true, None, 'c')), &me(), at(60), &mut fw);
+        // The block is added: revision 3 keeps the isolation
+        s.on_answer(Some(&state(3, true, true, None, 'c')), &me(), at(120), &mut fw);
+        assert_eq!(s.report(at(121))["confirmed"], true);
+        // Then the server goes away for good
+        s.tick(at(120 + 3600), &mut fw);
+        assert!(fw.rules.is_some());
+        assert_eq!(s.report(at(4000))["isolated"], true);
+    }
+
+    #[test]
+    fn the_answer_that_brings_the_isolation_does_not_confirm_it() {
+        let (mut s, mut fw) = (fresh(), Fake::default());
+        s.on_answer(Some(&state(2, false, true, None, 'c')), &me(), at(0), &mut fw);
+        assert!(s.awaiting_confirmation());
+        // A lower revision confirms nothing either
+        s.on_answer(Some(&state(1, false, false, None, 'c')), &me(), at(10), &mut fw);
+        assert!(s.awaiting_confirmation());
+    }
+
+    #[test]
+    fn a_restart_inside_the_window_starts_it_anew_and_keeps_a_confirmation() {
+        let (mut s, mut fw) = (fresh(), Fake::default());
+        s.on_answer(Some(&state(2, false, true, None, 'c')), &me(), at(0), &mut fw);
+        // Restarted after 9 minutes: 10 more minutes
+        let mut s = Lasting::load(s.saved.clone(), at(540));
+        s.restore(&mut fw);
+        assert!(!s.tick(at(1139), &mut fw));
+        assert!(s.tick(at(1140), &mut fw));
+        assert_eq!(s.saved.released_by, "server_unreachable");
+        // Confirmed, restarted: holds
+        let (mut s, mut fw) = (fresh(), Fake::default());
+        s.on_answer(Some(&state(2, false, true, None, 'c')), &me(), at(0), &mut fw);
+        s.on_answer(Some(&state(2, false, true, None, 'c')), &me(), at(30), &mut fw);
+        let mut s = Lasting::load(s.saved.clone(), at(40));
+        s.restore(&mut fw);
+        assert!(!s.tick(at(5000), &mut fw));
+        assert!(s.isolated());
+    }
+
+    #[test]
+    fn until_counts_on_the_monotonic_clock_from_the_servers_time() {
+        let (mut s, mut fw) = (fresh(), Fake::default());
+        // server_time 10:00:00, until 10:30:00: 30 minutes from arrival,
+        // whatever the device's wall clock says
+        let mut now = at(100);
+        now.wall = wire::parse_time("2031-01-01T00:00:00.000Z").unwrap();
+        s.on_answer(Some(&state(2, false, true, Some("2026-12-07T10:30:00.000Z"), 'c')), &me(), now, &mut fw);
+        s.on_answer(Some(&state(2, false, true, Some("2026-12-07T10:30:00.000Z"), 'c')), &me(), at(110), &mut fw);
+        assert_eq!(s.report(at(110))["confirmed"], true);
+        // The second answer said the same server_time, so the count starts
+        // again from it: 30 minutes from 110 s
+        assert!(!s.tick(at(110 + 1799), &mut fw));
+        assert!(s.tick(at(110 + 1800), &mut fw));
+        assert!(fw.rules.is_none());
+        assert_eq!(s.report(at(2000))["released_by"], "until");
+    }
+
+    #[test]
+    fn an_until_in_the_past_does_not_isolate() {
+        let (mut s, mut fw) = (fresh(), Fake::default());
+        s.on_answer(Some(&state(2, false, true, Some("2026-12-07T09:00:00.000Z"), 'c')), &me(), at(0), &mut fw);
+        assert!(fw.rules.is_none());
+        assert_eq!(s.report(at(1))["released_by"], "until");
+    }
+
+    #[test]
+    fn three_silent_answers_over_five_minutes_release_both() {
+        let (mut s, mut fw) = (fresh(), Fake::default());
+        s.on_answer(Some(&state(2, true, true, None, 'c')), &me(), at(0), &mut fw);
+        s.on_answer(Some(&state(2, true, true, None, 'c')), &me(), at(60), &mut fw);
+        // Three answers without a state, but within 5 minutes: nothing
+        s.on_answer(None, &me(), at(100), &mut fw);
+        s.on_answer(None, &me(), at(200), &mut fw);
+        s.on_answer(None, &me(), at(300), &mut fw);
+        assert!(s.in_force());
+        // One with a state in between starts the count again
+        s.on_answer(Some(&state(2, true, true, None, 'c')), &me(), at(350), &mut fw);
+        s.on_answer(None, &me(), at(400), &mut fw);
+        s.on_answer(None, &me(), at(500), &mut fw);
+        assert!(s.in_force());
+        // The third, 5 minutes after the first of the row
+        assert!(s.on_answer(None, &me(), at(700), &mut fw));
+        assert!(!s.in_force());
+        assert!(fw.rules.is_none());
+        assert_eq!(s.report(at(701))["released_by"], "server_silent");
+    }
+
+    #[test]
+    fn silence_without_a_state_in_force_does_nothing() {
+        let (mut s, mut fw) = (fresh(), Fake::default());
+        for i in 0..10 {
+            assert!(!s.on_answer(None, &me(), at(i * 120), &mut fw));
+        }
+        assert_eq!(s.report(at(2000))["released_by"], "");
+    }
+
+    #[test]
+    fn a_server_that_doesnt_resolve_is_refused_and_nothing_is_isolated() {
+        let (mut s, mut fw) = (fresh(), Fake { unresolved: true, ..Default::default() });
+        s.on_answer(Some(&state(2, true, true, None, 'c')), &me(), at(0), &mut fw);
+        assert!(fw.rules.is_none());
+        let r = s.report(at(1));
+        assert_eq!(r["outcome"], "refused");
+        assert_eq!(r["code"], "server_unresolved");
+        // The block of the same revision took effect
+        assert_eq!(r["blocked"], true);
+        assert_eq!(r["isolated"], false);
+    }
+
+    #[test]
+    fn a_failing_firewall_leaves_the_device_not_isolated_and_says_so() {
+        let (mut s, mut fw) = (fresh(), Fake { fail_isolate: Some("failed"), ..Default::default() });
+        s.on_answer(Some(&state(2, true, true, None, 'c')), &me(), at(0), &mut fw);
+        let r = s.report(at(1));
+        assert_eq!(r["outcome"], "failed");
+        assert_eq!(r["isolated"], false);
+        assert_eq!(r["blocked"], true);
+        assert!(fw.rules.is_none());
+        let (mut s, mut fw) = (fresh(), Fake { fail_isolate: Some(code::FIREWALL_UNAVAILABLE), ..Default::default() });
+        s.on_answer(Some(&state(2, false, true, None, 'c')), &me(), at(0), &mut fw);
+        assert_eq!(s.report(at(1))["outcome"], "refused");
+    }
+
+    #[test]
+    fn a_release_revision_removes_the_rules() {
+        let (mut s, mut fw) = (fresh(), Fake::default());
+        s.on_answer(Some(&state(2, true, true, None, 'c')), &me(), at(0), &mut fw);
+        s.on_answer(Some(&state(3, false, false, None, 'c')), &me(), at(10), &mut fw);
+        assert!(fw.rules.is_none());
+        assert!(!s.in_force());
+        let r = s.report(at(11));
+        assert_eq!(r["revision"], 3);
+        assert_eq!(r["released_by"], "");
+    }
+
+    #[test]
+    fn a_new_allow_list_applies_in_place_and_keeps_old_addresses() {
+        let (mut s, mut fw) = (fresh(), Fake::default());
+        s.on_answer(Some(&state(2, false, true, None, 'c')), &me(), at(0), &mut fw);
+        s.on_answer(Some(&state(2, false, true, None, 'c')), &me(), at(10), &mut fw);
+        // The server's name moves to another address and the list changes
+        fw.api_addr = Some("192.0.2.99");
+        s.on_answer(Some(&state(2, false, true, None, 'd')), &me(), at(20), &mut fw);
+        let rules = fw.rules.clone().unwrap();
+        let addrs: BTreeSet<String> = rules.targets.iter().map(|t| t.addr.to_string()).collect();
+        assert!(addrs.contains("192.0.2.10") && addrs.contains("192.0.2.99"));
+        assert_eq!(s.report(at(21))["allow_version"], "d".repeat(64));
+        assert_eq!(s.report(at(21))["confirmed"], true);
+    }
+
+    #[test]
+    fn names_resolve_again_every_five_minutes_and_resolvers_follow_the_system() {
+        let (mut s, mut fw) = (fresh(), Fake::default());
+        s.on_answer(Some(&state(2, false, true, None, 'c')), &me(), at(0), &mut fw);
+        s.on_answer(Some(&state(2, false, true, None, 'c')), &me(), at(5), &mut fw);
+        let resolves = fw.resolves;
+        s.tick(at(60), &mut fw);
+        assert_eq!(fw.resolves, resolves);
+        // A new DHCP lease brings another resolver: the rule follows at once
+        fw.resolvers = vec!["198.51.100.53"];
+        s.tick(at(90), &mut fw);
+        assert!(fw.rules.as_ref().unwrap().resolvers.contains(&"198.51.100.53".parse().unwrap()));
+        s.tick(at(300), &mut fw);
+        assert_eq!(fw.resolves, resolves + 1);
+    }
+
+    #[test]
+    fn the_local_release_removes_everything_and_reports_local_admin() {
+        let (mut s, mut fw) = (fresh(), Fake::default());
+        s.on_answer(Some(&state(2, true, true, None, 'c')), &me(), at(0), &mut fw);
+        assert!(s.release_local(&mut fw));
+        assert!(fw.rules.is_none());
+        assert!(!s.in_force());
+        let r = s.report(at(1));
+        assert_eq!(r["released_by"], "local_admin");
+        assert_eq!(r["revision"], 2);
+        // Revision 2 isn't applied again
+        s.on_answer(Some(&state(2, true, true, None, 'c')), &me(), at(30), &mut fw);
+        assert!(!s.in_force());
+    }
+
+    #[test]
+    fn the_state_file_round_trips() {
+        let (mut s, mut fw) = (fresh(), Fake::default());
+        s.on_answer(Some(&state(2, true, true, Some("2026-12-07T11:00:00.000Z"), 'c')), &me(), at(0), &mut fw);
+        let text = serde_json::to_string(&s.saved).unwrap();
+        let back: Saved = serde_json::from_str(&text).unwrap();
+        assert_eq!(back, s.saved);
+        // until survives the restart on the wall clock
+        let s2 = Lasting::load(back, at(600));
+        assert_eq!(
+            s2.isolated_until(at(600)).map(wire::format_time).as_deref(),
+            Some("2026-12-07T11:00:00.000Z")
+        );
+    }
+}

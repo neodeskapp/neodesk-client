@@ -302,6 +302,10 @@ impl RendezvousMediator {
     }
 
     pub async fn start_all() {
+        // The lasting response state goes back in force before any
+        // connection (response/mod.rs)
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+        crate::response::start();
         crate::test_nat_type();
         if config::is_outgoing_only() {
             loop {
@@ -473,6 +477,11 @@ impl RendezvousMediator {
                     match n {
                         Some(Ok((bytes, from))) => {
                             if let Ok(msg) = Message::parse_from_bytes(&bytes) {
+                                // The nudge counts only from the ID server
+                                if from != addr && msg.has_nd_heartbeat_now() {
+                                    log::debug!("Ignored a heartbeat nudge from {from:?}, not from the ID server");
+                                    continue;
+                                }
                                 if from != addr && msg.has_peer_discovery() {
                                     log::warn!("Ignored a peer discovery message from {from:?}, not from the ID server");
                                     continue;
@@ -644,6 +653,11 @@ impl RendezvousMediator {
                 if v0 != Config::get_rendezvous_servers() {
                     Self::restart();
                 }
+            }
+            // The ID server asks for a sealed heartbeat now; it carries
+            // nothing, the answer says what to do
+            Some(rendezvous_message::Union::NdHeartbeatNow(_)) => {
+                crate::hbbs_http::sync::nudge();
             }
             Some(rendezvous_message::Union::PeerDiscovery(pd)) => {
                 if let Some(id) = id_change(&pd, &Config::get_id()) {
@@ -1173,6 +1187,11 @@ fn device_relay_response(
 /// can vouch for. It answers a punch hole and a LAN request with a relay of
 /// its own and keeps no direct listener.
 fn relay_only() -> bool {
+    // An isolated device too: its firewall lets only the servers through
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    if crate::response::isolated() {
+        return true;
+    }
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         crate::onboard::relay_only()

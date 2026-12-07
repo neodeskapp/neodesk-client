@@ -1,0 +1,618 @@
+//! The device response actions a NeoDesk server sends in the sealed
+//! heartbeat answer (docs/response-actions.md): end sessions, lock the
+//! screen and show a message as one-shot commands in
+//! `telemetry_commands`; block new sessions and isolate from the network as
+//! the lasting state `response_state`, reported back as `response_report`.
+//!
+//! Everything runs in the device's server process, the one that seals the
+//! heartbeat: the Windows service's (LocalSystem), root's on Linux
+//! Headless, the person's on Linux and macOS desktops. A capability is
+//! listed only where that process can carry the action out
+//! ([`capabilities`]).
+
+pub mod actions;
+mod firewall;
+mod ledger;
+pub mod rules;
+pub mod state;
+pub mod wire;
+
+use std::collections::{HashSet, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use chrono::Utc;
+use hbb_common::{config::Config, log};
+use serde_json::{json, Value};
+
+use state::{Lasting, Now, Saved};
+use wire::{code, Me, Outcome};
+
+pub const CAP_END_SESSIONS: &str = "response_end_sessions_v1";
+pub const CAP_LOCK_SCREEN: &str = "response_lock_screen_v1";
+pub const CAP_MESSAGE: &str = "response_message_v1";
+pub const CAP_BLOCK_SESSIONS: &str = "response_block_sessions_v1";
+pub const CAP_ISOLATE: &str = "response_isolate_v1";
+pub const CAP_NUDGE: &str = "heartbeat_nudge_v1";
+
+/// The config option with the isolation note the windows show: JSON with
+/// `it_name` and `until`, empty while nothing is isolated.
+pub const NOTE_OPTION: &str = "nd-isolation-note";
+
+/// What the caller's app shows when a block refuses its session.
+pub const BLOCKED_TEXT: &str = "Blocked by your IT";
+
+/// Message windows waiting behind the one on the screen, at most.
+const MESSAGE_QUEUE: usize = 5;
+/// How often the timers of the lasting state run.
+const TICK: Duration = Duration::from_secs(15);
+
+lazy_static::lazy_static! {
+    static ref MONO_START: Instant = Instant::now();
+    static ref LASTING: Mutex<Option<Lasting>> = Mutex::new(None);
+    static ref FIREWALL: Mutex<firewall::System> = Mutex::new(firewall::System::default());
+    static ref ONE_SHOT: Mutex<OneShot> = Mutex::new(OneShot::default());
+}
+
+static BLOCKED: AtomicBool = AtomicBool::new(false);
+static ISOLATED: AtomicBool = AtomicBool::new(false);
+static STARTED: AtomicBool = AtomicBool::new(false);
+
+#[derive(Default)]
+struct OneShot {
+    ledger: Option<ledger::Ledger>,
+    /// Actions running now, by action_id.
+    running: HashSet<String>,
+    /// Results for the next heartbeat.
+    queue: VecDeque<Value>,
+    /// Message windows waiting: transport id, action, expiry, args, it_name.
+    messages: VecDeque<(i64, String, chrono::DateTime<Utc>, wire::MessageArgs, String)>,
+    message_worker: bool,
+}
+
+fn now() -> Now {
+    Now { mono_ms: MONO_START.elapsed().as_millis() as u64, wall: Utc::now() }
+}
+
+fn state_path() -> PathBuf {
+    Config::path(format!("{}_response.json", *hbb_common::config::APP_NAME.read().unwrap()))
+}
+
+fn ledger_path() -> PathBuf {
+    Config::path(format!("{}_response_actions.json", *hbb_common::config::APP_NAME.read().unwrap()))
+}
+
+/// Writes `bytes` to `path` through a file next to it, readable by its
+/// owner only.
+pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let tmp = path.with_extension("tmp");
+    {
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options.open(&tmp)?;
+        std::io::Write::write_all(&mut file, bytes)?;
+        file.sync_all()?;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
+    }
+    std::fs::rename(&tmp, path)
+}
+
+fn me() -> Me {
+    Me {
+        device_id: Config::get_id(),
+        key_fp: wire::key_fingerprint(&Config::get_key_pair().1),
+    }
+}
+
+/// Whether this app takes response actions at all: not an incoming-only
+/// app that isn't the installed Companion (its telemetry commands are
+/// restricted the same way).
+fn takes_actions() -> bool {
+    !hbb_common::config::is_incoming_only() || crate::onboard::is_installed_companion()
+}
+
+/// The capabilities this device lists (wire format section 2).
+pub fn capabilities() -> Vec<&'static str> {
+    let mut out = vec![CAP_NUDGE];
+    if !takes_actions() {
+        return out;
+    }
+    out.push(CAP_END_SESSIONS);
+    out.push(CAP_BLOCK_SESSIONS);
+    if actions::can_lock() {
+        out.push(CAP_LOCK_SCREEN);
+    }
+    if actions::can_message() {
+        out.push(CAP_MESSAGE);
+    }
+    if isolation_supported() {
+        out.push(CAP_ISOLATE);
+    }
+    out
+}
+
+/// Whether this build isolates: the Windows service, and Linux as root
+/// with nftables or iptables. macOS's server process runs as the person;
+/// its root service doesn't take the sealed answer yet.
+fn isolation_supported() -> bool {
+    cfg!(any(windows, target_os = "linux")) && firewall::available() && (cfg!(windows) || crate::headless::ENABLED)
+}
+
+fn saved_from_disk() -> Saved {
+    std::fs::read_to_string(state_path())
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+fn save(lasting: &Lasting) {
+    match serde_json::to_vec(&lasting.saved) {
+        Ok(bytes) => {
+            if let Err(err) = write_private(&state_path(), &bytes) {
+                log::error!("response: the state was not saved: {err}");
+            }
+        }
+        Err(err) => log::error!("response: the state was not saved: {err}"),
+    }
+}
+
+/// Mirrors the state into what the rest of the client reads: the block
+/// for new sessions, the relay-only switch, the note of the windows.
+fn publish(lasting: &Lasting, at: Now) {
+    BLOCKED.store(lasting.blocked(), Ordering::SeqCst);
+    ISOLATED.store(lasting.isolated(), Ordering::SeqCst);
+    let note = if lasting.isolated() {
+        json!({
+            "it_name": lasting.it_name(),
+            "until": lasting.isolated_until(at).map(wire::format_time).unwrap_or_default(),
+        })
+        .to_string()
+    } else {
+        String::new()
+    };
+    if Config::get_option(NOTE_OPTION) != note {
+        Config::set_option(NOTE_OPTION.to_owned(), note);
+    }
+}
+
+/// Runs `f` on the lasting state, loading it first, and saves and
+/// publishes it when `f` says it changed.
+fn with_lasting<R>(f: impl FnOnce(&mut Lasting, &mut firewall::System, Now) -> (bool, R)) -> R {
+    let at = now();
+    let mut guard = LASTING.lock().unwrap_or_else(|e| e.into_inner());
+    let lasting = guard.get_or_insert_with(|| Lasting::load(saved_from_disk(), at));
+    let mut fw = FIREWALL.lock().unwrap_or_else(|e| e.into_inner());
+    let (changed, out) = f(lasting, &mut fw, at);
+    if changed {
+        save(lasting);
+    }
+    publish(lasting, at);
+    out
+}
+
+/// At the start of the server process, before it opens any connection:
+/// the saved state goes back in force (rules with the saved addresses),
+/// then a thread runs its timers.
+pub fn start() {
+    if STARTED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    with_lasting(|lasting, fw, _| {
+        let was = lasting.isolated();
+        lasting.restore(fw);
+        // Saved again only when the restore failed and changed the state
+        (was != lasting.isolated(), ())
+    });
+    let spawned = std::thread::Builder::new()
+        .name("response-timers".to_owned())
+        .spawn(|| loop {
+            std::thread::sleep(TICK);
+            with_lasting(|lasting, fw, at| (lasting.tick(at, fw), ()));
+        });
+    if let Err(err) = spawned {
+        log::error!("response: the timer thread did not start: {err}");
+    }
+}
+
+/// A sealed heartbeat answer arrived; `state` is its `response_state`.
+pub fn on_sealed_answer(state: Option<&Value>) {
+    if !capabilities().iter().any(|c| *c == CAP_BLOCK_SESSIONS || *c == CAP_ISOLATE) {
+        return;
+    }
+    let me = me();
+    with_lasting(|lasting, fw, at| (lasting.on_answer(state, &me, at, fw), ()));
+}
+
+/// `response_report` for the verified heartbeat; None from a device that
+/// lists neither lasting capability.
+pub fn report() -> Option<Value> {
+    if !capabilities().iter().any(|c| *c == CAP_BLOCK_SESSIONS || *c == CAP_ISOLATE) {
+        return None;
+    }
+    Some(with_lasting(|lasting, _, at| (false, lasting.report(at))))
+}
+
+/// Whether new incoming sessions are refused.
+pub fn sessions_blocked() -> bool {
+    BLOCKED.load(Ordering::SeqCst)
+}
+
+/// Whether the device is isolated: it then takes sessions through the
+/// relay only.
+pub fn isolated() -> bool {
+    ISOLATED.load(Ordering::SeqCst)
+}
+
+/// Whether the device's servers may change only through an administrator
+/// of the device: while a block or an isolation is in force.
+pub fn servers_locked() -> bool {
+    sessions_blocked() || isolated()
+}
+
+/// Whether the heartbeat loop owes a sealed heartbeat: inside an
+/// isolation's confirmation window one goes at least every minute.
+pub fn sealed_heartbeat_due(since_last_sealed: Option<Duration>) -> bool {
+    let waiting = LASTING
+        .lock()
+        .map(|l| l.as_ref().map_or(false, Lasting::awaiting_confirmation))
+        .unwrap_or(false);
+    waiting && since_last_sealed.map_or(true, |d| d >= Duration::from_secs(55))
+}
+
+/// An administrator of the device released block and isolation (wire
+/// format 5.4), or changed the servers. Returns whether anything was in
+/// force.
+pub fn release_local(why: &str) -> bool {
+    let released = with_lasting(|lasting, fw, _| {
+        let was = lasting.release_local(fw);
+        (true, was)
+    });
+    log::info!("response: released on the device by an administrator ({why}), in force before: {released}");
+    released
+}
+
+/// The release by an administrator when the server process doesn't run:
+/// the same, on the state file and the rules of this computer.
+pub fn release_offline() -> bool {
+    let at = now();
+    let mut lasting = Lasting::load(saved_from_disk(), at);
+    let mut fw = firewall::System::default();
+    let was = lasting.release_local(&mut fw);
+    save(&lasting);
+    was
+}
+
+/// The uninstaller: every rule of NeoDesk's goes, whatever the state says.
+pub fn remove_rules() {
+    let mut fw = firewall::System::default();
+    if let Err(err) = state::Enforcer::release(&mut fw) {
+        log::error!("response: removing the isolation rules failed: {err}");
+    }
+}
+
+fn ledger_get(one: &mut OneShot) -> &mut ledger::Ledger {
+    one.ledger.get_or_insert_with(|| {
+        let mut l = ledger::load(&ledger_path());
+        // A message that was on the screen when the process stopped
+        // doesn't come back: say so instead of "running" forever
+        let stale: Vec<(String, chrono::DateTime<Utc>)> = l
+            .entries()
+            .filter(|(_, e)| !e.outcome.is_final())
+            .map(|(id, e)| (id.clone(), e.expires_at))
+            .collect();
+        for (id, expires_at) in stale {
+            l.put(
+                &id,
+                expires_at,
+                Outcome::failed(code::FAILED, "The NeoDesk client stopped while the window was shown."),
+                Utc::now(),
+            );
+        }
+        l
+    })
+}
+
+fn record(action_id: &str, expires_at: chrono::DateTime<Utc>, outcome: &Outcome) {
+    let mut one = ONE_SHOT.lock().unwrap_or_else(|e| e.into_inner());
+    let ledger = ledger_get(&mut one);
+    ledger.put(action_id, expires_at, outcome.clone(), Utc::now());
+    if let Err(err) = ledger::store(&ledger_path(), ledger) {
+        log::error!("response: the ledger was not saved: {err}");
+    }
+}
+
+fn finish(id: i64, action_id: &str, expires_at: chrono::DateTime<Utc>, outcome: Outcome) {
+    record(action_id, expires_at, &outcome);
+    let mut one = ONE_SHOT.lock().unwrap_or_else(|e| e.into_inner());
+    if outcome.is_final() {
+        one.running.remove(action_id);
+    }
+    one.queue.push_back(outcome.entry(id, action_id));
+    log::info!("response: action {action_id} {} {}", outcome.outcome, outcome.code);
+}
+
+/// The results waiting for the next heartbeat.
+pub fn take_results() -> Vec<Value> {
+    let mut one = ONE_SHOT.lock().unwrap_or_else(|e| e.into_inner());
+    one.queue.drain(..).collect()
+}
+
+/// Whether results wait: the loop then sends a heartbeat at once.
+pub fn has_results() -> bool {
+    ONE_SHOT.lock().map(|one| !one.queue.is_empty()).unwrap_or(false)
+}
+
+/// What to do with an action by what the device knows of its `action_id`.
+#[derive(Debug, PartialEq)]
+enum Repeat {
+    /// Seen before: the result it gave the first time (or "running" while
+    /// its window is on the screen).
+    Answer(Value),
+    /// It runs now and has no result yet.
+    Wait,
+    /// New: run it.
+    Run,
+}
+
+fn repeat(ledger: &ledger::Ledger, running: bool, id: i64, action: &str) -> Repeat {
+    if let Some(entry) = ledger.get(action) {
+        return Repeat::Answer(entry.outcome.entry(id, action));
+    }
+    if running {
+        return Repeat::Wait;
+    }
+    Repeat::Run
+}
+
+/// What happens to a change of the device's servers while a block or an
+/// isolation is in force (wire format 5, "Server settings are locked").
+#[derive(Debug, PartialEq)]
+pub enum ServerChange {
+    /// No server changes, or nothing is in force.
+    Free,
+    /// An administrator of the device changes them: release both first.
+    Release,
+    /// Anyone else: the servers stay as they are.
+    Refused,
+}
+
+/// Decides on the options `sent` against `current` and puts the servers
+/// back in `sent` when the change is refused.
+pub fn server_change(
+    sent: &mut std::collections::HashMap<String, String>,
+    current: &std::collections::HashMap<String, String>,
+    locked: bool,
+    by_admin: bool,
+) -> ServerChange {
+    let get = |o: &std::collections::HashMap<String, String>, k: &str| {
+        o.get(k).map(|v| v.trim().to_owned()).unwrap_or_default()
+    };
+    let changes = crate::settings_lock::SERVER_OPTIONS
+        .iter()
+        .any(|k| get(sent, k) != get(current, k));
+    if !locked || !changes {
+        return ServerChange::Free;
+    }
+    if by_admin {
+        return ServerChange::Release;
+    }
+    for key in crate::settings_lock::SERVER_OPTIONS {
+        match current.get(*key) {
+            Some(v) => {
+                sent.insert((*key).to_owned(), v.clone());
+            }
+            None => {
+                sent.remove(*key);
+            }
+        }
+    }
+    ServerChange::Refused
+}
+
+/// Takes the one-shot command `command` (transport id `id`) from a sealed
+/// answer that arrived at `arrived`. Returns the result to send at once:
+/// a refusal, the result of an action run before, or "running". The
+/// action itself runs on a thread; its result waits in [`take_results`].
+pub fn process_command(id: i64, name: &str, command: &Value, arrived: Instant) -> Option<Value> {
+    let args = command.get("args").cloned().unwrap_or_else(|| json!({}));
+    let raw_action = args.get("action_id").and_then(Value::as_str).unwrap_or("").to_owned();
+    let refuse = |c: &str| Some(Outcome::refused(c).entry(id, &raw_action));
+    if !takes_actions() {
+        return refuse(code::UNSUPPORTED_OS);
+    }
+    let common = match wire::check_common(
+        &args,
+        command.get("expires_at").and_then(Value::as_str),
+        &me(),
+        arrived.elapsed().as_millis() as i64,
+    ) {
+        Ok(common) => common,
+        Err(c) => return refuse(c),
+    };
+    let action = common.action_id.clone();
+    {
+        let mut one = ONE_SHOT.lock().unwrap_or_else(|e| e.into_inner());
+        let running = one.running.contains(&action);
+        match repeat(ledger_get(&mut one), running, id, &action) {
+            Repeat::Answer(entry) => return Some(entry),
+            Repeat::Wait => return None,
+            Repeat::Run => {}
+        }
+    }
+    let expires = common.expires_at;
+    match name {
+        wire::END_SESSIONS => {}
+        wire::LOCK_SCREEN => {
+            if !actions::can_lock() {
+                let o = actions::lock_screen();
+                record(&action, expires, &o);
+                return Some(o.entry(id, &action));
+            }
+        }
+        wire::MESSAGE => {
+            if !actions::can_message() {
+                let o = Outcome::refused(code::UNSUPPORTED_OS);
+                record(&action, expires, &o);
+                return Some(o.entry(id, &action));
+            }
+            let message = match wire::check_message(&args) {
+                Ok(m) => m,
+                Err(c) => {
+                    let o = Outcome::refused(c);
+                    record(&action, expires, &o);
+                    return Some(o.entry(id, &action));
+                }
+            };
+            let mut one = ONE_SHOT.lock().unwrap_or_else(|e| e.into_inner());
+            if one.messages.len() >= MESSAGE_QUEUE {
+                // Not recorded: the server may send it again later
+                return Some(Outcome::refused(code::BUSY).entry(id, &action));
+            }
+            one.running.insert(action.clone());
+            one.messages.push_back((id, action, expires, message, common.it_name));
+            if !one.message_worker {
+                one.message_worker = true;
+                drop(one);
+                spawn_message_worker();
+            }
+            return None;
+        }
+        _ => return refuse(code::UNSUPPORTED_OS),
+    }
+    ONE_SHOT
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .running
+        .insert(action.clone());
+    let name = name.to_owned();
+    let spawned = std::thread::Builder::new()
+        .name("response-action".to_owned())
+        .spawn(move || {
+            let outcome = std::panic::catch_unwind(|| match name.as_str() {
+                wire::END_SESSIONS => actions::end_sessions(),
+                _ => actions::lock_screen(),
+            })
+            .unwrap_or_else(|_| Outcome::failed(code::FAILED, "The client failed while it ran the action."));
+            finish(id, &action, expires, outcome);
+        });
+    if spawned.is_err() {
+        return Some(Outcome::failed(code::FAILED, "The client could not start the action.").entry(id, &raw_action));
+    }
+    None
+}
+
+/// Shows the waiting message windows one after the other.
+fn spawn_message_worker() {
+    let spawned = std::thread::Builder::new()
+        .name("response-message".to_owned())
+        .spawn(|| loop {
+            let next = {
+                let mut one = ONE_SHOT.lock().unwrap_or_else(|e| e.into_inner());
+                match one.messages.pop_front() {
+                    Some(next) => next,
+                    None => {
+                        one.message_worker = false;
+                        return;
+                    }
+                }
+            };
+            let (id, action, expires, args, it_name) = next;
+            let shown_at = std::cell::RefCell::new(String::new());
+            let pressed = actions::show_message(&args, &it_name, || {
+                let at = wire::format_time(Utc::now());
+                *shown_at.borrow_mut() = at.clone();
+                finish(id, &action, expires, Outcome::running(actions::message_data(&at, None)));
+            });
+            let shown = shown_at.into_inner();
+            let outcome = match pressed {
+                actions::Pressed::Ok => Outcome::done(actions::message_data(
+                    &shown,
+                    Some(&wire::format_time(Utc::now())),
+                )),
+                actions::Pressed::TimedOut => Outcome::timeout(actions::message_data(&shown, None)),
+                actions::Pressed::NoUser => Outcome::refused(code::NO_USER_SESSION),
+                actions::Pressed::Failed(message) => Outcome::failed(code::FAILED, &message),
+            };
+            finish(id, &action, expires, outcome);
+        });
+    if let Err(err) = spawned {
+        log::error!("response: the message thread did not start: {err}");
+        ONE_SHOT.lock().unwrap_or_else(|e| e.into_inner()).message_worker = false;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    #[test]
+    fn a_repeated_action_gets_its_first_result_and_doesnt_run_again() {
+        let mut ledger = ledger::Ledger::default();
+        let at = wire::parse_time("2026-12-07T10:15:00.000Z").unwrap();
+        assert_eq!(repeat(&ledger, false, 7, "a"), Repeat::Run);
+        assert_eq!(repeat(&ledger, true, 7, "a"), Repeat::Wait);
+        ledger.put("a", at, Outcome::done(json!({"locked": 1})), at);
+        // Under another transport id too: the server hands it out again
+        // until it has a result
+        let Repeat::Answer(entry) = repeat(&ledger, false, 9, "a") else {
+            panic!("a seen action must not run again");
+        };
+        assert_eq!(entry["id"], 9);
+        assert_eq!(entry["status"], "ok");
+        assert_eq!(entry["result"]["data"]["locked"], 1);
+        assert_eq!(entry["result"]["action_id"], "a");
+    }
+
+    fn options(server: &str) -> HashMap<String, String> {
+        [("custom-rendezvous-server".to_owned(), server.to_owned()), ("whitelist".to_owned(), "".to_owned())]
+            .into_iter()
+            .collect()
+    }
+
+    #[test]
+    fn the_servers_are_locked_while_a_state_is_in_force() {
+        let current = options("desk.example.com");
+        // Nothing in force: anyone changes them
+        let mut sent = options("other.example.net");
+        assert_eq!(server_change(&mut sent, &current, false, false), ServerChange::Free);
+        assert_eq!(sent["custom-rendezvous-server"], "other.example.net");
+        // In force, the signed-in person: refused, the server stays
+        let mut sent = options("other.example.net");
+        sent.insert("whitelist".into(), "10.0.0.0/8".into());
+        assert_eq!(server_change(&mut sent, &current, true, false), ServerChange::Refused);
+        assert_eq!(sent["custom-rendezvous-server"], "desk.example.com");
+        assert_eq!(sent["whitelist"], "10.0.0.0/8");
+        // In force, an administrator of the device: released first
+        let mut sent = options("other.example.net");
+        assert_eq!(server_change(&mut sent, &current, true, true), ServerChange::Release);
+        assert_eq!(sent["custom-rendezvous-server"], "other.example.net");
+        // Other settings change freely
+        let mut sent = options("desk.example.com");
+        sent.insert("whitelist".into(), "x".into());
+        assert_eq!(server_change(&mut sent, &current, true, false), ServerChange::Free);
+    }
+
+    #[test]
+    fn capabilities_list_only_what_this_build_does() {
+        let caps = capabilities();
+        assert!(caps.contains(&CAP_NUDGE));
+        // The test runs as a person, not as the service
+        if !crate::fleet::host_is_elevated() {
+            assert!(!caps.contains(&CAP_ISOLATE));
+            assert!(!caps.contains(&CAP_LOCK_SCREEN));
+            assert!(!caps.contains(&CAP_MESSAGE));
+        }
+    }
+}

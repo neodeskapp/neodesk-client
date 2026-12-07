@@ -130,6 +130,15 @@ impl Peer {
         !self.holds_lock || self.privileged || self.pid.map_or(false, is_unlocked)
     }
 
+    /// Whether the peer may change the device's servers, or release them,
+    /// while a block or an isolation of the device's IT is in force
+    /// (response/mod.rs): LocalSystem or root and an elevated
+    /// administrator; an unlocked process or the unlock PIN don't count.
+    /// Where this process holds no lock, nothing is protected anyway.
+    pub(crate) fn may_override_response(&self) -> bool {
+        !self.holds_lock || self.privileged
+    }
+
     /// Logs a locked change the peer may not make.
     pub(crate) fn refused(&self, what: &str) {
         log::warn!(
@@ -344,6 +353,34 @@ pub(crate) async fn serve(request: SettingsLock, stream: &mut Connection, peer: 
             .send(&Data::SettingsLock(SettingsLock::Answer(answer)))
             .await
     );
+}
+
+/// From an administrator's process: asks the server process to release the
+/// block and the isolation of the device's IT. The answer is "released",
+/// "none" (nothing was in force) or "refused".
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+#[tokio::main(flavor = "current_thread")]
+pub async fn response_release() -> ResultType<String> {
+    let mut conn = connect(1000, "").await?;
+    conn.send(&Data::NdResponseRelease(None)).await?;
+    match conn.next_timeout(15000).await? {
+        Some(Data::NdResponseRelease(Some(answer))) => Ok(answer),
+        _ => bail!("no answer to the release"),
+    }
+}
+
+/// The server process's side of [`response_release`].
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+pub(crate) async fn serve_response_release(stream: &mut Connection, peer: &Peer) {
+    let answer = if !peer.may_override_response() {
+        peer.refused("a release of the block or isolation of the device's IT");
+        "refused"
+    } else if crate::response::release_local("release command") {
+        "released"
+    } else {
+        "none"
+    };
+    allow_err!(stream.send(&Data::NdResponseRelease(Some(answer.to_owned()))).await);
 }
 
 #[tokio::main(flavor = "current_thread")]

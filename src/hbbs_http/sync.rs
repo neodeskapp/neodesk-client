@@ -148,9 +148,26 @@ async fn start_hbbs_sync_async() {
     let mut info_uploaded = InfoUploaded::default();
     let mut sysinfo_ver = "".to_owned();
     let mut telemetry_results: Vec<Value> = Vec::new();
+    let mut nudge_gate = NudgeGate::default();
     loop {
-        tokio::select! {
-            _ = interval.tick() => {
+        // A nudge from the ID server asks for a sealed heartbeat now
+        // (rendezvous_mediator.rs), at most one per NUDGE_GAP
+        let nudged = tokio::select! {
+            _ = interval.tick() => false,
+            _ = NUDGE.notified() => {
+                if !nudge_gate.on_nudge(std::time::Instant::now()) {
+                    continue;
+                }
+                true
+            }
+            _ = sleep_until(nudge_gate.due_at()) => {
+                if !nudge_gate.fire_pending(std::time::Instant::now()) {
+                    continue;
+                }
+                true
+            }
+        };
+        {
                 let url = heartbeat_url();
                 let id = Config::get_id();
                 if url.is_empty() {
@@ -325,8 +342,21 @@ async fn start_hbbs_sync_async() {
                     telemetry_results.extend(taken.iter().cloned());
                     taken
                 };
+                // Results of response actions go out at once too
+                #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+                telemetry_results.extend(crate::response::take_results());
+                // Inside an isolation's confirmation window a sealed
+                // heartbeat goes at least every minute
+                #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+                let response_due = crate::response::sealed_heartbeat_due(
+                    last_telemetry_sent.map(|sent| sent.elapsed()),
+                );
+                #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+                let response_due = false;
                 if conns.is_empty()
                     && telemetry_results.is_empty()
+                    && !nudged
+                    && !response_due
                     && last_sent.map(|x| x.elapsed() < TIME_HEARTBEAT).unwrap_or(false)
                 {
                     // No heartbeat this tick, but a device that waits for
@@ -365,7 +395,15 @@ async fn start_hbbs_sync_async() {
                 if let Some(report) = crate::nd_device_password::report() {
                     v["device_password"] = report;
                 }
+                // The state of the lasting response actions, counted by the
+                // server only from the sealed heartbeat
+                #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+                if let Some(report) = crate::response::report() {
+                    v["response_report"] = report;
+                }
                 let telemetry_due = !telemetry_results.is_empty()
+                    || nudged
+                    || response_due
                     || last_telemetry_sent
                         .map(|sent| sent.elapsed() >= telemetry_interval(&id))
                         .unwrap_or(true);
@@ -533,6 +571,13 @@ async fn start_hbbs_sync_async() {
                                 sealed_only.get("companion_update"),
                             );
                         }
+                        // The lasting state, from a sealed answer only; an
+                        // answer without it counts toward the silent-server
+                        // release
+                        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+                        if secure_response {
+                            crate::response::on_sealed_answer(sealed_only.get("response_state"));
+                        }
                         if let Some(commands) = sealed_only.remove("telemetry_commands") {
                             if let Ok(commands) = serde_json::from_value::<Vec<Value>>(commands) {
                                 telemetry_results.extend(telemetry::process_commands(&commands));
@@ -546,8 +591,77 @@ async fn start_hbbs_sync_async() {
                 crate::hbbs_http::neodesk::sync_device_policy().await;
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 crate::hbbs_http::recording_rule::sync().await;
+        }
+    }
+}
+
+// Wakes the heartbeat loop for a nudged heartbeat.
+#[cfg(not(any(target_os = "ios")))]
+lazy_static::lazy_static! {
+    static ref NUDGE: tokio::sync::Notify = tokio::sync::Notify::new();
+}
+
+/// The ID server asked for a sealed heartbeat now (wire format section 7).
+/// The nudge carries nothing: what the device does comes from the answer.
+#[cfg(not(any(target_os = "ios")))]
+pub fn nudge() {
+    NUDGE.notify_one();
+}
+
+/// The time between two nudged heartbeats at least.
+const NUDGE_GAP: Duration = Duration::from_secs(5);
+
+/// The limit of nudged heartbeats: one per [`NUDGE_GAP`]; a nudge inside
+/// the gap is remembered and answered when the gap ends, so a burst costs
+/// at most one extra heartbeat per gap.
+#[derive(Default)]
+struct NudgeGate {
+    last: Option<std::time::Instant>,
+    pending: bool,
+}
+
+impl NudgeGate {
+    /// A nudge arrived: true when the heartbeat goes now.
+    fn on_nudge(&mut self, now: std::time::Instant) -> bool {
+        match self.last {
+            Some(last) if now.duration_since(last) < NUDGE_GAP => {
+                self.pending = true;
+                false
+            }
+            _ => {
+                self.last = Some(now);
+                self.pending = false;
+                true
             }
         }
+    }
+
+    /// When a remembered nudge is due.
+    fn due_at(&self) -> Option<std::time::Instant> {
+        if self.pending {
+            self.last.map(|last| last + NUDGE_GAP)
+        } else {
+            None
+        }
+    }
+
+    /// The remembered nudge's time came: true when the heartbeat goes now.
+    fn fire_pending(&mut self, now: std::time::Instant) -> bool {
+        match self.due_at() {
+            Some(at) if now >= at => {
+                self.pending = false;
+                self.last = Some(now);
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+async fn sleep_until(at: Option<std::time::Instant>) {
+    match at {
+        Some(at) => tokio::time::sleep_until(at.into()).await,
+        None => std::future::pending::<()>().await,
     }
 }
 
@@ -566,6 +680,7 @@ const SEALED_ONLY: &[&str] = &[
     "companion_update",
     "pause_report",
     "min_kx_version",
+    "response_state",
 ];
 
 /// Status key with the heartbeat URL whose server said, in its last sealed
@@ -778,6 +893,15 @@ fn strategy_option_locked(key: &str) -> bool {
     }
     // The minimum key exchange version comes only from the sealed answer
     if key == crate::kx_minimum::OPTION {
+        return true;
+    }
+    // The isolation note is the client's own record of its state; the
+    // servers stay as they are while a block or an isolation is in force
+    // (docs/response-actions.md, "Server settings are locked")
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    if key == crate::response::NOTE_OPTION
+        || (crate::response::servers_locked() && crate::settings_lock::SERVER_OPTIONS.contains(&key))
+    {
         return true;
     }
     // Whether the device follows its organization's device policy is the
@@ -1384,5 +1508,30 @@ mod audit_switch_tests {
         apply_strategy_options(&mut options, &HashMap::new(), &HashMap::new(), |_| false);
         assert_eq!(options["nd-audit-file"], "N");
         assert!(!is_server_managed(&options, "nd-audit-file"));
+    }
+}
+
+#[cfg(test)]
+mod nudge_tests {
+    use super::*;
+
+    #[test]
+    fn nudges_give_at_most_one_heartbeat_per_five_seconds() {
+        let t0 = std::time::Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        let mut gate = NudgeGate::default();
+        assert!(gate.on_nudge(at(0)));
+        assert_eq!(gate.due_at(), None);
+        // A burst inside the gap: remembered once, not answered now
+        for ms in [100, 900, 2000, 4999] {
+            assert!(!gate.on_nudge(at(ms)));
+        }
+        assert_eq!(gate.due_at(), Some(at(5000)));
+        assert!(!gate.fire_pending(at(4999)));
+        assert!(gate.fire_pending(at(5000)));
+        assert_eq!(gate.due_at(), None);
+        // The next gap counts from the remembered one
+        assert!(!gate.on_nudge(at(9000)));
+        assert!(gate.on_nudge(at(10_000)));
     }
 }

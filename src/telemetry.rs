@@ -1215,6 +1215,17 @@ pub fn process_commands(commands: &[Value]) -> Vec<Value> {
             }
             continue;
         }
+        // Response actions keep their own record by action_id
+        // (response/ledger.rs): a command sent again gets the first result
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+        if crate::response::wire::is_command(command_name) {
+            if let Some(result) =
+                crate::response::process_command(id, command_name, command, std::time::Instant::now())
+            {
+                results.push(result);
+            }
+            continue;
+        }
         {
             let mut seen = match SEEN_COMMANDS.lock() {
                 Ok(seen) => seen,
