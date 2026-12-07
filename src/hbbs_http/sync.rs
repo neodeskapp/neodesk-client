@@ -749,8 +749,20 @@ async fn send_paused_heartbeat(url: &str, id: &str) {
         "uuid": body["uuid"],
         "neodesk_envelope": envelope,
     });
-    if let Err(err) = crate::post_request(url.to_owned(), request.to_string(), "").await {
-        log::debug!("paused heartbeat failed: {err}");
+    match crate::post_request(url.to_owned(), request.to_string(), "").await {
+        // Its answer carries the lasting response state like any other
+        // heartbeat's (response/mod.rs)
+        Ok(text) => {
+            #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+            if let Some(answer) = read_heartbeat_answer(&text, telemetry::open_response) {
+                if answer.sealed {
+                    crate::response::on_sealed_answer(answer.sealed_only.get("response_state"));
+                }
+            }
+            #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+            let _ = text;
+        }
+        Err(err) => log::debug!("paused heartbeat failed: {err}"),
     }
 }
 

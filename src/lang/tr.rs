@@ -1601,6 +1601,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated", "BT biriminiz tarafından yalıtıldı: bu bilgisayar yalnızca BT biriminizin izin verdiği sunuculara ulaşabilir."),
         ("nd-response-isolated-name", "BT biriminiz ({}) tarafından yalıtıldı: bu bilgisayar yalnızca BT biriminizin izin verdiği sunuculara ulaşabilir."),
         ("nd-response-isolated-until", "Yalıtım {} tarihinde sona erer."),
-        ("Blocked by your IT", "BT biriminiz tarafından engellendi"),
+        ("sessions_blocked", "BT biriminiz tarafından engellendi"),
     ].iter().cloned().collect();
 }

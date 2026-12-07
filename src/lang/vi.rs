@@ -1601,6 +1601,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated", "Bộ phận CNTT của bạn đã cô lập máy tính này: máy chỉ kết nối được tới các máy chủ mà bộ phận CNTT cho phép."),
         ("nd-response-isolated-name", "Bộ phận CNTT của bạn ({}) đã cô lập máy tính này: máy chỉ kết nối được tới các máy chủ mà bộ phận CNTT cho phép."),
         ("nd-response-isolated-until", "Việc cô lập kết thúc vào {}."),
-        ("Blocked by your IT", "Bị chặn bởi bộ phận CNTT của bạn"),
+        ("sessions_blocked", "Bị chặn bởi bộ phận CNTT của bạn"),
     ].iter().cloned().collect();
 }

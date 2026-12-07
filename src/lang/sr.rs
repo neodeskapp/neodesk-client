@@ -1601,6 +1601,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated", "Izolovao vaš IT sektor: ovaj računar može da pristupi samo serverima koje vaš IT sektor dozvoljava."),
         ("nd-response-isolated-name", "Izolovao vaš IT sektor ({}): ovaj računar može da pristupi samo serverima koje vaš IT sektor dozvoljava."),
         ("nd-response-isolated-until", "Izolacija se završava {}."),
-        ("Blocked by your IT", "Blokirao vaš IT sektor"),
+        ("sessions_blocked", "Blokirao vaš IT sektor"),
     ].iter().cloned().collect();
 }

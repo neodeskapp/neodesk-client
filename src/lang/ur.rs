@@ -1621,7 +1621,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated", "آپ کے آئی ٹی شعبے نے اس کمپیوٹر کو الگ کر دیا ہے: یہ صرف انہی سرورز تک پہنچ سکتا ہے جن کی آئی ٹی شعبہ اجازت دیتا ہے۔"),
         ("nd-response-isolated-name", "آپ کے آئی ٹی شعبے ({}) نے اس کمپیوٹر کو الگ کر دیا ہے: یہ صرف انہی سرورز تک پہنچ سکتا ہے جن کی آئی ٹی شعبہ اجازت دیتا ہے۔"),
         ("nd-response-isolated-until", "علیحدگی {} کو ختم ہوگی۔"),
-        ("Blocked by your IT", "آپ کے آئی ٹی شعبے نے بلاک کر دیا"),
+        ("sessions_blocked", "آپ کے آئی ٹی شعبے نے بلاک کر دیا"),
     ].iter().cloned().collect();
 }
 

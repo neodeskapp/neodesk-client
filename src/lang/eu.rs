@@ -1601,6 +1601,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated", "Zure IT sailak isolatu du: ordenagailu honek zure IT sailak baimentzen dituen zerbitzarietara soilik konekta daiteke."),
         ("nd-response-isolated-name", "Zure IT sailak ({}) isolatu du: ordenagailu honek zure IT sailak baimentzen dituen zerbitzarietara soilik konekta daiteke."),
         ("nd-response-isolated-until", "Isolamendua {} amaituko da."),
-        ("Blocked by your IT", "Zure IT sailak blokeatua"),
+        ("sessions_blocked", "Zure IT sailak blokeatua"),
     ].iter().cloned().collect();
 }

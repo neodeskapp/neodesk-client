@@ -1601,6 +1601,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated", "Απομονώθηκε από το τμήμα IT σας: αυτός ο υπολογιστής έχει πρόσβαση μόνο στους διακομιστές που επιτρέπει το τμήμα IT σας."),
         ("nd-response-isolated-name", "Απομονώθηκε από το τμήμα IT σας ({}): αυτός ο υπολογιστής έχει πρόσβαση μόνο στους διακομιστές που επιτρέπει το τμήμα IT σας."),
         ("nd-response-isolated-until", "Η απομόνωση λήγει στις {}."),
-        ("Blocked by your IT", "Αποκλείστηκε από το τμήμα IT σας"),
+        ("sessions_blocked", "Αποκλείστηκε από το τμήμα IT σας"),
     ].iter().cloned().collect();
 }

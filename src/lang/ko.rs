@@ -1601,6 +1601,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated", "IT 부서가 이 컴퓨터를 격리했습니다. 이 컴퓨터는 IT 부서가 허용한 서버에만 연결할 수 있습니다."),
         ("nd-response-isolated-name", "IT 부서({})가 이 컴퓨터를 격리했습니다. 이 컴퓨터는 IT 부서가 허용한 서버에만 연결할 수 있습니다."),
         ("nd-response-isolated-until", "격리는 {}에 끝납니다."),
-        ("Blocked by your IT", "IT 부서에서 차단함"),
+        ("sessions_blocked", "IT 부서에서 차단함"),
     ].iter().cloned().collect();
 }

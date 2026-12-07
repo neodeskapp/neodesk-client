@@ -1601,6 +1601,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated", "તમારા IT વિભાગે આ કમ્પ્યુટરને અલગ કર્યું છે: તે ફક્ત IT વિભાગે મંજૂરી આપેલા સર્વર સુધી જ પહોંચી શકે છે."),
         ("nd-response-isolated-name", "તમારા IT વિભાગે ({}) આ કમ્પ્યુટરને અલગ કર્યું છે: તે ફક્ત IT વિભાગે મંજૂરી આપેલા સર્વર સુધી જ પહોંચી શકે છે."),
         ("nd-response-isolated-until", "અલગીકરણ {} ના રોજ પૂરું થશે."),
-        ("Blocked by your IT", "તમારા IT વિભાગે અવરોધિત કર્યું"),
+        ("sessions_blocked", "તમારા IT વિભાગે અવરોધિત કર્યું"),
     ].iter().cloned().collect();
 }

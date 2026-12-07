@@ -1601,6 +1601,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated", "Geïsoleerd door uw IT-afdeling: deze computer kan alleen de servers bereiken die uw IT-afdeling toestaat."),
         ("nd-response-isolated-name", "Geïsoleerd door uw IT-afdeling ({}): deze computer kan alleen de servers bereiken die uw IT-afdeling toestaat."),
         ("nd-response-isolated-until", "De isolatie eindigt op {}."),
-        ("Blocked by your IT", "Geblokkeerd door uw IT-afdeling"),
+        ("sessions_blocked", "Geblokkeerd door uw IT-afdeling"),
     ].iter().cloned().collect();
 }

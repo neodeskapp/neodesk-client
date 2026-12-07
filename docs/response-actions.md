@@ -3,7 +3,7 @@
 How the NeoDesk client carries out the response actions a NeoDesk server
 sends: end sessions, lock the screen, message the user, block new
 sessions, isolate from the network, and the heartbeat nudge. The wire
-format is the server's (WIRE-RESPONSE.md, version 3); this page says what
+format is the server's (WIRE-RESPONSE.md, version 4); this page says what
 the client does with it and where. The code is in `src/response/`.
 
 ## Where it runs
@@ -89,7 +89,11 @@ monotonic clock doesn't survive a restart.
 ### Block new sessions
 
 While in force every new incoming session is refused at its login with
-"Blocked by your IT", direct and relayed. Running sessions go on.
+the reason `sessions_blocked`, the server's reason for the same refusal,
+which the apps show as "Blocked by your IT"; direct and relayed. Running
+sessions go on. Pause is locked as the servers are: only an administrator
+of the device pauses while a state is in force, and the answer to a paused
+heartbeat carries the state like any other heartbeat's.
 
 ### Isolation
 

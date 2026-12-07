@@ -1601,6 +1601,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated", "已被你的 IT 部门隔离：这台电脑只能访问 IT 部门允许的服务器。"),
         ("nd-response-isolated-name", "已被你的 IT 部门（{}）隔离：这台电脑只能访问 IT 部门允许的服务器。"),
         ("nd-response-isolated-until", "隔离将于 {} 结束。"),
-        ("Blocked by your IT", "已被你的 IT 部门阻止"),
+        ("sessions_blocked", "已被你的 IT 部门阻止"),
     ].iter().cloned().collect();
 }

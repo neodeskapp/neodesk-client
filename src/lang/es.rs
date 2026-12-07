@@ -1601,6 +1601,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated", "Aislado por tu departamento de TI: este equipo solo puede conectarse a los servidores que permite tu departamento de TI."),
         ("nd-response-isolated-name", "Aislado por tu departamento de TI ({}): este equipo solo puede conectarse a los servidores que permite tu departamento de TI."),
         ("nd-response-isolated-until", "El aislamiento termina el {}."),
-        ("Blocked by your IT", "Bloqueado por tu departamento de TI"),
+        ("sessions_blocked", "Bloqueado por tu departamento de TI"),
     ].iter().cloned().collect();
 }

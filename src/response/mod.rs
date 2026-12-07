@@ -41,8 +41,10 @@ pub const CAP_NUDGE: &str = "heartbeat_nudge_v1";
 /// `it_name` and `until`, empty while nothing is isolated.
 pub const NOTE_OPTION: &str = "nd-isolation-note";
 
-/// What the caller's app shows when a block refuses its session.
-pub const BLOCKED_TEXT: &str = "Blocked by your IT";
+/// The reason a caller gets when a block refuses its session: the
+/// server's reason for the same refusal, which the apps translate to
+/// "Blocked by your IT" (src/lang).
+pub const BLOCKED_TEXT: &str = "sessions_blocked";
 
 /// Message windows waiting behind the one on the screen, at most.
 const MESSAGE_QUEUE: usize = 5;
@@ -406,6 +408,33 @@ pub enum ServerChange {
     Refused,
 }
 
+/// Keeps Pause (stop accepting connections) off in `sent` while a block or
+/// an isolation is in force, unless an administrator of the device pauses:
+/// a paused device sends no verified heartbeats, which would roll an
+/// unconfirmed isolation back. Returns whether it kept it off.
+pub fn keep_unpaused(
+    sent: &mut std::collections::HashMap<String, String>,
+    current: &std::collections::HashMap<String, String>,
+    locked: bool,
+    by_admin: bool,
+) -> bool {
+    let paused = |o: &std::collections::HashMap<String, String>| {
+        hbb_common::config::option2bool("stop-service", o.get("stop-service").map(String::as_str).unwrap_or(""))
+    };
+    if !locked || by_admin || !paused(sent) || paused(current) {
+        return false;
+    }
+    match current.get("stop-service") {
+        Some(v) => {
+            sent.insert("stop-service".to_owned(), v.clone());
+        }
+        None => {
+            sent.remove("stop-service");
+        }
+    }
+    true
+}
+
 /// Decides on the options `sent` against `current` and puts the servers
 /// back in `sent` when the change is refused.
 pub fn server_change(
@@ -621,6 +650,27 @@ mod tests {
         let mut sent = options("desk.example.com");
         sent.insert("whitelist".into(), "x".into());
         assert_eq!(server_change(&mut sent, &current, true, false), ServerChange::Free);
+    }
+
+    #[test]
+    fn pause_is_locked_while_a_state_is_in_force() {
+        let current: HashMap<String, String> = HashMap::new();
+        let paused = || -> HashMap<String, String> { [("stop-service".to_owned(), "Y".to_owned())].into_iter().collect() };
+        // In force, the signed-in person: Pause stays off
+        let mut sent = paused();
+        assert!(keep_unpaused(&mut sent, &current, true, false));
+        assert!(sent.get("stop-service").is_none());
+        // An administrator of the device pauses
+        let mut sent = paused();
+        assert!(!keep_unpaused(&mut sent, &current, true, true));
+        assert_eq!(sent["stop-service"], "Y");
+        // Nothing in force: anyone pauses
+        let mut sent = paused();
+        assert!(!keep_unpaused(&mut sent, &current, false, false));
+        assert_eq!(sent["stop-service"], "Y");
+        // Accepting connections again is never refused
+        let mut sent = HashMap::new();
+        assert!(!keep_unpaused(&mut sent, &paused(), true, false));
     }
 
     #[test]

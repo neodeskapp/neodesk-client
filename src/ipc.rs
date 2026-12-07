@@ -1525,6 +1525,15 @@ async fn handle(data: Data, stream: &mut Connection, peer: &Peer) {
                     }
                     crate::response::ServerChange::Free => {}
                 }
+                #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+                if crate::response::keep_unpaused(
+                    &mut value,
+                    &Config::get_options(),
+                    crate::response::servers_locked(),
+                    peer.may_override_response(),
+                ) {
+                    peer.refused("Pause while the device's IT blocks or isolates it");
+                }
                 let _chk = CheckIfRestart::new();
                 let _nat = CheckTestNatType::new();
                 if let Some(v) = value.get("privacy-mode-impl-key") {
