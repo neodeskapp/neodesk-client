@@ -59,6 +59,11 @@ impl Enrolment {
     pub fn keys_line(&self) -> Result<String, text::Invalid> {
         text::keys_line(&self.agent_id, &self.agent_name, &self.key)
     }
+
+    /// The key's fingerprint (docs/wazuh-agent-job.md).
+    pub fn key_fp(&self) -> String {
+        super::agent::key_fingerprint(self.key.as_bytes())
+    }
 }
 
 impl std::fmt::Debug for Enrolment {
@@ -93,7 +98,11 @@ pub struct Job {
     /// Values of the labels in the order of [`text::LABEL_KEYS`]
     pub labels: [String; 3],
     pub audit_file: bool,
-    pub manage_existing: bool,
+    /// The install this job belongs to; only echoed
+    pub reference: String,
+    /// Whether ensure may take over an agent NeoDesk doesn't manage (C4;
+    /// no server sends it yet)
+    pub take_over: bool,
     pub enrolment: Option<Enrolment>,
 }
 
@@ -116,6 +125,14 @@ fn text_of<'a>(object: &'a Value, key: &str) -> Option<&'a str> {
     object.get(key).and_then(Value::as_str)
 }
 
+/// An id the server gives: `[A-Za-z0-9_-]{1,64}`.
+fn is_token(value: &str) -> bool {
+    (1..=64).contains(&value.len())
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
 fn is_hex(value: &str, len: usize) -> bool {
     value.len() == len && value.bytes().all(|b| b.is_ascii_hexdigit())
 }
@@ -135,13 +152,12 @@ pub fn parse(object: &Value) -> Result<Job, Bad> {
         _ => return Err(invalid("action")),
     };
     let connection = text_of(object, "connection").unwrap_or("").to_owned();
-    if !connection.is_empty()
-        && (connection.len() > 64
-            || !connection
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'))
-    {
+    if !connection.is_empty() && !is_token(&connection) {
         return Err(invalid("connection"));
+    }
+    let reference = text_of(object, "ref").unwrap_or("").to_owned();
+    if !reference.is_empty() && !is_token(&reference) {
+        return Err(invalid("ref"));
     }
     let mut job = Job {
         action,
@@ -150,11 +166,16 @@ pub fn parse(object: &Value) -> Result<Job, Bad> {
         packages: Vec::new(),
         labels: Default::default(),
         audit_file: false,
-        manage_existing: false,
+        reference,
+        take_over: false,
         enrolment: None,
     };
     if action == Action::Report {
         return Ok(job);
+    }
+    // NeoDesk's state names the connection: ensure needs one
+    if job.connection.is_empty() {
+        return Err(invalid("connection"));
     }
     job.manager = Some(parse_manager(
         object.get("manager").unwrap_or(&Value::Null),
@@ -197,10 +218,10 @@ pub fn parse(object: &Value) -> Result<Job, Bad> {
         .get("audit_file")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    job.manage_existing = object
-        .get("manage_existing")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    job.take_over = match object.get("take_over") {
+        None | Some(Value::Null) => false,
+        Some(v) => v.as_bool().ok_or(invalid("take_over"))?,
+    };
     if let Some(enrolment) = object.get("enrolment").filter(|v| !v.is_null()) {
         let field = |key: &str| text_of(enrolment, key).unwrap_or("").to_owned();
         let parsed = Enrolment::new(field("agent_id"), field("agent_name"), field("key"));
@@ -245,6 +266,8 @@ fn parse_package(package: &Value) -> Result<Package, Bad> {
     let os = text_of(package, "os").unwrap_or("");
     let arch = text_of(package, "arch").unwrap_or("");
     let format = text_of(package, "format").unwrap_or("");
+    // windows stays accepted for the Windows part, which this version
+    // doesn't run (W70)
     if !matches!(os, "windows" | "linux")
         || !matches!(arch, "x86_64" | "aarch64" | "any")
         || !matches!(format, "msi" | "deb" | "rpm")
@@ -304,7 +327,7 @@ mod tests {
 
     fn ensure() -> Value {
         json!({
-            "v": 1, "action": "ensure", "connection": "8c0f3a51e2d94b7c",
+            "v": 1, "action": "ensure", "connection": "8c0f3a51e2d94b7c", "ref": "3f9c0d7e21b84a6f",
             "manager": {"address": "wazuh.example.com", "port": 1514, "version": "4.14.11"},
             "packages": [
                 {"os": "linux", "arch": "x86_64", "format": "deb", "version": "4.14.11",
@@ -339,7 +362,16 @@ mod tests {
         assert_eq!(job.packages.len(), 2);
         assert_eq!(job.packages[1].sha512, "cd".repeat(64));
         assert_eq!(job.labels[2], "org-1");
-        assert!(job.audit_file && !job.manage_existing);
+        assert!(job.audit_file && !job.take_over);
+        assert_eq!(job.reference, "3f9c0d7e21b84a6f");
+        // An old server's manage_existing is ignored like any unknown member
+        let old = parse(&with(ensure(), &["manage_existing"], json!(true))).unwrap();
+        assert!(!old.take_over);
+        assert!(
+            parse(&with(ensure(), &["take_over"], json!(true)))
+                .unwrap()
+                .take_over
+        );
         let enrolment = job.enrolment.as_ref().unwrap();
         assert_eq!(enrolment.agent_id, "017");
         assert!(
@@ -386,6 +418,10 @@ mod tests {
             (&["v"], json!(2), "v"),
             (&["action"], json!("teleport"), "action"),
             (&["connection"], json!("a b"), "connection"),
+            (&["connection"], json!(""), "connection"),
+            (&["ref"], json!("a/b"), "ref"),
+            (&["ref"], json!("r".repeat(65)), "ref"),
+            (&["take_over"], json!("yes"), "take_over"),
             (
                 &["manager", "address"],
                 json!("x</address>"),

@@ -6,11 +6,10 @@
 
 use std::fmt::Write as _;
 
-/// The first line of NeoDesk's block. A line that starts with
-/// [`BEGIN_PREFIX`] begins it, [`END`] ends it.
-pub const BEGIN: &str =
-    "<!-- NeoDesk begin: written by NeoDesk and replaced as a whole on every change -->";
-pub const BEGIN_PREFIX: &str = "<!-- NeoDesk begin";
+/// The first and the last line of NeoDesk's block, exactly. Only a line
+/// that is one of them (spaces and tabs around it aside), outside any
+/// other comment and outside CDATA, is a marker.
+pub const BEGIN: &str = "<!-- NeoDesk begin: managed by NeoDesk, changes here are replaced -->";
 pub const END: &str = "<!-- NeoDesk end -->";
 
 /// The label keys the block writes, in this order.
@@ -164,52 +163,62 @@ impl Block {
 }
 
 /// Where NeoDesk's block is in a configuration: the byte range from the
-/// start of its first line to the end of its last line (with its line
-/// break). None when there is no block.
+/// start of its begin line to the end of its end line (with its line
+/// break). None when there is no block. The scan knows XML comments and
+/// CDATA sections: a marker inside either is text. A begin without an
+/// end, a second begin, or an end without a begin before it is an error,
+/// and nothing is guessed.
 pub fn find_block(conf: &str) -> Result<Option<(usize, usize)>, Invalid> {
-    let starts: Vec<usize> = line_starts(conf)
-        .filter(|&at| {
-            conf[at..]
-                .trim_start_matches([' ', '\t'])
-                .starts_with(BEGIN_PREFIX)
-        })
-        .collect();
-    match starts.len() {
-        0 => {
-            if line_starts(conf)
-                .any(|at| conf[at..].trim_start_matches([' ', '\t']).starts_with(END))
-            {
-                // An end without a begin: someone edited the block
-                return Err(Invalid("block_damaged"));
+    let mut begin: Option<usize> = None;
+    let mut block: Option<(usize, usize)> = None;
+    let bytes = conf.as_bytes();
+    let mut at = 0;
+    let mut line_start = true;
+    while at < bytes.len() {
+        if line_start {
+            line_start = false;
+            let line_end = conf[at..].find('\n').map_or(conf.len(), |n| at + n);
+            let line = conf[at..line_end].trim_matches([' ', '\t', '\r']);
+            let after = (line_end + 1).min(conf.len());
+            if line == BEGIN {
+                if begin.is_some() || block.is_some() {
+                    return Err(Invalid("block_damaged"));
+                }
+                begin = Some(at);
+                at = after;
+                line_start = true;
+                continue;
             }
-            Ok(None)
-        }
-        1 => {
-            let start = starts[0];
-            let end_line = line_starts(conf)
-                .filter(|&at| at > start)
-                .find(|&at| conf[at..].trim_start_matches([' ', '\t']).starts_with(END))
-                .ok_or(Invalid("block_damaged"))?;
-            if line_starts(conf)
-                .filter(|&at| at > end_line)
-                .any(|at| conf[at..].trim_start_matches([' ', '\t']).starts_with(END))
-            {
-                return Err(Invalid("block_damaged"));
+            if line == END {
+                let Some(start) = begin.take() else {
+                    return Err(Invalid("block_damaged"));
+                };
+                block = Some((start, after));
+                at = after;
+                line_start = true;
+                continue;
             }
-            let end = conf[end_line..]
-                .find('\n')
-                .map(|n| end_line + n + 1)
-                .unwrap_or(conf.len());
-            Ok(Some((start, end)))
         }
-        _ => Err(Invalid("block_damaged")),
+        let rest = &conf[at..];
+        let skip_to = if rest.starts_with("<!--") {
+            rest[4..].find("-->").map(|n| at + 4 + n + 3)
+        } else if rest.starts_with("<![CDATA[") {
+            rest[9..].find("]]>").map(|n| at + 9 + n + 3)
+        } else {
+            if bytes[at] == b'\n' {
+                line_start = true;
+            }
+            at += 1;
+            continue;
+        };
+        // An unclosed comment or CDATA runs to the end of the file. Both
+        // end in '>', so no line starts right after them.
+        at = skip_to.unwrap_or(conf.len());
     }
-}
-
-fn line_starts(text: &str) -> impl Iterator<Item = usize> + '_ {
-    std::iter::once(0)
-        .chain(text.match_indices('\n').map(|(at, _)| at + 1))
-        .filter(move |&at| at < text.len())
+    if begin.is_some() {
+        return Err(Invalid("block_damaged"));
+    }
+    Ok(block)
 }
 
 /// The line break the file uses: CRLF when its first line ends in one.
@@ -319,22 +328,59 @@ pub fn keys_line(id: &str, name: &str, key: &str) -> Result<String, Invalid> {
     Ok(format!("{id} {name} any {key}\n"))
 }
 
-/// How many bytes of `client.keys` the report reads: an id of up to nine
-/// digits and the space after it. The rest of the file, the key above
-/// all, is never read for the report.
-pub const KEYS_PREFIX: usize = 10;
+/// How many bytes of `client.keys` the client reads: its first line,
+/// which is all an agent's file holds.
+pub const KEYS_LINE_MAX: usize = 4096;
 
-/// The agent id of `client.keys`, read from `file`: the first field
-/// when it is one Wazuh gives. At most [`KEYS_PREFIX`] bytes are read.
-pub fn agent_id_from(file: impl std::io::Read) -> Option<String> {
-    use std::io::Read as _;
-    let mut prefix = Vec::with_capacity(KEYS_PREFIX);
-    file.take(KEYS_PREFIX as u64)
-        .read_to_end(&mut prefix)
-        .ok()?;
-    let end = prefix.iter().position(|&b| b == b' ')?;
-    let id = std::str::from_utf8(&prefix[..end]).ok()?;
-    is_agent_id(id).then(|| id.to_owned())
+/// The fields of `client.keys` NeoDesk uses: the agent id of the first
+/// line, when it is one Wazuh gives, and where in `bytes` that line's key
+/// is, when it is 64 hex digits. The caller hashes the key and wipes
+/// `bytes`; nothing of the key is copied here.
+pub fn keys_fields(bytes: &[u8]) -> (Option<String>, Option<std::ops::Range<usize>>) {
+    let line = &bytes[..bytes
+        .iter()
+        .position(|&b| b == b'\n')
+        .unwrap_or(bytes.len())];
+    let line = line.strip_suffix(b"\r").unwrap_or(line);
+    let mut fields = Vec::with_capacity(4);
+    let mut from = 0;
+    for (at, &b) in line.iter().enumerate() {
+        if b == b' ' {
+            fields.push(from..at);
+            from = at + 1;
+            if fields.len() == 4 {
+                break;
+            }
+        }
+    }
+    if fields.len() < 4 {
+        fields.push(from..line.len());
+    }
+    let id = fields
+        .first()
+        .and_then(|r| std::str::from_utf8(&line[r.clone()]).ok())
+        .filter(|id| is_agent_id(id))
+        .map(str::to_owned);
+    let key = match fields.get(3) {
+        Some(r)
+            if fields.len() == 4
+                && r.end == line.len()
+                && r.len() == 64
+                && line[r.clone()].iter().all(u8::is_ascii_hexdigit) =>
+        {
+            Some(r.clone())
+        }
+        _ => None,
+    };
+    (id, key)
+}
+
+/// A key fingerprint as the report carries it: 64 lower-case hex digits.
+pub fn is_fingerprint(fp: &str) -> bool {
+    fp.len() == 64
+        && fp
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 // ---- the agent's state file and versions
@@ -430,6 +476,7 @@ pub fn version_of_control(text: &str) -> Option<Version> {
 
 /// The version of the `VERSION` file of Windows agents before 4.12
 /// (`v4.10.5`).
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn version_of_file(text: &str) -> Option<Version> {
     parse_version(text.lines().next()?)
 }
@@ -509,7 +556,7 @@ mod tests {
         assert!(!inside.contains("wazuh.example.com"));
         assert!(!inside.contains("neodesk.org"), "an empty label stays out");
         assert!(!inside.contains("<localfile>"));
-        assert_eq!(twice.matches(BEGIN_PREFIX).count(), 1);
+        assert_eq!(twice.matches(BEGIN).count(), 1);
     }
 
     #[test]
@@ -535,6 +582,64 @@ mod tests {
             with_block(&no_begin, &block()),
             Err(Invalid("block_damaged"))
         );
+    }
+
+    #[test]
+    fn a_marker_inside_a_comment_or_cdata_is_text() {
+        let once = with_block(STOCK_LINUX, &block()).unwrap().unwrap();
+        // Markers someone put into a comment or CDATA are no block. A
+        // comment ends at the first "-->", the marker's own (XML comments
+        // don't nest), so the marker is that comment's text
+        for wrapped in [
+            format!("<!--\n{BEGIN}\n-->\n"),
+            format!("<!-- x\n{END}\n"),
+            format!("<ossec_config><x><![CDATA[\n{BEGIN}\n{END}\n]]></x></ossec_config>\n"),
+            format!("<!-- unclosed\n{BEGIN}\n"),
+        ] {
+            let conf = format!("{STOCK_LINUX}{wrapped}");
+            assert_eq!(find_block(&conf), Ok(None), "{wrapped}");
+            let out = with_block(&conf, &block()).unwrap().unwrap();
+            assert!(out.starts_with(&conf), "{wrapped}: something was replaced");
+        }
+        // ...and don't break the real block either
+        let conf = format!("<!-- {END} -->\n{once}<![CDATA[\n{BEGIN}\n]]>\n");
+        let (start, end) = find_block(&conf).unwrap().unwrap();
+        assert_eq!(&conf[start..end], &once[STOCK_LINUX.len() + 1..]);
+        // A line that only starts like a marker is no marker
+        let near = format!("{STOCK_LINUX}<!-- NeoDesk begin -->\n<!-- NeoDesk end --> <x/>\n");
+        assert_eq!(find_block(&near), Ok(None));
+        // Indented markers are markers
+        let indented = once
+            .replace(BEGIN, &format!("  {BEGIN}"))
+            .replace(END, &format!("\t{END}"));
+        assert!(find_block(&indented).unwrap().is_some());
+    }
+
+    #[test]
+    fn nothing_after_the_end_line_is_consumed() {
+        let once = with_block(STOCK_LINUX, &block()).unwrap().unwrap();
+        let tail = "<ossec_config><syscheck/></ossec_config>\n";
+        let edited = format!("{once}{tail}");
+        let mut other = block();
+        other.port = 1515;
+        let out = with_block(&edited, &other).unwrap().unwrap();
+        assert!(out.ends_with(&format!("{END}\n{tail}")), "{out}");
+        assert!(out.starts_with(STOCK_LINUX));
+    }
+
+    #[test]
+    fn markers_out_of_order_are_refused() {
+        let once = with_block(STOCK_LINUX, &block()).unwrap().unwrap();
+        let block_text = &once[STOCK_LINUX.len() + 1..];
+        let cases = [
+            format!("{STOCK_LINUX}{END}\n{block_text}"),
+            format!("{STOCK_LINUX}{BEGIN}\n{block_text}"),
+            format!("{once}{BEGIN}\n"),
+            format!("{once}{END}\n"),
+        ];
+        for conf in cases {
+            assert_eq!(find_block(&conf), Err(Invalid("block_damaged")), "{conf}");
+        }
     }
 
     #[test]
@@ -622,44 +727,33 @@ mod tests {
         assert!(keys_line("017", "pc", &format!("{}g", &key[..63])).is_err());
     }
 
-    /// A reader that counts what it hands out
-    struct Counting<'a> {
-        data: &'a [u8],
-        given: usize,
-    }
-
-    impl std::io::Read for Counting<'_> {
-        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-            let n = buf.len().min(self.data.len() - self.given);
-            buf[..n].copy_from_slice(&self.data[self.given..self.given + n]);
-            self.given += n;
-            Ok(n)
-        }
-    }
-
-    fn id_of(data: &[u8]) -> (Option<String>, usize) {
-        let mut reader = Counting { data, given: 0 };
-        let id = agent_id_from(&mut reader);
-        (id, reader.given)
-    }
-
     #[test]
-    fn the_report_reads_only_the_agent_id_of_client_keys() {
-        let key = "f".repeat(64);
+    fn the_keys_line_gives_the_id_and_where_the_key_is() {
+        let key = "0123456789abcdef".repeat(4);
         let line = format!("017 pc-01-123456789 any {key}\n");
-        let (id, given) = id_of(line.as_bytes());
+        let (id, at) = keys_fields(line.as_bytes());
         assert_eq!(id.as_deref(), Some("017"));
-        assert!(
-            given <= KEYS_PREFIX,
-            "{given} bytes of client.keys were read"
-        );
-        let (id, given) = id_of(format!("123456789 x any {key}").as_bytes());
+        assert_eq!(&line.as_bytes()[at.unwrap()], key.as_bytes());
+        let crlf = format!("123456789 x any {key}\r\nmore");
+        let (id, at) = keys_fields(crlf.as_bytes());
         assert_eq!(id.as_deref(), Some("123456789"));
-        assert_eq!(given, KEYS_PREFIX);
-        assert_eq!(id_of(b"1234567890 x").0, None);
-        assert_eq!(id_of(b"").0, None);
-        assert_eq!(id_of(b"abc x any k").0, None);
-        assert_eq!(id_of(b"01 x any k").0, None);
+        assert_eq!(&crlf.as_bytes()[at.unwrap()], key.as_bytes());
+        // A key that isn't 64 hex digits, or more fields after it
+        for bad in [
+            format!("017 x any {}", &key[..63]),
+            format!("017 x any {}g", &key[..63]),
+            format!("017 x any {key} extra"),
+            format!("017 x {key}"),
+        ] {
+            assert_eq!(keys_fields(bad.as_bytes()).1, None, "{bad}");
+        }
+        assert_eq!(keys_fields(b"1234567890 x any k").0, None);
+        assert_eq!(keys_fields(b"").0, None);
+        assert_eq!(keys_fields(b"abc x any k").0, None);
+        assert_eq!(keys_fields(b"01 x any k").0, None);
+        assert!(is_fingerprint(&"0a".repeat(32)));
+        assert!(!is_fingerprint(&"0A".repeat(32)));
+        assert!(!is_fingerprint(&"0a".repeat(31)));
     }
 
     #[test]
