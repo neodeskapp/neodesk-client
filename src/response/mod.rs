@@ -59,6 +59,9 @@ lazy_static::lazy_static! {
 static BLOCKED: AtomicBool = AtomicBool::new(false);
 static ISOLATED: AtomicBool = AtomicBool::new(false);
 static STARTED: AtomicBool = AtomicBool::new(false);
+/// The lasting state changed: the report goes out with a sealed heartbeat
+/// at once, not at the telemetry pace.
+static REPORT_DUE: AtomicBool = AtomicBool::new(false);
 
 #[derive(Default)]
 struct OneShot {
@@ -218,7 +221,12 @@ pub fn start() {
         .name("response-timers".to_owned())
         .spawn(|| loop {
             std::thread::sleep(TICK);
-            with_lasting(|lasting, fw, at| (lasting.tick(at, fw), ()));
+            if with_lasting(|lasting, fw, at| {
+                let changed = lasting.tick(at, fw);
+                (changed, changed)
+            }) {
+                REPORT_DUE.store(true, Ordering::SeqCst);
+            }
         });
     if let Err(err) = spawned {
         log::error!("response: the timer thread did not start: {err}");
@@ -231,7 +239,13 @@ pub fn on_sealed_answer(state: Option<&Value>) {
         return;
     }
     let me = me();
-    with_lasting(|lasting, fw, at| (lasting.on_answer(state, &me, at, fw), ()));
+    let changed = with_lasting(|lasting, fw, at| {
+        let changed = lasting.on_answer(state, &me, at, fw);
+        (changed, changed)
+    });
+    if changed {
+        REPORT_DUE.store(true, Ordering::SeqCst);
+    }
 }
 
 /// `response_report` for the verified heartbeat; None from a device that
@@ -263,6 +277,10 @@ pub fn servers_locked() -> bool {
 /// Whether the heartbeat loop owes a sealed heartbeat: inside an
 /// isolation's confirmation window one goes at least every minute.
 pub fn sealed_heartbeat_due(since_last_sealed: Option<Duration>) -> bool {
+    // A changed state is reported at once
+    if REPORT_DUE.swap(false, Ordering::SeqCst) {
+        return true;
+    }
     let waiting = LASTING
         .lock()
         .map(|l| l.as_ref().map_or(false, Lasting::awaiting_confirmation))
@@ -278,6 +296,7 @@ pub fn release_local(why: &str) -> bool {
         let was = lasting.release_local(fw);
         (true, was)
     });
+    REPORT_DUE.store(true, Ordering::SeqCst);
     log::info!("response: released on the device by an administrator ({why}), in force before: {released}");
     released
 }

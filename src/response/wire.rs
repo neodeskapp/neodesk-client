@@ -133,8 +133,11 @@ pub fn check_common(
     let issued_at = time("issued_at")?;
     let expires_at = time("expires_at")?;
     let server_time = time("server_time")?;
-    if let Some(outer) = command_expires_at {
-        if parse_time(outer) != Some(expires_at) {
+    // The command's own expires_at must say the same where it is in the
+    // wire format's form; servers write it in Go's time.String() form,
+    // which the sealed args' value stands in for
+    if let Some(outer) = command_expires_at.and_then(parse_time) {
+        if outer != expires_at {
             return Err(code::INVALID_COMMAND);
         }
     }
@@ -522,6 +525,8 @@ mod tests {
             check_common(&args(), Some("2026-12-07T10:16:00.000Z"), &me(), 0),
             Err(code::INVALID_COMMAND)
         );
+        // A server that writes it as Go's time.String() is read by the args
+        assert!(check_common(&args(), Some("2026-12-07 10:15:00.0004 +0000 UTC"), &me(), 0).is_ok());
         assert_eq!(check_common(&json!([]), None, &me(), 0), Err(code::INVALID_COMMAND));
     }
 
