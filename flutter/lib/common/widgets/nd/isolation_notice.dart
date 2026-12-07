@@ -7,18 +7,15 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_hbb/common/nd_format.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
 
 /// The option the service's process writes (response/mod.rs NOTE_OPTION).
 const kOptionNdIsolationNote = 'nd-isolation-note';
 
-String _two(int n) => n.toString().padLeft(2, '0');
-
-/// The end time as the note says it: local date and time to the minute.
-String isolationEndText(DateTime at) {
-  final t = at.toLocal();
-  return '${t.year}-${_two(t.month)}-${_two(t.day)} ${_two(t.hour)}:${_two(t.minute)}';
-}
+/// The end time as the note says it: local date and time in the app's
+/// format.
+String isolationEndText(DateTime at) => NdFormat.dateTime(at.toLocal());
 
 /// The note's text for the option's value `raw`; null while nothing is
 /// isolated. `tr` translates a language key.
