@@ -68,16 +68,24 @@ fn refusal(os: &str, elevated: bool) -> Option<Outcome> {
 }
 
 /// NeoDesk's record of the agent it manages (docs/wazuh-agent-job.md,
-/// "NeoDesk's own state"). Empty agent id and fingerprint: NeoDesk
-/// installed the agent and hasn't enrolled it yet.
+/// "NeoDesk's own state"): the connection, the manager and the
+/// registration it enrolled the agent with, the digest of the block it
+/// wrote, and that the install finished. A record without a finished
+/// install proves nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Managed {
     pub connection: String,
+    pub manager_address: String,
+    pub manager_port: u16,
     pub agent_id: String,
     pub key_fp: String,
+    pub block: String,
+    pub installed: bool,
 }
 
 impl Managed {
+    /// The record in `bytes`; None when it is not one in every field. An
+    /// empty identity is never one.
     pub fn parse(bytes: &[u8]) -> Option<Managed> {
         let v: Value = serde_json::from_slice(bytes).ok()?;
         if v.get("v").and_then(Value::as_i64) != Some(1) {
@@ -86,29 +94,51 @@ impl Managed {
         let field = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned);
         let m = Managed {
             connection: field("connection")?,
+            manager_address: field("manager_address")?,
+            manager_port: u16::try_from(v.get("manager_port")?.as_u64()?).ok()?,
             agent_id: field("agent_id")?,
             key_fp: field("key_fp")?,
+            block: field("block")?,
+            installed: v.get("installed")?.as_bool()?,
         };
         let token = |t: &str| {
             (1..=64).contains(&t.len())
                 && t.bytes()
                     .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
         };
-        let enrolled = text::is_agent_id(&m.agent_id) && text::is_fingerprint(&m.key_fp);
-        let fresh = m.agent_id.is_empty() && m.key_fp.is_empty();
-        (token(&m.connection) && (enrolled || fresh)).then_some(m)
+        (token(&m.connection)
+            && text::check_address(&m.manager_address).is_ok()
+            && m.manager_port > 0
+            && text::is_agent_id(&m.agent_id)
+            && text::is_fingerprint(&m.key_fp)
+            && text::is_fingerprint(&m.block))
+        .then_some(m)
     }
 
     pub fn json(&self) -> Vec<u8> {
-        json!({"v": 1, "connection": self.connection, "agent_id": self.agent_id, "key_fp": self.key_fp})
-            .to_string()
-            .into_bytes()
+        json!({"v": 1, "connection": self.connection, "manager_address": self.manager_address,
+            "manager_port": self.manager_port, "agent_id": self.agent_id, "key_fp": self.key_fp,
+            "block": self.block, "installed": self.installed})
+        .to_string()
+        .into_bytes()
     }
 
-    /// Whether `client.keys` holds what this record names.
+    /// Whether this is a finished install whose agent id and key
+    /// `client.keys` holds.
     pub fn matches(&self, keys: &Keys) -> bool {
-        self.agent_id == keys.agent_id.as_deref().unwrap_or("")
-            && self.key_fp == keys.key_fp.as_deref().unwrap_or("")
+        self.installed
+            && keys.agent_id.as_deref() == Some(self.agent_id.as_str())
+            && keys.key_fp.as_deref() == Some(self.key_fp.as_str())
+    }
+
+    /// Whether this record is for the same connection, manager and
+    /// registration as `other`.
+    fn same_enrolment(&self, other: &Managed) -> bool {
+        self.connection == other.connection
+            && self.manager_address == other.manager_address
+            && self.manager_port == other.manager_port
+            && self.agent_id == other.agent_id
+            && self.key_fp == other.key_fp
     }
 }
 
@@ -154,29 +184,22 @@ impl StateStore for StateFolder {
 }
 
 /// Whether ensure may change the agent that is here, by NeoDesk's own
-/// state: only an agent NeoDesk installed or enrolled for this connection,
-/// still with the agent id and key NeoDesk wrote, unless the job takes it
-/// over.
-fn ownership(
-    state: Option<&Managed>,
-    keys: &Keys,
-    connection: &str,
-    take_over: bool,
-) -> Result<(), Outcome> {
-    if take_over {
-        return Ok(());
-    }
-    match state {
+/// state: only an agent whose install NeoDesk finished for this
+/// connection, this manager and this registration, still with the agent
+/// id and key NeoDesk wrote. There is no take-over yet (W74): the job's
+/// `take_over` changes nothing.
+fn ownership(state: Option<&Managed>, keys: &Keys, want: &Managed) -> Result<(), Outcome> {
+    match state.filter(|m| m.installed) {
         None => Err((
             "error",
             "agent_not_managed",
             "A Wazuh agent that NeoDesk didn't install is already here. NeoDesk left it as it is."
                 .to_owned(),
         )),
-        Some(m) if m.connection != connection || !m.matches(keys) => Err((
+        Some(m) if !m.same_enrolment(want) || !m.matches(keys) => Err((
             "error",
             "agent_managed_elsewhere",
-            "The Wazuh agent here is enrolled with another connection or registration. NeoDesk left it as it is."
+            "The Wazuh agent here is enrolled with another manager or registration. NeoDesk left it as it is."
                 .to_owned(),
         )),
         Some(_) => Ok(()),
@@ -278,10 +301,33 @@ fn ensure(
     changes: &mut Changes,
     store: &dyn StateStore,
 ) -> Outcome {
-    let job_started = SystemTime::now();
     if let Some(refused) = refusal(agent::os(), elevated) {
         return refused;
     }
+    let outcome = ensure_steps(job, job_deadline, changes, store);
+    if outcome.0 != "ok" {
+        forget_unfinished(store);
+    }
+    outcome
+}
+
+/// After a failed ensure: a record without a finished install (or one
+/// that doesn't parse) proves nothing and goes.
+fn forget_unfinished(store: &dyn StateStore) {
+    if let Ok(state) = store.read() {
+        if state.map_or(true, |m| !m.installed) {
+            let _ = store.write(None);
+        }
+    }
+}
+
+fn ensure_steps(
+    job: &Job,
+    job_deadline: Deadline,
+    changes: &mut Changes,
+    store: &dyn StateStore,
+) -> Outcome {
+    let job_started = SystemTime::now();
     let deadline = job_deadline.minus(REPORT_RESERVE);
     let Some(manager) = job.manager.as_ref() else {
         return (
@@ -315,6 +361,17 @@ fn ensure(
             )
         }
     };
+    // What NeoDesk's state will say once this install finished; the block
+    // digest comes when the block is written
+    let mut next = Managed {
+        connection: job.connection.clone(),
+        manager_address: manager.address.clone(),
+        manager_port: manager.port,
+        agent_id: enrolment.agent_id.clone(),
+        key_fp: enrolment.key_fp(),
+        block: String::new(),
+        installed: true,
+    };
     let installed_before = agent::installed(&paths);
     let mut installed_version = None;
     if installed_before {
@@ -333,7 +390,7 @@ fn ensure(
             Ok(keys) => keys,
             Err(err) => return folder_failed(&err, "client.keys"),
         };
-        if let Err(refused) = ownership(state.as_ref(), &keys, &job.connection, job.take_over) {
+        if let Err(refused) = ownership(state.as_ref(), &keys, &next) {
             return refused;
         }
         match installed_version_of(&agent, manager.version) {
@@ -341,6 +398,12 @@ fn ensure(
             Err(refused) => return refused,
         }
     }
+    // The block found must be the one NeoDesk wrote; on an agent this job
+    // installs there is none
+    let expect_block = state
+        .as_ref()
+        .filter(|_| installed_before)
+        .map(|m| m.block.clone());
     let Some(format) = agent::package_format() else {
         return (
             "error",
@@ -397,21 +460,6 @@ fn ensure(
                 "The installer ended, but the agent is not there.".to_owned(),
             );
         }
-        if fresh {
-            // NeoDesk installed it: a later ensure may finish the job
-            let mine = Managed {
-                connection: job.connection.clone(),
-                agent_id: String::new(),
-                key_fp: String::new(),
-            };
-            if let Err(why) = store.write(Some(&mine)) {
-                return (
-                    "error",
-                    "config_failed",
-                    format!("NeoDesk's own state can't be written ({why})."),
-                );
-            }
-        }
     }
     let agent = match Agent::open(&paths) {
         Ok(Some(agent)) => agent,
@@ -424,6 +472,10 @@ fn ensure(
         }
         Err(err) => return folder_failed(&err, "the agent's folder"),
     };
+    let staging = match agent.staging() {
+        Ok(staging) => staging,
+        Err(err) => return folder_failed(&err, "the staging folder in the agent's folder"),
+    };
     let block = text::Block {
         address: manager.address.clone(),
         port: manager.port,
@@ -435,11 +487,6 @@ fn ensure(
                 .to_string()
         }),
     };
-    let next = Managed {
-        connection: job.connection.clone(),
-        agent_id: enrolment.agent_id.clone(),
-        key_fp: enrolment.key_fp(),
-    };
     let mut line = match enrolment.keys_line() {
         Ok(line) => line,
         Err(_) => {
@@ -450,15 +497,23 @@ fn ensure(
             )
         }
     };
-    let written = write_files(&agent, &block, line.as_bytes(), store, &next, changes);
+    let written = write_files(
+        &agent,
+        &staging,
+        &block,
+        line.as_bytes(),
+        expect_block.as_deref(),
+        changes,
+    );
     job::wipe(&mut line);
-    let undo = match written {
-        Ok(undo) => undo,
+    let (undo, block_text) = match written {
+        Ok(written) => written,
         Err(outcome) => return outcome,
     };
-    let fail = |outcome: Outcome, restarted: bool| -> Outcome {
-        // The earlier key, configuration and state come back
-        undo.restore(&agent, store);
+    next.block = agent::block_digest(&block_text);
+    let fail = |undo: Undo, outcome: Outcome, restarted: bool| -> Outcome {
+        // The earlier key and configuration come back
+        let outcome = undone(undo, &agent, &staging, outcome);
         if restarted {
             let _ = agent::start(true, job_deadline);
         }
@@ -473,13 +528,15 @@ fn ensure(
     if !running || restart {
         since = SystemTime::now();
         if let Err(f) = agent::start(running, deadline) {
-            return fail(("error", f.code, f.message), true);
+            return fail(undo, ("error", f.code, f.message), true);
         }
         changes.add("service");
     }
     let wait = deadline.cap(CONNECT_WAIT);
     if !agent::wait_connected(&agent, since, wait) {
+        let restarted = changes.0.contains(&"service");
         return fail(
+            undo,
             (
                 "error",
                 "not_connected",
@@ -489,9 +546,25 @@ fn ensure(
                     wait.as_secs()
                 ),
             ),
-            changes.0.contains(&"service"),
+            restarted,
         );
     }
+    // The install finished: NeoDesk's state says so
+    if state.as_ref() != Some(&next) {
+        if let Err(why) = store.write(Some(&next)) {
+            let restarted = changes.0.contains(&"service");
+            return fail(
+                undo,
+                (
+                    "error",
+                    "config_failed",
+                    format!("NeoDesk's own state can't be written ({why}). The earlier configuration and key were put back."),
+                ),
+                restarted,
+            );
+        }
+    }
+    drop(undo);
     let version = agent.version().map(|v| v.to_string()).unwrap_or_default();
     (
         "ok",
@@ -531,48 +604,85 @@ fn installed_version_of(agent: &Agent, manager: text::Version) -> Result<text::V
     Ok(version)
 }
 
-/// What a job's writes replaced, to put it back after a failure.
+/// What a job's writes replaced, to put it back after a failure: per
+/// file the earlier bytes (None: no file) and the file this job wrote.
 struct Undo {
-    conf: Option<Option<Vec<u8>>>,
-    keys: Option<Option<Vec<u8>>>,
-    state: Option<Option<Managed>>,
+    conf: Option<(Option<Vec<u8>>, agent::FileId)>,
+    keys: Option<(Option<Vec<u8>>, agent::FileId)>,
 }
 
 impl Undo {
-    fn restore(mut self, agent: &Agent, store: &dyn StateStore) {
-        if let Some(old) = self.keys.take() {
-            let _ = agent.put_back("client.keys", old.as_deref());
+    /// Puts the earlier files back, each only while its name still holds
+    /// the file this job wrote. Names what couldn't be put back.
+    fn restore(mut self, agent: &Agent, staging: &agent::Staging) -> Result<(), String> {
+        let mut failed = Vec::new();
+        if let Some((old, written)) = self.keys.take() {
+            let mut old = old;
+            if agent
+                .put_back(staging, "client.keys", old.as_deref(), written)
+                .is_err()
+            {
+                failed.push("client.keys");
+            }
+            if let Some(bytes) = old.as_mut() {
+                bytes.iter_mut().for_each(|b| *b = 0);
+            }
         }
-        if let Some(old) = self.conf.take() {
-            let _ = agent.put_back("ossec.conf", old.as_deref());
+        if let Some((old, written)) = self.conf.take() {
+            if agent
+                .put_back(staging, "ossec.conf", old.as_deref(), written)
+                .is_err()
+            {
+                failed.push("ossec.conf");
+            }
         }
-        if let Some(old) = self.state.take() {
-            let _ = store.write(old.as_ref());
+        if failed.is_empty() {
+            Ok(())
+        } else {
+            Err(failed.join(" and "))
         }
     }
 }
 
 impl Drop for Undo {
     fn drop(&mut self) {
-        if let Some(Some(old)) = self.keys.as_mut() {
+        if let Some((Some(old), _)) = self.keys.as_mut() {
             old.iter_mut().for_each(|b| *b = 0);
         }
     }
 }
 
-/// Writes NeoDesk's block, `client.keys` and NeoDesk's state, in that
-/// order, each only when it changes. Everything is read and checked
-/// before the first write; a failed write puts back what was written
-/// before it.
+/// `outcome` after putting the earlier files back; a rollback that fails
+/// is an outcome of its own, `rollback_failed`.
+fn undone(undo: Undo, agent: &Agent, staging: &agent::Staging, outcome: Outcome) -> Outcome {
+    match undo.restore(agent, staging) {
+        Ok(()) => outcome,
+        Err(what) => (
+            "error",
+            "rollback_failed",
+            format!(
+                "{} Putting back the earlier {what} failed as well: the agent's files may hold this job's version.",
+                outcome.2
+            ),
+        ),
+    }
+}
+
+/// Writes NeoDesk's block and `client.keys`, in that order, each only
+/// when it changes and only while its name still holds the file that was
+/// read. Everything is read and checked before the first write: the block
+/// found must be the one NeoDesk wrote (`expect_block`, its digest; None:
+/// there must be none). A failed write puts back what was written before
+/// it. Gives the undo and the block's text as written.
 fn write_files(
     agent: &Agent,
+    staging: &agent::Staging,
     block: &text::Block,
     keys_line: &[u8],
-    store: &dyn StateStore,
-    next: &Managed,
+    expect_block: Option<&str>,
     changes: &mut Changes,
-) -> Result<Undo, Outcome> {
-    let conf = match agent.conf() {
+) -> Result<(Undo, String), Outcome> {
+    let (conf, conf_id) = match agent.conf_read() {
         Ok(Some(conf)) => conf,
         Ok(None) => {
             return Err((
@@ -583,108 +693,106 @@ fn write_files(
         }
         Err(err) => return Err(folder_failed(&err, "ossec.conf")),
     };
-    let Ok(conf_text) = String::from_utf8(conf.clone()) else {
+    let Ok(conf_text) = std::str::from_utf8(&conf) else {
         return Err((
             "error",
             "config_failed",
             "The agent's configuration is not UTF-8 text.".to_owned(),
         ));
     };
-    let next_conf = match text::with_block(&conf_text, block) {
-        Ok(next_conf) => next_conf,
-        Err(text::Invalid(what)) => {
-            return Err((
-                "error",
-                "config_failed",
-                format!("NeoDesk's block can't be written ({what}). Nothing was changed."),
-            ))
+    let ours = |found: Option<&str>| match (found, expect_block) {
+        (None, None) => Ok(()),
+        (Some(found), Some(digest))
+            if text::single_element(found) && agent::block_digest(found) == digest =>
+        {
+            Ok(())
         }
+        _ => Err(text::Invalid("block_changed")),
     };
-    let old_keys = match agent.keys_bytes() {
-        Ok(old) => old,
+    let (next_conf, block_text) =
+        match text::with_block(conf_text, block, ours, agent::MAX_CONF as usize) {
+            Ok(done) => done,
+            Err(text::Invalid("block_changed")) => {
+                return Err((
+                    "error",
+                    "block_changed",
+                    "NeoDesk's block in ossec.conf is not the one NeoDesk wrote. NeoDesk left the file as it is."
+                        .to_owned(),
+                ))
+            }
+            Err(text::Invalid(what)) => {
+                return Err((
+                    "error",
+                    "config_failed",
+                    format!("NeoDesk's block can't be written ({what}). Nothing was changed."),
+                ))
+            }
+        };
+    let (old_keys, keys_id) = match agent.keys_read() {
+        Ok(Some((bytes, id))) => (Some(bytes), Some(id)),
+        Ok(None) => (None, None),
         Err(err) => return Err(folder_failed(&err, "client.keys")),
     };
-    let old_state = store.read().map_err(|why| {
-        (
-            "error",
-            "config_failed",
-            format!("NeoDesk's own state can't be read ({why})."),
-        )
-    })?;
     let mut undo = Undo {
         conf: None,
         keys: None,
-        state: None,
     };
-    let failed = |undo: Undo, outcome: Outcome| -> Result<Undo, Outcome> {
-        undo.restore(agent, store);
-        Err(outcome)
+    let write_failed = |err: &std::io::Error, what: &str| -> Outcome {
+        match agent::folder_code(err) {
+            "file_changed" => (
+                "error",
+                "file_changed",
+                format!("{what} changed while NeoDesk was writing it. NeoDesk left it as it is."),
+            ),
+            "agent_folder_unsafe" => folder_failed(err, what),
+            _ => (
+                "error",
+                if what == "client.keys" {
+                    "keys_failed"
+                } else {
+                    "config_failed"
+                },
+                format!("{what} can't be written: {}", err.kind()),
+            ),
+        }
     };
     {
         // Unchanged text is still put right when its owner or mode isn't
         let conf_next = next_conf.as_ref().map_or(&conf[..], |t| t.as_bytes());
-        match agent.write_conf(conf_next) {
-            Ok(true) => {
-                undo.conf = Some(Some(conf.clone()));
+        match agent.write_conf(staging, conf_next, Some(conf_id)) {
+            Ok(Some(written)) => {
+                undo.conf = Some((Some(conf.clone()), written));
                 changes.add("config");
             }
-            Ok(false) => {}
+            Ok(None) => {}
             Err(err) => {
-                let (status, code, _) = folder_failed(&err, "ossec.conf");
-                return failed(
-                    undo,
-                    (
-                        status,
-                        code,
-                        format!("The agent's configuration can't be written: {}", err.kind()),
-                    ),
-                );
+                let mut old_keys = old_keys;
+                if let Some(bytes) = old_keys.as_mut() {
+                    bytes.iter_mut().for_each(|b| *b = 0);
+                }
+                return Err(write_failed(&err, "ossec.conf"));
             }
         }
     }
-    let mut old_keys = Some(old_keys);
-    let wipe_old = |old: &mut Option<Option<Vec<u8>>>| {
-        if let Some(Some(bytes)) = old.as_mut() {
-            bytes.iter_mut().for_each(|b| *b = 0);
-        }
-    };
-    match agent.write_keys(keys_line) {
-        Ok(true) => {
-            undo.keys = old_keys.take();
+    let mut old_keys = old_keys;
+    match agent.write_keys(staging, keys_line, keys_id) {
+        Ok(Some(written)) => {
+            undo.keys = Some((old_keys.take(), written));
             changes.add("keys");
         }
-        Ok(false) => wipe_old(&mut old_keys),
+        Ok(None) => {}
         Err(err) => {
-            wipe_old(&mut old_keys);
-            let code = if agent::folder_code(&err) == "agent_folder_unsafe" {
-                "agent_folder_unsafe"
-            } else {
-                "keys_failed"
-            };
-            return failed(
-                undo,
-                (
-                    "error",
-                    code,
-                    format!("client.keys can't be written: {}", err.kind()),
-                ),
-            );
+            if let Some(bytes) = old_keys.as_mut() {
+                bytes.iter_mut().for_each(|b| *b = 0);
+            }
+            let outcome = write_failed(&err, "client.keys");
+            return Err(undone(undo, agent, staging, outcome));
         }
     }
-    if old_state.as_ref() != Some(next) {
-        if let Err(why) = store.write(Some(next)) {
-            return failed(
-                undo,
-                (
-                    "error",
-                    "config_failed",
-                    format!("NeoDesk's own state can't be written ({why}). The earlier configuration and key were put back."),
-                ),
-            );
-        }
-        undo.state = Some(old_state);
+    if let Some(bytes) = old_keys.as_mut() {
+        bytes.iter_mut().for_each(|b| *b = 0);
     }
-    Ok(undo)
+    Ok((undo, block_text))
 }
 
 #[cfg(test)]
@@ -781,65 +889,90 @@ mod tests {
     fn managed(connection: &str, id: &str, key_fp: &str) -> Managed {
         Managed {
             connection: connection.to_owned(),
+            manager_address: "wazuh.example.com".to_owned(),
+            manager_port: 1514,
             agent_id: id.to_owned(),
             key_fp: key_fp.to_owned(),
+            block: fp('d'),
+            installed: true,
         }
     }
 
     #[test]
-    fn only_an_agent_of_neodesks_own_state_is_changed() {
+    fn only_an_agent_of_neodesks_own_finished_install_is_changed() {
         let mine = managed("conn-1", "017", &fp('a'));
-        assert!(ownership(Some(&mine), &keys("017", &fp('a')), "conn-1", false).is_ok());
-        // Installed by NeoDesk, not enrolled yet
-        let fresh = managed("conn-1", "", "");
-        assert!(ownership(Some(&fresh), &keys("", ""), "conn-1", false).is_ok());
-        let code = |state: Option<&Managed>, k: Keys, conn: &str| {
-            ownership(state, &k, conn, false).unwrap_err().1
+        let here = keys("017", &fp('a'));
+        assert!(ownership(Some(&mine), &here, &mine).is_ok());
+        let code = |state: Option<&Managed>, k: &Keys, want: &Managed| {
+            ownership(state, k, want).unwrap_err().1
         };
-        assert_eq!(
-            code(None, keys("017", &fp('a')), "conn-1"),
-            "agent_not_managed"
-        );
-        assert_eq!(code(None, keys("", ""), "conn-1"), "agent_not_managed");
-        assert_eq!(
-            code(Some(&mine), keys("017", &fp('a')), "conn-2"),
-            "agent_managed_elsewhere"
-        );
-        assert_eq!(
-            code(Some(&mine), keys("018", &fp('a')), "conn-1"),
-            "agent_managed_elsewhere"
-        );
-        assert_eq!(
-            code(Some(&mine), keys("017", &fp('b')), "conn-1"),
-            "agent_managed_elsewhere"
-        );
-        assert_eq!(
-            code(Some(&fresh), keys("017", &fp('a')), "conn-1"),
-            "agent_managed_elsewhere"
-        );
-        // The take-over flag (C4) passes both
-        assert!(ownership(None, &keys("017", &fp('a')), "conn-1", true).is_ok());
-        assert!(ownership(Some(&mine), &keys("018", &fp('b')), "conn-2", true).is_ok());
+        assert_eq!(code(None, &here, &mine), "agent_not_managed");
+        // A record without a finished install proves nothing
+        let unfinished = Managed {
+            installed: false,
+            ..mine.clone()
+        };
+        assert_eq!(code(Some(&unfinished), &here, &mine), "agent_not_managed");
+        // Another connection, manager or registration in the job
+        for want in [
+            managed("conn-2", "017", &fp('a')),
+            Managed {
+                manager_address: "other.example.com".to_owned(),
+                ..mine.clone()
+            },
+            Managed {
+                manager_port: 1515,
+                ..mine.clone()
+            },
+            managed("conn-1", "018", &fp('a')),
+            managed("conn-1", "017", &fp('b')),
+        ] {
+            assert_eq!(
+                code(Some(&mine), &here, &want),
+                "agent_managed_elsewhere",
+                "{want:?}"
+            );
+        }
+        // client.keys holds another agent or key than the record
+        for found in [keys("018", &fp('a')), keys("017", &fp('b')), keys("", "")] {
+            assert_eq!(
+                code(Some(&mine), &found, &mine),
+                "agent_managed_elsewhere",
+                "{found:?}"
+            );
+        }
     }
 
     #[test]
     fn the_state_file_takes_only_its_own_form() {
         let mine = managed("conn-1", "017", &fp('a'));
         assert_eq!(Managed::parse(&mine.json()), Some(mine.clone()));
-        let fresh = managed("conn-1", "", "");
-        assert_eq!(Managed::parse(&fresh.json()), Some(fresh));
         for bad in [
             managed("", "017", &fp('a')),
             managed("conn 1", "017", &fp('a')),
             managed("conn-1", "017", ""),
             managed("conn-1", "", &fp('a')),
+            managed("conn-1", "", ""),
             managed("conn-1", "17", &fp('a')),
             managed("conn-1", "017", &fp('A')),
+            Managed {
+                block: String::new(),
+                ..mine.clone()
+            },
+            Managed {
+                manager_address: "bad host".to_owned(),
+                ..mine.clone()
+            },
+            Managed {
+                manager_port: 0,
+                ..mine.clone()
+            },
         ] {
             assert_eq!(Managed::parse(&bad.json()), None, "{bad:?}");
         }
+        // The form of the earlier version is no record
         assert_eq!(
-            Managed::parse(b"{\"v\":2,\"connection\":\"c\",\"agent_id\":\"\",\"key_fp\":\"\"}"),
+            Managed::parse(br#"{"v":1,"connection":"c","agent_id":"","key_fp":""}"#),
             None
         );
         assert_eq!(Managed::parse(b"not json"), None);
@@ -862,6 +995,23 @@ mod tests {
             *self.state.borrow_mut() = state.cloned();
             Ok(())
         }
+    }
+
+    #[test]
+    fn a_failed_ensure_removes_a_record_without_a_finished_install() {
+        let mine = managed("conn-1", "017", &fp('a'));
+        let store = MemoryState {
+            state: RefCell::new(Some(mine.clone())),
+            fail_writes: false,
+        };
+        forget_unfinished(&store);
+        assert_eq!(*store.state.borrow(), Some(mine.clone()));
+        *store.state.borrow_mut() = Some(Managed {
+            installed: false,
+            ..mine
+        });
+        forget_unfinished(&store);
+        assert_eq!(*store.state.borrow(), None);
     }
 
     #[cfg(target_os = "linux")]
@@ -915,97 +1065,84 @@ mod tests {
     }
 
     #[cfg(target_os = "linux")]
+    fn read(paths: &agent::Paths, name: &str) -> Vec<u8> {
+        std::fs::read(paths.dir.join("etc").join(name)).unwrap()
+    }
+
+    #[cfg(target_os = "linux")]
     #[test]
-    fn a_failed_write_puts_the_earlier_key_and_configuration_back() {
+    fn a_failed_step_puts_the_earlier_key_and_configuration_back() {
         let (fake, paths) = fake_agent();
-        let conf_before = std::fs::read(&paths.dir.join("etc/ossec.conf")).unwrap();
-        let keys_before = std::fs::read(&paths.dir.join("etc/client.keys")).unwrap();
+        let conf_before = read(&paths, "ossec.conf");
+        let keys_before = read(&paths, "client.keys");
         let agent = Agent::open(&paths).unwrap().unwrap();
-        let old = managed(
-            "conn-1",
-            "016",
-            &agent::key_fingerprint("1".repeat(64).as_bytes()),
-        );
-        let next = managed("conn-1", "017", &fp('c'));
+        let staging = agent.staging().unwrap();
         let line = format!("017 pc-123 any {}\n", "0f".repeat(32));
-        // The state can't be written: key and configuration go back
-        let store = MemoryState {
-            state: RefCell::new(Some(old.clone())),
-            fail_writes: true,
-        };
         let mut changes = Changes::default();
-        let err = write_files(
+        let (undo, text) = write_files(
             &agent,
+            &staging,
             &block(),
             line.as_bytes(),
-            &store,
-            &next,
-            &mut changes,
-        )
-        .err()
-        .unwrap();
-        assert_eq!(err.1, "config_failed");
-        assert_eq!(
-            std::fs::read(&paths.dir.join("etc/ossec.conf")).unwrap(),
-            conf_before
-        );
-        assert_eq!(
-            std::fs::read(&paths.dir.join("etc/client.keys")).unwrap(),
-            keys_before
-        );
-        // Written, then a later step fails: undo brings back all three
-        let store = MemoryState {
-            state: RefCell::new(Some(old.clone())),
-            fail_writes: false,
-        };
-        let mut changes = Changes::default();
-        let undo = write_files(
-            &agent,
-            &block(),
-            line.as_bytes(),
-            &store,
-            &next,
+            None,
             &mut changes,
         )
         .unwrap();
         assert_eq!(changes.0, ["config", "keys"]);
-        assert_eq!(
-            std::fs::read(&paths.dir.join("etc/client.keys")).unwrap(),
-            line.as_bytes()
+        assert_eq!(read(&paths, "client.keys"), line.as_bytes());
+        // A later step fails: both files come back, the outcome stays
+        let outcome = undone(
+            undo,
+            &agent,
+            &staging,
+            ("error", "not_connected", "x".to_owned()),
         );
-        assert_eq!(*store.state.borrow(), Some(next.clone()));
-        undo.restore(&agent, &store);
-        assert_eq!(
-            std::fs::read(&paths.dir.join("etc/ossec.conf")).unwrap(),
-            conf_before
-        );
-        assert_eq!(
-            std::fs::read(&paths.dir.join("etc/client.keys")).unwrap(),
-            keys_before
-        );
-        assert_eq!(*store.state.borrow(), Some(old));
-        // A second run with the same job writes nothing
+        assert_eq!(outcome.1, "not_connected");
+        assert_eq!(read(&paths, "ossec.conf"), conf_before);
+        assert_eq!(read(&paths, "client.keys"), keys_before);
+        // Written again; a second run with the block's digest writes nothing
         let mut changes = Changes::default();
         drop(
             write_files(
                 &agent,
+                &staging,
                 &block(),
                 line.as_bytes(),
-                &store,
-                &next,
+                None,
                 &mut changes,
             )
             .unwrap(),
         );
+        let digest = agent::block_digest(&text);
         let mut again = Changes::default();
-        drop(write_files(&agent, &block(), line.as_bytes(), &store, &next, &mut again).unwrap());
+        drop(
+            write_files(
+                &agent,
+                &staging,
+                &block(),
+                line.as_bytes(),
+                Some(&digest),
+                &mut again,
+            )
+            .unwrap(),
+        );
         assert!(again.0.is_empty(), "{:?}", again.0);
         // The same text with other rights is put right
         use std::os::unix::fs::PermissionsExt;
         let conf_path = paths.dir.join("etc/ossec.conf");
         std::fs::set_permissions(&conf_path, std::fs::Permissions::from_mode(0o666)).unwrap();
         let mut fixed = Changes::default();
-        drop(write_files(&agent, &block(), line.as_bytes(), &store, &next, &mut fixed).unwrap());
+        drop(
+            write_files(
+                &agent,
+                &staging,
+                &block(),
+                line.as_bytes(),
+                Some(&digest),
+                &mut fixed,
+            )
+            .unwrap(),
+        );
         assert_eq!(fixed.0, ["config"]);
         use std::os::unix::fs::MetadataExt;
         assert_eq!(
@@ -1017,9 +1154,102 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
+    fn a_failing_rollback_is_reported_with_its_own_code() {
+        let (_fake, paths) = fake_agent();
+        let agent = Agent::open(&paths).unwrap().unwrap();
+        let staging = agent.staging().unwrap();
+        let line = format!("017 pc-123 any {}\n", "0f".repeat(32));
+        let mut changes = Changes::default();
+        let (undo, _) = write_files(
+            &agent,
+            &staging,
+            &block(),
+            line.as_bytes(),
+            None,
+            &mut changes,
+        )
+        .unwrap();
+        // Someone else writes client.keys after the job did
+        std::fs::write(paths.dir.join("etc/client.keys"), b"someone else\n").unwrap();
+        let outcome = undone(
+            undo,
+            &agent,
+            &staging,
+            ("error", "not_connected", "x".to_owned()),
+        );
+        assert_eq!((outcome.0, outcome.1), ("error", "rollback_failed"));
+        assert!(outcome.2.contains("client.keys"), "{}", outcome.2);
+        // That file is left as it is
+        assert_eq!(read(&paths, "client.keys"), b"someone else\n");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_block_someone_changed_is_left_and_reported() {
+        let (_fake, paths) = fake_agent();
+        let agent = Agent::open(&paths).unwrap().unwrap();
+        let staging = agent.staging().unwrap();
+        let line = format!("017 pc-123 any {}\n", "0f".repeat(32));
+        let mut changes = Changes::default();
+        let (undo, text) = write_files(
+            &agent,
+            &staging,
+            &block(),
+            line.as_bytes(),
+            None,
+            &mut changes,
+        )
+        .unwrap();
+        drop(undo);
+        let digest = agent::block_digest(&text);
+        let conf = String::from_utf8(read(&paths, "ossec.conf")).unwrap();
+        let keys_now = read(&paths, "client.keys");
+        for edited in [
+            conf.replace("<enabled>no</enabled>", "<enabled>yes</enabled>"),
+            conf.replace(
+                "</ossec_config>\n<!-- NeoDesk end",
+                "</ossec_config>\n<ossec_config></ossec_config>\n<!-- NeoDesk end",
+            ),
+        ] {
+            assert_ne!(edited, conf);
+            std::fs::write(paths.dir.join("etc/ossec.conf"), &edited).unwrap();
+            let mut changes = Changes::default();
+            let err = write_files(
+                &agent,
+                &staging,
+                &block(),
+                line.as_bytes(),
+                Some(&digest),
+                &mut changes,
+            )
+            .err()
+            .unwrap();
+            assert_eq!(err.1, "block_changed");
+            assert_eq!(read(&paths, "ossec.conf"), edited.as_bytes());
+            assert_eq!(read(&paths, "client.keys"), keys_now);
+            assert!(changes.0.is_empty());
+        }
+        // A block where NeoDesk's state names none is not taken either
+        std::fs::write(paths.dir.join("etc/ossec.conf"), &conf).unwrap();
+        let mut changes = Changes::default();
+        let err = write_files(
+            &agent,
+            &staging,
+            &block(),
+            line.as_bytes(),
+            None,
+            &mut changes,
+        )
+        .err()
+        .unwrap();
+        assert_eq!(err.1, "block_changed");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
     fn an_unsafe_name_stops_before_anything_is_written() {
         let (fake, paths) = fake_agent();
-        let conf_before = std::fs::read(&paths.dir.join("etc/ossec.conf")).unwrap();
+        let conf_before = read(&paths, "ossec.conf");
         std::fs::remove_file(&paths.dir.join("etc/client.keys")).unwrap();
         std::os::unix::fs::symlink(
             fake.root.join("elsewhere"),
@@ -1027,30 +1257,22 @@ mod tests {
         )
         .unwrap();
         let agent = Agent::open(&paths).unwrap().unwrap();
-        let store = MemoryState {
-            state: RefCell::new(None),
-            fail_writes: false,
-        };
-        let next = managed("conn-1", "017", &fp('c'));
+        let staging = agent.staging().unwrap();
         let mut changes = Changes::default();
         let err = write_files(
             &agent,
+            &staging,
             &block(),
             b"017 pc any x\n",
-            &store,
-            &next,
+            None,
             &mut changes,
         )
         .err()
         .unwrap();
         assert_eq!(err.1, "agent_folder_unsafe");
-        assert_eq!(
-            std::fs::read(&paths.dir.join("etc/ossec.conf")).unwrap(),
-            conf_before
-        );
+        assert_eq!(read(&paths, "ossec.conf"), conf_before);
         assert!(changes.0.is_empty());
         assert!(!fake.root.join("elsewhere").exists());
-        assert_eq!(*store.state.borrow(), None);
     }
 
     #[cfg(target_os = "linux")]
@@ -1135,6 +1357,12 @@ mod tests {
         assert!(!report.managed);
         let mine = managed("conn-1", "016", &old_fp);
         assert!(agent::read_report(&paths, Some(&mine), deadline).managed);
+        // A record of an install that didn't finish proves nothing
+        let unfinished = Managed {
+            installed: false,
+            ..mine.clone()
+        };
+        assert!(!agent::read_report(&paths, Some(&unfinished), deadline).managed);
         let other = managed("conn-1", "016", &fp('b'));
         assert!(!agent::read_report(&paths, Some(&other), deadline).managed);
         let json = agent::read_report(&paths, Some(&mine), deadline)

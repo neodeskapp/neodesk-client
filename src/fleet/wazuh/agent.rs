@@ -86,6 +86,13 @@ pub fn paths() -> Paths {
     }
 }
 
+/// The digest NeoDesk keeps of the block it wrote: SHA-256 of the
+/// block's text, from its begin line to its end line with that line's
+/// break, in lower-case hex.
+pub fn block_digest(block: &str) -> String {
+    hex(&Sha256::digest(block.as_bytes()))
+}
+
 /// The fingerprint of an enrolment key: SHA-256 of [`KEY_FP_PREFIX`] and
 /// the key, in lower-case hex.
 pub fn key_fingerprint(key: &[u8]) -> String {
@@ -179,6 +186,18 @@ pub fn is_manager(p: &Paths) -> bool {
     !cfg!(windows) && p.dir.join("bin/wazuh-analysisd").exists()
 }
 
+#[cfg(unix)]
+pub use super::files::{FileId, Staging};
+
+/// Which file was read (Linux only; the Windows code keeps no identity).
+#[cfg(windows)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FileId;
+
+/// Where new files are written first (Linux only).
+#[cfg(windows)]
+pub struct Staging;
+
 /// The agent's folders, opened once for a look or a job. On Linux they are
 /// held as handles: `/var/ossec` reached through root's folders, and its
 /// `etc`, which belongs to Wazuh's account.
@@ -189,6 +208,8 @@ pub struct Agent {
     etc: super::files::Dir,
     #[cfg(unix)]
     owner: Option<(u32, u32)>,
+    #[cfg(unix)]
+    trust_owner: u32,
     #[cfg(windows)]
     dir: PathBuf,
 }
@@ -213,6 +234,7 @@ impl Agent {
             ossec,
             etc,
             owner: p.owner,
+            trust_owner: p.trust.owner,
         }))
     }
 
@@ -264,6 +286,28 @@ impl Agent {
     #[cfg(unix)]
     pub fn conf(&self) -> std::io::Result<Option<Vec<u8>>> {
         self.etc.read("ossec.conf", MAX_CONF)
+    }
+
+    /// `ossec.conf` as [`Agent::conf`], and which file it was.
+    #[cfg(unix)]
+    pub fn conf_read(&self) -> std::io::Result<Option<(Vec<u8>, FileId)>> {
+        self.etc.read_id("ossec.conf", MAX_CONF)
+    }
+
+    #[cfg(windows)]
+    pub fn conf_read(&self) -> std::io::Result<Option<(Vec<u8>, FileId)>> {
+        Ok(self.conf()?.map(|b| (b, FileId)))
+    }
+
+    /// A fresh staging folder for this job's writes (`files::Staging`).
+    #[cfg(unix)]
+    pub fn staging(&self) -> std::io::Result<Staging> {
+        self.ossec.staging(self.trust_owner)
+    }
+
+    #[cfg(windows)]
+    pub fn staging(&self) -> std::io::Result<Staging> {
+        Ok(Staging)
     }
 
     #[cfg(windows)]
@@ -333,62 +377,100 @@ impl Agent {
     }
 
     /// Writes a file of the agent's `etc` unless it holds `bytes` with its
-    /// fixed rights already; true when it wrote.
+    /// fixed rights already, and only while the name still holds `expect`
+    /// (the file that was read); the new file when it wrote.
     #[cfg(unix)]
-    fn put(&self, name: &str, bytes: &[u8], mode: u32) -> std::io::Result<bool> {
+    fn put(
+        &self,
+        staging: &Staging,
+        name: &str,
+        bytes: &[u8],
+        mode: u32,
+        expect: Option<FileId>,
+    ) -> std::io::Result<Option<FileId>> {
         let owner = self.file_owner(mode)?;
         if self.etc.holds(name, bytes, owner)? {
-            return Ok(false);
+            return Ok(None);
         }
-        self.etc.replace(name, bytes, owner)?;
-        Ok(true)
+        self.etc
+            .replace(staging, name, bytes, owner, expect)
+            .map(Some)
     }
 
     #[cfg(windows)]
-    fn put(&self, name: &str, bytes: &[u8], _mode: u32) -> std::io::Result<bool> {
+    fn put(
+        &self,
+        _staging: &Staging,
+        name: &str,
+        bytes: &[u8],
+        _mode: u32,
+        _expect: Option<FileId>,
+    ) -> std::io::Result<Option<FileId>> {
         let path = self.dir.join(name);
         if std::fs::read(&path).map_or(false, |old| old == bytes) {
-            return Ok(false);
+            return Ok(None);
         }
         replace_file(&path, bytes)?;
-        Ok(true)
+        Ok(Some(FileId))
     }
 
-    pub fn write_conf(&self, bytes: &[u8]) -> std::io::Result<bool> {
-        self.put("ossec.conf", bytes, CONF_MODE)
+    pub fn write_conf(
+        &self,
+        staging: &Staging,
+        bytes: &[u8],
+        expect: Option<FileId>,
+    ) -> std::io::Result<Option<FileId>> {
+        self.put(staging, "ossec.conf", bytes, CONF_MODE, expect)
     }
 
-    pub fn write_keys(&self, bytes: &[u8]) -> std::io::Result<bool> {
-        self.put("client.keys", bytes, KEYS_MODE)
+    pub fn write_keys(
+        &self,
+        staging: &Staging,
+        bytes: &[u8],
+        expect: Option<FileId>,
+    ) -> std::io::Result<Option<FileId>> {
+        self.put(staging, "client.keys", bytes, KEYS_MODE, expect)
     }
 
-    /// Puts an earlier file back: its old bytes, or no file.
-    pub fn put_back(&self, name: &str, old: Option<&[u8]>) -> std::io::Result<()> {
+    /// Puts an earlier file back (its old bytes, or no file) while the
+    /// name still holds `written`, the file this job wrote.
+    pub fn put_back(
+        &self,
+        staging: &Staging,
+        name: &str,
+        old: Option<&[u8]>,
+        written: FileId,
+    ) -> std::io::Result<()> {
         let mode = if name == "client.keys" {
             KEYS_MODE
         } else {
             CONF_MODE
         };
         match old {
-            Some(bytes) => self.put(name, bytes, mode).map(|_| ()),
+            Some(bytes) => self
+                .put(staging, name, bytes, mode, Some(written))
+                .map(|_| ()),
             #[cfg(unix)]
-            None => self.etc.remove(name),
+            None => self.etc.remove_expected(name, Some(written)),
             #[cfg(windows)]
-            None => match std::fs::remove_file(self.dir.join(name)) {
-                Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(err),
-                _ => Ok(()),
-            },
+            None => {
+                let _ = written;
+                match std::fs::remove_file(self.dir.join(name)) {
+                    Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(err),
+                    _ => Ok(()),
+                }
+            }
         }
     }
 
-    /// The raw first line of `client.keys`, to put it back after a failed
-    /// job. The caller wipes it.
-    pub fn keys_bytes(&self) -> std::io::Result<Option<Vec<u8>>> {
+    /// The raw first line of `client.keys` and which file it was, to put
+    /// it back after a failed job. The caller wipes it.
+    pub fn keys_read(&self) -> std::io::Result<Option<(Vec<u8>, FileId)>> {
         #[cfg(unix)]
-        let read = self.etc.read("client.keys", text::KEYS_LINE_MAX as u64);
+        let read = self.etc.read_id("client.keys", text::KEYS_LINE_MAX as u64);
         #[cfg(windows)]
         let read = match std::fs::read(self.dir.join("client.keys")) {
-            Ok(b) => Ok(Some(b)),
+            Ok(b) => Ok(Some((b, FileId))),
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(err) => Err(err),
         };
@@ -399,8 +481,10 @@ impl Agent {
 /// The reason code of an error from the agent's folder.
 pub fn folder_code(err: &std::io::Error) -> &'static str {
     #[cfg(unix)]
-    if super::files::unsafe_reason(err).is_some() {
-        return "agent_folder_unsafe";
+    match super::files::unsafe_reason(err) {
+        Some("file_changed") => return "file_changed",
+        Some(_) => return "agent_folder_unsafe",
+        None => {}
     }
     let _ = err;
     "config_failed"
