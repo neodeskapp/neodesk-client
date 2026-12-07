@@ -114,7 +114,7 @@ fn allow_from_json(value: &Value) -> Option<AllowList> {
     let state = json!({"v": 1, "device_id": "d", "key_fp": "0".repeat(64), "revision": 0,
         "server_time": "2000-01-01T00:00:00.000Z",
         "isolation": {"action_id": "0".repeat(32), "allow": value}});
-    wire::parse_state(&state, &me).ok()?.isolation.map(|i| i.allow)
+    wire::parse_state(&state, &me).ok()?.isolation.and_then(|i| i.allow)
 }
 
 fn plan_to_saved(plan: &Plan) -> (Vec<(String, u16, bool)>, Vec<String>) {
@@ -280,8 +280,9 @@ impl Lasting {
                     self.until_deadline = Some(arrived + left);
                     iso.until = Some(wire::format_time(now.wall + ChronoDuration::milliseconds(left as i64)));
                 }
-                if new.allow.version != iso.allow_version {
-                    changed |= self.refresh(&new.allow, now, enf, true);
+                // A null list keeps the one in force
+                if let Some(allow) = new.allow.as_ref().filter(|a| a.version != iso.allow_version) {
+                    changed |= self.refresh(allow, now, enf, true);
                 }
             }
             return changed;
@@ -313,6 +314,17 @@ impl Lasting {
                     self.saved.released_by = "until".to_owned();
                     return true;
                 }
+                // A null list keeps the list in force; with none in force
+                // there is nothing to isolate with, and never an empty list
+                let allow = match new.allow.clone().or_else(|| {
+                    self.saved.isolation.as_ref().and_then(|i| allow_from_json(&i.allow))
+                }) {
+                    Some(allow) => allow,
+                    None => {
+                        self.set_outcome("refused", code::INVALID_COMMAND, "");
+                        return true;
+                    }
+                };
                 let keep = self
                     .saved
                     .isolation
@@ -320,7 +332,7 @@ impl Lasting {
                     .map(|i| saved_plan(i).targets)
                     .unwrap_or_default();
                 let applied = enf
-                    .plan(&new.allow, &keep, true)
+                    .plan(&allow, &keep, true)
                     .and_then(|plan| enf.isolate(&plan).map(|()| plan));
                 match applied {
                     Ok(plan) => {
@@ -349,8 +361,8 @@ impl Lasting {
                             revision,
                             confirmed,
                             until,
-                            allow: allow_to_json(&new.allow),
-                            allow_version: new.allow.version.clone(),
+                            allow: allow_to_json(&allow),
+                            allow_version: allow.version.clone(),
                             targets,
                             resolvers,
                         });
@@ -809,6 +821,36 @@ mod tests {
         assert!(addrs.contains("192.0.2.10") && addrs.contains("192.0.2.99"));
         assert_eq!(s.report(at(21))["allow_version"], "d".repeat(64));
         assert_eq!(s.report(at(21))["confirmed"], true);
+    }
+
+    #[test]
+    fn a_null_allow_list_keeps_the_list_in_force_and_isolates_nothing_alone() {
+        let null_allow = |revision| {
+            let mut s = state(revision, true, true, None, 'c');
+            s["isolation"]["allow"] = Value::Null;
+            s
+        };
+        // Nothing in force: a null list isolates nothing, and says so
+        let (mut s, mut fw) = (fresh(), Fake::default());
+        s.on_answer(Some(&null_allow(2)), &me(), at(0), &mut fw);
+        assert!(fw.rules.is_none());
+        assert_eq!(s.report(at(1))["code"], "invalid_command");
+        assert_eq!(s.report(at(1))["blocked"], true);
+        // In force: a higher revision with a null list keeps that list
+        let (mut s, mut fw) = (fresh(), Fake::default());
+        s.on_answer(Some(&state(2, false, true, None, 'c')), &me(), at(0), &mut fw);
+        s.on_answer(Some(&state(2, false, true, None, 'c')), &me(), at(10), &mut fw);
+        s.on_answer(Some(&null_allow(3)), &me(), at(20), &mut fw);
+        assert!(fw.rules.is_some());
+        let r = s.report(at(21));
+        assert_eq!(r["revision"], 3);
+        assert_eq!(r["isolated"], true);
+        assert_eq!(r["allow_version"], "c".repeat(64));
+        assert_eq!(r["blocked"], true);
+        // ... and at the same revision too
+        s.on_answer(Some(&null_allow(3)), &me(), at(30), &mut fw);
+        assert_eq!(s.report(at(31))["allow_version"], "c".repeat(64));
+        assert!(fw.rules.is_some());
     }
 
     #[test]

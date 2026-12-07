@@ -3,7 +3,7 @@
 How the NeoDesk client carries out the response actions a NeoDesk server
 sends: end sessions, lock the screen, message the user, block new
 sessions, isolate from the network, and the heartbeat nudge. The wire
-format is the server's (WIRE-RESPONSE.md, version 4); this page says what
+format is the server's (WIRE-RESPONSE.md, version 5); this page says what
 the client does with it and where. The code is in `src/response/`.
 
 ## Where it runs
@@ -123,7 +123,7 @@ neighbour discovery and router advertisements; DNS (UDP and TCP 53) to
 the resolvers the system is configured with, read again every 15
 seconds; each allowed address on its allowed ports. The allow list gets
 the device's own API, ID and relay servers and the manager of the Wazuh
-agent NeoDesk installed on top, with the ports of the same role. Names
+agent NeoDesk installed on top, with the ports of the same role. A `null` list (an isolation the server took over from the device's report) keeps the list in force; with none in force the device doesn't isolate. Names
 are resolved when the list is applied and every 5 minutes; addresses a
 name no longer resolves to stay allowed until the next isolation. If the
 server's own `api` or `signal` entries don't resolve, nothing is

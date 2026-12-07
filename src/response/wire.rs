@@ -377,7 +377,10 @@ pub struct Isolation {
     pub action_id: String,
     /// The server's `until`, None for no end.
     pub until: Option<DateTime<Utc>>,
-    pub allow: AllowList,
+    /// None (`null`): the server took the isolation over from the
+    /// device's report before it could build a list; the device keeps the
+    /// list in force.
+    pub allow: Option<AllowList>,
 }
 
 /// `response_state` (section 5), read.
@@ -446,7 +449,10 @@ pub fn parse_state(value: &Value, me: &Me) -> Result<State, StateRefusal> {
                 Some(Value::String(at)) => Some(parse_time(at).ok_or(StateRefusal::Invalid)?),
                 _ => return Err(StateRefusal::Invalid),
             };
-            let allow = part.get("allow").and_then(parse_allow).ok_or(StateRefusal::Invalid)?;
+            let allow = match part.get("allow") {
+                None | Some(Value::Null) => None,
+                Some(list) => Some(parse_allow(list).ok_or(StateRefusal::Invalid)?),
+            };
             Some(Isolation { action_id: action_id(part)?, until, allow })
         }
         _ => return Err(StateRefusal::Invalid),
@@ -609,8 +615,13 @@ mod tests {
         assert!(s.block.is_some());
         let iso = s.isolation.unwrap();
         assert_eq!(iso.until, parse_time("2026-12-07T14:00:00.000Z"));
-        assert_eq!(iso.allow.entries[0].host, "desk.example.com");
-        assert_eq!(iso.allow.entries[1].ports, vec![Port { port: 21116, tcp: false }]);
+        let allow = iso.allow.unwrap();
+        assert_eq!(allow.entries[0].host, "desk.example.com");
+        assert_eq!(allow.entries[1].ports, vec![Port { port: 21116, tcp: false }]);
+        // A null list is no list, not an empty one
+        let mut s = state();
+        s["isolation"]["allow"] = Value::Null;
+        assert_eq!(parse_state(&s, &me()).unwrap().isolation.unwrap().allow, None);
     }
 
     #[test]
