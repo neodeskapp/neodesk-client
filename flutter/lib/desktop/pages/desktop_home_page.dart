@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
+import 'package:flutter_hbb/common/widgets/nd/isolation_notice.dart';
 import 'package:flutter_hbb/common/widgets/custom_password.dart';
 import 'package:flutter_hbb/common/widgets/login.dart' show loginDialog;
 import 'package:flutter_hbb/common/widgets/scam_warning.dart';
@@ -132,6 +133,12 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         final notices = <Widget>[
           if (signOut.ended.value)
             SignedOutNotice(onSignIn: loginDialog, onClose: signOut.clear),
+          // While the device's IT isolates this computer
+          IsolationNotice(
+            read: () => bind.mainGetOptionSync(key: kOptionNdIsolationNote),
+            translate: translate,
+            padding: EdgeInsets.zero,
+          ),
           buildUpdateNotice(updateUrl),
           buildPresetPasswordWarning(),
           ...buildHelpNotices(),
