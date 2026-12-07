@@ -15,6 +15,7 @@ mod identity;
 mod process;
 mod resources;
 mod run;
+pub mod wazuh;
 #[cfg(windows)]
 pub(crate) mod win;
 

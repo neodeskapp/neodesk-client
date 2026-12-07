@@ -1,0 +1,1180 @@
+//! The Wazuh agent on this computer: where its files are, what it says
+//! about itself, and the steps of `ensure` that touch the system. Paths
+//! and file layouts were measured on 4.10.5 and 4.14.11 packages
+//! (docs/wazuh-agent-job.md).
+//!
+//! On Linux every file of the agent is read and written through folder
+//! handles (files.rs); the Windows branches stay for the Windows part,
+//! which this version doesn't run (W70).
+
+use std::{
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    process::Command,
+    time::{Duration, Instant, SystemTime},
+};
+
+use sha2::{Digest, Sha256, Sha512};
+
+use super::{
+    job::{Manager, Package, MAX_PACKAGE},
+    text::{self, Version},
+};
+use crate::fleet::process;
+
+/// The largest `ossec.conf` the client reads.
+pub const MAX_CONF: u64 = 1024 * 1024;
+/// What the key's fingerprint hashes before the key
+/// (docs/wazuh-agent-job.md, "The key's fingerprint").
+pub const KEY_FP_PREFIX: &[u8] = b"neodesk-wazuh-agent-key-v1:";
+
+/// When a job's steps must be done.
+#[derive(Clone, Copy, Debug)]
+pub struct Deadline(Instant);
+
+impl Deadline {
+    pub fn after(budget: Duration) -> Self {
+        Deadline(Instant::now() + budget)
+    }
+
+    /// The time left.
+    pub fn left(&self) -> Duration {
+        self.0.saturating_duration_since(Instant::now())
+    }
+
+    /// `limit`, or less when less is left.
+    pub fn cap(&self, limit: Duration) -> Duration {
+        limit.min(self.left())
+    }
+
+    /// The same deadline `reserve` earlier.
+    pub fn minus(&self, reserve: Duration) -> Self {
+        Deadline(self.0.checked_sub(reserve).unwrap_or(self.0))
+    }
+}
+
+/// The agent's files.
+pub struct Paths {
+    pub dir: PathBuf,
+    /// Who the folders down to `dir` belong to
+    #[cfg(unix)]
+    pub trust: super::files::Trust,
+    /// The owner and group the agent's files get; None: root and the
+    /// group wazuh
+    #[cfg(unix)]
+    pub owner: Option<(u32, u32)>,
+}
+
+#[cfg(windows)]
+pub fn paths() -> Paths {
+    // The MSI is a 32-bit package: it installs into the 32-bit Program
+    // Files folder
+    let base = std::env::var_os("ProgramFiles(x86)")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("C:\\Program Files (x86)"));
+    let dir = base.join("ossec-agent");
+    Paths { dir }
+}
+
+#[cfg(not(windows))]
+pub fn paths() -> Paths {
+    let dir = PathBuf::from("/var/ossec");
+    Paths {
+        dir,
+        trust: super::files::Trust::system(),
+        owner: None,
+    }
+}
+
+/// The digest NeoDesk keeps of the block it wrote: SHA-256 of the
+/// block's text, from its begin line to its end line with that line's
+/// break, in lower-case hex.
+pub fn block_digest(block: &str) -> String {
+    hex(&Sha256::digest(block.as_bytes()))
+}
+
+/// The fingerprint of an enrolment key: SHA-256 of [`KEY_FP_PREFIX`] and
+/// the key, in lower-case hex.
+pub fn key_fingerprint(key: &[u8]) -> String {
+    let mut hash = Sha256::new();
+    hash.update(KEY_FP_PREFIX);
+    hash.update(key);
+    hex(&hash.finalize())
+}
+
+/// What `client.keys` says of the agent: its id and its key's
+/// fingerprint. The key itself is hashed and wiped where it was read.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Keys {
+    pub agent_id: Option<String>,
+    pub key_fp: Option<String>,
+}
+
+impl Keys {
+    /// Reads them from the first line of `client.keys` in `bytes`, then
+    /// wipes `bytes`.
+    pub fn of(mut bytes: Vec<u8>) -> Keys {
+        let (agent_id, key) = text::keys_fields(&bytes);
+        let key_fp = key.map(|at| key_fingerprint(&bytes[at]));
+        bytes.iter_mut().for_each(|b| *b = 0);
+        std::hint::black_box(&bytes);
+        Keys { agent_id, key_fp }
+    }
+}
+
+/// The system as the package list names it.
+pub fn os() -> &'static str {
+    if cfg!(windows) {
+        "windows"
+    } else if cfg!(target_os = "linux") {
+        "linux"
+    } else {
+        std::env::consts::OS
+    }
+}
+
+pub fn arch() -> &'static str {
+    match std::env::consts::ARCH {
+        "x86_64" | "x86" => "x86_64",
+        "aarch64" => "aarch64",
+        other => other,
+    }
+}
+
+/// The package format of this computer: msi, deb where dpkg keeps the
+/// packages, else rpm.
+pub fn package_format() -> Option<&'static str> {
+    if cfg!(windows) {
+        return Some("msi");
+    }
+    if Path::new("/var/lib/dpkg/status").is_file() && which("dpkg") {
+        Some("deb")
+    } else if which("rpm") {
+        Some("rpm")
+    } else {
+        None
+    }
+}
+
+fn which(program: &str) -> bool {
+    ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]
+        .iter()
+        .any(|dir| Path::new(dir).join(program).is_file())
+}
+
+/// A file of up to `max` bytes as text; None when it can't be read.
+#[cfg(windows)]
+fn read_small(path: &Path, max: u64) -> Option<String> {
+    let file = std::fs::File::open(path).ok()?;
+    let mut bytes = Vec::new();
+    file.take(max).read_to_end(&mut bytes).ok()?;
+    String::from_utf8(bytes).ok()
+}
+
+/// Whether the agent's program is there. A Wazuh manager has the same
+/// folder: it counts as no agent.
+pub fn installed(p: &Paths) -> bool {
+    if cfg!(windows) {
+        p.dir.join("wazuh-agent.exe").is_file()
+    } else {
+        p.dir.join("bin/wazuh-agentd").exists() && !p.dir.join("bin/wazuh-analysisd").exists()
+    }
+}
+
+/// Whether a Wazuh manager is installed here.
+pub fn is_manager(p: &Paths) -> bool {
+    !cfg!(windows) && p.dir.join("bin/wazuh-analysisd").exists()
+}
+
+#[cfg(unix)]
+pub use super::files::{FileId, Staging};
+
+/// Which file was read (Linux only; the Windows code keeps no identity).
+#[cfg(windows)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FileId;
+
+/// Where new files are written first (Linux only).
+#[cfg(windows)]
+pub struct Staging;
+
+/// The agent's folders, opened once for a look or a job. On Linux they are
+/// held as handles: `/var/ossec` reached through root's folders, and its
+/// `etc`, which belongs to Wazuh's account.
+pub struct Agent {
+    #[cfg(unix)]
+    ossec: super::files::Dir,
+    #[cfg(unix)]
+    etc: super::files::Dir,
+    #[cfg(unix)]
+    owner: Option<(u32, u32)>,
+    #[cfg(unix)]
+    trust_owner: u32,
+    #[cfg(windows)]
+    dir: PathBuf,
+}
+
+/// `client.keys`' and `ossec.conf`'s fixed rights (what Wazuh's own
+/// packages set: `root:wazuh`).
+pub const CONF_MODE: u32 = 0o660;
+pub const KEYS_MODE: u32 = 0o640;
+
+impl Agent {
+    /// Opens the agent's folders; None when the agent's folder is not
+    /// there.
+    #[cfg(unix)]
+    pub fn open(p: &Paths) -> std::io::Result<Option<Agent>> {
+        match std::fs::symlink_metadata(&p.dir) {
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            _ => {}
+        }
+        let ossec = super::files::Dir::open_trusted(&p.dir, &p.trust)?;
+        let etc = ossec.open_dir("etc")?;
+        Ok(Some(Agent {
+            ossec,
+            etc,
+            owner: p.owner,
+            trust_owner: p.trust.owner,
+        }))
+    }
+
+    #[cfg(windows)]
+    pub fn open(p: &Paths) -> std::io::Result<Option<Agent>> {
+        if !p.dir.is_dir() {
+            return Ok(None);
+        }
+        Ok(Some(Agent { dir: p.dir.clone() }))
+    }
+
+    /// The agent's version: `VERSION.json` (4.12 and later), else the
+    /// `VERSION=` line of `bin/wazuh-control`. None when neither can be
+    /// read.
+    #[cfg(unix)]
+    pub fn version(&self) -> Option<Version> {
+        let utf8 = |b: Vec<u8>| String::from_utf8(b).ok();
+        if let Some(v) = self
+            .ossec
+            .read("VERSION.json", 4096)
+            .ok()
+            .flatten()
+            .and_then(utf8)
+            .and_then(|t| text::version_of_json(&t))
+        {
+            return Some(v);
+        }
+        self.ossec
+            .open_dir("bin")
+            .ok()?
+            .read_prefix("wazuh-control", 2048)
+            .ok()
+            .flatten()
+            .map(|b| String::from_utf8_lossy(&b).to_string())
+            .and_then(|t| text::version_of_control(&t))
+    }
+
+    #[cfg(windows)]
+    pub fn version(&self) -> Option<Version> {
+        if let Some(v) =
+            read_small(&self.dir.join("VERSION.json"), 4096).and_then(|t| text::version_of_json(&t))
+        {
+            return Some(v);
+        }
+        read_small(&self.dir.join("VERSION"), 256).and_then(|t| text::version_of_file(&t))
+    }
+
+    /// `ossec.conf`, at most [`MAX_CONF`] bytes.
+    #[cfg(unix)]
+    pub fn conf(&self) -> std::io::Result<Option<Vec<u8>>> {
+        self.etc.read("ossec.conf", MAX_CONF)
+    }
+
+    /// `ossec.conf` as [`Agent::conf`], and which file it was.
+    #[cfg(unix)]
+    pub fn conf_read(&self) -> std::io::Result<Option<(Vec<u8>, FileId)>> {
+        self.etc.read_id("ossec.conf", MAX_CONF)
+    }
+
+    #[cfg(windows)]
+    pub fn conf_read(&self) -> std::io::Result<Option<(Vec<u8>, FileId)>> {
+        Ok(self.conf()?.map(|b| (b, FileId)))
+    }
+
+    /// A fresh staging folder for this job's writes (`files::Staging`).
+    #[cfg(unix)]
+    pub fn staging(&self) -> std::io::Result<Staging> {
+        self.ossec.staging(self.trust_owner)
+    }
+
+    #[cfg(windows)]
+    pub fn staging(&self) -> std::io::Result<Staging> {
+        Ok(Staging)
+    }
+
+    #[cfg(windows)]
+    pub fn conf(&self) -> std::io::Result<Option<Vec<u8>>> {
+        match std::fs::File::open(self.dir.join("ossec.conf")) {
+            Ok(file) => {
+                let mut bytes = Vec::new();
+                file.take(MAX_CONF + 1).read_to_end(&mut bytes)?;
+                if bytes.len() as u64 > MAX_CONF {
+                    return Err(std::io::Error::other("too_large"));
+                }
+                Ok(Some(bytes))
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(err) => Err(err),
+        }
+    }
+
+    /// The agent id and key fingerprint of `client.keys`' first line.
+    pub fn keys(&self) -> std::io::Result<Keys> {
+        #[cfg(unix)]
+        let bytes = self
+            .etc
+            .read_prefix("client.keys", text::KEYS_LINE_MAX as u64)?;
+        #[cfg(windows)]
+        let bytes = match std::fs::File::open(self.dir.join("client.keys")) {
+            Ok(file) => {
+                let mut bytes = Vec::new();
+                file.take(text::KEYS_LINE_MAX as u64)
+                    .read_to_end(&mut bytes)?;
+                Some(bytes)
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+            Err(err) => return Err(err),
+        };
+        Ok(bytes.map(Keys::of).unwrap_or_default())
+    }
+
+    /// The agent's state file and when it was written.
+    pub fn state(&self) -> Option<(text::State, SystemTime)> {
+        #[cfg(unix)]
+        let (bytes, at) = {
+            let run = self.ossec.open_dir("var").ok()?.open_dir("run").ok()?;
+            let at = run.modified("wazuh-agentd.state").ok()??;
+            (run.read("wazuh-agentd.state", 16 * 1024).ok()??, at)
+        };
+        #[cfg(windows)]
+        let (bytes, at) = {
+            let path = self.dir.join("wazuh-agent.state");
+            let at = std::fs::metadata(&path).ok()?.modified().ok()?;
+            (read_small(&path, 16 * 1024)?.into_bytes(), at)
+        };
+        Some((text::parse_state(&String::from_utf8_lossy(&bytes)), at))
+    }
+
+    #[cfg(unix)]
+    fn file_owner(&self, mode: u32) -> std::io::Result<super::files::Owner> {
+        let (uid, gid) = match self.owner {
+            Some(ids) => ids,
+            None => (
+                0,
+                super::files::wazuh_gid()
+                    .ok_or_else(|| std::io::Error::other(super::files::Unsafe("no_wazuh_group")))?,
+            ),
+        };
+        Ok(super::files::Owner { uid, gid, mode })
+    }
+
+    /// Writes a file of the agent's `etc` unless it holds `bytes` with its
+    /// fixed rights already, and only while the name still holds `expect`
+    /// (the file that was read); the new file when it wrote.
+    #[cfg(unix)]
+    fn put(
+        &self,
+        staging: &Staging,
+        name: &str,
+        bytes: &[u8],
+        mode: u32,
+        expect: Option<FileId>,
+    ) -> std::io::Result<Option<FileId>> {
+        let owner = self.file_owner(mode)?;
+        if self.etc.holds(name, bytes, owner)? {
+            return Ok(None);
+        }
+        self.etc
+            .replace(staging, name, bytes, owner, expect)
+            .map(Some)
+    }
+
+    #[cfg(windows)]
+    fn put(
+        &self,
+        _staging: &Staging,
+        name: &str,
+        bytes: &[u8],
+        _mode: u32,
+        _expect: Option<FileId>,
+    ) -> std::io::Result<Option<FileId>> {
+        let path = self.dir.join(name);
+        if std::fs::read(&path).map_or(false, |old| old == bytes) {
+            return Ok(None);
+        }
+        replace_file(&path, bytes)?;
+        Ok(Some(FileId))
+    }
+
+    pub fn write_conf(
+        &self,
+        staging: &Staging,
+        bytes: &[u8],
+        expect: Option<FileId>,
+    ) -> std::io::Result<Option<FileId>> {
+        self.put(staging, "ossec.conf", bytes, CONF_MODE, expect)
+    }
+
+    pub fn write_keys(
+        &self,
+        staging: &Staging,
+        bytes: &[u8],
+        expect: Option<FileId>,
+    ) -> std::io::Result<Option<FileId>> {
+        self.put(staging, "client.keys", bytes, KEYS_MODE, expect)
+    }
+
+    /// Puts an earlier file back (its old bytes, or no file) while the
+    /// name still holds `written`, the file this job wrote.
+    pub fn put_back(
+        &self,
+        staging: &Staging,
+        name: &str,
+        old: Option<&[u8]>,
+        written: FileId,
+    ) -> std::io::Result<()> {
+        let mode = if name == "client.keys" {
+            KEYS_MODE
+        } else {
+            CONF_MODE
+        };
+        match old {
+            Some(bytes) => self
+                .put(staging, name, bytes, mode, Some(written))
+                .map(|_| ()),
+            #[cfg(unix)]
+            None => self.etc.remove_expected(name, Some(written)),
+            #[cfg(windows)]
+            None => {
+                let _ = written;
+                match std::fs::remove_file(self.dir.join(name)) {
+                    Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(err),
+                    _ => Ok(()),
+                }
+            }
+        }
+    }
+
+    /// The raw first line of `client.keys` and which file it was, to put
+    /// it back after a failed job. The caller wipes it.
+    pub fn keys_read(&self) -> std::io::Result<Option<(Vec<u8>, FileId)>> {
+        #[cfg(unix)]
+        let read = self.etc.read_id("client.keys", text::KEYS_LINE_MAX as u64);
+        #[cfg(windows)]
+        let read = match std::fs::read(self.dir.join("client.keys")) {
+            Ok(b) => Ok(Some((b, FileId))),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(err) => Err(err),
+        };
+        read
+    }
+}
+
+/// The reason code of an error from the agent's folder.
+pub fn folder_code(err: &std::io::Error) -> &'static str {
+    #[cfg(unix)]
+    match super::files::unsafe_reason(err) {
+        Some("file_changed") => return "file_changed",
+        Some(_) => return "agent_folder_unsafe",
+        None => {}
+    }
+    let _ = err;
+    "config_failed"
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Service {
+    Running,
+    Stopped,
+    Missing,
+    Unknown,
+}
+
+impl Service {
+    pub fn name(self) -> &'static str {
+        match self {
+            Service::Running => "running",
+            Service::Stopped => "stopped",
+            Service::Missing => "missing",
+            Service::Unknown => "unknown",
+        }
+    }
+}
+
+#[cfg(windows)]
+const SERVICE: &str = "WazuhSvc";
+#[cfg(not(windows))]
+const SERVICE: &str = "wazuh-agent";
+
+fn systemd() -> bool {
+    Path::new("/run/systemd/system").is_dir() && which("systemctl")
+}
+
+/// The service's state; each command within `deadline`, at most 20
+/// seconds.
+pub fn service(p: &Paths, deadline: Deadline) -> Service {
+    let limit = deadline.cap(Duration::from_secs(20));
+    if cfg!(windows) {
+        let mut command = Command::new("sc.exe");
+        command.args(["query", SERVICE]);
+        return match process::run(command, limit) {
+            Ok(out) if out.output.contains("RUNNING") => Service::Running,
+            Ok(out) if out.exit_code == Some(1060) || out.output.contains("1060") => {
+                Service::Missing
+            }
+            Ok(out) if out.exit_code == Some(0) => Service::Stopped,
+            _ => Service::Unknown,
+        };
+    }
+    if !installed(p) {
+        return Service::Missing;
+    }
+    if systemd() {
+        let mut command = Command::new("systemctl");
+        command.args(["is-active", SERVICE]);
+        if let Ok(out) = process::run(command, limit) {
+            if out.timed_out {
+                return Service::Unknown;
+            }
+            return if out.output.trim() == "active" {
+                Service::Running
+            } else {
+                Service::Stopped
+            };
+        }
+    }
+    // Without systemd: the agent daemon's pid file
+    match std::fs::read_dir(p.dir.join("var/run")) {
+        Ok(entries) => {
+            let running = entries.flatten().any(|e| {
+                let name = e.file_name().to_string_lossy().to_string();
+                name.starts_with("wazuh-agentd-") && name.ends_with(".pid")
+            });
+            if running {
+                Service::Running
+            } else {
+                Service::Stopped
+            }
+        }
+        Err(_) => Service::Unknown,
+    }
+}
+
+/// The agent's own times are local times: RFC 3339 in UTC for the
+/// server.
+fn utc(local: &str) -> String {
+    use chrono::{Local, NaiveDateTime, TimeZone};
+    NaiveDateTime::parse_from_str(local, "%Y-%m-%d %H:%M:%S")
+        .ok()
+        .and_then(|t| Local.from_local_datetime(&t).single())
+        .map(|t| {
+            t.with_timezone(&chrono::Utc)
+                .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+        })
+        .unwrap_or_default()
+}
+
+/// The report of docs/wazuh-agent-job.md.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Report {
+    pub supported: bool,
+    pub readable: bool,
+    pub installed: bool,
+    pub managed: bool,
+    pub version: Option<Version>,
+    pub agent_id: String,
+    pub key_fp: String,
+    pub manager: String,
+    pub service: String,
+    pub state: String,
+    pub last_keepalive: String,
+    pub last_ack: String,
+    pub error: String,
+}
+
+impl Report {
+    pub fn json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "v": 1,
+            "supported": self.supported,
+            "readable": self.readable,
+            "installed": self.installed,
+            "managed": self.managed,
+            "version": self.version.map(|v| v.to_string()).unwrap_or_default(),
+            "agent_id": self.agent_id,
+            "key_fp": self.key_fp,
+            "manager": self.manager,
+            "service": self.service,
+            "state": self.state,
+            "last_keepalive": self.last_keepalive,
+            "last_ack": self.last_ack,
+            "error": self.error,
+        })
+    }
+}
+
+/// The report of the agent here. `managed` comes from NeoDesk's own
+/// state (`managed`, None when there is none or it can't be read): it
+/// holds when the state names this agent's id and key fingerprint.
+pub fn read_report(p: &Paths, managed: Option<&super::Managed>, deadline: Deadline) -> Report {
+    let mut report = Report {
+        supported: cfg!(target_os = "linux"),
+        ..Default::default()
+    };
+    if !report.supported {
+        report.state = "unsupported".to_owned();
+        return report;
+    }
+    report.installed = installed(p);
+    let agent = match Agent::open(p) {
+        Ok(agent) => agent,
+        Err(err) => {
+            // The agent's folder is there but closed to this process (a
+            // Desktop without full rights on Linux), or not safe to read:
+            // it can't tell more
+            report.installed = true;
+            report.state = "unknown".to_owned();
+            report.service = Service::Unknown.name().to_owned();
+            report.error = if folder_code(&err) == "agent_folder_unsafe" {
+                "folder_unsafe"
+            } else {
+                "not_readable"
+            }
+            .to_owned();
+            return report;
+        }
+    };
+    let service = if report.installed {
+        service(p, deadline)
+    } else {
+        Service::Missing
+    };
+    report.service = service.name().to_owned();
+    let Some(agent) = agent.filter(|_| report.installed) else {
+        report.readable = true;
+        report.state = "not_installed".to_owned();
+        return report;
+    };
+    match agent.conf() {
+        Ok(Some(conf)) => {
+            report.readable = true;
+            let conf = String::from_utf8_lossy(&conf);
+            report.manager = text::manager_of(&conf).unwrap_or_default();
+        }
+        Ok(None) => report.readable = true,
+        Err(err) => {
+            report.error = if folder_code(&err) == "agent_folder_unsafe" {
+                "folder_unsafe"
+            } else {
+                "not_readable"
+            }
+            .to_owned()
+        }
+    }
+    report.version = agent.version();
+    match agent.keys() {
+        Ok(keys) => {
+            report.managed = managed.map_or(false, |m| m.matches(&keys));
+            report.agent_id = keys.agent_id.unwrap_or_default();
+            report.key_fp = keys.key_fp.unwrap_or_default();
+        }
+        Err(_) if report.error.is_empty() => report.error = "keys_unreadable".to_owned(),
+        Err(_) => {}
+    }
+    let state = agent.state().map(|(s, _)| s);
+    report.state = match (service, &state) {
+        (Service::Stopped, _) => "stopped".to_owned(),
+        (_, Some(s)) if !s.status.is_empty() => s.status.clone(),
+        _ => "unknown".to_owned(),
+    };
+    if let Some(s) = state {
+        report.last_keepalive = utc(&s.last_keepalive);
+        report.last_ack = utc(&s.last_ack);
+    } else if report.error.is_empty() && service == Service::Running {
+        report.error = "state_unreadable".to_owned();
+    }
+    report
+}
+
+/// What went wrong in a step: the result's code and a sentence.
+#[derive(Debug)]
+pub struct Failed {
+    pub code: &'static str,
+    pub message: String,
+}
+
+pub fn failed(code: &'static str, message: impl Into<String>) -> Failed {
+    Failed {
+        code,
+        message: message.into(),
+    }
+}
+
+/// The folder downloads go to: made by us with its final rights in a
+/// parent only administrators can write, like the device audit folder.
+pub fn download_dir() -> PathBuf {
+    #[cfg(windows)]
+    {
+        return hbb_common::audit::file::dir()
+            .parent()
+            .map(|p| p.join("NeoDesk Wazuh"))
+            .unwrap_or_else(|| PathBuf::from("C:\\Program Files\\NeoDesk Wazuh"));
+    }
+    #[allow(unreachable_code)]
+    PathBuf::from("/var/lib/neodesk-wazuh")
+}
+
+/// A downloaded package, removed when dropped.
+pub struct Download {
+    pub path: PathBuf,
+    _folder: hbb_common::audit::Folder,
+}
+
+impl Drop for Download {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+/// Downloads `package` within `budget`, hashing as it writes, and keeps
+/// the file only when its SHA-512 is the package's.
+pub fn download(package: &Package, budget: Duration) -> Result<Download, Failed> {
+    let folder = hbb_common::audit::Folder::open_or_create(&download_dir()).map_err(|err| {
+        let reason =
+            hbb_common::audit::file::unavailable_reason(&err).unwrap_or_else(|| err.to_string());
+        failed(
+            "download_failed",
+            format!("The download folder can't be used ({reason})."),
+        )
+    })?;
+    let name = format!(
+        "wazuh-agent-{}.{}",
+        uuid::Uuid::new_v4().simple(),
+        package.format
+    );
+    let path = folder.path().join(name);
+    let download = Download {
+        path: path.clone(),
+        _folder: folder,
+    };
+    let limit = package.size.unwrap_or(MAX_PACKAGE).min(MAX_PACKAGE);
+    // No preliminary request, https on every hop to the package's origin
+    let client = crate::hbbs_http::create_pinned_https_client(&package.url).map_err(|err| {
+        failed(
+            "download_failed",
+            format!("The download can't start: {err}"),
+        )
+    })?;
+    let mut response = client
+        .get(&package.url)
+        .timeout(budget)
+        .send()
+        .and_then(|r| r.error_for_status())
+        .map_err(|err| failed("download_failed", format!("The download failed: {err}")))?;
+    let first = url::Url::parse(&package.url)
+        .map_err(|_| failed("download_failed", "The package's address is not valid."))?;
+    if !crate::hbbs_http::same_https_origin(&first, response.url()) {
+        return Err(failed(
+            "download_failed",
+            "The download was redirected away from the package's https address.",
+        ));
+    }
+    if response.content_length().map_or(false, |len| len > limit) {
+        return Err(failed(
+            "download_too_large",
+            format!("The package is larger than {limit} bytes."),
+        ));
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options
+            .mode(0o600)
+            .custom_flags(hbb_common::libc::O_NOFOLLOW);
+    }
+    let mut file = options.open(&path).map_err(|err| {
+        failed(
+            "download_failed",
+            format!("The package can't be written: {err}"),
+        )
+    })?;
+    let started = Instant::now();
+    let mut hash = Sha512::new();
+    let mut written: u64 = 0;
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        if started.elapsed() > budget {
+            return Err(failed("download_failed", "The download took too long."));
+        }
+        let n = response
+            .read(&mut buf)
+            .map_err(|err| failed("download_failed", format!("The download failed: {err}")))?;
+        if n == 0 {
+            break;
+        }
+        written += n as u64;
+        if written > limit {
+            return Err(failed(
+                "download_too_large",
+                format!("The package is larger than {limit} bytes."),
+            ));
+        }
+        hash.update(&buf[..n]);
+        file.write_all(&buf[..n]).map_err(|err| {
+            failed(
+                "download_failed",
+                format!("The package can't be written: {err}"),
+            )
+        })?;
+    }
+    file.sync_all().map_err(|err| {
+        failed(
+            "download_failed",
+            format!("The package can't be written: {err}"),
+        )
+    })?;
+    drop(file);
+    let got = hex(&hash.finalize());
+    if !hash_matches(&got, &package.sha512) {
+        return Err(failed(
+            "hash_mismatch",
+            format!("The package's SHA-512 is not the one the server named ({written} bytes). Nothing was installed."),
+        ));
+    }
+    Ok(download)
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The hash check: equal in every digit.
+pub fn hash_matches(got: &str, want: &str) -> bool {
+    got.len() == 128 && got.eq_ignore_ascii_case(want)
+}
+
+/// SHA-512 of a file, as the download computes it.
+#[cfg(test)]
+pub fn sha512_of(path: &Path) -> String {
+    let mut hash = Sha512::new();
+    hash.update(std::fs::read(path).unwrap());
+    hex(&hash.finalize())
+}
+
+/// Installs the package. A fresh install tells Wazuh's installer the
+/// manager, so its stock block doesn't keep the placeholder.
+pub fn install(
+    file: &Path,
+    package: &Package,
+    manager: &Manager,
+    fresh: bool,
+    budget: Duration,
+) -> Result<(), Failed> {
+    let port = manager.port.to_string();
+    let mut command = match package.format.as_str() {
+        "msi" => {
+            let mut c = Command::new("msiexec.exe");
+            c.arg("/i").arg(file).args(["/qn", "/norestart"]);
+            if fresh {
+                c.arg(format!("WAZUH_MANAGER={}", manager.address));
+                c.arg(format!("WAZUH_MANAGER_PORT={port}"));
+            }
+            c
+        }
+        "deb" => {
+            let mut c = if which("apt-get") {
+                let mut c = Command::new("apt-get");
+                c.args(["install", "-y", "--no-install-recommends"]);
+                c
+            } else {
+                let mut c = Command::new("dpkg");
+                c.arg("-i");
+                c
+            };
+            c.arg(file);
+            c.env("DEBIAN_FRONTEND", "noninteractive");
+            c
+        }
+        _ => {
+            let mut c = if which("dnf") {
+                let mut c = Command::new("dnf");
+                c.args(["install", "-y"]);
+                c
+            } else if which("yum") {
+                let mut c = Command::new("yum");
+                c.args(["install", "-y"]);
+                c
+            } else {
+                let mut c = Command::new("rpm");
+                c.arg("-Uvh");
+                c
+            };
+            c.arg(file);
+            c
+        }
+    };
+    if fresh && package.format != "msi" {
+        command.env("WAZUH_MANAGER", &manager.address);
+        command.env("WAZUH_MANAGER_PORT", &port);
+    }
+    let outcome = process::run(command, budget).map_err(|err| {
+        failed(
+            "install_failed",
+            format!("The installer could not start: {err}"),
+        )
+    })?;
+    if outcome.timed_out {
+        return Err(failed(
+            "install_failed",
+            "The installer did not finish in time.",
+        ));
+    }
+    // 3010: Windows Installer asks for a restart, the agent runs anyway
+    match outcome.exit_code {
+        Some(0) | Some(3010) => Ok(()),
+        code => Err(failed(
+            "install_failed",
+            format!(
+                "The installer failed ({code:?}): {}",
+                text::cut(outcome.output.trim(), 2000)
+            ),
+        )),
+    }
+}
+
+/// Replaces `path` with `bytes` on Windows: written to a new file next to
+/// it and moved over it with ReplaceFileW, which keeps the replaced file's
+/// security descriptor. Not reached in this version (W70): what a Windows
+/// run still has to prove is in the pull request.
+#[cfg(windows)]
+pub fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let dir = path
+        .parent()
+        .ok_or_else(|| std::io::Error::other("no folder"))?;
+    let name = path
+        .file_name()
+        .ok_or_else(|| std::io::Error::other("no file name"))?;
+    let tmp = dir.join(format!(
+        ".{}.neodesk-{}",
+        name.to_string_lossy(),
+        uuid::Uuid::new_v4().simple()
+    ));
+    let result = write_new(&tmp, bytes).and_then(|_| swap(&tmp, path));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
+#[cfg(windows)]
+fn write_new(tmp: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(tmp)?;
+    file.write_all(bytes)?;
+    file.sync_all()
+}
+
+/// ReplaceFileW keeps the replaced file's security descriptor and
+/// attributes; a file that isn't there yet takes the folder's.
+#[cfg(windows)]
+fn swap(tmp: &Path, path: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::{
+        core::PCWSTR,
+        Win32::Storage::FileSystem::{ReplaceFileW, REPLACE_FILE_FLAGS},
+    };
+    if !path.exists() {
+        return std::fs::rename(tmp, path);
+    }
+    let wide = |p: &Path| {
+        p.as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect::<Vec<u16>>()
+    };
+    let (target, source) = (wide(path), wide(tmp));
+    unsafe {
+        ReplaceFileW(
+            PCWSTR(target.as_ptr()),
+            PCWSTR(source.as_ptr()),
+            PCWSTR::null(),
+            REPLACE_FILE_FLAGS(0),
+            None,
+            None,
+        )
+    }
+    .map_err(|err| std::io::Error::other(err.to_string()))
+}
+
+/// Starts the agent, or restarts it when `restart` is set; every command
+/// within `deadline`.
+pub fn start(restart: bool, deadline: Deadline) -> Result<(), Failed> {
+    let run = |program: &str, args: &[&str]| -> Result<String, String> {
+        if deadline.left().is_zero() {
+            return Err(format!("{program}: the job's time is up"));
+        }
+        process::quick(program, args, deadline.cap(Duration::from_secs(90)))
+    };
+    let result = if cfg!(windows) {
+        if restart {
+            let _ = run("net.exe", &["stop", SERVICE]);
+        }
+        let _ = run("sc.exe", &["config", SERVICE, "start=", "auto"]);
+        match run("net.exe", &["start", SERVICE]) {
+            // 2182: the service runs already
+            Err(out) if out.contains("2182") || out.contains("already been started") => {
+                Ok(String::new())
+            }
+            other => other,
+        }
+    } else if systemd() {
+        let _ = run("systemctl", &["daemon-reload"]);
+        let _ = run("systemctl", &["enable", SERVICE]);
+        run(
+            "systemctl",
+            &[if restart { "restart" } else { "start" }, SERVICE],
+        )
+    } else {
+        run(
+            "/var/ossec/bin/wazuh-control",
+            &[if restart { "restart" } else { "start" }],
+        )
+    };
+    result.map(|_| ()).map_err(|out| {
+        failed(
+            "service_failed",
+            format!(
+                "The Wazuh agent's service did not start: {}",
+                text::cut(out.trim(), 1000)
+            ),
+        )
+    })
+}
+
+/// Waits until the agent's state file says connected, at most `wait`.
+/// Only a state file written after `since` counts: one left from before
+/// the service was started or restarted in this run says nothing.
+pub fn wait_connected(agent: &Agent, since: SystemTime, wait: Duration) -> bool {
+    let until = Instant::now() + wait;
+    loop {
+        if let Some((state, at)) = agent.state() {
+            if at >= since && state.status == "connected" {
+                return true;
+            }
+        }
+        if Instant::now() >= until {
+            return false;
+        }
+        std::thread::sleep(
+            Duration::from_secs(2).min(until.saturating_duration_since(Instant::now())),
+        );
+    }
+}
+
+/// The agent's folder under `root`, owned by this test's user.
+#[cfg(all(test, unix))]
+pub fn test_paths(root: &Path) -> Paths {
+    let dir = root.join("ossec");
+    let ids = unsafe { (hbb_common::libc::geteuid(), hbb_common::libc::getegid()) };
+    Paths {
+        dir,
+        trust: super::files::Trust {
+            base: root.to_path_buf(),
+            owner: ids.0,
+        },
+        owner: Some(ids),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_hash_check_needs_every_digit() {
+        let want = "ab".repeat(64);
+        assert!(hash_matches(&want, &want));
+        assert!(hash_matches(&want.to_ascii_uppercase(), &want));
+        let mut other = want.clone();
+        other.replace_range(127..128, "c");
+        assert!(!hash_matches(&other, &want));
+        assert!(!hash_matches("", ""));
+        assert!(!hash_matches(&want[..64], &want[..64]));
+    }
+
+    #[test]
+    fn sha512_of_known_bytes() {
+        let dir = std::env::temp_dir().join(format!(
+            "neodesk-wazuh-test-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("abc");
+        std::fs::write(&file, b"abc").unwrap();
+        // FIPS 180-2's example for "abc"
+        assert_eq!(
+            sha512_of(&file),
+            "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A Desktop without full rights on Linux sees the agent's folder but
+    /// not into it: the report says so instead of "not installed".
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_closed_agent_folder_is_reported_as_not_readable() {
+        use std::os::unix::fs::PermissionsExt;
+        if unsafe { hbb_common::libc::geteuid() } == 0 {
+            return; // root reads every folder
+        }
+        let root = std::env::temp_dir().join(format!(
+            "neodesk-wazuh-test-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let dir = root.join("ossec");
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o750)).unwrap();
+        std::fs::write(dir.join("bin/wazuh-agentd"), b"").unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let p = test_paths(&root);
+        let report = read_report(&p, None, Deadline::after(Duration::from_secs(30)));
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(report.installed && !report.readable, "{report:?}");
+        assert_eq!(report.error, "not_readable");
+        assert_eq!(report.state, "unknown");
+    }
+
+    #[test]
+    fn the_key_fingerprint_is_the_servers() {
+        // hex(sha256("neodesk-wazuh-agent-key-v1:" + key)), as the server's
+        // KeyFingerprint computes it
+        let key = "0123456789abcdef".repeat(4);
+        assert_eq!(
+            key_fingerprint(key.as_bytes()),
+            "44d6dcbde6654827458a20ca9eb54a8e5cd49c4dd54bec16475610cac9ae3f4b"
+        );
+        let line = format!("017 pc-01-123456789 any {key}\n").into_bytes();
+        let keys = Keys::of(line);
+        assert_eq!(keys.agent_id.as_deref(), Some("017"));
+        assert_eq!(
+            keys.key_fp.as_deref(),
+            Some("44d6dcbde6654827458a20ca9eb54a8e5cd49c4dd54bec16475610cac9ae3f4b")
+        );
+        assert!(!format!("{keys:?}").contains(&key));
+        assert_eq!(Keys::of(b"017 x any short\n".to_vec()).key_fp, None);
+    }
+}

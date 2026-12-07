@@ -27,6 +27,8 @@ pub enum Kind {
     Install,
     FileDeploy,
     Registry,
+    /// Install, enrol or report the Wazuh agent (wazuh/mod.rs)
+    WazuhAgent,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,11 +46,15 @@ pub struct Task {
     pub script: String,
     pub shell: Shell,
     pub timeout: Duration,
+    /// The job of a wazuh_agent task, which carries no script
+    pub wazuh: Option<Box<super::wazuh::Job>>,
 }
 
 impl Task {
+    /// Whether the task needs administrator rights before it starts. A
+    /// wazuh_agent task checks them itself: its report runs anywhere.
     pub fn needs_admin(&self) -> bool {
-        self.kind != Kind::Script
+        !matches!(self.kind, Kind::Script | Kind::WazuhAgent)
     }
 }
 
@@ -165,6 +171,7 @@ pub fn parse(args: &Value) -> Result<Task, Refusal> {
         "install" => Kind::Install,
         "file_deploy" => Kind::FileDeploy,
         "registry" => Kind::Registry,
+        "wazuh_agent" => Kind::WazuhAgent,
         other => {
             return Err(refuse(
                 "unsupported",
@@ -190,12 +197,22 @@ pub fn parse(args: &Value) -> Result<Task, Refusal> {
     } else {
         auto_shell()
     };
+    let wazuh = if kind == Kind::WazuhAgent {
+        let job = super::wazuh::job::parse(args.get("wazuh_agent").unwrap_or(&Value::Null)).map_err(|bad| {
+            let status = if bad.code == "unsupported_action" { "unsupported" } else { "error" };
+            refuse(status, bad.code, format!("The Wazuh agent job is not valid ({}).", bad.field))
+        })?;
+        Some(Box::new(job))
+    } else {
+        None
+    };
     let task = Task {
         run_id,
         kind,
         script,
         shell,
         timeout: parse_timeout(args.get("timeout_seconds")),
+        wazuh,
     };
     match kind {
         Kind::Script | Kind::Registry if task.script.trim().is_empty() => Err(refuse(
@@ -351,6 +368,9 @@ pub fn parse_file_deploy(script: &str) -> Result<FileDeploy, Refusal> {
 
 /// Carries out `task` and gives the status and the result for the server
 pub fn execute(task: &Task) -> (String, Value) {
+    if let Some(job) = &task.wazuh {
+        return super::wazuh::execute(task.run_id, job, task.timeout, host::can_run_admin_tasks());
+    }
     let started_at = now_rfc3339();
     let (status, exit_code, output, code) = match carry_out(task) {
         Ok(done) => done,
@@ -387,6 +407,8 @@ fn carry_out(task: &Task) -> Result<Done, Refusal> {
         Kind::Install => install(task),
         Kind::FileDeploy => file_deploy(&parse_file_deploy(&task.script)?, task.timeout),
         Kind::Registry => registry(&task.script, task.timeout),
+        // Carried out by execute
+        Kind::WazuhAgent => Err(refuse("error", "invalid_job", "The Wazuh agent job is missing.")),
     }
 }
 
@@ -1239,6 +1261,7 @@ mod tests {
             script: "echo begun; sleep 30; echo never".to_owned(),
             shell: Shell::Sh,
             timeout: Duration::from_millis(700),
+            wazuh: None,
         };
         let begun = std::time::Instant::now();
         let (status, result) = execute(&task);

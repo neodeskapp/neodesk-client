@@ -1,0 +1,5 @@
+#!/bin/sh
+# The lines of bin/wazuh-control of a 4.10.5 deb agent that NeoDesk reads
+VERSION="v4.10.5"
+REVISION="41051"
+TYPE="agent"

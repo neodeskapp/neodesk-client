@@ -316,6 +316,10 @@ pub fn heartbeat() -> Value {
             "collected_at": now_rfc3339(),
             "data": crate::common::get_sysinfo(),
         }));
+        // The Wazuh agent's report goes with the hourly inventory
+        // (docs/wazuh-agent-job.md)
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+        snapshots.push(crate::fleet::wazuh::snapshot());
     }
 
     if Config::get_option("telemetry-activity-enabled") == "Y" {
