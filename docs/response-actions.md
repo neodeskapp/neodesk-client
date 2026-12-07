@@ -3,7 +3,7 @@
 How the NeoDesk client carries out the response actions a NeoDesk server
 sends: end sessions, lock the screen, message the user, block new
 sessions, isolate from the network, and the heartbeat nudge. The wire
-format is the server's (WIRE-RESPONSE.md, version 2); this page says what
+format is the server's (WIRE-RESPONSE.md, version 3); this page says what
 the client does with it and where. The code is in `src/response/`.
 
 ## Where it runs

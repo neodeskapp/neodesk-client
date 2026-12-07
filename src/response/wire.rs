@@ -149,7 +149,9 @@ pub fn check_common(
     }
     let it_name = match args.get("it_name") {
         None | Some(Value::Null) => "",
-        Some(Value::String(name)) if plain_text(name, 0, 64, false) => name.as_str(),
+        Some(Value::String(name)) if plain_text(name, 0, 64, false) && !name.chars().any(is_format_char) => {
+            name.as_str()
+        }
         _ => return Err(invalid("it_name")),
     };
     if device_id != me.device_id {
@@ -420,7 +422,9 @@ pub fn parse_state(value: &Value, me: &Me) -> Result<State, StateRefusal> {
         .ok_or(StateRefusal::Invalid)?;
     let it_name = match obj.get("it_name") {
         None | Some(Value::Null) => String::new(),
-        Some(Value::String(name)) if plain_text(name, 0, 64, false) => name.clone(),
+        Some(Value::String(name)) if plain_text(name, 0, 64, false) && !name.chars().any(is_format_char) => {
+            name.clone()
+        }
         _ => return Err(StateRefusal::Invalid),
     };
     let action_id = |part: &Value| -> Result<String, StateRefusal> {
@@ -521,6 +525,7 @@ mod tests {
             ("issued_at", json!("yesterday")),
             ("it_name", json!("a\u{7}b")),
             ("it_name", json!("x".repeat(65))),
+            ("it_name", json!("Example\u{202E}dtL")),
         ] {
             let mut a = args();
             a[key] = value;
@@ -617,6 +622,9 @@ mod tests {
         let mut s = state();
         s["v"] = json!(2);
         assert_eq!(parse_state(&s, &me()), Err(StateRefusal::UnknownVersion));
+        let mut s = state();
+        s["it_name"] = json!("IT\u{200B}");
+        assert_eq!(parse_state(&s, &me()), Err(StateRefusal::Invalid));
     }
 
     #[test]
