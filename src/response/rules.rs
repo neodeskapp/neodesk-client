@@ -142,9 +142,10 @@ pub fn pf(plan: &Plan) -> String {
 pub struct WinRule {
     pub name: String,
     pub dir: &'static str,
-    /// "any", "tcp", "udp", a protocol number, or "icmpv4:<type>,any" and
-    /// "icmpv6:<type>,any" for one ICMP message type
+    /// "any", "tcp", "udp", "icmpv4", "icmpv6" or a protocol number
     pub protocol: String,
+    /// ICMP message types the rule takes; empty for all.
+    pub icmp_types: Vec<u8>,
     /// Remote addresses and ranges; empty for any.
     pub remote_ip: Vec<String>,
     /// Remote ports and ranges; empty for any.
@@ -153,39 +154,63 @@ pub struct WinRule {
     pub local_port: Vec<String>,
 }
 
+/// The rule group every rule of NeoDesk's carries in Windows Firewall.
+pub const WIN_GROUP: &str = "NeoDesk isolation";
+
 impl WinRule {
-    /// The arguments of `netsh advfirewall firewall add rule`.
-    pub fn netsh_args(&self) -> Vec<String> {
-        let mut args: Vec<String> = ["advfirewall", "firewall", "add", "rule"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
-        args.push(format!("name={}", self.name));
-        args.push(format!("dir={}", self.dir));
-        args.push("action=block".to_owned());
-        args.push("enable=yes".to_owned());
-        args.push("profile=any".to_owned());
-        args.push(format!("protocol={}", self.protocol));
-        if !self.remote_ip.is_empty() {
-            args.push(format!("remoteip={}", self.remote_ip.join(",")));
+    /// The IP protocol number the firewall's COM interface takes (256 for
+    /// any).
+    fn protocol_number(&self) -> u16 {
+        match self.protocol.as_str() {
+            "any" => 256,
+            "tcp" => 6,
+            "udp" => 17,
+            "icmpv4" => 1,
+            "icmpv6" => 58,
+            n => n.parse().unwrap_or(256),
         }
-        if !self.remote_port.is_empty() {
-            args.push(format!("remoteport={}", self.remote_port.join(",")));
-        }
-        if !self.local_port.is_empty() {
-            args.push(format!("localport={}", self.local_port.join(",")));
-        }
-        args
     }
 
-    /// The rule as a line of a `netsh -f` script.
-    pub fn script_line(&self) -> String {
-        self.netsh_args().join(" ")
+    /// PowerShell that adds the rule through the firewall's COM interface
+    /// (`$fw`, HNetCfg.FwPolicy2). Every value is NeoDesk's own name, a
+    /// number or an address the device formatted.
+    pub fn powershell(&self) -> String {
+        let mut out = format!(
+            "$r = New-Object -ComObject HNetCfg.FWRule; $r.Name = '{}'; $r.Grouping = '{WIN_GROUP}'; $r.Direction = {}; $r.Action = 0; $r.Protocol = {}; ",
+            self.name,
+            if self.dir == "in" { 1 } else { 2 },
+            self.protocol_number()
+        );
+        if !self.icmp_types.is_empty() {
+            let types: Vec<String> = self.icmp_types.iter().map(|t| format!("{t}:*")).collect();
+            out.push_str(&format!("$r.IcmpTypesAndCodes = '{}'; ", types.join(",")));
+        }
+        if !self.remote_ip.is_empty() {
+            out.push_str(&format!("$r.RemoteAddresses = '{}'; ", self.remote_ip.join(",")));
+        }
+        if !self.remote_port.is_empty() {
+            out.push_str(&format!("$r.RemotePorts = '{}'; ", self.remote_port.join(",")));
+        }
+        if !self.local_port.is_empty() {
+            out.push_str(&format!("$r.LocalPorts = '{}'; ", self.local_port.join(",")));
+        }
+        out.push_str("$r.Profiles = 2147483647; $r.Enabled = $true; $fw.Rules.Add($r)");
+        out
     }
 
     /// The rule as one line of text, for the tests and the log.
     pub fn text(&self) -> String {
-        self.netsh_args()[4..].join(" ")
+        let mut out = format!("name={} dir={} action=block protocol={}", self.name, self.dir, self.protocol);
+        if !self.icmp_types.is_empty() {
+            let types: Vec<String> = self.icmp_types.iter().map(|t| t.to_string()).collect();
+            out.push_str(&format!(" icmptypes={}", types.join(",")));
+        }
+        for (key, list) in [("remoteip", &self.remote_ip), ("remoteport", &self.remote_port), ("localport", &self.local_port)] {
+            if !list.is_empty() {
+                out.push_str(&format!(" {key}={}", list.join(",")));
+            }
+        }
+        out
     }
 }
 
@@ -237,7 +262,7 @@ fn ports_complement(ports: &BTreeSet<u16>) -> Vec<String> {
     complement(&taken, 65535)
         .into_iter()
         .filter_map(|(a, b)| {
-            // Port 0 isn't a port netsh takes
+            // Port 0 isn't a port Windows Firewall takes
             let a = a.max(1);
             (a <= b).then(|| if a == b { a.to_string() } else { format!("{a}-{b}") })
         })
@@ -334,26 +359,33 @@ pub fn windows(plan: &Plan, generation: u64) -> Vec<WinRule> {
     }
     let mut rules = Vec::new();
     let mut n = 0;
-    let mut push = |dir: &'static str,
-                    protocol: &str,
-                    remote_ip: Vec<String>,
-                    remote_port: Vec<String>,
-                    local_port: Vec<String>| {
+    let mut push_icmp = |dir: &'static str,
+                         protocol: &str,
+                         icmp_types: &[u8],
+                         remote_ip: Vec<String>,
+                         remote_port: Vec<String>,
+                         local_port: Vec<String>| {
         n += 1;
         rules.push(WinRule {
             name: format!("{WIN_PREFIX}{generation}-{n}"),
             dir,
             protocol: protocol.to_owned(),
+            icmp_types: icmp_types.to_vec(),
             remote_ip,
             remote_port,
             local_port,
         });
     };
+    macro_rules! push {
+        ($dir:expr, $protocol:expr, $ip:expr, $rport:expr, $lport:expr $(,)?) => {
+            push_icmp($dir, $protocol, &[], $ip, $rport, $lport)
+        };
+    }
     // Out: everything to every address that is not allowed
     let mut others = ranges_text(&complement(&taken4, u32::MAX as u128), false);
     others.extend(ranges_text(&complement(&taken6, u128::MAX), true));
     for chunk in others.chunks(WIN_CHUNK) {
-        push("out", "any", chunk.to_vec(), vec![], vec![]);
+        push!("out", "any", chunk.to_vec(), vec![], vec![]);
     }
     // Out: the allowed addresses on their other ports, grouped by the
     // ports they keep
@@ -373,7 +405,7 @@ pub fn windows(plan: &Plan, generation: u64) -> Vec<WinRule> {
             continue;
         }
         for chunk in addrs.chunks(WIN_CHUNK) {
-            push("out", proto(tcp), chunk.to_vec(), blocked.clone(), vec![]);
+            push!("out", proto(tcp), chunk.to_vec(), blocked.clone(), vec![]);
         }
     }
     // Out: to the allowed addresses no other protocol than the list names,
@@ -385,23 +417,19 @@ pub fn windows(plan: &Plan, generation: u64) -> Vec<WinRule> {
     let allowed6: Vec<String> = ports.keys().filter(|a| a.is_ipv6()).map(|a| a.to_string()).collect();
     for chunk in allowed.chunks(WIN_CHUNK) {
         for p in WIN_OTHER_PROTOCOLS {
-            push("out", &p.to_string(), chunk.to_vec(), vec![], vec![]);
+            push!("out", &p.to_string(), chunk.to_vec(), vec![], vec![]);
         }
     }
     for chunk in allowed4.chunks(WIN_CHUNK) {
-        for t in WIN_ICMPV4_BLOCKED {
-            push("out", &format!("icmpv4:{t},any"), chunk.to_vec(), vec![], vec![]);
-        }
+        push_icmp("out", "icmpv4", &WIN_ICMPV4_BLOCKED, chunk.to_vec(), vec![], vec![]);
     }
     for chunk in allowed6.chunks(WIN_CHUNK) {
-        for t in WIN_ICMPV6_BLOCKED {
-            push("out", &format!("icmpv6:{t},any"), chunk.to_vec(), vec![], vec![]);
-        }
+        push_icmp("out", "icmpv6", &WIN_ICMPV6_BLOCKED, chunk.to_vec(), vec![], vec![]);
     }
     // Out: DHCP's broadcast only to its port; to link-local and multicast
     // addresses only DHCPv6, ICMPv6 (neighbour discovery) and DNS to a
     // link-local resolver the system is configured with
-    push(
+    push!(
         "out",
         "udp",
         vec!["255.255.255.255".to_owned()],
@@ -418,25 +446,19 @@ pub fn windows(plan: &Plan, generation: u64) -> Vec<WinRule> {
         })
         .collect();
     let local6 = ranges_text(&subtract(&[link_local, multicast6], &local_resolvers), true);
-    push("out", "tcp", local6.clone(), vec![], vec![]);
-    push("out", "udp", local6.clone(), ports_complement(&[547].into_iter().collect()), vec![]);
+    push!("out", "tcp", local6.clone(), vec![], vec![]);
+    push!("out", "udp", local6.clone(), ports_complement(&[547].into_iter().collect()), vec![]);
     // In: no new connections, except DHCP's answers; of ICMP only error
     // messages (path MTU discovery) and, on the local link, neighbour
     // discovery; no other protocol
-    push("in", "tcp", vec![], vec![], vec![]);
-    push("in", "udp", vec![], vec![], ports_complement(&[68, 546].into_iter().collect()));
-    for t in WIN_ICMPV4_BLOCKED {
-        push("in", &format!("icmpv4:{t},any"), vec![], vec![], vec![]);
-    }
-    for t in WIN_ICMPV6_BLOCKED {
-        push("in", &format!("icmpv6:{t},any"), vec![], vec![], vec![]);
-    }
+    push!("in", "tcp", vec![], vec![], vec![]);
+    push!("in", "udp", vec![], vec![], ports_complement(&[68, 546].into_iter().collect()));
+    push_icmp("in", "icmpv4", &WIN_ICMPV4_BLOCKED, vec![], vec![], vec![]);
+    push_icmp("in", "icmpv6", &WIN_ICMPV6_BLOCKED, vec![], vec![], vec![]);
     let not_local6 = ranges_text(&complement(&[link_local, multicast6], u128::MAX), true);
-    for t in WIN_ICMPV6_LOCAL_ONLY {
-        push("in", &format!("icmpv6:{t},any"), not_local6.clone(), vec![], vec![]);
-    }
+    push_icmp("in", "icmpv6", &WIN_ICMPV6_LOCAL_ONLY, not_local6, vec![], vec![]);
     for p in WIN_OTHER_PROTOCOLS {
-        push("in", &p.to_string(), vec![], vec![], vec![]);
+        push!("in", &p.to_string(), vec![], vec![], vec![]);
     }
     rules
 }
@@ -537,7 +559,8 @@ block drop quick all
         // Every rule NeoDesk adds carries its prefix and blocks
         for rule in windows(&plan(), 3) {
             assert!(rule.name.starts_with(WIN_PREFIX));
-            assert!(rule.netsh_args().contains(&"action=block".to_owned()));
+            assert!(rule.powershell().contains("$r.Action = 0;"));
+            assert!(rule.powershell().contains("$r.Grouping = 'NeoDesk isolation';"));
         }
     }
 
@@ -629,6 +652,23 @@ nft list tables
     }
 
     #[test]
+    fn a_windows_rule_goes_in_through_com_as_written() {
+        let rules = windows(&plan(), 3);
+        let icmp = rules.iter().find(|r| r.protocol == "icmpv4" && r.dir == "in").unwrap();
+        assert_eq!(
+            icmp.powershell(),
+            format!(
+                "$r = New-Object -ComObject HNetCfg.FWRule; $r.Name = '{}'; $r.Grouping = 'NeoDesk isolation'; \
+                 $r.Direction = 1; $r.Action = 0; $r.Protocol = 1; $r.IcmpTypesAndCodes = '0:*,5:*,8:*,9:*,10:*,13:*,14:*,15:*,16:*,17:*,18:*'; \
+                 $r.Profiles = 2147483647; $r.Enabled = $true; $fw.Rules.Add($r)",
+                icmp.name
+            )
+        );
+        let tcp = rules.iter().find(|r| r.protocol == "tcp" && r.remote_ip == vec!["192.0.2.10".to_owned()]).unwrap();
+        assert!(tcp.powershell().contains("$r.Direction = 2; $r.Action = 0; $r.Protocol = 6; $r.RemoteAddresses = '192.0.2.10'; $r.RemotePorts = '1-442,444-21115,21117-65535';"));
+    }
+
+    #[test]
     fn subtract_takes_single_addresses_out_of_ranges() {
         assert_eq!(subtract(&[(0, 9)], &[(3, 3), (9, 9)]), vec![(0, 2), (4, 8)]);
         assert_eq!(subtract(&[(0, 9)], &[(0, 0)]), vec![(1, 9)]);
@@ -645,7 +685,7 @@ nft list tables
     }
 
     #[test]
-    fn many_addresses_split_into_rules_netsh_takes() {
+    fn many_addresses_split_into_rules_the_firewall_takes() {
         let mut p = Plan::default();
         for i in 0..500u32 {
             p.targets.insert(Target {

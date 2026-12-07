@@ -136,7 +136,8 @@ exactly those:
   `neodesk-isolation.service` (enabled by the Headless packages, ordered
   before `network-pre.target`) loads it before any interface comes up,
   and the service takes over once it runs.
-- Windows: Windows Firewall block rules named `NeoDesk-isolation-<n>-<i>`.
+- Windows: Windows Firewall block rules named `NeoDesk-isolation-<n>-<i>`
+  in the group "NeoDesk isolation".
   A block rule wins over every allow rule, so NeoDesk adds only block
   rules: everything to every address outside the allow list; to the
   allowed addresses their other ports, the protocols other than TCP and
@@ -147,8 +148,10 @@ exactly those:
   and neighbour discovery from anywhere but the local link. DNS to a
   link-local IPv6 resolver the system is configured with stays open.
   Answers to the device's own connections pass as Windows Firewall tracks
-  them. One `netsh -f` script puts a set in, and a new set goes in before
-  the old one goes out. After applying, the device checks that every rule
+  them. The rules are in the group "NeoDesk isolation"; one PowerShell
+  process adds a set through the firewall's COM interface (fast enough
+  for the whole set in a second or two), and a new set goes in before the
+  old one goes out. After applying, the device checks that every rule
   is enabled in the active policy store; rules a policy keeps out of force
   (Group Policy or MDM with "Apply local firewall rules: No") are removed
   and the device refuses `firewall_unavailable`, as it does when such a

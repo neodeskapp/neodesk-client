@@ -418,12 +418,27 @@ impl System {
         }
         let generation = chrono::Utc::now().timestamp_millis() as u64;
         let set = rules::windows(plan, generation);
-        let script: String = set.iter().map(|r| r.script_line() + "\n").collect();
-        windows_netsh_script(&script).map_err(|err| (code::FAILED, err))?;
-        // Rules that aren't in the active policy aren't an isolation: a
-        // policy (Group Policy, MDM) can keep local rules out of force
         let prefix = format!("{}{generation}-", rules::WIN_PREFIX);
-        let active = windows_active_rules(&prefix).map_err(|err| (code::FAILED, err))?;
+        // One PowerShell process adds the set through the firewall's COM
+        // interface and counts how many of it are enabled in the active
+        // policy store, the rules Windows enforces: a policy (Group Policy,
+        // MDM) can keep local rules out of force
+        let mut script = String::from("$ErrorActionPreference = 'Stop'\n$fw = New-Object -ComObject HNetCfg.FwPolicy2\n");
+        for rule in &set {
+            script.push_str(&rule.powershell());
+            script.push('\n');
+        }
+        script.push_str(&format!(
+            "@(Get-NetFirewallRule -PolicyStore ActiveStore | Where-Object {{ $_.DisplayName -like '{prefix}*' -and $_.Enabled -eq 'True' -and $_.Action -eq 'Block' }}).Count\n"
+        ));
+        let started = std::time::Instant::now();
+        let out = windows_powershell(&script).map_err(|err| (code::FAILED, err))?;
+        log::info!("response: {} isolation rules added in {} ms", set.len(), started.elapsed().as_millis());
+        let active: usize = out
+            .lines()
+            .last()
+            .and_then(|l| l.trim().parse().ok())
+            .ok_or_else(|| (code::FAILED, format!("unexpected count: {}", out.trim())))?;
         if active < set.len() {
             return Err((
                 code::FIREWALL_UNAVAILABLE,
@@ -431,26 +446,13 @@ impl System {
             ));
         }
         // The new set is in force: the older sets go
-        let old: Vec<String> = windows_rule_names()
-            .map_err(|err| (code::FAILED, err))?
-            .into_iter()
-            .filter(|name| !name.starts_with(&prefix))
-            .collect();
-        windows_delete(&old).map_err(|err| (code::FAILED, err))?;
+        windows_remove(Some(&prefix)).map_err(|err| (code::FAILED, err))?;
         Ok(())
     }
 
     #[cfg(windows)]
     fn release_platform(&mut self) -> Result<(), String> {
-        let names: Vec<String> = windows_rule_names()?.into_iter().collect();
-        windows_delete(&names)?;
-        // They must be gone
-        let left = windows_rule_names()?;
-        if left.is_empty() {
-            Ok(())
-        } else {
-            Err(format!("{} rules of NeoDesk's are still there", left.len()))
-        }
+        windows_remove(None)
     }
 
     #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
@@ -464,8 +466,7 @@ impl System {
     }
 }
 
-/// The names of NeoDesk's isolation rules in `netsh`'s listing. The labels
-/// of the listing are in the system's language; the names are ours.
+/// The names of NeoDesk's isolation rules in a listing of rule names.
 pub fn rule_names_in(listing: &str) -> BTreeSet<String> {
     listing
         .split_whitespace()
@@ -474,50 +475,43 @@ pub fn rule_names_in(listing: &str) -> BTreeSet<String> {
         .collect()
 }
 
+/// Runs a PowerShell script given on standard input.
+#[cfg(windows)]
+fn windows_powershell(script: &str) -> Result<String, String> {
+    run("powershell", &["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "-"], Some(script))
+}
+
 /// The names of NeoDesk's rules; Err when the listing fails, which is
 /// never taken for "none".
 #[cfg(windows)]
 fn windows_rule_names() -> Result<BTreeSet<String>, String> {
-    run("netsh", &["advfirewall", "firewall", "show", "rule", "name=all"], None).map(|listing| rule_names_in(&listing))
-}
-
-/// Runs netsh commands from a script file in the service's own folder,
-/// one process for a whole set of rules.
-#[cfg(windows)]
-fn windows_netsh_script(script: &str) -> Result<(), String> {
-    let path = hbb_common::config::Config::path("isolation.netsh");
-    super::write_private(&path, script.as_bytes()).map_err(|err| format!("{}: {err}", path.display()))?;
-    let path_text = path.to_string_lossy().into_owned();
-    let result = run("netsh", &["-f", &path_text], None);
-    std::fs::remove_file(&path).ok();
-    result.map(|_| ())
-}
-
-#[cfg(windows)]
-fn windows_delete(names: &[String]) -> Result<(), String> {
-    if names.is_empty() {
-        return Ok(());
-    }
-    // Only names of NeoDesk's own reach here
-    let script: String = names
-        .iter()
-        .filter(|name| name.starts_with(rules::WIN_PREFIX))
-        .map(|name| format!("advfirewall firewall delete rule name={name}\n"))
-        .collect();
-    windows_netsh_script(&script)
-}
-
-/// How many of NeoDesk's rules whose names start with `prefix` are
-/// enabled in the active policy store, the rules Windows enforces.
-#[cfg(windows)]
-fn windows_active_rules(prefix: &str) -> Result<usize, String> {
-    // The prefix is NeoDesk's name and a number
-    debug_assert!(prefix.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'));
     let script = format!(
-        "@(Get-NetFirewallRule -PolicyStore ActiveStore -ErrorAction Stop | Where-Object {{ $_.DisplayName -like '{prefix}*' -and $_.Enabled -eq 'True' -and $_.Action -eq 'Block' }}).Count"
+        "$ErrorActionPreference = 'Stop'\n$fw = New-Object -ComObject HNetCfg.FwPolicy2\n$fw.Rules | Where-Object {{ $_.Name -like '{}*' }} | ForEach-Object {{ $_.Name }}\n",
+        rules::WIN_PREFIX
     );
-    let out = run("powershell", &["-NoProfile", "-NonInteractive", "-Command", &script], None)?;
-    out.trim().parse().map_err(|_| format!("unexpected count: {}", out.trim()))
+    windows_powershell(&script).map(|listing| rule_names_in(&listing))
+}
+
+/// Removes NeoDesk's rules, all of them or all but those whose names start
+/// with `keep`, and checks they are gone. Only names of NeoDesk's own are
+/// touched.
+#[cfg(windows)]
+fn windows_remove(keep: Option<&str>) -> Result<(), String> {
+    let keep = keep.unwrap_or("-");
+    // Both are NeoDesk's name and a number
+    debug_assert!(keep.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'));
+    let script = format!(
+        "$ErrorActionPreference = 'Stop'\n$fw = New-Object -ComObject HNetCfg.FwPolicy2\n\
+         $ours = {{ @($fw.Rules | Where-Object {{ $_.Name -like '{p}*' -and $_.Name -notlike '{keep}*' }} | ForEach-Object {{ $_.Name }}) }}\n\
+         foreach ($n in (& $ours)) {{ $fw.Rules.Remove($n) }}\n\
+         (& $ours).Count\n",
+        p = rules::WIN_PREFIX
+    );
+    let out = windows_powershell(&script)?;
+    match out.lines().last().map(str::trim) {
+        Some("0") => Ok(()),
+        other => Err(format!("rules of NeoDesk's are still there: {}", other.unwrap_or(""))),
+    }
 }
 
 /// Whether a policy keeps local firewall rules out of force for a profile
