@@ -119,17 +119,23 @@ pub fn check_common(
     me: &Me,
     elapsed_ms: i64,
 ) -> Result<Common, &'static str> {
-    let args = args.as_object().ok_or(code::INVALID_COMMAND)?;
+    // The member a command breaks goes to the log by its name, never its
+    // value
+    let invalid = |member: &str| {
+        hbb_common::log::warn!("response: a command was refused invalid_command at its member {member}");
+        code::INVALID_COMMAND
+    };
+    let args = args.as_object().ok_or_else(|| invalid("args"))?;
     if args.get("v").and_then(Value::as_i64) != Some(1) {
-        return Err(code::INVALID_COMMAND);
+        return Err(invalid("v"));
     }
-    let action_id = str_of(args, "action_id").ok_or(code::INVALID_COMMAND)?;
+    let action_id = str_of(args, "action_id").ok_or_else(|| invalid("action_id"))?;
     if !is_lower_hex(action_id, 32) {
-        return Err(code::INVALID_COMMAND);
+        return Err(invalid("action_id"));
     }
-    let device_id = str_of(args, "device_id").ok_or(code::INVALID_COMMAND)?;
-    let key_fp = str_of(args, "key_fp").ok_or(code::INVALID_COMMAND)?;
-    let time = |key: &str| str_of(args, key).and_then(parse_time).ok_or(code::INVALID_COMMAND);
+    let device_id = str_of(args, "device_id").ok_or_else(|| invalid("device_id"))?;
+    let key_fp = str_of(args, "key_fp").ok_or_else(|| invalid("key_fp"))?;
+    let time = |key: &str| str_of(args, key).and_then(parse_time).ok_or_else(|| invalid(key));
     let issued_at = time("issued_at")?;
     let expires_at = time("expires_at")?;
     let server_time = time("server_time")?;
@@ -138,13 +144,13 @@ pub fn check_common(
     // which the sealed args' value stands in for
     if let Some(outer) = command_expires_at.and_then(parse_time) {
         if outer != expires_at {
-            return Err(code::INVALID_COMMAND);
+            return Err(invalid("expires_at of the command"));
         }
     }
     let it_name = match args.get("it_name") {
         None | Some(Value::Null) => "",
         Some(Value::String(name)) if plain_text(name, 0, 64, false) => name.as_str(),
-        _ => return Err(code::INVALID_COMMAND),
+        _ => return Err(invalid("it_name")),
     };
     if device_id != me.device_id {
         return Err(code::WRONG_DEVICE);
