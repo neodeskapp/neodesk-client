@@ -31,6 +31,7 @@ stage() {
   local root="$1"
   install -D -m 0755 "$BIN" "$root/usr/bin/neodesk"
   install -D -m 0644 "$HERE/neodesk.service" "$root/usr/lib/systemd/system/neodesk.service"
+  install -D -m 0644 "$HERE/neodesk-isolation.service" "$root/usr/lib/systemd/system/neodesk-isolation.service"
 }
 
 # The deb's package for each library the binary links itself (readelf's
@@ -95,7 +96,7 @@ cat > "$DEB/DEBIAN/postinst" <<'EOF'
 set -e
 if [ "$1" = configure ] && [ -d /run/systemd/system ]; then
   systemctl daemon-reload >/dev/null 2>&1 || :
-  systemctl enable neodesk >/dev/null 2>&1 || :
+  systemctl enable neodesk neodesk-isolation >/dev/null 2>&1 || :
   systemctl restart neodesk >/dev/null 2>&1 || :
 fi
 EOF
@@ -105,7 +106,7 @@ set -e
 if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
   systemctl stop neodesk >/dev/null 2>&1 || :
   /usr/bin/neodesk --lift-resource-rules || :
-  systemctl disable neodesk >/dev/null 2>&1 || :
+  systemctl disable neodesk neodesk-isolation >/dev/null 2>&1 || :
 fi
 EOF
 cat > "$DEB/DEBIAN/postrm" <<'EOF'
@@ -143,15 +144,16 @@ cp -a $RPM/root/. %{buildroot}/
 %files
 /usr/bin/neodesk
 /usr/lib/systemd/system/neodesk.service
+/usr/lib/systemd/system/neodesk-isolation.service
 %post
 systemctl daemon-reload >/dev/null 2>&1 || :
-systemctl enable neodesk >/dev/null 2>&1 || :
+systemctl enable neodesk neodesk-isolation >/dev/null 2>&1 || :
 systemctl restart neodesk >/dev/null 2>&1 || :
 %preun
 if [ \$1 -eq 0 ]; then
   systemctl stop neodesk >/dev/null 2>&1 || :
   /usr/bin/neodesk --lift-resource-rules || :
-  systemctl disable neodesk >/dev/null 2>&1 || :
+  systemctl disable neodesk neodesk-isolation >/dev/null 2>&1 || :
 fi
 %postun
 systemctl daemon-reload >/dev/null 2>&1 || :
@@ -166,6 +168,7 @@ fi
 TAR="$WORK/neodesk-headless-${VERSION}"
 install -D -m 0755 "$BIN" "$TAR/neodesk"
 install -m 0644 "$HERE/neodesk.service" "$TAR/neodesk.service"
+install -m 0644 "$HERE/neodesk-isolation.service" "$TAR/neodesk-isolation.service"
 cat > "$TAR/install.sh" <<'EOF'
 #!/bin/sh
 # Installs NeoDesk Headless from this folder: /usr/bin/neodesk and the
@@ -175,7 +178,9 @@ set -e
 here="$(cd "$(dirname "$0")" && pwd)"
 install -m 0755 "$here/neodesk" /usr/bin/neodesk
 install -D -m 0644 "$here/neodesk.service" /etc/systemd/system/neodesk.service
+install -D -m 0644 "$here/neodesk-isolation.service" /etc/systemd/system/neodesk-isolation.service
 systemctl daemon-reload
+systemctl enable neodesk-isolation
 systemctl enable --now neodesk
 echo "NeoDesk Headless runs. Join it to your server: sudo neodesk --join <invite link>"
 EOF

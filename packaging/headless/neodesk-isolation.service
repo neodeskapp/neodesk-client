@@ -1,0 +1,19 @@
+# NeoDesk's isolation at boot: while the device's IT isolates this
+# computer, the service saves its nftables rules to the script below on
+# every change and removes it on the release. This unit loads them before
+# any network interface comes up; the service takes over once it runs.
+[Unit]
+Description=NeoDesk Headless isolation before the network
+Documentation=https://neode.sk/docs/console/servers-without-a-desktop
+DefaultDependencies=no
+Before=network-pre.target
+Wants=network-pre.target
+After=local-fs.target
+ConditionPathExists=/var/lib/neodesk/isolation.nft
+
+[Service]
+Type=oneshot
+ExecStart=nft -f /var/lib/neodesk/isolation.nft
+
+[Install]
+WantedBy=sysinit.target

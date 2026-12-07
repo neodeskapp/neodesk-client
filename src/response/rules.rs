@@ -3,10 +3,9 @@
 //! the text to the platform's tool. Every object the rules create carries
 //! NeoDesk's own name, so the removal takes exactly those and nothing else:
 //!
-//! - Linux, nftables: the table `inet neodesk_isolation`.
-//! - Linux, iptables: the chains `NEODESK_ISO_IN`, `NEODESK_ISO_OUT` and
-//!   `NEODESK_ISO_FWD` (IPv4 and IPv6) and one jump to each from INPUT,
-//!   OUTPUT and FORWARD.
+//! - Linux, nftables: the table `inet neodesk_isolation`. Its base chains
+//!   come before other tables' at the same hooks and a drop there is final,
+//!   so no rule another product adds lets traffic past it.
 //! - macOS: the pf anchor `com.apple/neodesk.isolation`.
 //! - Windows: Windows Firewall rules whose names start with
 //!   `NeoDesk-isolation-`.
@@ -50,11 +49,6 @@ impl Plan {
 }
 
 pub const NFT_TABLE: &str = "neodesk_isolation";
-pub const IPT_CHAINS: [(&str, &str); 3] = [
-    ("INPUT", "NEODESK_ISO_IN"),
-    ("OUTPUT", "NEODESK_ISO_OUT"),
-    ("FORWARD", "NEODESK_ISO_FWD"),
-];
 pub const PF_ANCHOR: &str = "com.apple/neodesk.isolation";
 pub const WIN_PREFIX: &str = "NeoDesk-isolation-";
 
@@ -118,52 +112,6 @@ pub fn nftables_removal() -> String {
     format!("table inet {NFT_TABLE}\ndelete table inet {NFT_TABLE}\n")
 }
 
-/// The iptables-restore input (with --noflush) of one family: declares and
-/// so flushes NeoDesk's chains and fills them, in one commit. The jumps
-/// from the built-in chains are added apart (firewall.rs), once.
-pub fn iptables(plan: &Plan, v6: bool) -> String {
-    let mut out = String::from("*filter\n");
-    for (_, chain) in IPT_CHAINS {
-        out.push_str(&format!(":{chain} - [0:0]\n"));
-    }
-    let (inc, outc, fwd) = (IPT_CHAINS[0].1, IPT_CHAINS[1].1, IPT_CHAINS[2].1);
-    out.push_str(&format!("-A {inc} -i lo -j RETURN\n"));
-    out.push_str(&format!("-A {inc} -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN\n"));
-    if v6 {
-        out.push_str(&format!("-A {inc} -p udp --sport 547 --dport 546 -j RETURN\n"));
-        for kind in ["133", "134", "135", "136", "137"] {
-            out.push_str(&format!("-A {inc} -p ipv6-icmp --icmpv6-type {kind} -j RETURN\n"));
-        }
-    } else {
-        out.push_str(&format!("-A {inc} -p udp --sport 67 --dport 68 -j RETURN\n"));
-    }
-    out.push_str(&format!("-A {inc} -j DROP\n"));
-    out.push_str(&format!("-A {outc} -o lo -j RETURN\n"));
-    if v6 {
-        out.push_str(&format!("-A {outc} -p udp --sport 546 --dport 547 -j RETURN\n"));
-        for kind in ["133", "134", "135", "136", "137"] {
-            out.push_str(&format!("-A {outc} -p ipv6-icmp --icmpv6-type {kind} -j RETURN\n"));
-        }
-    } else {
-        out.push_str(&format!("-A {outc} -p udp --sport 68 --dport 67 -j RETURN\n"));
-    }
-    for t in plan.all_targets() {
-        if t.addr.is_ipv6() != v6 {
-            continue;
-        }
-        out.push_str(&format!(
-            "-A {outc} -d {} -p {} --dport {} -j RETURN\n",
-            t.addr,
-            proto(t.tcp),
-            t.port
-        ));
-    }
-    out.push_str(&format!("-A {outc} -j DROP\n"));
-    out.push_str(&format!("-A {fwd} -j DROP\n"));
-    out.push_str("COMMIT\n");
-    out
-}
-
 /// The pf rules of NeoDesk's anchor. Every rule is `quick`, so nothing in
 /// the main ruleset after the anchor lets traffic through again.
 pub fn pf(plan: &Plan) -> String {
@@ -194,8 +142,9 @@ pub fn pf(plan: &Plan) -> String {
 pub struct WinRule {
     pub name: String,
     pub dir: &'static str,
-    /// "any", "tcp", "udp", "icmpv4" or "icmpv6"
-    pub protocol: &'static str,
+    /// "any", "tcp", "udp", a protocol number, or "icmpv4:<type>,any" and
+    /// "icmpv6:<type>,any" for one ICMP message type
+    pub protocol: String,
     /// Remote addresses and ranges; empty for any.
     pub remote_ip: Vec<String>,
     /// Remote ports and ranges; empty for any.
@@ -227,6 +176,11 @@ impl WinRule {
             args.push(format!("localport={}", self.local_port.join(",")));
         }
         args
+    }
+
+    /// The rule as a line of a `netsh -f` script.
+    pub fn script_line(&self) -> String {
+        self.netsh_args().join(" ")
     }
 
     /// The rule as one line of text, for the tests and the log.
@@ -304,6 +258,44 @@ fn prefix6(addr: Ipv6Addr, bits: u32) -> (u128, u128) {
 /// entries.
 const WIN_CHUNK: usize = 200;
 
+/// IP protocols other than TCP, UDP and ICMP that carry traffic, by
+/// number: IP-in-IP, IPv6-in-IPv4, GRE, ESP, AH, IPIP, EtherIP, ENCAP,
+/// PIM, IPComp, VRRP, L2TP, SCTP, UDP-Lite, MPLS-in-IP.
+const WIN_OTHER_PROTOCOLS: [u8; 15] = [4, 41, 47, 50, 51, 94, 97, 98, 103, 108, 112, 115, 132, 136, 137];
+/// ICMPv4 message types blocked both ways; the error messages (3
+/// destination unreachable with "fragmentation needed", 11 time exceeded,
+/// 12 parameter problem) pass.
+const WIN_ICMPV4_BLOCKED: [u8; 11] = [0, 5, 8, 9, 10, 13, 14, 15, 16, 17, 18];
+/// ICMPv6 message types blocked both ways: echo request and reply, node
+/// information. The errors (1 to 4, "packet too big" among them) pass.
+const WIN_ICMPV6_BLOCKED: [u8; 4] = [128, 129, 139, 140];
+/// ICMPv6 neighbour discovery and router messages: from the local link
+/// only.
+const WIN_ICMPV6_LOCAL_ONLY: [u8; 5] = [133, 134, 135, 136, 137];
+
+/// The ranges `from` without the single addresses in `points`.
+fn subtract(from: &[(u128, u128)], points: &[(u128, u128)]) -> Vec<(u128, u128)> {
+    let mut out = Vec::new();
+    for &(a, b) in from {
+        let mut inside: Vec<u128> = points.iter().map(|p| p.0).filter(|p| *p >= a && *p <= b).collect();
+        inside.sort();
+        inside.dedup();
+        let mut start = Some(a);
+        for p in inside {
+            if let Some(s) = start {
+                if p > s {
+                    out.push((s, p - 1));
+                }
+            }
+            start = p.checked_add(1).filter(|s| *s <= b);
+        }
+        if let Some(s) = start {
+            out.push((s, b));
+        }
+    }
+    out
+}
+
 /// The Windows Firewall rules. Windows Firewall lets traffic through
 /// unless a block rule matches, and a block rule wins over every allow
 /// rule, so NeoDesk adds only block rules: for everything except the
@@ -343,7 +335,7 @@ pub fn windows(plan: &Plan, generation: u64) -> Vec<WinRule> {
     let mut rules = Vec::new();
     let mut n = 0;
     let mut push = |dir: &'static str,
-                    protocol: &'static str,
+                    protocol: &str,
                     remote_ip: Vec<String>,
                     remote_port: Vec<String>,
                     local_port: Vec<String>| {
@@ -351,7 +343,7 @@ pub fn windows(plan: &Plan, generation: u64) -> Vec<WinRule> {
         rules.push(WinRule {
             name: format!("{WIN_PREFIX}{generation}-{n}"),
             dir,
-            protocol,
+            protocol: protocol.to_owned(),
             remote_ip,
             remote_port,
             local_port,
@@ -384,8 +376,31 @@ pub fn windows(plan: &Plan, generation: u64) -> Vec<WinRule> {
             push("out", proto(tcp), chunk.to_vec(), blocked.clone(), vec![]);
         }
     }
+    // Out: to the allowed addresses no other protocol than the list names,
+    // and of ICMP only the error messages path MTU discovery needs. A rule
+    // can't say "every protocol but TCP and UDP", so the protocols that
+    // carry traffic are named one by one.
+    let allowed: Vec<String> = ports.keys().map(|a| a.to_string()).collect();
+    let allowed4: Vec<String> = ports.keys().filter(|a| a.is_ipv4()).map(|a| a.to_string()).collect();
+    let allowed6: Vec<String> = ports.keys().filter(|a| a.is_ipv6()).map(|a| a.to_string()).collect();
+    for chunk in allowed.chunks(WIN_CHUNK) {
+        for p in WIN_OTHER_PROTOCOLS {
+            push("out", &p.to_string(), chunk.to_vec(), vec![], vec![]);
+        }
+    }
+    for chunk in allowed4.chunks(WIN_CHUNK) {
+        for t in WIN_ICMPV4_BLOCKED {
+            push("out", &format!("icmpv4:{t},any"), chunk.to_vec(), vec![], vec![]);
+        }
+    }
+    for chunk in allowed6.chunks(WIN_CHUNK) {
+        for t in WIN_ICMPV6_BLOCKED {
+            push("out", &format!("icmpv6:{t},any"), chunk.to_vec(), vec![], vec![]);
+        }
+    }
     // Out: DHCP's broadcast only to its port; to link-local and multicast
-    // addresses only DHCPv6 and ICMPv6 (neighbour discovery)
+    // addresses only DHCPv6, ICMPv6 (neighbour discovery) and DNS to a
+    // link-local resolver the system is configured with
     push(
         "out",
         "udp",
@@ -393,17 +408,36 @@ pub fn windows(plan: &Plan, generation: u64) -> Vec<WinRule> {
         ports_complement(&[67].into_iter().collect()),
         vec![],
     );
-    let local6 = ranges_text(&[link_local, multicast6], true);
+    let local_resolvers: Vec<(u128, u128)> = ports
+        .keys()
+        .filter_map(|a| match a {
+            IpAddr::V6(a) if (u128::from(*a) >= link_local.0 && u128::from(*a) <= link_local.1) => {
+                Some((u128::from(*a), u128::from(*a)))
+            }
+            _ => None,
+        })
+        .collect();
+    let local6 = ranges_text(&subtract(&[link_local, multicast6], &local_resolvers), true);
     push("out", "tcp", local6.clone(), vec![], vec![]);
     push("out", "udp", local6.clone(), ports_complement(&[547].into_iter().collect()), vec![]);
-    // In: no new connections, except DHCP's answers and ICMPv6 from the
-    // local link
+    // In: no new connections, except DHCP's answers; of ICMP only error
+    // messages (path MTU discovery) and, on the local link, neighbour
+    // discovery; no other protocol
     push("in", "tcp", vec![], vec![], vec![]);
     push("in", "udp", vec![], vec![], ports_complement(&[68, 546].into_iter().collect()));
-    push("in", "icmpv4", vec![], vec![], vec![]);
-    let mut not_local6 = ranges_text(&complement(&[link_local, multicast6], u128::MAX), true);
-    not_local6.retain(|r| !r.is_empty());
-    push("in", "icmpv6", not_local6, vec![], vec![]);
+    for t in WIN_ICMPV4_BLOCKED {
+        push("in", &format!("icmpv4:{t},any"), vec![], vec![], vec![]);
+    }
+    for t in WIN_ICMPV6_BLOCKED {
+        push("in", &format!("icmpv6:{t},any"), vec![], vec![], vec![]);
+    }
+    let not_local6 = ranges_text(&complement(&[link_local, multicast6], u128::MAX), true);
+    for t in WIN_ICMPV6_LOCAL_ONLY {
+        push("in", &format!("icmpv6:{t},any"), not_local6.clone(), vec![], vec![]);
+    }
+    for p in WIN_OTHER_PROTOCOLS {
+        push("in", &p.to_string(), vec![], vec![], vec![]);
+    }
     rules
 }
 
@@ -464,44 +498,6 @@ table inet neodesk_isolation {
     }
 
     #[test]
-    fn the_nftables_removal_takes_only_neodesks_table() {
-        assert_eq!(
-            nftables_removal(),
-            "table inet neodesk_isolation\ndelete table inet neodesk_isolation\n"
-        );
-    }
-
-    #[test]
-    fn the_iptables_chains_for_an_allow_list() {
-        let expected = "\
-*filter
-:NEODESK_ISO_IN - [0:0]
-:NEODESK_ISO_OUT - [0:0]
-:NEODESK_ISO_FWD - [0:0]
--A NEODESK_ISO_IN -i lo -j RETURN
--A NEODESK_ISO_IN -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
--A NEODESK_ISO_IN -p udp --sport 67 --dport 68 -j RETURN
--A NEODESK_ISO_IN -j DROP
--A NEODESK_ISO_OUT -o lo -j RETURN
--A NEODESK_ISO_OUT -p udp --sport 68 --dport 67 -j RETURN
--A NEODESK_ISO_OUT -d 192.0.2.10 -p tcp --dport 443 -j RETURN
--A NEODESK_ISO_OUT -d 192.0.2.10 -p udp --dport 21116 -j RETURN
--A NEODESK_ISO_OUT -d 192.0.2.10 -p tcp --dport 21116 -j RETURN
--A NEODESK_ISO_OUT -d 192.0.2.53 -p udp --dport 53 -j RETURN
--A NEODESK_ISO_OUT -d 192.0.2.53 -p tcp --dport 53 -j RETURN
--A NEODESK_ISO_OUT -d 198.51.100.20 -p tcp --dport 21117 -j RETURN
--A NEODESK_ISO_OUT -j DROP
--A NEODESK_ISO_FWD -j DROP
-COMMIT
-";
-        assert_eq!(iptables(&plan(), false), expected);
-        let v6 = iptables(&plan(), true);
-        assert!(v6.contains("-A NEODESK_ISO_OUT -d 2001:db8::10 -p tcp --dport 443 -j RETURN\n"));
-        assert!(!v6.contains("192.0.2.10"));
-        assert!(v6.contains("--icmpv6-type 135"));
-    }
-
-    #[test]
     fn the_pf_anchor_for_an_allow_list() {
         let expected = "\
 pass quick on lo0 all
@@ -522,43 +518,17 @@ block drop quick all
         assert_eq!(pf(&plan()), expected);
     }
 
+    /// The Windows rules for the sample list, one per line, as
+    /// `testdata/windows-rules.txt` has them for review. Written again with
+    /// ND_WRITE_RULES=1.
     #[test]
     fn the_windows_rules_for_an_allow_list() {
-        let text: Vec<String> = windows(&plan(), 3).iter().map(WinRule::text).collect();
-        let expected = vec![
-            "name=NeoDesk-isolation-3-1 dir=out action=block enable=yes profile=any protocol=any \
-remoteip=0.0.0.0-126.255.255.255,128.0.0.0-192.0.2.9,192.0.2.11-192.0.2.52,192.0.2.54-198.51.100.19,\
-198.51.100.21-255.255.255.254,::,::2-2001:db8::f,2001:db8::11-fe7f:ffff:ffff:ffff:ffff:ffff:ffff:ffff,\
-fec0::-feff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
-            "name=NeoDesk-isolation-3-2 dir=out action=block enable=yes profile=any protocol=udp \
-remoteip=192.0.2.10 remoteport=1-21115,21117-65535",
-            "name=NeoDesk-isolation-3-3 dir=out action=block enable=yes profile=any protocol=udp \
-remoteip=192.0.2.53 remoteport=1-52,54-65535",
-            "name=NeoDesk-isolation-3-4 dir=out action=block enable=yes profile=any protocol=udp \
-remoteip=198.51.100.20,2001:db8::10 remoteport=1-65535",
-            "name=NeoDesk-isolation-3-5 dir=out action=block enable=yes profile=any protocol=tcp \
-remoteip=198.51.100.20 remoteport=1-21116,21118-65535",
-            "name=NeoDesk-isolation-3-6 dir=out action=block enable=yes profile=any protocol=tcp \
-remoteip=192.0.2.10 remoteport=1-442,444-21115,21117-65535",
-            "name=NeoDesk-isolation-3-7 dir=out action=block enable=yes profile=any protocol=tcp \
-remoteip=2001:db8::10 remoteport=1-442,444-65535",
-            "name=NeoDesk-isolation-3-8 dir=out action=block enable=yes profile=any protocol=tcp \
-remoteip=192.0.2.53 remoteport=1-52,54-65535",
-            "name=NeoDesk-isolation-3-9 dir=out action=block enable=yes profile=any protocol=udp \
-remoteip=255.255.255.255 remoteport=1-66,68-65535",
-            "name=NeoDesk-isolation-3-10 dir=out action=block enable=yes profile=any protocol=tcp \
-remoteip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff,ff00::-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
-            "name=NeoDesk-isolation-3-11 dir=out action=block enable=yes profile=any protocol=udp \
-remoteip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff,ff00::-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff \
-remoteport=1-546,548-65535",
-            "name=NeoDesk-isolation-3-12 dir=in action=block enable=yes profile=any protocol=tcp",
-            "name=NeoDesk-isolation-3-13 dir=in action=block enable=yes profile=any protocol=udp \
-localport=1-67,69-545,547-65535",
-            "name=NeoDesk-isolation-3-14 dir=in action=block enable=yes profile=any protocol=icmpv4",
-            "name=NeoDesk-isolation-3-15 dir=in action=block enable=yes profile=any protocol=icmpv6 \
-remoteip=::-fe7f:ffff:ffff:ffff:ffff:ffff:ffff:ffff,fec0::-feff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
-        ];
-        assert_eq!(text, expected);
+        let text: String = windows(&plan(), 3).iter().map(|r| r.text() + "\n").collect();
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/response/testdata/windows-rules.txt");
+        if std::env::var("ND_WRITE_RULES").is_ok() {
+            std::fs::write(&file, &text).unwrap();
+        }
+        assert_eq!(text, std::fs::read_to_string(&file).unwrap());
         // A loopback address of the device's own configuration gets no
         // rule: loopback stays open
         let mut with_loopback = plan();
@@ -576,18 +546,29 @@ remoteip=::-fe7f:ffff:ffff:ffff:ffff:ffff:ffff:ffff,fec0::-feff:ffff:ffff:ffff:f
     /// firewall. None where the system allows no such namespace.
     #[cfg(target_os = "linux")]
     fn in_namespace(script: &str, files: &[(&str, String)]) -> Option<(bool, String)> {
-        let probe = std::process::Command::new("unshare").args(["-rn", "true"]).status();
-        if !matches!(probe, Ok(s) if s.success()) {
-            eprintln!("skipped: no user and network namespace here");
+        let works = |cmd: &[&str]| {
+            matches!(std::process::Command::new(cmd[0]).args(&cmd[1..]).status(), Ok(s) if s.success())
+        };
+        // A user namespace where the system allows one, else root (CI's
+        // passwordless sudo) in a new network namespace only
+        let prefix: Vec<&str> = if works(&["unshare", "-rn", "true"]) {
+            vec!["unshare", "-rn"]
+        } else if works(&["sudo", "-n", "unshare", "-n", "true"]) {
+            vec!["sudo", "-n", "unshare", "-n"]
+        } else {
+            // CI (GitHub sets CI) must run them: a skip there would hide them
+            assert!(std::env::var_os("CI").is_none(), "CI can't make a network namespace for the rule tests");
+            eprintln!("skipped: no network namespace here");
             return None;
-        }
+        };
         let dir = std::env::temp_dir().join(format!("nd-rules-{}-{}", std::process::id(), files.len()));
         std::fs::create_dir_all(&dir).unwrap();
         for (name, text) in files {
             std::fs::write(dir.join(name), text).unwrap();
         }
-        let out = std::process::Command::new("unshare")
-            .args(["-rn", "sh", "-eu", "-c", script])
+        let out = std::process::Command::new(prefix[0])
+            .args(&prefix[1..])
+            .args(["sh", "-eu", "-c", script])
             .current_dir(&dir)
             .output()
             .unwrap();
@@ -600,6 +581,7 @@ remoteip=::-fe7f:ffff:ffff:ffff:ffff:ffff:ffff:ffff,fec0::-feff:ffff:ffff:ffff:f
     #[test]
     fn nftables_loads_the_table_and_the_removal_takes_only_it() {
         if !std::path::Path::new("/usr/sbin/nft").exists() {
+            assert!(std::env::var_os("CI").is_none(), "nft must be installed in CI for the rule tests");
             eprintln!("skipped: nft is not installed");
             return;
         }
@@ -625,38 +607,33 @@ nft list tables
         assert_eq!(out.trim(), "table inet other_product");
     }
 
-    #[cfg(target_os = "linux")]
     #[test]
-    fn iptables_loads_the_chains_and_the_removal_takes_only_them() {
-        if !std::path::Path::new("/usr/sbin/iptables-restore").exists() {
-            eprintln!("skipped: iptables is not installed");
-            return;
+    fn a_link_local_resolver_keeps_dns_on_windows() {
+        let mut p = plan();
+        p.resolvers.insert("fe80::53".parse().unwrap());
+        let rules = windows(&p, 1);
+        let local: Vec<&WinRule> = rules
+            .iter()
+            .filter(|r| r.dir == "out" && r.remote_ip.iter().any(|ip| ip.starts_with("fe80::-")))
+            .collect();
+        assert_eq!(local.len(), 2, "{local:?}");
+        for r in local {
+            // The resolver is out of the link-local block, the rest stays in
+            assert_eq!(r.remote_ip[0], "fe80::-fe80::52", "{}", r.text());
+            assert!(r.remote_ip[1].starts_with("fe80::54-febf:"), "{}", r.text());
         }
-        // The commands of firewall.rs, in the same order
-        let script = "\
-iptables -w -N OTHER_PRODUCT
-iptables -w -A INPUT -j OTHER_PRODUCT
-iptables-restore -n < rules4
-for pair in INPUT:NEODESK_ISO_IN OUTPUT:NEODESK_ISO_OUT FORWARD:NEODESK_ISO_FWD; do
-  b=${pair%%:*}; c=${pair#*:}
-  iptables -w -C $b -j $c 2>/dev/null || iptables -w -I $b 1 -j $c
-done
-iptables-restore -n < rules4
-iptables -w -S OUTPUT | grep -c NEODESK_ISO_OUT > jumps
-test $(cat jumps) = 1
-iptables -w -S NEODESK_ISO_OUT | grep -q -- '-d 192.0.2.10/32 -p tcp -m tcp --dport 443 -j RETURN'
-for pair in INPUT:NEODESK_ISO_IN OUTPUT:NEODESK_ISO_OUT FORWARD:NEODESK_ISO_FWD; do
-  b=${pair%%:*}; c=${pair#*:}
-  while iptables -w -D $b -j $c 2>/dev/null; do :; done
-  iptables -w -F $c; iptables -w -X $c
-done
-iptables -w -S
-";
-        let files = [("rules4", iptables(&plan(), false))];
-        let Some((ok, out)) = in_namespace(script, &files) else { return };
-        assert!(ok, "{out}");
-        assert!(!out.contains("NEODESK"), "{out}");
-        assert!(out.contains("-N OTHER_PRODUCT") && out.contains("-A INPUT -j OTHER_PRODUCT"), "{out}");
+        // Its own rules keep port 53 open and block the others
+        assert!(rules.iter().any(|r| r.protocol == "udp"
+            && r.remote_ip.contains(&"fe80::53".to_owned())
+            && r.remote_port == vec!["1-52".to_owned(), "54-65535".to_owned()]));
+    }
+
+    #[test]
+    fn subtract_takes_single_addresses_out_of_ranges() {
+        assert_eq!(subtract(&[(0, 9)], &[(3, 3), (9, 9)]), vec![(0, 2), (4, 8)]);
+        assert_eq!(subtract(&[(0, 9)], &[(0, 0)]), vec![(1, 9)]);
+        assert_eq!(subtract(&[(0, 9)], &[(20, 20)]), vec![(0, 9)]);
+        assert_eq!(subtract(&[(5, u128::MAX)], &[(u128::MAX, u128::MAX)]), vec![(5, u128::MAX - 1)]);
     }
 
     #[test]

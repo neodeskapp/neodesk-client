@@ -1,0 +1,78 @@
+name=NeoDesk-isolation-3-1 dir=out action=block enable=yes profile=any protocol=any remoteip=0.0.0.0-126.255.255.255,128.0.0.0-192.0.2.9,192.0.2.11-192.0.2.52,192.0.2.54-198.51.100.19,198.51.100.21-255.255.255.254,::,::2-2001:db8::f,2001:db8::11-fe7f:ffff:ffff:ffff:ffff:ffff:ffff:ffff,fec0::-feff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+name=NeoDesk-isolation-3-2 dir=out action=block enable=yes profile=any protocol=udp remoteip=192.0.2.10 remoteport=1-21115,21117-65535
+name=NeoDesk-isolation-3-3 dir=out action=block enable=yes profile=any protocol=udp remoteip=192.0.2.53 remoteport=1-52,54-65535
+name=NeoDesk-isolation-3-4 dir=out action=block enable=yes profile=any protocol=udp remoteip=198.51.100.20,2001:db8::10 remoteport=1-65535
+name=NeoDesk-isolation-3-5 dir=out action=block enable=yes profile=any protocol=tcp remoteip=198.51.100.20 remoteport=1-21116,21118-65535
+name=NeoDesk-isolation-3-6 dir=out action=block enable=yes profile=any protocol=tcp remoteip=192.0.2.10 remoteport=1-442,444-21115,21117-65535
+name=NeoDesk-isolation-3-7 dir=out action=block enable=yes profile=any protocol=tcp remoteip=2001:db8::10 remoteport=1-442,444-65535
+name=NeoDesk-isolation-3-8 dir=out action=block enable=yes profile=any protocol=tcp remoteip=192.0.2.53 remoteport=1-52,54-65535
+name=NeoDesk-isolation-3-9 dir=out action=block enable=yes profile=any protocol=4 remoteip=192.0.2.10,192.0.2.53,198.51.100.20,2001:db8::10
+name=NeoDesk-isolation-3-10 dir=out action=block enable=yes profile=any protocol=41 remoteip=192.0.2.10,192.0.2.53,198.51.100.20,2001:db8::10
+name=NeoDesk-isolation-3-11 dir=out action=block enable=yes profile=any protocol=47 remoteip=192.0.2.10,192.0.2.53,198.51.100.20,2001:db8::10
+name=NeoDesk-isolation-3-12 dir=out action=block enable=yes profile=any protocol=50 remoteip=192.0.2.10,192.0.2.53,198.51.100.20,2001:db8::10
+name=NeoDesk-isolation-3-13 dir=out action=block enable=yes profile=any protocol=51 remoteip=192.0.2.10,192.0.2.53,198.51.100.20,2001:db8::10
+name=NeoDesk-isolation-3-14 dir=out action=block enable=yes profile=any protocol=94 remoteip=192.0.2.10,192.0.2.53,198.51.100.20,2001:db8::10
+name=NeoDesk-isolation-3-15 dir=out action=block enable=yes profile=any protocol=97 remoteip=192.0.2.10,192.0.2.53,198.51.100.20,2001:db8::10
+name=NeoDesk-isolation-3-16 dir=out action=block enable=yes profile=any protocol=98 remoteip=192.0.2.10,192.0.2.53,198.51.100.20,2001:db8::10
+name=NeoDesk-isolation-3-17 dir=out action=block enable=yes profile=any protocol=103 remoteip=192.0.2.10,192.0.2.53,198.51.100.20,2001:db8::10
+name=NeoDesk-isolation-3-18 dir=out action=block enable=yes profile=any protocol=108 remoteip=192.0.2.10,192.0.2.53,198.51.100.20,2001:db8::10
+name=NeoDesk-isolation-3-19 dir=out action=block enable=yes profile=any protocol=112 remoteip=192.0.2.10,192.0.2.53,198.51.100.20,2001:db8::10
+name=NeoDesk-isolation-3-20 dir=out action=block enable=yes profile=any protocol=115 remoteip=192.0.2.10,192.0.2.53,198.51.100.20,2001:db8::10
+name=NeoDesk-isolation-3-21 dir=out action=block enable=yes profile=any protocol=132 remoteip=192.0.2.10,192.0.2.53,198.51.100.20,2001:db8::10
+name=NeoDesk-isolation-3-22 dir=out action=block enable=yes profile=any protocol=136 remoteip=192.0.2.10,192.0.2.53,198.51.100.20,2001:db8::10
+name=NeoDesk-isolation-3-23 dir=out action=block enable=yes profile=any protocol=137 remoteip=192.0.2.10,192.0.2.53,198.51.100.20,2001:db8::10
+name=NeoDesk-isolation-3-24 dir=out action=block enable=yes profile=any protocol=icmpv4:0,any remoteip=192.0.2.10,192.0.2.53,198.51.100.20
+name=NeoDesk-isolation-3-25 dir=out action=block enable=yes profile=any protocol=icmpv4:5,any remoteip=192.0.2.10,192.0.2.53,198.51.100.20
+name=NeoDesk-isolation-3-26 dir=out action=block enable=yes profile=any protocol=icmpv4:8,any remoteip=192.0.2.10,192.0.2.53,198.51.100.20
+name=NeoDesk-isolation-3-27 dir=out action=block enable=yes profile=any protocol=icmpv4:9,any remoteip=192.0.2.10,192.0.2.53,198.51.100.20
+name=NeoDesk-isolation-3-28 dir=out action=block enable=yes profile=any protocol=icmpv4:10,any remoteip=192.0.2.10,192.0.2.53,198.51.100.20
+name=NeoDesk-isolation-3-29 dir=out action=block enable=yes profile=any protocol=icmpv4:13,any remoteip=192.0.2.10,192.0.2.53,198.51.100.20
+name=NeoDesk-isolation-3-30 dir=out action=block enable=yes profile=any protocol=icmpv4:14,any remoteip=192.0.2.10,192.0.2.53,198.51.100.20
+name=NeoDesk-isolation-3-31 dir=out action=block enable=yes profile=any protocol=icmpv4:15,any remoteip=192.0.2.10,192.0.2.53,198.51.100.20
+name=NeoDesk-isolation-3-32 dir=out action=block enable=yes profile=any protocol=icmpv4:16,any remoteip=192.0.2.10,192.0.2.53,198.51.100.20
+name=NeoDesk-isolation-3-33 dir=out action=block enable=yes profile=any protocol=icmpv4:17,any remoteip=192.0.2.10,192.0.2.53,198.51.100.20
+name=NeoDesk-isolation-3-34 dir=out action=block enable=yes profile=any protocol=icmpv4:18,any remoteip=192.0.2.10,192.0.2.53,198.51.100.20
+name=NeoDesk-isolation-3-35 dir=out action=block enable=yes profile=any protocol=icmpv6:128,any remoteip=2001:db8::10
+name=NeoDesk-isolation-3-36 dir=out action=block enable=yes profile=any protocol=icmpv6:129,any remoteip=2001:db8::10
+name=NeoDesk-isolation-3-37 dir=out action=block enable=yes profile=any protocol=icmpv6:139,any remoteip=2001:db8::10
+name=NeoDesk-isolation-3-38 dir=out action=block enable=yes profile=any protocol=icmpv6:140,any remoteip=2001:db8::10
+name=NeoDesk-isolation-3-39 dir=out action=block enable=yes profile=any protocol=udp remoteip=255.255.255.255 remoteport=1-66,68-65535
+name=NeoDesk-isolation-3-40 dir=out action=block enable=yes profile=any protocol=tcp remoteip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff,ff00::-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+name=NeoDesk-isolation-3-41 dir=out action=block enable=yes profile=any protocol=udp remoteip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff,ff00::-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff remoteport=1-546,548-65535
+name=NeoDesk-isolation-3-42 dir=in action=block enable=yes profile=any protocol=tcp
+name=NeoDesk-isolation-3-43 dir=in action=block enable=yes profile=any protocol=udp localport=1-67,69-545,547-65535
+name=NeoDesk-isolation-3-44 dir=in action=block enable=yes profile=any protocol=icmpv4:0,any
+name=NeoDesk-isolation-3-45 dir=in action=block enable=yes profile=any protocol=icmpv4:5,any
+name=NeoDesk-isolation-3-46 dir=in action=block enable=yes profile=any protocol=icmpv4:8,any
+name=NeoDesk-isolation-3-47 dir=in action=block enable=yes profile=any protocol=icmpv4:9,any
+name=NeoDesk-isolation-3-48 dir=in action=block enable=yes profile=any protocol=icmpv4:10,any
+name=NeoDesk-isolation-3-49 dir=in action=block enable=yes profile=any protocol=icmpv4:13,any
+name=NeoDesk-isolation-3-50 dir=in action=block enable=yes profile=any protocol=icmpv4:14,any
+name=NeoDesk-isolation-3-51 dir=in action=block enable=yes profile=any protocol=icmpv4:15,any
+name=NeoDesk-isolation-3-52 dir=in action=block enable=yes profile=any protocol=icmpv4:16,any
+name=NeoDesk-isolation-3-53 dir=in action=block enable=yes profile=any protocol=icmpv4:17,any
+name=NeoDesk-isolation-3-54 dir=in action=block enable=yes profile=any protocol=icmpv4:18,any
+name=NeoDesk-isolation-3-55 dir=in action=block enable=yes profile=any protocol=icmpv6:128,any
+name=NeoDesk-isolation-3-56 dir=in action=block enable=yes profile=any protocol=icmpv6:129,any
+name=NeoDesk-isolation-3-57 dir=in action=block enable=yes profile=any protocol=icmpv6:139,any
+name=NeoDesk-isolation-3-58 dir=in action=block enable=yes profile=any protocol=icmpv6:140,any
+name=NeoDesk-isolation-3-59 dir=in action=block enable=yes profile=any protocol=icmpv6:133,any remoteip=::-fe7f:ffff:ffff:ffff:ffff:ffff:ffff:ffff,fec0::-feff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+name=NeoDesk-isolation-3-60 dir=in action=block enable=yes profile=any protocol=icmpv6:134,any remoteip=::-fe7f:ffff:ffff:ffff:ffff:ffff:ffff:ffff,fec0::-feff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+name=NeoDesk-isolation-3-61 dir=in action=block enable=yes profile=any protocol=icmpv6:135,any remoteip=::-fe7f:ffff:ffff:ffff:ffff:ffff:ffff:ffff,fec0::-feff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+name=NeoDesk-isolation-3-62 dir=in action=block enable=yes profile=any protocol=icmpv6:136,any remoteip=::-fe7f:ffff:ffff:ffff:ffff:ffff:ffff:ffff,fec0::-feff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+name=NeoDesk-isolation-3-63 dir=in action=block enable=yes profile=any protocol=icmpv6:137,any remoteip=::-fe7f:ffff:ffff:ffff:ffff:ffff:ffff:ffff,fec0::-feff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+name=NeoDesk-isolation-3-64 dir=in action=block enable=yes profile=any protocol=4
+name=NeoDesk-isolation-3-65 dir=in action=block enable=yes profile=any protocol=41
+name=NeoDesk-isolation-3-66 dir=in action=block enable=yes profile=any protocol=47
+name=NeoDesk-isolation-3-67 dir=in action=block enable=yes profile=any protocol=50
+name=NeoDesk-isolation-3-68 dir=in action=block enable=yes profile=any protocol=51
+name=NeoDesk-isolation-3-69 dir=in action=block enable=yes profile=any protocol=94
+name=NeoDesk-isolation-3-70 dir=in action=block enable=yes profile=any protocol=97
+name=NeoDesk-isolation-3-71 dir=in action=block enable=yes profile=any protocol=98
+name=NeoDesk-isolation-3-72 dir=in action=block enable=yes profile=any protocol=103
+name=NeoDesk-isolation-3-73 dir=in action=block enable=yes profile=any protocol=108
+name=NeoDesk-isolation-3-74 dir=in action=block enable=yes profile=any protocol=112
+name=NeoDesk-isolation-3-75 dir=in action=block enable=yes profile=any protocol=115
+name=NeoDesk-isolation-3-76 dir=in action=block enable=yes profile=any protocol=132
+name=NeoDesk-isolation-3-77 dir=in action=block enable=yes profile=any protocol=136
+name=NeoDesk-isolation-3-78 dir=in action=block enable=yes profile=any protocol=137

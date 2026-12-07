@@ -61,20 +61,46 @@ fn find(names: &[&str]) -> Option<String> {
     None
 }
 
-/// Whether this platform and these rights can isolate.
+/// Whether nftables works on this computer: `nft` lists the tables. Asked
+/// again at most every five minutes.
+#[cfg(target_os = "linux")]
+fn nftables_works() -> bool {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    static LAST: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((at, works)) = *last {
+        if at.elapsed() < Duration::from_secs(300) {
+            return works;
+        }
+    }
+    let works = find(&["nft"]).map_or(false, |nft| run(&nft, &["list", "tables"], None).is_ok());
+    *last = Some((Instant::now(), works));
+    works
+}
+
+/// Whether this platform and these rights can isolate: the Windows
+/// service, and root on Linux with working nftables. iptables isn't used:
+/// a rule another product inserts above NeoDesk's jump would pass it.
 pub fn available() -> bool {
     if !crate::fleet::host_is_elevated() {
         return false;
     }
     #[cfg(target_os = "linux")]
-    let tool = find(&["nft"]).is_some()
-        || (find(&["iptables-restore"]).is_some() && find(&["iptables"]).is_some());
+    let tool = nftables_works();
     #[cfg(windows)]
     let tool = true;
     #[cfg(not(any(target_os = "linux", windows)))]
     let tool = false;
     tool
 }
+
+/// The rule script the oneshot unit `neodesk-isolation.service` loads at
+/// boot, before any interface comes up (packaging/headless): the same text
+/// the service applies, written on every apply and removed on every
+/// release. Root only.
+#[cfg(target_os = "linux")]
+pub const BOOT_SCRIPT: &str = "/var/lib/neodesk/isolation.nft";
 
 /// The ports of a role in the server's list; what the device's own
 /// configuration of that role gets.
@@ -305,70 +331,51 @@ impl Enforcer for System {
     fn release(&mut self) -> Result<(), String> {
         self.release_platform()
     }
+
+    fn rules_present(&mut self) -> bool {
+        #[cfg(target_os = "linux")]
+        let present = find(&["nft"])
+            .map_or(false, |nft| run(&nft, &["list", "table", "inet", rules::NFT_TABLE], None).is_ok());
+        #[cfg(windows)]
+        let present = windows_rule_names().map_or(false, |names| !names.is_empty());
+        #[cfg(not(any(target_os = "linux", windows)))]
+        let present = false;
+        present
+    }
 }
 
 impl System {
     #[cfg(target_os = "linux")]
     fn isolate_platform(&mut self, plan: &Plan) -> Result<(), FwError> {
         let failed = |err: String| (code::FAILED, err);
-        if let Some(nft) = find(&["nft"]) {
-            run(&nft, &["-f", "-"], Some(&rules::nftables(plan))).map_err(failed)?;
-            // It must be there now
-            run(&nft, &["list", "table", "inet", rules::NFT_TABLE], None).map_err(failed)?;
-            return Ok(());
-        }
-        let (Some(restore4), Some(ipt4)) = (find(&["iptables-restore"]), find(&["iptables"])) else {
-            return Err((code::FIREWALL_UNAVAILABLE, "Neither nftables nor iptables is installed.".to_owned()));
+        let Some(nft) = find(&["nft"]) else {
+            return Err((code::FIREWALL_UNAVAILABLE, "nftables is not installed.".to_owned()));
         };
-        let mut families = vec![(restore4, ipt4, false)];
-        if std::path::Path::new("/proc/net/if_inet6").exists() {
-            match (find(&["ip6tables-restore"]), find(&["ip6tables"])) {
-                (Some(r), Some(i)) => families.push((r, i, true)),
-                _ => {
-                    return Err((
-                        code::FIREWALL_UNAVAILABLE,
-                        "IPv6 is on and ip6tables is not installed.".to_owned(),
-                    ))
-                }
-            }
+        let script = rules::nftables(plan);
+        run(&nft, &["-f", "-"], Some(&script)).map_err(failed)?;
+        // It must be there now
+        run(&nft, &["list", "table", "inet", rules::NFT_TABLE], None).map_err(failed)?;
+        // The same rules at the next boot, before the network
+        let path = std::path::Path::new(BOOT_SCRIPT);
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|err| failed(format!("{}: {err}", dir.display())))?;
         }
-        for (restore, ipt, v6) in families {
-            run(&restore, &["-n"], Some(&rules::iptables(plan, v6))).map_err(failed)?;
-            for (builtin, chain) in rules::IPT_CHAINS {
-                if run(&ipt, &["-w", "-C", builtin, "-j", chain], None).is_err() {
-                    run(&ipt, &["-w", "-I", builtin, "1", "-j", chain], None).map_err(failed)?;
-                }
-            }
-        }
+        super::write_private(path, script.as_bytes()).map_err(|err| failed(format!("{BOOT_SCRIPT}: {err}")))?;
         Ok(())
     }
 
     #[cfg(target_os = "linux")]
     fn release_platform(&mut self) -> Result<(), String> {
-        let mut errors = Vec::new();
+        // The boot script goes first: a reboot must not isolate again
+        match std::fs::remove_file(BOOT_SCRIPT) {
+            Ok(()) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => return Err(format!("{BOOT_SCRIPT}: {err}")),
+        }
         if let Some(nft) = find(&["nft"]) {
-            if let Err(err) = run(&nft, &["-f", "-"], Some(&rules::nftables_removal())) {
-                errors.push(err);
-            }
+            run(&nft, &["-f", "-"], Some(&rules::nftables_removal()))?;
         }
-        for ipt in [find(&["iptables"]), find(&["ip6tables"])].into_iter().flatten() {
-            for (builtin, chain) in rules::IPT_CHAINS {
-                // Every jump of ours, however many there are
-                while run(&ipt, &["-w", "-D", builtin, "-j", chain], None).is_ok() {}
-                if run(&ipt, &["-w", "-n", "-L", chain], None).is_ok() {
-                    if let Err(err) = run(&ipt, &["-w", "-F", chain], None)
-                        .and_then(|_| run(&ipt, &["-w", "-X", chain], None))
-                    {
-                        errors.push(err);
-                    }
-                }
-            }
-        }
-        if errors.is_empty() {
-            Ok(())
-        } else {
-            Err(errors.join("; "))
-        }
+        Ok(())
     }
 
     #[cfg(target_os = "macos")]
@@ -403,34 +410,46 @@ impl System {
                 "Windows Firewall is off for a network profile or its service doesn't run.".to_owned(),
             ));
         }
+        if windows_local_rules_ignored() {
+            return Err((
+                code::FIREWALL_UNAVAILABLE,
+                "A policy keeps local firewall rules out of force (AllowLocalPolicyMerge).".to_owned(),
+            ));
+        }
         let generation = chrono::Utc::now().timestamp_millis() as u64;
-        for rule in rules::windows(plan, generation) {
-            let args = rule.netsh_args();
-            let args: Vec<&str> = args.iter().map(String::as_str).collect();
-            run("netsh", &args, None).map_err(|err| (code::FAILED, err))?;
+        let set = rules::windows(plan, generation);
+        let script: String = set.iter().map(|r| r.script_line() + "\n").collect();
+        windows_netsh_script(&script).map_err(|err| (code::FAILED, err))?;
+        // Rules that aren't in the active policy aren't an isolation: a
+        // policy (Group Policy, MDM) can keep local rules out of force
+        let prefix = format!("{}{generation}-", rules::WIN_PREFIX);
+        let active = windows_active_rules(&prefix).map_err(|err| (code::FAILED, err))?;
+        if active < set.len() {
+            return Err((
+                code::FIREWALL_UNAVAILABLE,
+                format!("Only {active} of {} rules are in force in the active firewall policy.", set.len()),
+            ));
         }
         // The new set is in force: the older sets go
-        let current = format!("{}{generation}-", rules::WIN_PREFIX);
-        for name in windows_rule_names() {
-            if !name.starts_with(&current) {
-                windows_delete(&name).map_err(|err| (code::FAILED, err))?;
-            }
-        }
+        let old: Vec<String> = windows_rule_names()
+            .map_err(|err| (code::FAILED, err))?
+            .into_iter()
+            .filter(|name| !name.starts_with(&prefix))
+            .collect();
+        windows_delete(&old).map_err(|err| (code::FAILED, err))?;
         Ok(())
     }
 
     #[cfg(windows)]
     fn release_platform(&mut self) -> Result<(), String> {
-        let mut errors = Vec::new();
-        for name in windows_rule_names() {
-            if let Err(err) = windows_delete(&name) {
-                errors.push(err);
-            }
-        }
-        if errors.is_empty() {
+        let names: Vec<String> = windows_rule_names()?.into_iter().collect();
+        windows_delete(&names)?;
+        // They must be gone
+        let left = windows_rule_names()?;
+        if left.is_empty() {
             Ok(())
         } else {
-            Err(errors.join("; "))
+            Err(format!("{} rules of NeoDesk's are still there", left.len()))
         }
     }
 
@@ -455,19 +474,64 @@ pub fn rule_names_in(listing: &str) -> BTreeSet<String> {
         .collect()
 }
 
+/// The names of NeoDesk's rules; Err when the listing fails, which is
+/// never taken for "none".
 #[cfg(windows)]
-fn windows_rule_names() -> BTreeSet<String> {
-    run("netsh", &["advfirewall", "firewall", "show", "rule", "name=all"], None)
-        .map(|listing| rule_names_in(&listing))
-        .unwrap_or_default()
+fn windows_rule_names() -> Result<BTreeSet<String>, String> {
+    run("netsh", &["advfirewall", "firewall", "show", "rule", "name=all"], None).map(|listing| rule_names_in(&listing))
+}
+
+/// Runs netsh commands from a script file in the service's own folder,
+/// one process for a whole set of rules.
+#[cfg(windows)]
+fn windows_netsh_script(script: &str) -> Result<(), String> {
+    let path = hbb_common::config::Config::path("isolation.netsh");
+    super::write_private(&path, script.as_bytes()).map_err(|err| format!("{}: {err}", path.display()))?;
+    let path_text = path.to_string_lossy().into_owned();
+    let result = run("netsh", &["-f", &path_text], None);
+    std::fs::remove_file(&path).ok();
+    result.map(|_| ())
 }
 
 #[cfg(windows)]
-fn windows_delete(name: &str) -> Result<(), String> {
+fn windows_delete(names: &[String]) -> Result<(), String> {
+    if names.is_empty() {
+        return Ok(());
+    }
     // Only names of NeoDesk's own reach here
-    debug_assert!(name.starts_with(rules::WIN_PREFIX));
-    let arg = format!("name={name}");
-    run("netsh", &["advfirewall", "firewall", "delete", "rule", &arg], None).map(|_| ())
+    let script: String = names
+        .iter()
+        .filter(|name| name.starts_with(rules::WIN_PREFIX))
+        .map(|name| format!("advfirewall firewall delete rule name={name}\n"))
+        .collect();
+    windows_netsh_script(&script)
+}
+
+/// How many of NeoDesk's rules whose names start with `prefix` are
+/// enabled in the active policy store, the rules Windows enforces.
+#[cfg(windows)]
+fn windows_active_rules(prefix: &str) -> Result<usize, String> {
+    // The prefix is NeoDesk's name and a number
+    debug_assert!(prefix.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'));
+    let script = format!(
+        "@(Get-NetFirewallRule -PolicyStore ActiveStore -ErrorAction Stop | Where-Object {{ $_.DisplayName -like '{prefix}*' -and $_.Enabled -eq 'True' -and $_.Action -eq 'Block' }}).Count"
+    );
+    let out = run("powershell", &["-NoProfile", "-NonInteractive", "-Command", &script], None)?;
+    out.trim().parse().map_err(|_| format!("unexpected count: {}", out.trim()))
+}
+
+/// Whether a policy keeps local firewall rules out of force for a profile
+/// (Group Policy "Apply local firewall rules: No").
+#[cfg(windows)]
+fn windows_local_rules_ignored() -> bool {
+    use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
+    let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+    ["DomainProfile", "PrivateProfile", "PublicProfile"].iter().any(|profile| {
+        hklm.open_subkey(format!(r"SOFTWARE\Policies\Microsoft\WindowsFirewall\{profile}"))
+            .ok()
+            .and_then(|key| key.get_value::<u32, _>("AllowLocalPolicyMerge").ok())
+            == Some(0)
+    })
 }
 
 /// Whether Windows Firewall filters on every network profile: its service
