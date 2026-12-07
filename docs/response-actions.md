@@ -13,18 +13,21 @@ heartbeat and opens the sealed answer:
 
 | Build | Server process | Lists |
 |---|---|---|
-| Windows Desktop and the installed Companion | the service's, as LocalSystem in the signed-in person's session | all six |
-| Linux Headless | root | nudge, end sessions, block, lock, isolate |
-| Linux Desktop | the signed-in person's (root at the sign-in screen) | nudge, end sessions, block; lock while it runs as root |
-| macOS Desktop and Companion | the signed-in person's | nudge, end sessions, block |
+| Windows Desktop, the installed Companion, Windows Headless | the service's, as LocalSystem | all six |
+| Linux Headless | root | nudge, end sessions, block, lock, isolate (with working nftables) |
+| Linux Desktop | the signed-in person's (root at the sign-in screen) | nudge, end sessions; lock while it runs as root |
+| macOS Desktop and Companion | the signed-in person's | nudge, end sessions |
 | An incoming-only app that isn't the installed Companion | the person's | nudge only |
 
-Isolation on Linux is listed only by Headless: on Linux Desktop the
-server process changes between root and the person when someone signs in,
-and the person's process could neither keep nor lift root's rules. macOS
-isolation (a pf anchor of the root service) and the message window outside
-Windows aren't built yet: the rules for pf are written and tested as text
-(`rules.rs`), but the root service doesn't take the sealed answer.
+A lasting state (block, isolation) is taken only where the privileged
+process owns it. On Linux and macOS desktops the server process runs as the
+signed-in person, who could edit the state file, the servers and the
+ledger, and it changes between root and the person when someone signs in:
+they list neither the block nor the isolation, and the server blocks on its
+side alone and says so. macOS isolation (a pf anchor of the root service)
+and the message window outside Windows aren't built yet: the rules for pf
+are written and tested as text (`rules.rs`), but the root service doesn't
+take the sealed answer.
 
 The capabilities are `heartbeat_nudge_v1`, `response_end_sessions_v1`,
 `response_block_sessions_v1`, `response_lock_screen_v1`,
@@ -56,9 +59,13 @@ hours, and a command sent again gets that result.
 - End sessions closes every incoming connection as the console's
   disconnect list does and waits up to 8 seconds for them to close. It
   reports the number and their kinds.
-- Lock screen: Windows calls `LockWorkStation` in the signed-in session
-  and checks that the session is locked; Linux runs
-  `loginctl lock-session` for each graphical session logind knows.
+- Lock screen: every signed-in session. Windows locks each session
+  someone is signed in to (`LockWorkStation` in its own session, the
+  system's `rundll32 user32.dll,LockWorkStation` started in the others)
+  and checks each is locked; Linux runs `loginctl lock-session` for each
+  graphical session and reads logind's `LockedHint` afterwards. The result
+  is `done` only when every session is locked, else `failed` with how many
+  were.
 - The message window (Windows): `WTSSendMessageW` from the service into
   the signed-in session, on top, with one OK button, the title and the
   text as plain text, "From your IT" with the organization's name above
@@ -82,16 +89,32 @@ time, three sealed answers without a state over 5 minutes release with
 
 At the start of the server process the saved state goes back in force
 before the rendezvous connections open, with the addresses saved, without
-asking DNS. A restart inside the confirmation window starts the 10 minutes
-anew; `until` counts from the saved end on the wall clock, since the
-monotonic clock doesn't survive a restart.
+asking DNS. Rules the firewall kept (Windows keeps them over a reboot; on
+Linux the boot unit loaded them) stay as they are. When the rules can't go
+back yet (the firewall service not up, a failed call), the device tries
+again at every tick for five minutes and reports not isolated meanwhile;
+only then it gives the isolation up and reports `failed`. A restart inside
+the confirmation window starts the 10 minutes anew; `until` counts from
+the saved end on the wall clock, since the monotonic clock doesn't survive
+a restart.
+
+A new revision that keeps a confirmed isolation stays confirmed, also when
+the list changes: the device's own configured servers and the addresses
+already allowed stay in the list, so a new list can't cut it off. When a
+new revision fails to apply, the isolation in force goes back as it was;
+if that fails too, the device is not isolated and reports so with the
+failure's code. A revision that blocks and isolates, where the block took
+effect and the isolation didn't, is reported `failed` with the isolation's
+code. A command's expiry counts from when the answer arrived, also when a
+lasting state of the same answer took its time.
 
 ### Block new sessions
 
 While in force every new incoming session is refused at its login with
 the reason `sessions_blocked`, the server's reason for the same refusal,
-which the apps show as "Blocked by your IT"; direct and relayed. Running
-sessions go on. Pause is locked as the servers are: only an administrator
+which the apps show as "Blocked by your IT"; direct and relayed, and again
+when a login that waited for a second factor or the person's click would
+be let in. Running sessions go on. Pause is locked as the servers are: only an administrator
 of the device pauses while a state is in force, and the answer to a paused
 heartbeat carries the state like any other heartbeat's.
 
@@ -101,15 +124,35 @@ Each platform's rules carry NeoDesk's own name, and the removal takes
 exactly those:
 
 - Linux: the nftables table `inet neodesk_isolation` (one transaction
-  replaces it), else iptables chains `NEODESK_ISO_IN`, `NEODESK_ISO_OUT`,
-  `NEODESK_ISO_FWD` with one jump each from INPUT, OUTPUT and FORWARD,
-  IPv4 and IPv6. Forwarded traffic (containers, VMs) is dropped too.
+  replaces it), IPv4 and IPv6. Its base chains come before other tables'
+  at the same hooks and a drop there is final, so no rule another product
+  adds lets traffic past it. Without working nftables Linux doesn't list
+  the isolation (iptables isn't used: a rule inserted above a jump would
+  pass it). Routed and NATed traffic of containers and VMs is dropped too;
+  VMs on a plain bridge (without `br_netfilter`) and macvlan or ipvlan
+  containers don't pass the forward hook and aren't covered.
+  At boot: every apply also writes the rules to `/var/lib/neodesk/isolation.nft`
+  (root only) and every release removes it; the oneshot unit
+  `neodesk-isolation.service` (enabled by the Headless packages, ordered
+  before `network-pre.target`) loads it before any interface comes up,
+  and the service takes over once it runs.
 - Windows: Windows Firewall block rules named `NeoDesk-isolation-<n>-<i>`.
   A block rule wins over every allow rule, so NeoDesk adds only block
-  rules: everything to every address outside the allow list, and the
-  allowed addresses on their other ports. Answers to the device's own
-  connections pass as Windows Firewall tracks them. A new set goes in
-  before the old one goes out. Windows Filtering Platform filters were
+  rules: everything to every address outside the allow list; to the
+  allowed addresses their other ports, the protocols other than TCP and
+  UDP that carry traffic (IP-in-IP, GRE, ESP, AH, L2TP, SCTP and others,
+  named one by one, since a rule can't say "every protocol but") and ICMP
+  but the error messages path MTU discovery needs; inbound every new TCP
+  and UDP connection except DHCP's answers, the same ICMP and protocols,
+  and neighbour discovery from anywhere but the local link. DNS to a
+  link-local IPv6 resolver the system is configured with stays open.
+  Answers to the device's own connections pass as Windows Firewall tracks
+  them. One `netsh -f` script puts a set in, and a new set goes in before
+  the old one goes out. After applying, the device checks that every rule
+  is enabled in the active policy store; rules a policy keeps out of force
+  (Group Policy or MDM with "Apply local firewall rules: No") are removed
+  and the device refuses `firewall_unavailable`, as it does when such a
+  policy is set before. Windows Filtering Platform filters were
   the other choice; firewall rules can be listed, read and removed with
   the system's own tools by an administrator, and need no native code.
   When the Windows Firewall service doesn't run or a network profile is
@@ -130,9 +173,12 @@ server's own `api` or `signal` entries don't resolve, nothing is
 isolated (`server_unresolved`). A failure while applying removes what was
 added and reports `failed`: the device is never half isolated.
 
-Connections opened before the isolation: on Linux their packets out are
-dropped (the output chain allows only the allow list); on Windows a
-connection Windows Firewall already let through keeps going.
+Connections opened before the isolation are cut: on Linux their packets
+out are dropped (the output chain allows only the allow list); on Windows
+the firewall checks existing connections again against the new rules (the
+harness opens a TCP connection to an outside address before isolating and
+sees it carry nothing after; measured over IPv4, the runners have no
+IPv6).
 
 While isolated the client takes sessions through the relay only, and the
 home window and the Companion show "Isolated by your IT" with the
@@ -146,8 +192,9 @@ An administrator of the device releases the block and the isolation:
 neodesk --release-response            # Linux and macOS as root, Windows elevated
 ```
 
-The server process does it and reports `released_by: local_admin` with
-its next heartbeat; on Linux and macOS the command releases the rules
+The server process does it, writes `client.response.released` to the
+device audit file, and reports `released_by: local_admin` with its next
+heartbeat; on Linux and macOS the command releases the rules
 itself when the service doesn't run. The uninstallers' `--lift-resource-rules`
 removes the rules too, and an administrator's `--import-config` releases
 first. While a block or an isolation is in force the device's API, ID and
