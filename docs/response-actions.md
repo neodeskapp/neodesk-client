@@ -44,7 +44,8 @@ heartbeat as soon as they are ready, at most 3 seconds later.
 
 `response.end_sessions`, `response.lock_screen` and `response.message`
 come in `telemetry_commands` of the sealed answer only. The client checks,
-in this order: `v`, the members and their limits (`invalid_command`), the
+in this order: `v`, the members and their limits, with no control or
+format characters (Unicode Cf) in a message (`invalid_command`), the
 device id (`wrong_device`), the key fingerprint (`wrong_key`) and the
 expiry by the server's clock: `server_time` of the answer plus the time
 since it arrived on the monotonic clock (`expired`). Each action runs once
