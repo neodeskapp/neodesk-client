@@ -385,13 +385,14 @@ impl Agent {
     /// job. The caller wipes it.
     pub fn keys_bytes(&self) -> std::io::Result<Option<Vec<u8>>> {
         #[cfg(unix)]
-        return self.etc.read("client.keys", text::KEYS_LINE_MAX as u64);
+        let read = self.etc.read("client.keys", text::KEYS_LINE_MAX as u64);
         #[cfg(windows)]
-        match std::fs::read(self.dir.join("client.keys")) {
+        let read = match std::fs::read(self.dir.join("client.keys")) {
             Ok(b) => Ok(Some(b)),
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(err) => Err(err),
-        }
+        };
+        read
     }
 }
 
