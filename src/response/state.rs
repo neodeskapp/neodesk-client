@@ -844,6 +844,7 @@ mod tests {
         assert!(fw.rules.is_some());
         let r = s.report(at(21));
         assert_eq!(r["revision"], 3);
+        assert_eq!(r["outcome"], "done");
         assert_eq!(r["isolated"], true);
         assert_eq!(r["allow_version"], "c".repeat(64));
         assert_eq!(r["blocked"], true);
