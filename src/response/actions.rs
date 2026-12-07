@@ -84,27 +84,96 @@ pub fn lock_screen() -> Outcome {
     lock_platform()
 }
 
+/// The result of a lock over `total` signed-in sessions of which
+/// `locked` are locked afterwards (wire format 3.2: every signed-in user's
+/// session).
+pub fn lock_result(total: usize, locked: usize) -> Outcome {
+    if total == 0 {
+        Outcome::refused(code::NO_USER_SESSION)
+    } else if locked >= total {
+        Outcome::done(json!({"locked": locked}))
+    } else {
+        Outcome::failed(code::FAILED, &format!("{locked} of {total} sessions locked."))
+    }
+}
+
+/// The Windows sessions someone is signed in to: active or disconnected,
+/// with a user name.
+#[cfg(windows)]
+fn signed_in_sessions() -> Vec<u32> {
+    #[repr(C)]
+    struct SessionInfo {
+        session_id: u32,
+        win_station_name: *mut u16,
+        state: i32,
+    }
+    #[link(name = "wtsapi32")]
+    extern "system" {
+        fn WTSEnumerateSessionsW(
+            server: *mut std::ffi::c_void,
+            reserved: u32,
+            version: u32,
+            info: *mut *mut SessionInfo,
+            count: *mut u32,
+        ) -> i32;
+        fn WTSQuerySessionInformationW(
+            server: *mut std::ffi::c_void,
+            session_id: u32,
+            class: i32,
+            buffer: *mut *mut u16,
+            bytes: *mut u32,
+        ) -> i32;
+        fn WTSFreeMemory(memory: *mut std::ffi::c_void);
+    }
+    const WTS_ACTIVE: i32 = 0;
+    const WTS_DISCONNECTED: i32 = 4;
+    const WTS_USER_NAME: i32 = 5;
+    let mut out = Vec::new();
+    unsafe {
+        let mut info: *mut SessionInfo = std::ptr::null_mut();
+        let mut count = 0u32;
+        if WTSEnumerateSessionsW(std::ptr::null_mut(), 0, 1, &mut info, &mut count) == 0 || info.is_null() {
+            return out;
+        }
+        for i in 0..count as usize {
+            let session = &*info.add(i);
+            if session.session_id == 0 || !matches!(session.state, WTS_ACTIVE | WTS_DISCONNECTED) {
+                continue;
+            }
+            let mut name: *mut u16 = std::ptr::null_mut();
+            let mut bytes = 0u32;
+            if WTSQuerySessionInformationW(std::ptr::null_mut(), session.session_id, WTS_USER_NAME, &mut name, &mut bytes) != 0
+                && !name.is_null()
+            {
+                let named = *name != 0;
+                WTSFreeMemory(name as *mut _);
+                if named {
+                    out.push(session.session_id);
+                }
+            }
+        }
+        WTSFreeMemory(info as *mut _);
+    }
+    out
+}
+
 #[cfg(windows)]
 fn lock_platform() -> Outcome {
     use crate::platform::windows as win;
-    if crate::platform::get_active_username().is_empty() {
-        return Outcome::refused(code::NO_USER_SESSION);
-    }
-    let session = win::get_current_session_id(true);
-    if win::session_locked(session) {
-        return Outcome::done(json!({"locked": 1}));
-    }
-    if !win::lock_session(session) {
-        return Outcome::failed(code::FAILED, "The lock could not be started in the session.");
+    let sessions = signed_in_sessions();
+    for &session in &sessions {
+        if !win::session_locked(session) && !win::lock_session(session) {
+            hbb_common::log::warn!("response: the lock could not be started in session {session}");
+        }
     }
     let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(8) {
-        if win::session_locked(session) {
-            return Outcome::done(json!({"locked": 1}));
+    loop {
+        let locked = sessions.iter().filter(|s| win::session_locked(**s)).count();
+        if locked == sessions.len() || start.elapsed() >= Duration::from_secs(8) {
+            return lock_result(sessions.len(), locked);
         }
         std::thread::sleep(Duration::from_millis(200));
     }
-    Outcome::failed(code::FAILED, "The session did not lock.")
 }
 
 /// The graphical sessions logind knows, as `loginctl list-sessions` and
@@ -132,18 +201,29 @@ fn lock_platform() -> Outcome {
         loginctl(&["show-session", id, "-p", "Type", "--value"]).unwrap_or_default()
     });
     if sessions.is_empty() {
-        return Outcome::refused(code::NO_USER_SESSION);
+        return lock_result(0, 0);
     }
-    let mut locked = 0;
     for id in &sessions {
-        if loginctl(&["lock-session", id]).is_some() {
-            locked += 1;
+        loginctl(&["lock-session", id]);
+    }
+    // Done only for sessions logind says are locked: a desktop without a
+    // locker ignores the request
+    let locked_now = || {
+        sessions
+            .iter()
+            .filter(|id| {
+                loginctl(&["show-session", id, "-p", "LockedHint", "--value"]).map_or(false, |v| v.trim() == "yes")
+            })
+            .count()
+    };
+    let start = Instant::now();
+    loop {
+        let locked = locked_now();
+        if locked == sessions.len() || start.elapsed() >= Duration::from_secs(5) {
+            return lock_result(sessions.len(), locked);
         }
+        std::thread::sleep(Duration::from_millis(250));
     }
-    if locked == 0 {
-        return Outcome::failed(code::FAILED, "No session locked.");
-    }
-    Outcome::done(json!({"locked": locked}))
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
@@ -265,10 +345,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_body_names_the_sender_and_keeps_the_text_plain() {
-        let body = message_body("Example Ltd", "Visit https://example.com <b>now</b>");
-        assert!(body.ends_with("\n\nVisit https://example.com <b>now</b>"));
-        assert!(body.contains("Example Ltd"));
+    fn a_lock_is_done_only_when_every_session_is_locked() {
+        assert_eq!(lock_result(0, 0).code, code::NO_USER_SESSION);
+        assert_eq!(lock_result(2, 2).outcome, "done");
+        assert_eq!(lock_result(2, 2).data["locked"], 2);
+        // One session of two stayed open (a desktop without a locker, a
+        // second RDP session): not done
+        let partly = lock_result(2, 1);
+        assert_eq!(partly.outcome, "failed");
+        assert_eq!(partly.message, "1 of 2 sessions locked.");
+        assert_eq!(lock_result(1, 0).outcome, "failed");
+    }
+
+    #[test]
+    fn the_body_puts_the_sender_above_the_text_as_it_came() {
+        let text = "Visit https://example.com <b>now</b>\nsecond line";
+        let body = message_body("Example Ltd", text);
+        let (sender, rest) = body.split_once("\n\n").unwrap();
+        assert_eq!(rest, text);
+        assert!(sender.contains("Example Ltd"));
+        assert!(!sender.contains("{}"));
         assert!(!message_body("", "x").contains("()"));
     }
 

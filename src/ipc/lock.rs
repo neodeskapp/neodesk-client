@@ -407,3 +407,21 @@ pub fn unlock_with_pin(pin: String) -> bool {
 pub fn is_unlock_pin_set() -> bool {
     ask(SettingsLock::AskPin).unwrap_or(false)
 }
+
+#[cfg(test)]
+mod response_rights_tests {
+    use super::Peer;
+
+    /// The release of a block or isolation and a change of the servers
+    /// while one is in force (response/mod.rs) are an administrator's: a
+    /// standard user's process at a lock-holding listener can't, whatever
+    /// unlocked it for the other locked settings.
+    #[test]
+    fn only_an_administrator_overrides_the_response_lock() {
+        let peer = |holds_lock, privileged| Peer { pid: Some(4242), holds_lock, privileged };
+        assert!(!peer(true, false).may_override_response());
+        assert!(peer(true, true).may_override_response());
+        // Where this process holds no lock, nothing is protected anyway
+        assert!(peer(false, false).may_override_response());
+    }
+}

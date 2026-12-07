@@ -127,31 +127,58 @@ fn takes_actions() -> bool {
     !hbb_common::config::is_incoming_only() || crate::onboard::is_installed_companion()
 }
 
-/// The capabilities this device lists (wire format section 2).
-pub fn capabilities() -> Vec<&'static str> {
+/// What decides the capabilities: the system, the rights of the process
+/// that seals the heartbeat, the build.
+#[derive(Clone, Copy, Debug)]
+struct Host {
+    os: &'static str,
+    elevated: bool,
+    headless: bool,
+    takes_actions: bool,
+    firewall: bool,
+}
+
+/// The capabilities a device lists (wire format section 2). A lasting
+/// state is taken only where the privileged process owns it: the Windows
+/// service, and root on Linux Headless. On Linux and macOS desktops the
+/// server process runs as the signed-in person, who could edit the state,
+/// the servers and the ledger: they list no block (the server then blocks
+/// on its side alone and says so) and no isolation.
+fn capabilities_of(h: Host) -> Vec<&'static str> {
     let mut out = vec![CAP_NUDGE];
-    if !takes_actions() {
+    if !h.takes_actions {
         return out;
     }
     out.push(CAP_END_SESSIONS);
-    out.push(CAP_BLOCK_SESSIONS);
-    if actions::can_lock() {
+    let owner = h.elevated && (h.os == "windows" || (h.os == "linux" && h.headless));
+    if owner {
+        out.push(CAP_BLOCK_SESSIONS);
+    }
+    if h.elevated && matches!(h.os, "windows" | "linux") {
         out.push(CAP_LOCK_SCREEN);
     }
-    if actions::can_message() {
+    if h.elevated && h.os == "windows" {
         out.push(CAP_MESSAGE);
     }
-    if isolation_supported() {
+    if owner && h.firewall {
         out.push(CAP_ISOLATE);
     }
     out
 }
 
-/// Whether this build isolates: the Windows service, and Linux as root
-/// with nftables or iptables. macOS's server process runs as the person;
-/// its root service doesn't take the sealed answer yet.
-fn isolation_supported() -> bool {
-    cfg!(any(windows, target_os = "linux")) && firewall::available() && (cfg!(windows) || crate::headless::ENABLED)
+/// The capabilities this device lists.
+pub fn capabilities() -> Vec<&'static str> {
+    capabilities_of(Host {
+        os: std::env::consts::OS,
+        elevated: crate::fleet::host_is_elevated(),
+        headless: crate::headless::ENABLED,
+        takes_actions: takes_actions(),
+        firewall: firewall::available(),
+    })
+}
+
+fn lists_lasting() -> bool {
+    capabilities().iter().any(|c| *c == CAP_BLOCK_SESSIONS || *c == CAP_ISOLATE)
 }
 
 fn saved_from_disk() -> Saved {
@@ -213,9 +240,9 @@ pub fn start() {
     if STARTED.swap(true, Ordering::SeqCst) {
         return;
     }
-    with_lasting(|lasting, fw, _| {
+    with_lasting(|lasting, fw, at| {
         let was = lasting.isolated();
-        lasting.restore(fw);
+        lasting.restore(fw, at);
         // Saved again only when the restore failed and changed the state
         (was != lasting.isolated(), ())
     });
@@ -237,7 +264,7 @@ pub fn start() {
 
 /// A sealed heartbeat answer arrived; `state` is its `response_state`.
 pub fn on_sealed_answer(state: Option<&Value>) {
-    if !capabilities().iter().any(|c| *c == CAP_BLOCK_SESSIONS || *c == CAP_ISOLATE) {
+    if !lists_lasting() {
         return;
     }
     let me = me();
@@ -253,7 +280,7 @@ pub fn on_sealed_answer(state: Option<&Value>) {
 /// `response_report` for the verified heartbeat; None from a device that
 /// lists neither lasting capability.
 pub fn report() -> Option<Value> {
-    if !capabilities().iter().any(|c| *c == CAP_BLOCK_SESSIONS || *c == CAP_ISOLATE) {
+    if !lists_lasting() {
         return None;
     }
     Some(with_lasting(|lasting, _, at| (false, lasting.report(at))))
@@ -299,8 +326,8 @@ pub fn release_local(why: &str) -> bool {
         (true, was)
     });
     REPORT_DUE.store(true, Ordering::SeqCst);
-    log::info!("response: released on the device by an administrator ({why}), in force before: {released}");
-    released
+    record_release(released, why);
+    released.any()
 }
 
 /// The release by an administrator when the server process doesn't run:
@@ -311,7 +338,19 @@ pub fn release_offline() -> bool {
     let mut fw = firewall::System::default();
     let was = lasting.release_local(&mut fw);
     save(&lasting);
-    was
+    record_release(was, "the service doesn't run");
+    was.any()
+}
+
+/// A local release goes to the device audit file (wire format 5.4).
+fn record_release(released: state::Released, why: &str) {
+    log::info!("response: released on the device by an administrator ({why}): {released:?}");
+    if released.any() {
+        crate::device_audit::emit(hbb_common::audit::DeviceEvent::ResponseReleased {
+            block: released.block,
+            isolation: released.isolation,
+        });
+    }
 }
 
 /// The uninstaller: every rule of NeoDesk's goes, whatever the state says.
@@ -360,7 +399,7 @@ fn finish(id: i64, action_id: &str, expires_at: chrono::DateTime<Utc>, outcome: 
         one.running.remove(action_id);
     }
     one.queue.push_back(outcome.entry(id, action_id));
-    log::info!("response: action {action_id} {} {}", outcome.outcome, outcome.code);
+    log::debug!("response: action {action_id} {} {}", outcome.outcome, outcome.code);
 }
 
 /// The results waiting for the next heartbeat.
@@ -674,14 +713,32 @@ mod tests {
     }
 
     #[test]
-    fn capabilities_list_only_what_this_build_does() {
-        let caps = capabilities();
-        assert!(caps.contains(&CAP_NUDGE));
-        // The test runs as a person, not as the service
-        if !crate::fleet::host_is_elevated() {
-            assert!(!caps.contains(&CAP_ISOLATE));
-            assert!(!caps.contains(&CAP_LOCK_SCREEN));
-            assert!(!caps.contains(&CAP_MESSAGE));
-        }
+    fn capabilities_follow_who_owns_the_state() {
+        let host = |os, elevated, headless| Host { os, elevated, headless, takes_actions: true, firewall: true };
+        let all = vec![CAP_NUDGE, CAP_END_SESSIONS, CAP_BLOCK_SESSIONS, CAP_LOCK_SCREEN, CAP_MESSAGE, CAP_ISOLATE];
+        // The Windows service (Desktop, Companion, Headless)
+        assert_eq!(capabilities_of(host("windows", true, false)), all);
+        // Linux Headless as root: all but the message
+        assert_eq!(
+            capabilities_of(host("linux", true, true)),
+            vec![CAP_NUDGE, CAP_END_SESSIONS, CAP_BLOCK_SESSIONS, CAP_LOCK_SCREEN, CAP_ISOLATE]
+        );
+        // Linux and macOS desktops: the person owns the state, no block
+        assert_eq!(capabilities_of(host("linux", false, false)), vec![CAP_NUDGE, CAP_END_SESSIONS]);
+        assert_eq!(capabilities_of(host("macos", false, false)), vec![CAP_NUDGE, CAP_END_SESSIONS]);
+        // A Linux desktop at the sign-in screen runs as root with another
+        // config: it locks, but takes no lasting state
+        assert_eq!(
+            capabilities_of(host("linux", true, false)),
+            vec![CAP_NUDGE, CAP_END_SESSIONS, CAP_LOCK_SCREEN]
+        );
+        // Without working nftables Linux Headless doesn't isolate
+        let mut h = host("linux", true, true);
+        h.firewall = false;
+        assert!(!capabilities_of(h).contains(&CAP_ISOLATE));
+        // An incoming-only app that isn't the installed Companion: nudge only
+        let mut h = host("windows", true, false);
+        h.takes_actions = false;
+        assert_eq!(capabilities_of(h), vec![CAP_NUDGE]);
     }
 }

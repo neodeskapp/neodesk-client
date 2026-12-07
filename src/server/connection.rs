@@ -2366,6 +2366,14 @@ impl Connection {
         if self.authorized {
             return true;
         }
+        // A login that waited for a second factor or for the person's click
+        // when the device's IT blocked new sessions isn't let in either
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+        if crate::response::sessions_blocked() {
+            log::info!("#{} Refused: new sessions are blocked by the device's IT", self.inner.id);
+            self.send_login_error(crate::response::BLOCKED_TEXT).await;
+            return false;
+        }
         #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
         self.nd_guard_hiding();
         // NeoDesk Headless: a file session works in a helper that runs as

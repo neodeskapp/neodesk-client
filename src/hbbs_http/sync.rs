@@ -470,6 +470,8 @@ async fn start_hbbs_sync_async() {
                     crate::fleet::requeue(fleet_results);
                 }
                 if let Ok(s) = response {
+                    // A command's expiry counts from here
+                    let arrived = std::time::Instant::now();
                     if let Some(answer) = read_heartbeat_answer(&s, telemetry::open_response) {
                         let HeartbeatAnswer { fields: mut rsp, mut sealed_only, sealed: secure_response } = answer;
                         if secure_response {
@@ -580,7 +582,7 @@ async fn start_hbbs_sync_async() {
                         }
                         if let Some(commands) = sealed_only.remove("telemetry_commands") {
                             if let Ok(commands) = serde_json::from_value::<Vec<Value>>(commands) {
-                                telemetry_results.extend(telemetry::process_commands(&commands));
+                                telemetry_results.extend(telemetry::process_commands_at(&commands, arrived));
                             }
                         }
                     }
@@ -1526,6 +1528,37 @@ mod audit_switch_tests {
 #[cfg(test)]
 mod nudge_tests {
     use super::*;
+
+    /// The lasting response state and the response commands count only
+    /// from inside the sealed envelope (wire format section 9); this
+    /// module runs in CI, unlike the flutter-gated one above.
+    #[test]
+    fn response_state_and_commands_come_from_inside_the_envelope_only() {
+        let state = json!({"v": 1, "revision": 9});
+        let command = json!({"id": 1, "command": "response.lock_screen", "args": {}});
+        let plain = json!({"response_state": state, "telemetry_commands": [command]});
+        // A plain answer: neither is taken
+        let answer = read_heartbeat_answer(&plain.to_string(), |_| Err("no envelope".to_owned())).unwrap();
+        assert!(!answer.sealed);
+        assert_eq!(answer.fields.get("response_state"), None);
+        assert_eq!(answer.sealed_only.get("response_state"), None);
+        assert_eq!(answer.fields.get("telemetry_commands"), None);
+        // Beside an envelope that opened: still not taken from outside it
+        let mut beside = plain.clone();
+        beside["neodesk_envelope"] = json!({"version": 1});
+        let answer = read_heartbeat_answer(&beside.to_string(), |_| Ok(json!({"sysinfo": true}))).unwrap();
+        assert!(answer.sealed);
+        assert_eq!(answer.sealed_only.get("response_state"), None);
+        assert_eq!(answer.fields.get("response_state"), None);
+        // From inside the envelope: taken
+        let sealed = json!({"neodesk_envelope": {"version": 1}});
+        let answer = read_heartbeat_answer(&sealed.to_string(), |_| {
+            Ok(json!({"response_state": state, "telemetry_commands": [command]}))
+        })
+        .unwrap();
+        assert_eq!(answer.sealed_only.get("response_state"), Some(&state));
+        assert_eq!(answer.sealed_only.get("telemetry_commands"), Some(&json!([command])));
+    }
 
     #[test]
     fn nudges_give_at_most_one_heartbeat_per_five_seconds() {
