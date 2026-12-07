@@ -1596,5 +1596,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-restart-mail-other", "Δεν θα λάβετε email για αυτή την επανεκκίνηση."),
         ("nd-restart-notice-hint", "Θα λάβετε ειδοποίηση όταν ο άλλος υπολογιστής είναι ξανά συνδεδεμένος."),
         ("nd-restart-notice-mail", "Στείλτε μου και email"),
+        ("nd-response-from-it", "Από το τμήμα IT σας"),
+        ("nd-response-from-it-name", "Από το τμήμα IT σας ({})"),
+        ("nd-response-isolated", "Απομονώθηκε από το τμήμα IT σας: αυτός ο υπολογιστής έχει πρόσβαση μόνο στους διακομιστές που επιτρέπει το τμήμα IT σας."),
+        ("nd-response-isolated-name", "Απομονώθηκε από το τμήμα IT σας ({}): αυτός ο υπολογιστής έχει πρόσβαση μόνο στους διακομιστές που επιτρέπει το τμήμα IT σας."),
+        ("nd-response-isolated-until", "Η απομόνωση λήγει στις {}."),
+        ("Blocked by your IT", "Αποκλείστηκε από το τμήμα IT σας"),
     ].iter().cloned().collect();
 }

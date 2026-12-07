@@ -1596,5 +1596,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-restart-mail-other", "Et saa sähköpostia tästä uudelleenkäynnistyksestä."),
         ("nd-restart-notice-hint", "Saat ilmoituksen, kun etätietokone on taas verkossa."),
         ("nd-restart-notice-mail", "Lähetä minulle myös sähköposti"),
+        ("nd-response-from-it", "Lähettäjä: IT-tukesi"),
+        ("nd-response-from-it-name", "Lähettäjä: IT-tukesi ({})"),
+        ("nd-response-isolated", "IT-tukesi on eristänyt tämän tietokoneen: se voi muodostaa yhteyden vain IT-tukesi sallimiin palvelimiin."),
+        ("nd-response-isolated-name", "IT-tukesi ({}) on eristänyt tämän tietokoneen: se voi muodostaa yhteyden vain IT-tukesi sallimiin palvelimiin."),
+        ("nd-response-isolated-until", "Eristys päättyy {}."),
+        ("Blocked by your IT", "IT-tukesi on estänyt yhteyden"),
     ].iter().cloned().collect();
 }

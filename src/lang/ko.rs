@@ -1596,5 +1596,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-restart-mail-other", "이번 다시 시작에 대한 이메일은 받을 수 없습니다."),
         ("nd-restart-notice-hint", "원격 컴퓨터가 다시 온라인 상태가 되면 알림을 받습니다."),
         ("nd-restart-notice-mail", "이메일로도 알려 주세요"),
+        ("nd-response-from-it", "IT 부서에서 보냄"),
+        ("nd-response-from-it-name", "IT 부서({})에서 보냄"),
+        ("nd-response-isolated", "IT 부서가 이 컴퓨터를 격리했습니다. 이 컴퓨터는 IT 부서가 허용한 서버에만 연결할 수 있습니다."),
+        ("nd-response-isolated-name", "IT 부서({})가 이 컴퓨터를 격리했습니다. 이 컴퓨터는 IT 부서가 허용한 서버에만 연결할 수 있습니다."),
+        ("nd-response-isolated-until", "격리는 {}에 끝납니다."),
+        ("Blocked by your IT", "IT 부서에서 차단함"),
     ].iter().cloned().collect();
 }

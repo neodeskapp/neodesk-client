@@ -1596,5 +1596,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-restart-mail-other", "لن يصلك بريد إلكتروني عن إعادة التشغيل هذه."),
         ("nd-restart-notice-hint", "سيصلك إشعار عندما يعود الكمبيوتر الآخر إلى الاتصال."),
         ("nd-restart-notice-mail", "أرسل لي بريدًا إلكترونيًا أيضًا"),
+        ("nd-response-from-it", "من قسم تقنية المعلومات لديك"),
+        ("nd-response-from-it-name", "من قسم تقنية المعلومات لديك ({})"),
+        ("nd-response-isolated", "عزل قسم تقنية المعلومات لديك هذا الكمبيوتر: لا يمكنه الوصول إلا إلى الخوادم التي يسمح بها."),
+        ("nd-response-isolated-name", "عزل قسم تقنية المعلومات لديك ({}) هذا الكمبيوتر: لا يمكنه الوصول إلا إلى الخوادم التي يسمح بها."),
+        ("nd-response-isolated-until", "ينتهي العزل في {}."),
+        ("Blocked by your IT", "حظره قسم تقنية المعلومات لديك"),
     ].iter().cloned().collect();
 }

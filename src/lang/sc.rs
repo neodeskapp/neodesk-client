@@ -1596,5 +1596,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-restart-mail-other", "No as a retzire nissuna e-mail pro custa torrada a aviare."),
         ("nd-restart-notice-hint", "As a retzire una notìfica cando s'àteru elaboradore at a èssere torra in lìnia."),
         ("nd-restart-notice-mail", "Imbiami fintzas una e-mail"),
+        ("nd-response-from-it", "Dae su servìtziu IT tuo"),
+        ("nd-response-from-it-name", "Dae su servìtziu IT tuo ({})"),
+        ("nd-response-isolated", "Isoladu dae su servìtziu IT tuo: custu elaboradore podet lòmpere isceti a sos serbidores chi permitit su servìtziu IT tuo."),
+        ("nd-response-isolated-name", "Isoladu dae su servìtziu IT tuo ({}): custu elaboradore podet lòmpere isceti a sos serbidores chi permitit su servìtziu IT tuo."),
+        ("nd-response-isolated-until", "S'isolamentu acabbat su {}."),
+        ("Blocked by your IT", "Blocadu dae su servìtziu IT tuo"),
     ].iter().cloned().collect();
 }

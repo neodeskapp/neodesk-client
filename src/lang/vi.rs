@@ -1596,5 +1596,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-restart-mail-other", "Bạn sẽ không nhận được email về lần khởi động lại này."),
         ("nd-restart-notice-hint", "Bạn sẽ nhận được thông báo khi máy tính của họ trực tuyến trở lại."),
         ("nd-restart-notice-mail", "Gửi cho tôi cả email"),
+        ("nd-response-from-it", "Từ bộ phận CNTT của bạn"),
+        ("nd-response-from-it-name", "Từ bộ phận CNTT của bạn ({})"),
+        ("nd-response-isolated", "Bộ phận CNTT của bạn đã cô lập máy tính này: máy chỉ kết nối được tới các máy chủ mà bộ phận CNTT cho phép."),
+        ("nd-response-isolated-name", "Bộ phận CNTT của bạn ({}) đã cô lập máy tính này: máy chỉ kết nối được tới các máy chủ mà bộ phận CNTT cho phép."),
+        ("nd-response-isolated-until", "Việc cô lập kết thúc vào {}."),
+        ("Blocked by your IT", "Bị chặn bởi bộ phận CNTT của bạn"),
     ].iter().cloned().collect();
 }

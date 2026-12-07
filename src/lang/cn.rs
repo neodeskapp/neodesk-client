@@ -1596,5 +1596,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-restart-mail-other", "这次重启你不会收到邮件。"),
         ("nd-restart-notice-hint", "远程电脑重新上线时，你会收到通知。"),
         ("nd-restart-notice-mail", "同时给我发邮件"),
+        ("nd-response-from-it", "来自你的 IT 部门"),
+        ("nd-response-from-it-name", "来自你的 IT 部门（{}）"),
+        ("nd-response-isolated", "已被你的 IT 部门隔离：这台电脑只能访问 IT 部门允许的服务器。"),
+        ("nd-response-isolated-name", "已被你的 IT 部门（{}）隔离：这台电脑只能访问 IT 部门允许的服务器。"),
+        ("nd-response-isolated-until", "隔离将于 {} 结束。"),
+        ("Blocked by your IT", "已被你的 IT 部门阻止"),
     ].iter().cloned().collect();
 }

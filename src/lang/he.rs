@@ -1596,5 +1596,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-restart-mail-other", "לא יישלח אליך אימייל על ההפעלה מחדש הזו."),
         ("nd-restart-notice-hint", "תישלח אליך התראה כשהמחשב השני יחזור להיות מחובר."),
         ("nd-restart-notice-mail", "לשלוח לי גם אימייל"),
+        ("nd-response-from-it", "ממחלקת ה-IT שלך"),
+        ("nd-response-from-it-name", "ממחלקת ה-IT שלך ({})"),
+        ("nd-response-isolated", "מחלקת ה-IT שלך בודדה את המחשב: הוא יכול להתחבר רק לשרתים שמחלקת ה-IT מאשרת."),
+        ("nd-response-isolated-name", "מחלקת ה-IT שלך ({}) בודדה את המחשב: הוא יכול להתחבר רק לשרתים שמחלקת ה-IT מאשרת."),
+        ("nd-response-isolated-until", "הבידוד מסתיים ב-{}."),
+        ("Blocked by your IT", "נחסם על ידי מחלקת ה-IT שלך"),
     ].iter().cloned().collect();
 }

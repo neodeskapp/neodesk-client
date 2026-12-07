@@ -1596,5 +1596,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-restart-mail-other", "Бұл қайта іске қосу туралы хат алмайсыз."),
         ("nd-restart-notice-hint", "Қашықтағы компьютер қайта желіге қосылғанда хабарландыру аласыз."),
         ("nd-restart-notice-mail", "Маған хат та жіберу"),
+        ("nd-response-from-it", "Сіздің IT бөліміңізден"),
+        ("nd-response-from-it-name", "Сіздің IT бөліміңізден ({})"),
+        ("nd-response-isolated", "Сіздің IT бөліміңіз оқшаулады: бұл компьютер тек IT бөліміңіз рұқсат еткен серверлерге қосыла алады."),
+        ("nd-response-isolated-name", "Сіздің IT бөліміңіз оқшаулады ({}): бұл компьютер тек IT бөліміңіз рұқсат еткен серверлерге қосыла алады."),
+        ("nd-response-isolated-until", "Оқшаулау {} аяқталады."),
+        ("Blocked by your IT", "Сіздің IT бөліміңіз бұғаттады"),
     ].iter().cloned().collect();
 }

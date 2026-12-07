@@ -1596,5 +1596,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-restart-mail-other", "Par šo restartēšanu jūs nesaņemsiet e-pastu."),
         ("nd-restart-notice-hint", "Jūs saņemsiet paziņojumu, kad otrs dators atkal būs tiešsaistē."),
         ("nd-restart-notice-mail", "Nosūtīt man arī e-pastu"),
+        ("nd-response-from-it", "No jūsu IT nodaļas"),
+        ("nd-response-from-it-name", "No jūsu IT nodaļas ({})"),
+        ("nd-response-isolated", "Izolējusi jūsu IT nodaļa: šis dators var piekļūt tikai serveriem, ko atļauj jūsu IT nodaļa."),
+        ("nd-response-isolated-name", "Izolējusi jūsu IT nodaļa ({}): šis dators var piekļūt tikai serveriem, ko atļauj jūsu IT nodaļa."),
+        ("nd-response-isolated-until", "Izolācija beigsies {}."),
+        ("Blocked by your IT", "Bloķējusi jūsu IT nodaļa"),
     ].iter().cloned().collect();
 }
