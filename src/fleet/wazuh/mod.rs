@@ -2357,6 +2357,95 @@ mod tests {
         );
     }
 
+    /// A second manage of an agent NeoDesk took over, carrying another
+    /// policy (the rollout sends it when the policy changed): the block
+    /// names the new file, the new file is there and the old one is gone.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_second_manage_with_another_policy_replaces_it() {
+        let (_fake, paths) = fake_agent();
+        let agent = Agent::open(&paths).unwrap().unwrap();
+        let staging = agent.staging().unwrap();
+        let policy = |name: &str, text: &str| job::Policy {
+            name: name.to_owned(),
+            content: text.to_owned(),
+        };
+        let (old, new) = (
+            policy(
+                "neodesk-client-1a2b3c4d.yml",
+                "policy:\n  id: neodesk_client\n# 1.6.0\n",
+            ),
+            policy(
+                "neodesk-client-5e6f7a8b.yml",
+                "policy:\n  id: neodesk_client\n# 1.6.1\n",
+            ),
+        );
+        let block_for = |p: &job::Policy| {
+            let mut b = block();
+            b.server = false;
+            b.policy = Some(
+                agent::policy_path(&paths, &p.name)
+                    .to_string_lossy()
+                    .to_string(),
+            );
+            b
+        };
+        let first = block_for(&old);
+        let mut changes = Changes::default();
+        let (undo, text) = write_files(
+            &agent,
+            &staging,
+            &Writes {
+                block: &first,
+                keys_line: None,
+                policy: Some(&old),
+                expect_block: None,
+            },
+            &mut changes,
+        )
+        .unwrap();
+        drop(undo);
+        let record = Managed {
+            policy: old.name.clone(),
+            block: agent::block_digest(&text),
+            ..managed("conn-1", "016", &fp('a'))
+        };
+        // The second manage, with the record's block digest
+        let second = block_for(&new);
+        let mut changes = Changes::default();
+        let (undo, text) = write_files(
+            &agent,
+            &staging,
+            &Writes {
+                block: &second,
+                keys_line: None,
+                policy: Some(&new),
+                expect_block: Some(&record.block),
+            },
+            &mut changes,
+        )
+        .unwrap();
+        drop(undo);
+        assert_eq!(changes.0, ["config"]);
+        let now = Managed {
+            policy: new.name.clone(),
+            block: agent::block_digest(&text),
+            ..record.clone()
+        };
+        forget_old_policy(&agent, Some(&record), &now);
+        let conf = String::from_utf8(read(&paths, "ossec.conf")).unwrap();
+        assert!(
+            conf.contains("/etc/neodesk-client-5e6f7a8b.yml</policy>"),
+            "{conf}"
+        );
+        assert!(!conf.contains("1a2b3c4d"), "{conf}");
+        assert_eq!(read(&paths, &new.name), new.content.as_bytes());
+        assert!(
+            !paths.dir.join("etc").join(&old.name).exists(),
+            "the old policy stays"
+        );
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn remove_of_a_gone_agent_drops_only_this_jobs_record() {
