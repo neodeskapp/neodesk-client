@@ -475,11 +475,12 @@ rollout's stop.
   finished job whose policy has another name than NeoDesk's state, or
   that has none, removes the earlier file. `remove` takes it with the
   agent's folder.
-- Wazuh can take until the agent's next scan (12 hours by default) or its
-  next restart to show a new or changed policy: the agent evaluates it
-  right after the job's restart, but in the first seconds after a start
-  the agent's event buffer is often full and can drop the policy's
-  results.
+- Wazuh can take until the agent's next scan (12 hours by default) to
+  show a new or changed policy, and until then show none or the earlier
+  policy's results: the agent evaluates it right after the job's
+  restart, but in the first seconds after a start the agent's event
+  buffer is often full and drops the policy's results. A later restart
+  meets the same full buffer.
 - Its text is in no log line, result or report. Its name is in the
   report's `policy` (below): the server's rollout compares it with the
   name the device should have and sends `ensure` (`manage` for an
