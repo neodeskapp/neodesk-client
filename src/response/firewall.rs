@@ -652,12 +652,13 @@ $ok = $false\n\
 $off = @(Get-NetFirewallProfile -PolicyStore ActiveStore | Where-Object { \"$($_.Enabled)\" -eq 'False' -or \"$($_.AllowLocalFirewallRules)\" -eq 'False' } | ForEach-Object { $_.Name }); $ok = ($off.Count -eq 0); if (-not $ok) { 'PROFILES-OFF ' + ($off -join ',') }\n";
 
 /// PowerShell that prints how many enabled block rules of NeoDesk's whose
-/// names start with `prefix` the active policy store holds.
+/// names start with `prefix` the active policy store holds. A rule added
+/// through COM carries its name as the DisplayName there; its Name is an
+/// ID of the store's.
 #[cfg(windows)]
 fn win_count(prefix: &str) -> String {
     format!(
-        "@(Get-NetFirewallRule -PolicyStore ActiveStore -Group '{}' | Where-Object {{ $_.Name -like '{prefix}*' -and \"$($_.Enabled)\" -eq 'True' -and \"$($_.Action)\" -eq 'Block' }}).Count",
-        rules::WIN_GROUP
+        "@(Get-NetFirewallRule -PolicyStore ActiveStore | Where-Object {{ $_.DisplayName -like '{prefix}*' -and \"$($_.Enabled)\" -eq 'True' -and \"$($_.Action)\" -eq 'Block' }}).Count"
     )
 }
 
