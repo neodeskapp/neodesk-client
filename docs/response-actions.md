@@ -224,9 +224,10 @@ Firewall does for packets that must pass and packets that must not.
 Connections opened before the isolation are cut: on Linux their packets
 out are dropped (the output chain allows only the allow list); on Windows
 the firewall checks existing connections again against the new rules (the
-harness opens a TCP connection to an outside address before isolating and
-sees it carry nothing after; measured over IPv4, the runners have no
-IPv6).
+harness sends a request on a TCP connection to an outside address before
+isolating, and on the same connection after: it is reset, where an orderly
+close by the far end would fail the check; measured over IPv4, the runners
+have no IPv6).
 
 While isolated the client takes sessions through the relay only, and the
 home window and the Companion show "Isolated by your IT" with the
