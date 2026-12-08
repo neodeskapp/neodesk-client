@@ -3,7 +3,7 @@
 How the NeoDesk client carries out the response actions a NeoDesk server
 sends: end sessions, lock the screen, message the user, block new
 sessions, isolate from the network, and the heartbeat nudge. The wire
-format is the server's (WIRE-RESPONSE.md, version 5); this page says what
+format is the server's (WIRE-RESPONSE.md, version 7); this page says what
 the client does with it and where. The code is in `src/response/`.
 
 ## Where it runs
@@ -90,22 +90,43 @@ time, three sealed answers without a state over 5 minutes release with
 At the start of the server process the saved state goes back in force
 before the rendezvous connections open, with the addresses saved, without
 asking DNS. Rules the firewall kept (Windows keeps them over a reboot; on
-Linux the boot unit loaded them) stay as they are. When the rules can't go
-back yet (the firewall service not up, a failed call), the device tries
-again at every tick for five minutes and reports not isolated meanwhile;
-only then it gives the isolation up and reports `failed`. A restart inside
+Linux the boot unit loaded them) stay as they are when the firewall
+enforces them. When the rules can't go back yet (the firewall service not
+up, a failed call), the device tries again at every tick for five minutes
+and reports not isolated meanwhile, `failed` with the reason; only then it
+gives the isolation up. A higher revision that applies meanwhile is
+reported at once. A restart inside
 the confirmation window starts the 10 minutes anew; `until` counts from
 the saved end on the wall clock, since the monotonic clock doesn't survive
 a restart. Rules with no saved isolation behind them (a process stopped in
 the middle of an isolation, before it saved the state) are removed once
 after the start; the server sends the isolation again if it still stands.
+A state file that is there and can't be read (cut short, damaged) never
+opens the device: rules of NeoDesk's found at the start stay in force, the
+report says `isolated` with the code `state_unreadable`, and the next
+sealed answer's state settles it, whatever its revision. Every member of
+the saved state has a default, so a later build that adds one reads the
+file of an earlier one.
+
+While isolated the device checks at every tick (15 seconds) that its rules
+are in force: on Linux that its table is there with its chains, on
+Windows that the firewall service runs and no profile is off, and every
+two minutes that every rule is enabled in the active policy store. Rules
+that went (`systemctl reload nftables` and other `flush ruleset`, a policy
+refresh) go back at once; when they can't, the report says not isolated,
+`failed` with the reason, and the device tries again as after a start.
 
 A new revision that keeps a confirmed isolation stays confirmed, also when
 the list changes: the device's own configured servers and the addresses
-already allowed stay in the list, so a new list can't cut it off. When a
-new revision fails to apply, the isolation in force goes back as it was;
-if that fails too, the device is not isolated and reports so with the
-failure's code. A revision that blocks and isolates, where the block took
+already allowed stay in the list, so a new list can't cut it off. A new
+set of rules replaces the one in force without a moment between them: on
+Linux nftables loads the new table in one transaction, which changes
+nothing when it fails; on Windows the new set goes in before the old one
+goes out (Windows Firewall has no transaction; while both are in force
+only what both allow passes) and a failed new set is removed alone. When a
+new revision fails to apply, the isolation in force stays; where it didn't
+(checked), it goes back as it was; if that fails too, the device is not
+isolated and reports so with the failure's code. A revision that blocks and isolates, where the block took
 effect and the isolation didn't, is reported `failed` with the isolation's
 code. A command's expiry counts from when the answer arrived, also when a
 lasting state of the same answer took its time.
@@ -133,31 +154,48 @@ exactly those:
   pass it). Routed and NATed traffic of containers and VMs is dropped too;
   VMs on a plain bridge (without `br_netfilter`) and macvlan or ipvlan
   containers don't pass the forward hook and aren't covered.
-  At boot: every apply also writes the rules to `/var/lib/neodesk/isolation.nft`
-  (root only) and every release removes it; the oneshot unit
-  `neodesk-isolation.service` (enabled by the Headless packages, ordered
-  before `network-pre.target`) loads it before any interface comes up,
-  and the service takes over once it runs.
+  At boot: every apply also writes the rules to
+  `/var/lib/neodesk-isolation/isolation.nft` and every release removes
+  it. The folder is the isolation's own, root's alone (0700; not
+  `/var/lib/neodesk`, the home of the NeoDesk server's account on a host
+  that runs both); the device writes into it only when the folder and the
+  script are root's and nobody else can write them, through a new file
+  opened with `O_NOFOLLOW | O_EXCL`. A failed write leaves the live table in
+  force and is tried again at every tick; only a failed load of the rules
+  is a failed apply. The oneshot unit `neodesk-isolation.service` (enabled
+  by the Headless packages, ordered after `nftables.service` and
+  `firewalld.service`, whose start flushes the ruleset, and before
+  `network-pre.target`) loads it before any interface comes up, and only
+  when the folder and the script are root's alone; the service takes over
+  once it runs.
 - Windows: Windows Firewall block rules named `NeoDesk-isolation-<n>-<i>`
   in the group "NeoDesk isolation".
   A block rule wins over every allow rule, so NeoDesk adds only block
-  rules: everything to every address outside the allow list; to the
-  allowed addresses their other ports, the protocols other than TCP and
-  UDP that carry traffic (IP-in-IP, GRE, ESP, AH, L2TP, SCTP and others,
-  named one by one, since a rule can't say "every protocol but") and ICMP
-  but the error messages path MTU discovery needs; inbound every new TCP
-  and UDP connection except DHCP's answers, the same ICMP and protocols,
-  and neighbour discovery from anywhere but the local link. DNS to a
-  link-local IPv6 resolver the system is configured with stays open.
+  rules, and what no rule names passes: everything to every address
+  outside the allow list (IPv4's link-local and multicast ranges among
+  them, whole); to the allowed addresses their other ports and ICMP; to
+  IPv6 link-local and multicast addresses as strictly as IPv4's, TCP, UDP
+  but DHCPv6 to its servers' group `ff02::1:2` on 547 and DNS to a
+  link-local resolver the system is configured with, and ICMPv6 but
+  neighbour discovery and router messages; inbound every new TCP
+  connection, UDP but DHCP's answers to the client ports 68 and 546 from
+  the servers' ports 67 and 547, ICMP but the errors (path MTU discovery)
+  and neighbour discovery from the local link; and every IP protocol but
+  TCP, UDP and ICMP both ways to and from every address but loopback, a
+  rule per protocol number and direction, since a rule takes one number
+  (about 500 rules). Unicast DHCP renewal works: the DHCP servers the
+  interfaces got their leases from are allowed on UDP 67.
   Answers to the device's own connections pass as Windows Firewall tracks
   them. The rules are in the group "NeoDesk isolation"; one PowerShell
   process adds a set through the firewall's COM interface (fast enough
   for the whole set in a second or two), and a new set goes in before the
-  old one goes out. After applying, the device checks that every rule
-  is enabled in the active policy store; rules a policy keeps out of force
-  (Group Policy or MDM with "Apply local firewall rules: No") are removed
-  and the device refuses `firewall_unavailable`, as it does when such a
-  policy is set before. Windows Filtering Platform filters were
+  old one goes out. The same process first reads every profile of the
+  active policy store (`Get-NetFirewallProfile -PolicyStore ActiveStore`,
+  where Group Policy, MDM and the local settings meet) and adds nothing
+  when a profile is off or keeps local rules out of force ("Apply local
+  firewall rules: No"); after adding it checks that every rule is enabled
+  in the active policy store. Either way the device refuses
+  `firewall_unavailable` and removes the new set. Windows Filtering Platform filters were
   the other choice; firewall rules can be listed, read and removed with
   the system's own tools by an administrator, and need no native code.
   When the Windows Firewall service doesn't run or a network profile is
@@ -177,6 +215,11 @@ name no longer resolves to stay allowed until the next isolation. If the
 server's own `api` or `signal` entries don't resolve, nothing is
 isolated (`server_unresolved`). A failure while applying removes what was
 added and reports `failed`: the device is never half isolated.
+
+The rule text for a sample list is in
+`src/response/testdata/windows-rules.txt`; the test
+`windows_blocks_everything_it_doesnt_name` walks it the way Windows
+Firewall does for packets that must pass and packets that must not.
 
 Connections opened before the isolation are cut: on Linux their packets
 out are dropped (the output chain allows only the allow list); on Windows

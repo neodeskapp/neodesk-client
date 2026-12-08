@@ -95,12 +95,56 @@ pub fn available() -> bool {
     tool
 }
 
+/// The folder of the boot script, root's alone. Not `/var/lib/neodesk`: on
+/// a host that also runs the NeoDesk server that is the home of the
+/// server's account.
+#[cfg(target_os = "linux")]
+pub const BOOT_DIR: &str = "/var/lib/neodesk-isolation";
 /// The rule script the oneshot unit `neodesk-isolation.service` loads at
 /// boot, before any interface comes up (packaging/headless): the same text
 /// the service applies, written on every apply and removed on every
-/// release. Root only.
+/// release.
 #[cfg(target_os = "linux")]
-pub const BOOT_SCRIPT: &str = "/var/lib/neodesk/isolation.nft";
+pub const BOOT_SCRIPT: &str = "/var/lib/neodesk-isolation/isolation.nft";
+
+/// Err when `path` is a link, isn't this process's user's (root's) or can
+/// be written by anyone else: what another account could have put there or
+/// could change is never written into or loaded.
+#[cfg(unix)]
+pub fn owned_alone(path: &std::path::Path, dir: bool) -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = std::fs::symlink_metadata(path).map_err(|err| format!("{}: {err}", path.display()))?;
+    let kind = if dir { meta.file_type().is_dir() } else { meta.file_type().is_file() };
+    if !kind {
+        return Err(format!("{} is not a {}", path.display(), if dir { "folder" } else { "file" }));
+    }
+    let me = unsafe { hbb_common::libc::geteuid() };
+    if meta.uid() != me {
+        return Err(format!("{} belongs to user {}", path.display(), meta.uid()));
+    }
+    if meta.mode() & 0o022 != 0 {
+        return Err(format!("others can write {}", path.display()));
+    }
+    Ok(())
+}
+
+/// Writes the boot script into `dir`, made root-only first; refused when
+/// the folder or a script already there isn't root's alone.
+#[cfg(unix)]
+pub fn write_boot_script(dir: &std::path::Path, script: &str) -> Result<(), String> {
+    use std::os::unix::fs::DirBuilderExt;
+    match std::fs::DirBuilder::new().mode(0o700).create(dir) {
+        Ok(()) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(err) => return Err(format!("{}: {err}", dir.display())),
+    }
+    owned_alone(dir, true)?;
+    let path = dir.join("isolation.nft");
+    if std::fs::symlink_metadata(&path).is_ok() {
+        owned_alone(&path, false)?;
+    }
+    super::write_private(&path, script.as_bytes()).map_err(|err| format!("{}: {err}", path.display()))
+}
 
 /// The ports of a role in the server's list; what the device's own
 /// configuration of that role gets.
@@ -280,7 +324,19 @@ pub fn system_resolvers() -> BTreeSet<IpAddr> {
 pub struct System {
     #[cfg(target_os = "macos")]
     pf_token: Option<String>,
+    /// The boot script that couldn't be written; tried again at every
+    /// check while the rules are in force.
+    #[cfg(target_os = "linux")]
+    boot_pending: Option<String>,
+    /// When the rules enforced in the active policy were last counted.
+    #[cfg(windows)]
+    counted: Option<std::time::Instant>,
 }
+
+/// How often Windows' active policy is counted again (one PowerShell
+/// process); the profiles and the service are read at every check.
+#[cfg(windows)]
+const WIN_RECOUNT: std::time::Duration = std::time::Duration::from_secs(120);
 
 impl Enforcer for System {
     fn plan(&mut self, allow: &AllowList, keep: &BTreeSet<Target>, resolve_names: bool) -> Result<Plan, FwError> {
@@ -314,18 +370,27 @@ impl Enforcer for System {
                 }
             }
         }
+        // Unicast DHCP renewal goes to the DHCP server's address
+        #[cfg(windows)]
+        for addr in windows_dhcp_servers() {
+            targets.insert(Target { addr, port: 67, tcp: false });
+        }
         Ok(Plan { targets, resolvers: system_resolvers() })
     }
 
     fn isolate(&mut self, plan: &Plan) -> Result<(), FwError> {
+        // On Err the platform code left the rules in force before as they
+        // were (nftables' one transaction; on Windows the new set is
+        // removed alone)
         let result = self.isolate_platform(plan);
         if let Err((c, message)) = &result {
             log::error!("response: isolation not applied ({c}): {message}");
-            if let Err(err) = self.release() {
-                log::error!("response: removing the partial rules failed: {err}");
-            }
         }
         result
+    }
+
+    fn check(&mut self, plan: &Plan) -> Result<(), FwError> {
+        self.check_platform(plan)
     }
 
     fn release(&mut self) -> Result<(), String> {
@@ -352,20 +417,41 @@ impl System {
             return Err((code::FIREWALL_UNAVAILABLE, "nftables is not installed.".to_owned()));
         };
         let script = rules::nftables(plan);
+        // One transaction: the new table replaces the old one, or nothing
+        // changes
         run(&nft, &["-f", "-"], Some(&script)).map_err(failed)?;
-        // It must be there now
-        run(&nft, &["list", "table", "inet", rules::NFT_TABLE], None).map_err(failed)?;
-        // The same rules at the next boot, before the network
-        let path = std::path::Path::new(BOOT_SCRIPT);
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|err| failed(format!("{}: {err}", dir.display())))?;
+        // The same rules at the next boot, before the network. A failed
+        // write leaves the live table in force and is tried again at the
+        // next check; only a failed load is a failed apply
+        self.boot_pending = Some(script);
+        self.write_pending_boot_script();
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    fn write_pending_boot_script(&mut self) {
+        let Some(script) = self.boot_pending.as_deref() else { return };
+        match write_boot_script(std::path::Path::new(BOOT_DIR), script) {
+            Ok(()) => self.boot_pending = None,
+            Err(err) => log::error!("response: the isolation for the next boot was not saved: {err}"),
         }
-        super::write_private(path, script.as_bytes()).map_err(|err| failed(format!("{BOOT_SCRIPT}: {err}")))?;
+    }
+
+    #[cfg(target_os = "linux")]
+    fn check_platform(&mut self, _plan: &Plan) -> Result<(), FwError> {
+        let nft = find(&["nft"]).ok_or_else(|| (code::FIREWALL_UNAVAILABLE, "nftables is not installed.".to_owned()))?;
+        let listing = run(&nft, &["list", "table", "inet", rules::NFT_TABLE], None)
+            .map_err(|err| (code::FAILED, format!("NeoDesk's table is gone: {err}")))?;
+        if listing.matches("policy drop").count() < 3 {
+            return Err((code::FAILED, "NeoDesk's table lost its chains.".to_owned()));
+        }
+        self.write_pending_boot_script();
         Ok(())
     }
 
     #[cfg(target_os = "linux")]
     fn release_platform(&mut self) -> Result<(), String> {
+        self.boot_pending = None;
         // The boot script goes first: a reboot must not isolate again
         match std::fs::remove_file(BOOT_SCRIPT) {
             Ok(()) => {}
@@ -393,6 +479,11 @@ impl System {
         Ok(())
     }
 
+    #[cfg(not(any(target_os = "linux", windows)))]
+    fn check_platform(&mut self, _plan: &Plan) -> Result<(), FwError> {
+        Ok(())
+    }
+
     #[cfg(target_os = "macos")]
     fn release_platform(&mut self) -> Result<(), String> {
         run("/sbin/pfctl", &["-a", rules::PF_ANCHOR, "-F", "all"], None)?;
@@ -404,55 +495,89 @@ impl System {
 
     #[cfg(windows)]
     fn isolate_platform(&mut self, plan: &Plan) -> Result<(), FwError> {
-        if !windows_firewall_on() {
-            return Err((
-                code::FIREWALL_UNAVAILABLE,
-                "Windows Firewall is off for a network profile or its service doesn't run.".to_owned(),
-            ));
-        }
-        if windows_local_rules_ignored() {
-            return Err((
-                code::FIREWALL_UNAVAILABLE,
-                "A policy keeps local firewall rules out of force (AllowLocalPolicyMerge).".to_owned(),
-            ));
-        }
+        windows_firewall_on()?;
         let generation = chrono::Utc::now().timestamp_millis() as u64;
         let set = rules::windows(plan, generation);
         let prefix = format!("{}{generation}-", rules::WIN_PREFIX);
-        // One PowerShell process adds the set through the firewall's COM
-        // interface and counts how many of it are enabled in the active
-        // policy store, the rules Windows enforces: a policy (Group Policy,
-        // MDM) can keep local rules out of force
-        let mut script = String::from("$ErrorActionPreference = 'Stop'\n$fw = New-Object -ComObject HNetCfg.FwPolicy2\n");
+        // One PowerShell process reads the active policy's profiles (Group
+        // Policy and MDM alike), adds the set through the firewall's COM
+        // interface unless a profile is off or keeps local rules out, and
+        // counts how many of the set are enabled in the active policy
+        // store, the rules Windows enforces. Each line runs alone, so the
+        // adds wait on $ok
+        let mut script = String::from(WIN_PROFILES_CHECK);
+        script.push_str("$fw = New-Object -ComObject HNetCfg.FwPolicy2\n");
         for rule in &set {
+            script.push_str("if ($ok) { ");
             script.push_str(&rule.powershell());
-            script.push('\n');
+            script.push_str(" }\n");
         }
-        script.push_str(&format!(
-            "@(Get-NetFirewallRule -PolicyStore ActiveStore | Where-Object {{ $_.DisplayName -like '{prefix}*' -and $_.Enabled -eq 'True' -and $_.Action -eq 'Block' }}).Count\n"
-        ));
+        script.push_str(&format!("if ($ok) {{ {} }}\n", win_count(&prefix)));
         let started = std::time::Instant::now();
-        let out = windows_powershell(&script).map_err(|err| (code::FAILED, err))?;
+        let out = windows_powershell(&script);
+        let out = match out {
+            Ok(out) => out,
+            Err(err) => return Err(self.windows_undo(&prefix, code::FAILED, err)),
+        };
+        if let Some(profiles) = profiles_off(&out) {
+            return Err((code::FIREWALL_UNAVAILABLE, profiles));
+        }
         log::info!("response: {} isolation rules added in {} ms", set.len(), started.elapsed().as_millis());
+        let active = match out.lines().last().and_then(|l| l.trim().parse::<usize>().ok()) {
+            Some(active) => active,
+            None => return Err(self.windows_undo(&prefix, code::FAILED, format!("unexpected count: {}", out.trim()))),
+        };
+        if active < set.len() {
+            let message = format!("Only {active} of {} rules are in force in the active firewall policy.", set.len());
+            return Err(self.windows_undo(&prefix, code::FIREWALL_UNAVAILABLE, message));
+        }
+        // The new set is in force: the older sets go. Until then both are,
+        // and two sets of block rules let through only what both allow
+        windows_remove(Some(&prefix), None).map_err(|err| (code::FAILED, err))?;
+        self.counted = Some(std::time::Instant::now());
+        Ok(())
+    }
+
+    /// A new set that failed goes alone; the set in force before stays.
+    #[cfg(windows)]
+    fn windows_undo(&mut self, prefix: &str, c: &'static str, message: String) -> FwError {
+        if let Err(err) = windows_remove(None, Some(prefix)) {
+            log::error!("response: the failed rule set was not removed: {err}");
+        }
+        (c, message)
+    }
+
+    #[cfg(windows)]
+    fn check_platform(&mut self, plan: &Plan) -> Result<(), FwError> {
+        windows_firewall_on()?;
+        if self.counted.map_or(false, |at| at.elapsed() < WIN_RECOUNT) {
+            return Ok(());
+        }
+        let expected = rules::windows(plan, 0).len();
+        let script = format!("{WIN_PROFILES_CHECK}if ($ok) {{ {} }}\n", win_count(rules::WIN_PREFIX));
+        let out = windows_powershell(&script).map_err(|err| (code::FAILED, err))?;
+        if let Some(profiles) = profiles_off(&out) {
+            return Err((code::FIREWALL_UNAVAILABLE, profiles));
+        }
         let active: usize = out
             .lines()
             .last()
             .and_then(|l| l.trim().parse().ok())
             .ok_or_else(|| (code::FAILED, format!("unexpected count: {}", out.trim())))?;
-        if active < set.len() {
+        if active < expected {
             return Err((
                 code::FIREWALL_UNAVAILABLE,
-                format!("Only {active} of {} rules are in force in the active firewall policy.", set.len()),
+                format!("Only {active} of {expected} rules are in force in the active firewall policy."),
             ));
         }
-        // The new set is in force: the older sets go
-        windows_remove(Some(&prefix)).map_err(|err| (code::FAILED, err))?;
+        self.counted = Some(std::time::Instant::now());
         Ok(())
     }
 
     #[cfg(windows)]
     fn release_platform(&mut self) -> Result<(), String> {
-        windows_remove(None)
+        self.counted = None;
+        windows_remove(None, None)
     }
 
     #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
@@ -492,17 +617,18 @@ fn windows_rule_names() -> Result<BTreeSet<String>, String> {
     windows_powershell(&script).map(|listing| rule_names_in(&listing))
 }
 
-/// Removes NeoDesk's rules, all of them or all but those whose names start
-/// with `keep`, and checks they are gone. Only names of NeoDesk's own are
-/// touched.
+/// Removes NeoDesk's rules and checks they are gone: all of them, all but
+/// those whose names start with `keep`, or only those that start with
+/// `only`. Only names of NeoDesk's own are touched.
 #[cfg(windows)]
-fn windows_remove(keep: Option<&str>) -> Result<(), String> {
+fn windows_remove(keep: Option<&str>, only: Option<&str>) -> Result<(), String> {
     let keep = keep.unwrap_or("-");
-    // Both are NeoDesk's name and a number
-    debug_assert!(keep.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'));
+    let only = only.unwrap_or(rules::WIN_PREFIX);
+    // All are NeoDesk's name and a number
+    debug_assert!(keep.bytes().chain(only.bytes()).all(|b| b.is_ascii_alphanumeric() || b == b'-'));
     let script = format!(
         "$ErrorActionPreference = 'Stop'\n$fw = New-Object -ComObject HNetCfg.FwPolicy2\n\
-         $ours = {{ @($fw.Rules | Where-Object {{ $_.Name -like '{p}*' -and $_.Name -notlike '{keep}*' }} | ForEach-Object {{ $_.Name }}) }}\n\
+         $ours = {{ @($fw.Rules | Where-Object {{ $_.Name -like '{p}*' -and $_.Name -like '{only}*' -and $_.Name -notlike '{keep}*' }} | ForEach-Object {{ $_.Name }}) }}\n\
          foreach ($n in (& $ours)) {{ $fw.Rules.Remove($n) }}\n\
          (& $ours).Count\n",
         p = rules::WIN_PREFIX
@@ -514,18 +640,63 @@ fn windows_remove(keep: Option<&str>) -> Result<(), String> {
     }
 }
 
-/// Whether a policy keeps local firewall rules out of force for a profile
-/// (Group Policy "Apply local firewall rules: No").
+/// The head of a PowerShell script that reads every profile of the active
+/// policy store, where Group Policy, MDM (the Firewall CSP) and the local
+/// settings meet: a profile that is off or keeps local rules out of force
+/// prints `PROFILES-OFF <names>` and leaves `$ok` false. `$ok` is set on
+/// the line that reads the profiles: when the read fails it stays false
+/// and nothing is added.
 #[cfg(windows)]
-fn windows_local_rules_ignored() -> bool {
+const WIN_PROFILES_CHECK: &str = "$ErrorActionPreference = 'Stop'\n\
+$ok = $false\n\
+$off = @(Get-NetFirewallProfile -PolicyStore ActiveStore | Where-Object { \"$($_.Enabled)\" -eq 'False' -or \"$($_.AllowLocalFirewallRules)\" -eq 'False' } | ForEach-Object { $_.Name }); $ok = ($off.Count -eq 0); if (-not $ok) { 'PROFILES-OFF ' + ($off -join ',') }\n";
+
+/// PowerShell that prints how many enabled block rules of NeoDesk's whose
+/// names start with `prefix` the active policy store holds.
+#[cfg(windows)]
+fn win_count(prefix: &str) -> String {
+    format!(
+        "@(Get-NetFirewallRule -PolicyStore ActiveStore -Group '{}' | Where-Object {{ $_.Name -like '{prefix}*' -and \"$($_.Enabled)\" -eq 'True' -and \"$($_.Action)\" -eq 'Block' }}).Count",
+        rules::WIN_GROUP
+    )
+}
+
+/// The reason in a script's output when a profile of the active policy is
+/// off or keeps local rules out of force.
+#[cfg(any(windows, test))]
+pub fn profiles_off(out: &str) -> Option<String> {
+    out.lines().find_map(|l| l.trim().strip_prefix("PROFILES-OFF ")).map(|names| {
+        format!("Windows Firewall is off or keeps local rules out of force for the profiles {names} (policy or MDM).")
+    })
+}
+
+/// The DHCP servers the interfaces got their leases from, for the unicast
+/// renewal.
+#[cfg(windows)]
+fn windows_dhcp_servers() -> Vec<IpAddr> {
     use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
     let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
-    ["DomainProfile", "PrivateProfile", "PublicProfile"].iter().any(|profile| {
-        hklm.open_subkey(format!(r"SOFTWARE\Policies\Microsoft\WindowsFirewall\{profile}"))
-            .ok()
-            .and_then(|key| key.get_value::<u32, _>("AllowLocalPolicyMerge").ok())
-            == Some(0)
-    })
+    let mut out = Vec::new();
+    if let Ok(interfaces) = hklm.open_subkey(r"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces") {
+        for name in interfaces.enum_keys().flatten() {
+            let Ok(key) = interfaces.open_subkey(&name) else { continue };
+            if key.get_value::<u32, _>("EnableDHCP").ok() != Some(1) {
+                continue;
+            }
+            if let Ok(text) = key.get_value::<String, _>("DhcpServer") {
+                out.extend(dhcp_server_in(&text));
+            }
+        }
+    }
+    out
+}
+
+/// The DHCP server's address as the registry holds it; none for the
+/// broadcast address Windows writes before a lease.
+#[cfg(any(windows, test))]
+pub fn dhcp_server_in(text: &str) -> Option<IpAddr> {
+    let addr: std::net::Ipv4Addr = text.trim().trim_end_matches('\0').parse().ok()?;
+    (!addr.is_broadcast() && !addr.is_unspecified() && !addr.is_loopback()).then_some(IpAddr::V4(addr))
 }
 
 /// Whether Windows Firewall filters on every network profile: its service
@@ -533,7 +704,7 @@ fn windows_local_rules_ignored() -> bool {
 /// another product took over the firewall, Windows turns the profiles off
 /// and the device refuses to isolate (`firewall_unavailable`).
 #[cfg(windows)]
-fn windows_firewall_on() -> bool {
+fn windows_firewall_on() -> Result<(), FwError> {
     use windows_service::{
         service::{ServiceAccess, ServiceState},
         service_manager::{ServiceManager, ServiceManagerAccess},
@@ -543,7 +714,7 @@ fn windows_firewall_on() -> bool {
         .and_then(|service| service.query_status())
         .map_or(false, |status| status.current_state == ServiceState::Running);
     if !running {
-        return false;
+        return Err((code::FIREWALL_UNAVAILABLE, "The Windows Firewall service doesn't run.".to_owned()));
     }
     use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
     let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
@@ -561,11 +732,69 @@ fn windows_firewall_on() -> bool {
         ));
         policy.or(local).unwrap_or(1) == 1
     })
+    .then_some(())
+    .ok_or_else(|| (code::FIREWALL_UNAVAILABLE, "Windows Firewall is off for a network profile.".to_owned()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn the_boot_script_goes_only_into_a_folder_of_roots_alone() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = std::env::temp_dir().join(format!("nd-boot-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        // Made new: the folder is this user's alone, the script 0600
+        let dir = base.join("isolation");
+        write_boot_script(&dir, "table inet x {}\n").unwrap();
+        assert_eq!(std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
+        let script = dir.join("isolation.nft");
+        assert_eq!(std::fs::metadata(&script).unwrap().permissions().mode() & 0o777, 0o600);
+        assert!(owned_alone(&script, false).is_ok());
+        // A folder others can write: refused, the script there untouched
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(write_boot_script(&dir, "table inet y {}\n").unwrap_err().contains("others can write"));
+        assert_eq!(std::fs::read_to_string(&script).unwrap(), "table inet x {}\n");
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        // A script others can write
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o666)).unwrap();
+        assert!(write_boot_script(&dir, "table inet y {}\n").is_err());
+        std::fs::remove_file(&script).unwrap();
+        // The folder is a link to another folder
+        let real = base.join("real");
+        std::fs::create_dir(&real).unwrap();
+        std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let link = base.join("linked");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert!(write_boot_script(&link, "table inet y {}\n").unwrap_err().contains("not a folder"));
+        assert!(std::fs::read_dir(&real).unwrap().next().is_none());
+        // The script is a link to a file of someone else's
+        let victim = base.join("victim");
+        std::fs::write(&victim, "keep").unwrap();
+        std::os::unix::fs::symlink(&victim, &script).unwrap();
+        assert!(write_boot_script(&dir, "table inet y {}\n").unwrap_err().contains("not a file"));
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep");
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn a_profile_off_in_the_active_policy_is_named() {
+        assert_eq!(profiles_off("12\r\n"), None);
+        let reason = profiles_off("PROFILES-OFF Domain,Public\r\n").unwrap();
+        assert!(reason.contains("Domain,Public"), "{reason}");
+    }
+
+    #[test]
+    fn the_dhcp_server_comes_from_the_registry_text() {
+        assert_eq!(dhcp_server_in("192.0.2.67"), Some("192.0.2.67".parse().unwrap()));
+        // Windows writes the broadcast address before a lease
+        assert_eq!(dhcp_server_in("255.255.255.255"), None);
+        assert_eq!(dhcp_server_in(""), None);
+        assert_eq!(dhcp_server_in("0.0.0.0"), None);
+    }
 
     #[test]
     fn server_addresses_give_host_and_port() {

@@ -283,20 +283,24 @@ fn prefix6(addr: Ipv6Addr, bits: u32) -> (u128, u128) {
 /// entries.
 const WIN_CHUNK: usize = 200;
 
-/// IP protocols other than TCP, UDP and ICMP that carry traffic, by
-/// number: IP-in-IP, IPv6-in-IPv4, GRE, ESP, AH, IPIP, EtherIP, ENCAP,
-/// PIM, IPComp, VRRP, L2TP, SCTP, UDP-Lite, MPLS-in-IP.
-const WIN_OTHER_PROTOCOLS: [u8; 15] = [4, 41, 47, 50, 51, 94, 97, 98, 103, 108, 112, 115, 132, 136, 137];
-/// ICMPv4 message types blocked both ways; the error messages (3
-/// destination unreachable with "fragmentation needed", 11 time exceeded,
-/// 12 parameter problem) pass.
-const WIN_ICMPV4_BLOCKED: [u8; 11] = [0, 5, 8, 9, 10, 13, 14, 15, 16, 17, 18];
-/// ICMPv6 message types blocked both ways: echo request and reply, node
-/// information. The errors (1 to 4, "packet too big" among them) pass.
-const WIN_ICMPV6_BLOCKED: [u8; 4] = [128, 129, 139, 140];
-/// ICMPv6 neighbour discovery and router messages: from the local link
-/// only.
+/// ICMPv4 message types that pass inbound: the errors (3 destination
+/// unreachable with "fragmentation needed", 11 time exceeded, 12 parameter
+/// problem). Every other type is blocked both ways.
+const WIN_ICMPV4_PASSING_IN: [u8; 3] = [3, 11, 12];
+/// ICMPv6 errors that pass inbound (1 to 4, "packet too big" among them).
+const WIN_ICMPV6_ERRORS: [u8; 4] = [1, 2, 3, 4];
+/// ICMPv6 neighbour discovery and router messages: to and from the local
+/// link only.
 const WIN_ICMPV6_LOCAL_ONLY: [u8; 5] = [133, 134, 135, 136, 137];
+/// ICMP types per rule.
+const WIN_ICMP_CHUNK: usize = 64;
+/// DHCPv6's servers and relays, where a client sends (port 547).
+const DHCPV6_SERVERS: Ipv6Addr = Ipv6Addr::new(0xff02, 0, 0, 0, 0, 0, 1, 2);
+
+/// Every ICMP type but `passing`.
+fn icmp_types_but(passing: &[u8]) -> Vec<u8> {
+    (0..=255u8).filter(|t| !passing.contains(t)).collect()
+}
 
 /// The ranges `from` without the single addresses in `points`.
 fn subtract(from: &[(u128, u128)], points: &[(u128, u128)]) -> Vec<(u128, u128)> {
@@ -323,11 +327,25 @@ fn subtract(from: &[(u128, u128)], points: &[(u128, u128)]) -> Vec<(u128, u128)>
 
 /// The Windows Firewall rules. Windows Firewall lets traffic through
 /// unless a block rule matches, and a block rule wins over every allow
-/// rule, so NeoDesk adds only block rules: for everything except the
-/// allowed addresses, and for the allowed addresses on every other port.
-/// Answers to the device's own connections pass, as Windows Firewall keeps
-/// the state of a connection it let out. `generation` makes the names of
-/// one set unique, so a new set goes in before the old one goes out.
+/// rule, so NeoDesk adds only block rules, and what no rule names passes:
+///
+/// - every protocol to every address that isn't allowed; IPv4's link-local
+///   and multicast ranges among them, whole;
+/// - to the allowed addresses, TCP and UDP on every other port, and ICMP;
+/// - to IPv6 link-local and multicast addresses, TCP, UDP but DHCPv6 to its
+///   servers' group and DNS to a link-local resolver, and ICMPv6 but
+///   neighbour discovery and router messages;
+/// - inbound, every new TCP connection, UDP but DHCP's answers to the
+///   client ports (from the servers' ports), and ICMP but errors and, from
+///   the local link, neighbour discovery;
+/// - every IP protocol but TCP, UDP and ICMP, both ways, to and from every
+///   address but loopback: a rule takes one protocol number, so this is a
+///   rule per number and direction.
+///
+/// Loopback stays open whole. Answers to the device's own connections
+/// pass, as Windows Firewall keeps the state of a connection it let out.
+/// `generation` makes the names of one set unique, so a new set goes in
+/// before the old one goes out.
 pub fn windows(plan: &Plan, generation: u64) -> Vec<WinRule> {
     let all = plan.all_targets();
     // Per address: its TCP and UDP ports
@@ -349,6 +367,7 @@ pub fn windows(plan: &Plan, generation: u64) -> Vec<WinRule> {
     let link_local = prefix6("fe80::".parse().unwrap(), 10);
     let multicast6 = prefix6("ff00::".parse().unwrap(), 8);
     let loopback6 = prefix6(Ipv6Addr::LOCALHOST, 128);
+    let in_local6 = |a: u128| (a >= link_local.0 && a <= link_local.1) || (a >= multicast6.0 && a <= multicast6.1);
     let mut taken4 = vec![loopback4, broadcast];
     let mut taken6 = vec![loopback6, link_local, multicast6];
     for addr in ports.keys() {
@@ -381,6 +400,7 @@ pub fn windows(plan: &Plan, generation: u64) -> Vec<WinRule> {
             push_icmp($dir, $protocol, &[], $ip, $rport, $lport)
         };
     }
+    let one = |port: u16| -> BTreeSet<u16> { [port].into_iter().collect() };
     // Out: everything to every address that is not allowed
     let mut others = ranges_text(&complement(&taken4, u32::MAX as u128), false);
     others.extend(ranges_text(&complement(&taken6, u128::MAX), true));
@@ -408,57 +428,74 @@ pub fn windows(plan: &Plan, generation: u64) -> Vec<WinRule> {
             push!("out", proto(tcp), chunk.to_vec(), blocked.clone(), vec![]);
         }
     }
-    // Out: to the allowed addresses no other protocol than the list names,
-    // and of ICMP only the error messages path MTU discovery needs. A rule
-    // can't say "every protocol but TCP and UDP", so the protocols that
-    // carry traffic are named one by one.
-    let allowed: Vec<String> = ports.keys().map(|a| a.to_string()).collect();
-    let allowed4: Vec<String> = ports.keys().filter(|a| a.is_ipv4()).map(|a| a.to_string()).collect();
-    let allowed6: Vec<String> = ports.keys().filter(|a| a.is_ipv6()).map(|a| a.to_string()).collect();
-    for chunk in allowed.chunks(WIN_CHUNK) {
-        for p in WIN_OTHER_PROTOCOLS {
-            push!("out", &p.to_string(), chunk.to_vec(), vec![], vec![]);
-        }
-    }
-    for chunk in allowed4.chunks(WIN_CHUNK) {
-        push_icmp("out", "icmpv4", &WIN_ICMPV4_BLOCKED, chunk.to_vec(), vec![], vec![]);
-    }
-    for chunk in allowed6.chunks(WIN_CHUNK) {
-        push_icmp("out", "icmpv6", &WIN_ICMPV6_BLOCKED, chunk.to_vec(), vec![], vec![]);
-    }
-    // Out: DHCP's broadcast only to its port; to link-local and multicast
-    // addresses only DHCPv6, ICMPv6 (neighbour discovery) and DNS to a
-    // link-local resolver the system is configured with
-    push!(
-        "out",
-        "udp",
-        vec!["255.255.255.255".to_owned()],
-        ports_complement(&[67].into_iter().collect()),
-        vec![],
-    );
-    let local_resolvers: Vec<(u128, u128)> = ports
+    // Out: no ICMP to the allowed addresses and the broadcast address; on
+    // the local link see below
+    let mut icmp4: Vec<String> = ports.keys().filter(|a| a.is_ipv4()).map(|a| a.to_string()).collect();
+    icmp4.push("255.255.255.255".to_owned());
+    let icmp6: Vec<String> = ports
         .keys()
         .filter_map(|a| match a {
-            IpAddr::V6(a) if (u128::from(*a) >= link_local.0 && u128::from(*a) <= link_local.1) => {
-                Some((u128::from(*a), u128::from(*a)))
-            }
+            IpAddr::V6(v6) if !in_local6(u128::from(*v6)) => Some(a.to_string()),
             _ => None,
         })
         .collect();
+    for chunk in icmp4.chunks(WIN_CHUNK) {
+        push!("out", "icmpv4", chunk.to_vec(), vec![], vec![]);
+    }
+    for chunk in icmp6.chunks(WIN_CHUNK) {
+        push!("out", "icmpv6", chunk.to_vec(), vec![], vec![]);
+    }
+    // Out: DHCP's broadcast only to its port
+    push!("out", "udp", vec!["255.255.255.255".to_owned()], ports_complement(&one(67)), vec![]);
+    // Out: to link-local and multicast addresses as strictly as IPv4's:
+    // no TCP; UDP only to DHCPv6's servers on 547 (and to a link-local
+    // resolver the system is configured with, whose own rules keep 53);
+    // ICMPv6 only neighbour discovery and router messages
+    let local_resolvers: Vec<(u128, u128)> = ports
+        .keys()
+        .filter_map(|a| match a {
+            IpAddr::V6(a) if in_local6(u128::from(*a)) => Some((u128::from(*a), u128::from(*a))),
+            _ => None,
+        })
+        .collect();
+    let dhcp6 = u128::from(DHCPV6_SERVERS);
     let local6 = ranges_text(&subtract(&[link_local, multicast6], &local_resolvers), true);
+    let mut udp_points = local_resolvers.clone();
+    udp_points.push((dhcp6, dhcp6));
+    let local6_udp = ranges_text(&subtract(&[link_local, multicast6], &udp_points), true);
     push!("out", "tcp", local6.clone(), vec![], vec![]);
-    push!("out", "udp", local6.clone(), ports_complement(&[547].into_iter().collect()), vec![]);
-    // In: no new connections, except DHCP's answers; of ICMP only error
-    // messages (path MTU discovery) and, on the local link, neighbour
-    // discovery; no other protocol
+    push!("out", "udp", local6_udp, vec![], vec![]);
+    push!("out", "udp", vec![DHCPV6_SERVERS.to_string()], ports_complement(&one(547)), vec![]);
+    let whole_local6 = ranges_text(&[link_local, multicast6], true);
+    for types in icmp_types_but(&WIN_ICMPV6_LOCAL_ONLY).chunks(WIN_ICMP_CHUNK) {
+        push_icmp("out", "icmpv6", types, whole_local6.clone(), vec![], vec![]);
+    }
+    // In: no new connections, except DHCP's answers from the servers'
+    // ports; of ICMP only errors and, from the local link, neighbour
+    // discovery
     push!("in", "tcp", vec![], vec![], vec![]);
-    push!("in", "udp", vec![], vec![], ports_complement(&[68, 546].into_iter().collect()));
-    push_icmp("in", "icmpv4", &WIN_ICMPV4_BLOCKED, vec![], vec![], vec![]);
-    push_icmp("in", "icmpv6", &WIN_ICMPV6_BLOCKED, vec![], vec![], vec![]);
+    let client_ports: BTreeSet<u16> = [68, 546].into_iter().collect();
+    push!("in", "udp", vec![], vec![], ports_complement(&client_ports));
+    push!("in", "udp", vec![], ports_complement(&one(67)), vec!["68".to_owned()]);
+    push!("in", "udp", vec![], ports_complement(&one(547)), vec!["546".to_owned()]);
+    for types in icmp_types_but(&WIN_ICMPV4_PASSING_IN).chunks(WIN_ICMP_CHUNK) {
+        push_icmp("in", "icmpv4", types, vec![], vec![], vec![]);
+    }
+    let mut passing6 = WIN_ICMPV6_ERRORS.to_vec();
+    passing6.extend(WIN_ICMPV6_LOCAL_ONLY);
+    for types in icmp_types_but(&passing6).chunks(WIN_ICMP_CHUNK) {
+        push_icmp("in", "icmpv6", types, vec![], vec![], vec![]);
+    }
     let not_local6 = ranges_text(&complement(&[link_local, multicast6], u128::MAX), true);
     push_icmp("in", "icmpv6", &WIN_ICMPV6_LOCAL_ONLY, not_local6, vec![], vec![]);
-    for p in WIN_OTHER_PROTOCOLS {
-        push!("in", &p.to_string(), vec![], vec![], vec![]);
+    // Both ways: every other IP protocol, to and from every address but
+    // loopback
+    let mut not_loopback = ranges_text(&complement(&[loopback4], u32::MAX as u128), false);
+    not_loopback.extend(ranges_text(&complement(&[loopback6], u128::MAX), true));
+    for p in (0..=255u8).filter(|p| !matches!(p, 1 | 6 | 17 | 58)) {
+        for dir in ["out", "in"] {
+            push!(dir, &p.to_string(), not_loopback.clone(), vec![], vec![]);
+        }
     }
     rules
 }
@@ -630,6 +667,127 @@ nft list tables
         assert_eq!(out.trim(), "table inet other_product");
     }
 
+    /// Whether Windows Firewall blocks a packet under `rules`: a block
+    /// rule that matches it wins, and nothing else blocks. `icmp` is the
+    /// ICMP type for the ICMP protocols.
+    fn win_blocks(rules: &[WinRule], dir: &str, protocol: u8, remote: &str, rport: u16, lport: u16, icmp: u8) -> bool {
+        let addr: IpAddr = remote.parse().unwrap();
+        let num = |a: &str| -> u128 {
+            match a.parse::<IpAddr>().unwrap() {
+                IpAddr::V4(v) => u32::from(v) as u128,
+                IpAddr::V6(v) => u128::from(v),
+            }
+        };
+        let in_list = |list: &[String], hit: &dyn Fn(&str) -> bool| list.is_empty() || list.iter().any(|e| hit(e));
+        let addr_hit = |e: &str| {
+            let (a, b) = e.split_once('-').unwrap_or((e, e));
+            let pa: IpAddr = a.parse().unwrap();
+            pa.is_ipv4() == addr.is_ipv4() && num(a) <= num(remote) && num(remote) <= num(b)
+        };
+        let port_hit = |port: u16| {
+            move |e: &str| {
+                let (a, b) = e.split_once('-').unwrap_or((e, e));
+                a.parse::<u16>().unwrap() <= port && port <= b.parse::<u16>().unwrap()
+            }
+        };
+        rules.iter().any(|r| {
+            let proto_hit = match r.protocol.as_str() {
+                "any" => true,
+                "tcp" => protocol == 6,
+                "udp" => protocol == 17,
+                "icmpv4" => protocol == 1 && addr.is_ipv4(),
+                "icmpv6" => protocol == 58 && addr.is_ipv6(),
+                n => n.parse::<u8>().unwrap() == protocol,
+            };
+            r.dir == dir
+                && proto_hit
+                && (r.icmp_types.is_empty() || r.icmp_types.contains(&icmp))
+                && in_list(&r.remote_ip, &addr_hit)
+                && in_list(&r.remote_port, &port_hit(rport))
+                && in_list(&r.local_port, &port_hit(lport))
+        })
+    }
+
+    #[test]
+    fn windows_blocks_everything_it_doesnt_name() {
+        let mut p = plan();
+        // A DHCP server for the unicast renewal and a link-local resolver
+        p.targets.insert(Target { addr: "192.0.2.67".parse().unwrap(), port: 67, tcp: false });
+        p.resolvers.insert("fe80::53".parse().unwrap());
+        let rules = windows(&p, 1);
+        let blocked = |dir, protocol, remote, rport, lport, icmp| win_blocks(&rules, dir, protocol, remote, rport, lport, icmp);
+        // What passes
+        for (dir, protocol, remote, rport, lport, icmp) in [
+            ("out", 6, "192.0.2.10", 443, 50000, 0),
+            ("out", 17, "192.0.2.10", 21116, 50000, 0),
+            ("out", 6, "2001:db8::10", 443, 50000, 0),
+            ("out", 17, "192.0.2.53", 53, 50000, 0),
+            ("out", 17, "fe80::53", 53, 50000, 0),
+            ("out", 17, "192.0.2.67", 67, 68, 0),
+            ("out", 17, "255.255.255.255", 67, 68, 0),
+            ("out", 17, "ff02::1:2", 547, 546, 0),
+            ("out", 58, "ff02::1:ff00:1", 0, 0, 135),
+            ("out", 58, "fe80::1", 0, 0, 136),
+            ("out", 58, "ff02::2", 0, 0, 133),
+            ("in", 17, "192.0.2.67", 67, 68, 0),
+            ("in", 17, "fe80::1", 547, 546, 0),
+            ("in", 58, "fe80::1", 0, 0, 134),
+            ("in", 58, "fe80::1", 0, 0, 135),
+            ("in", 1, "192.0.2.10", 0, 0, 3),
+            ("in", 1, "192.0.2.10", 0, 0, 11),
+            ("in", 58, "2001:db8::10", 0, 0, 2),
+            ("out", 47, "127.0.0.1", 0, 0, 0),
+            ("out", 6, "127.0.0.1", 9, 50000, 0),
+            ("in", 132, "::1", 0, 0, 0),
+        ] {
+            assert!(!blocked(dir, protocol, remote, rport, lport, icmp), "{dir} {protocol} {remote}:{rport} -> {lport} type {icmp} must pass");
+        }
+        // What doesn't
+        for (dir, protocol, remote, rport, lport, icmp) in [
+            ("out", 6, "203.0.113.5", 443, 50000, 0),
+            ("out", 6, "192.0.2.10", 22, 50000, 0),
+            ("out", 17, "192.0.2.10", 53, 50000, 0),
+            ("out", 6, "192.0.2.67", 80, 50000, 0),
+            ("out", 17, "192.0.2.67", 53, 50000, 0),
+            ("out", 6, "fe80::53", 22, 50000, 0),
+            // Every other protocol, also to and from the allowed addresses
+            ("out", 2, "192.0.2.10", 0, 0, 0),
+            ("out", 33, "192.0.2.10", 0, 0, 0),
+            ("out", 47, "192.0.2.53", 0, 0, 0),
+            ("out", 253, "2001:db8::10", 0, 0, 0),
+            ("in", 89, "192.0.2.10", 0, 0, 0),
+            ("in", 254, "203.0.113.5", 0, 0, 0),
+            ("out", 0, "192.0.2.10", 0, 0, 0),
+            // ICMP to the allowed addresses, and types not named inbound
+            ("out", 1, "192.0.2.10", 0, 0, 8),
+            ("out", 1, "192.0.2.10", 0, 0, 42),
+            ("out", 58, "2001:db8::10", 0, 0, 128),
+            ("out", 58, "2001:db8::10", 0, 0, 160),
+            ("in", 1, "192.0.2.10", 0, 0, 0),
+            ("in", 1, "203.0.113.5", 0, 0, 42),
+            ("in", 58, "2001:db8::10", 0, 0, 161),
+            ("in", 58, "2001:db8::10", 0, 0, 135),
+            // IPv6 link-local and multicast as strictly as IPv4's
+            ("out", 6, "fe80::1", 80, 50000, 0),
+            ("out", 6, "ff02::1", 80, 50000, 0),
+            ("out", 17, "fe80::9", 547, 546, 0),
+            ("out", 17, "ff02::fb", 5353, 5353, 0),
+            ("out", 17, "ff02::1:2", 53, 546, 0),
+            ("out", 58, "ff02::1", 0, 0, 128),
+            ("out", 58, "fe80::1", 0, 0, 143),
+            ("out", 47, "fe80::1", 0, 0, 0),
+            ("out", 6, "169.254.1.1", 80, 50000, 0),
+            ("out", 17, "224.0.0.251", 5353, 5353, 0),
+            // Inbound: new connections, UDP but DHCP's answers
+            ("in", 6, "192.0.2.10", 50000, 22, 0),
+            ("in", 17, "192.0.2.10", 21116, 50000, 0),
+            ("in", 17, "203.0.113.5", 5353, 68, 0),
+            ("in", 17, "fe80::1", 53, 546, 0),
+        ] {
+            assert!(blocked(dir, protocol, remote, rport, lport, icmp), "{dir} {protocol} {remote}:{rport} -> {lport} type {icmp} must be blocked");
+        }
+    }
+
     #[test]
     fn a_link_local_resolver_keeps_dns_on_windows() {
         let mut p = plan();
@@ -637,9 +795,9 @@ nft list tables
         let rules = windows(&p, 1);
         let local: Vec<&WinRule> = rules
             .iter()
-            .filter(|r| r.dir == "out" && r.remote_ip.iter().any(|ip| ip.starts_with("fe80::-")))
+            .filter(|r| r.dir == "out" && r.protocol == "tcp" && r.remote_ip.iter().any(|ip| ip.starts_with("fe80::-")))
             .collect();
-        assert_eq!(local.len(), 2, "{local:?}");
+        assert_eq!(local.len(), 1, "{local:?}");
         for r in local {
             // The resolver is out of the link-local block, the rest stays in
             assert_eq!(r.remote_ip[0], "fe80::-fe80::52", "{}", r.text());
@@ -654,16 +812,20 @@ nft list tables
     #[test]
     fn a_windows_rule_goes_in_through_com_as_written() {
         let rules = windows(&plan(), 3);
-        let icmp = rules.iter().find(|r| r.protocol == "icmpv4" && r.dir == "in").unwrap();
+        let dhcp = rules.iter().find(|r| r.dir == "in" && r.local_port == vec!["68".to_owned()]).unwrap();
         assert_eq!(
-            icmp.powershell(),
+            dhcp.powershell(),
             format!(
                 "$r = New-Object -ComObject HNetCfg.FWRule; $r.Name = '{}'; $r.Grouping = 'NeoDesk isolation'; \
-                 $r.Direction = 1; $r.Action = 0; $r.Protocol = 1; $r.IcmpTypesAndCodes = '0:*,5:*,8:*,9:*,10:*,13:*,14:*,15:*,16:*,17:*,18:*'; \
+                 $r.Direction = 1; $r.Action = 0; $r.Protocol = 17; $r.RemotePorts = '1-66,68-65535'; $r.LocalPorts = '68'; \
                  $r.Profiles = 2147483647; $r.Enabled = $true; $fw.Rules.Add($r)",
-                icmp.name
+                dhcp.name
             )
         );
+        let icmp = rules.iter().find(|r| r.protocol == "icmpv4" && r.dir == "in").unwrap();
+        assert!(icmp.powershell().contains("$r.Protocol = 1; $r.IcmpTypesAndCodes = '0:*,1:*,2:*,4:*,5:*,"), "{}", icmp.powershell());
+        let gre = rules.iter().find(|r| r.protocol == "47" && r.dir == "out").unwrap();
+        assert!(gre.powershell().contains("$r.Direction = 2; $r.Action = 0; $r.Protocol = 47; $r.RemoteAddresses = '0.0.0.0-126.255.255.255,128.0.0.0-255.255.255.255,::,::2-ffff:"), "{}", gre.powershell());
         let tcp = rules.iter().find(|r| r.protocol == "tcp" && r.remote_ip == vec!["192.0.2.10".to_owned()]).unwrap();
         assert!(tcp.powershell().contains("$r.Direction = 2; $r.Action = 0; $r.Protocol = 6; $r.RemoteAddresses = '192.0.2.10'; $r.RemotePorts = '1-442,444-21115,21117-65535';"));
     }
