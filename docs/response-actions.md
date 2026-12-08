@@ -208,8 +208,11 @@ What stays open: loopback; DHCP (UDP 67/68, DHCPv6 546/547) and ICMPv6
 neighbour discovery and router advertisements; DNS (UDP and TCP 53) to
 the resolvers the system is configured with, read again every 15
 seconds; each allowed address on its allowed ports. The allow list gets
-the device's own API, ID and relay servers and the manager of the Wazuh
-agent NeoDesk installed on top, with the ports of the same role. A `null` list (an isolation the server took over from the device's report) keeps the list in force; with none in force the device doesn't isolate. Names
+the device's own API, ID and relay servers on top, and the managers of
+the Wazuh agent NeoDesk manages, as its record names them (the job's
+manager for an agent NeoDesk installed, those of the agent's own
+configuration for one it took over; each on its port over TCP or UDP as
+the agent uses it), with the ports of the same role. A `null` list (an isolation the server took over from the device's report) keeps the list in force; with none in force the device doesn't isolate. Names
 are resolved when the list is applied and every 5 minutes; addresses a
 name no longer resolves to stay allowed until the next isolation. If the
 server's own `api` or `signal` entries don't resolve, nothing is

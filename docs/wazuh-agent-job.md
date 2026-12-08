@@ -91,6 +91,11 @@ runs with full rights on Linux or Windows (`not_elevated`, `unsupported_os` as f
 and treats the agent's folder as `ensure` does (below). Only the codes in
 "The answer" end them, plus `uninstall_failed`.
 
+One job that changes the agent (`ensure`, `remove`, `manage`, `upgrade`)
+runs at a time on a device: a second one waits for the first within its
+own time and, when that runs out, answers `error` with code `busy`,
+nothing changed. `report` never waits.
+
 **`remove`**: the device uninstalls the agent NeoDesk manages.
 
 ```json
@@ -104,6 +109,9 @@ and treats the agent's folder as `ensure` does (below). Only the codes in
    fingerprint. Otherwise status `error`, code `agent_not_managed` (no
    record, or one of another connection) or `agent_managed_elsewhere` (the
    record or `client.keys` names another agent or key), nothing changed.
+   When the agent's program is gone but parts of it are still there (a
+   `remove` that stopped half way, after the package took `client.keys`),
+   the valid record alone is enough and what is left is removed.
 2. When the agent is gone already (no service, no folder, no package) and
    the record is valid: the record is removed and the answer is `ok` with
    `installed: false`.
@@ -111,7 +119,8 @@ and treats the agent's folder as `ensure` does (below). Only the codes in
    `apt-get purge -y wazuh-agent` (or `dpkg --purge wazuh-agent`), else
    `dnf remove -y`, `yum remove -y` or `rpm -e wazuh-agent`. Whatever the
    package left under `/var/ossec` is removed through the folder handles,
-   without following links. NeoDesk's block and its labels go with the
+   without following links and without entering another file system than
+   the one `/var/ossec` itself is on. NeoDesk's block and its labels go with the
    configuration. A failure ends the job with `uninstall_failed` and the
    report as it is then.
 4. Removes `managed.json`.
@@ -154,18 +163,27 @@ reinstalling it or enrolling it again.
    (another agent id). A valid NeoDesk record of another connection or
    agent: `agent_managed_elsewhere`, nothing changed. A record of this
    connection and agent: the job only checks the block (step 2) and
-   answers.
+   answers. The agent's `ossec.conf` must name a manager: a `<server>`
+   with an address that passes the check of `manager.address`, its port
+   and protocol (`tcp` or `udp`); otherwise `config_failed`, nothing
+   changed.
 2. Writes NeoDesk's block as `ensure` does, with one difference: the
    block holds no `<client><server>`, so the agent keeps the manager it
    was installed with. It holds `<enrollment><enabled>no`, the three labels,
    with `audit_file` the device audit file and with `sca_policy` the policy
    file. A block already there
    that NeoDesk's state doesn't name is `block_changed`, nothing changed.
+   The rights of `ossec.conf` and `client.keys` are put right without
+   changing their content (on Linux `root:wazuh` 0660 and 0640, on
+   Windows SYSTEM and Administrators only).
 3. Restarts the service and waits for `connected` as `ensure` does
    (`not_connected` otherwise, and the earlier `ossec.conf` is put back).
 4. Writes NeoDesk's state: `connection`, the job's `manager.address` and
    `manager.port`, `agent_id`, the fingerprint of the key in `client.keys`,
-   the block's digest, `installed: true`. `client.keys` is never written.
+   the block's digest, `installed: true`, and in `servers` the managers
+   the agent's own `ossec.conf` names (at most 4, in the file's order):
+   an isolation keeps those reachable, not the job's. `client.keys`'s
+   content is never written.
 5. Answers `ok`, `changes: ["config", "service"]`, with the report:
    `managed: true`, `agent_id`, `key_fp`.
 
@@ -195,7 +213,13 @@ manages and keeps its block and keys.
    newer answers `ok` with empty `changes`).
 3. Downloads, checks the hash and installs as `ensure` does, then checks
    that the block's digest and `client.keys` are still the recorded ones
-   (`block_changed`, `file_changed` otherwise) and restarts the service.
+   (`block_changed`, `file_changed` otherwise; the package stays, and
+   Wazuh's Linux packages have restarted an agent that was running), that
+   the agent's version is the package's (`install_failed` otherwise; on
+   Windows a package waiting for a restart of Windows, msiexec's 3010 or
+   1641, is `install_failed` with that sentence), puts the rights of
+   `ossec.conf` and `client.keys` right as `manage` does, and restarts the
+   service.
 4. Waits for `connected` (`not_connected` otherwise).
 5. Answers `ok`, `changes: ["upgraded", "service"]`, with the report and
    its new `version`.
@@ -214,20 +238,23 @@ rename):
 ```json
 {"v": 1, "connection": "8c0f3a51e2d94b7c", "manager_address": "wazuh.example.com",
  "manager_port": 1514, "agent_id": "017", "key_fp": "<64 hex digits>",
- "block": "<64 hex digits>", "installed": true}
+ "block": "<64 hex digits>", "installed": true,
+ "servers": [{"address": "wazuh.example.com", "port": 1514, "protocol": "tcp"}]}
 ```
 
 | Member | Meaning |
 |---|---|
 | `connection` | The job's `connection`. |
 | `manager_address`, `manager_port` | The job's `manager.address` and `manager.port`. |
-| `agent_id`, `key_fp` | The registration: the enrolment's agent id and the fingerprint of its key. |
+| `agent_id`, `key_fp` | After `ensure` the registration: the enrolment's agent id and the fingerprint of its key. After `manage` the agent's own: its id and the fingerprint of the key in its `client.keys`. |
 | `block` | The digest of NeoDesk's block as written: SHA-256, in lower-case hex, of the block's text from the first byte of its begin line to the end of its end line with that line's break. |
 | `installed` | `true`: the install finished. |
 | `policy` | Optional: the name of the policy file NeoDesk placed. A job that names another policy or none removes it once it finished. |
+| `servers` | The managers an isolation keeps reachable, 1 to 4, each `address` (checked as `manager.address`), `port` and `protocol` (`tcp` or `udp`): after `ensure` the job's manager, after `manage` those of the agent's own configuration. |
 
-The client writes it only when an `ensure` finished: the agent is
-connected with this job's block and key. A record that lacks a member, has
+The client writes it only when an `ensure` or a `manage` finished: the
+agent is connected with this job's block and with the key the record
+names. A record that lacks a member, has
 an empty or invalid one, or doesn't say `installed: true` proves nothing:
 the client treats it as no record and removes it when an `ensure` fails.
 The agent counts as NeoDesk's when the record is valid and the agent's
@@ -251,7 +278,9 @@ copy after hashing).
 2. Reads the agent as `report` does, and NeoDesk's state. When an agent is
    there (its folder or its package) and NeoDesk has no valid record of a
    finished install: status `error`, code `agent_not_managed`, nothing
-   changed. When the record names another connection, another manager
+   changed. When parts of an agent are there without its program (its
+   folder, package, Windows product or service; another install folder or
+   a broken install): `agent_not_managed` too, before any installer runs. When the record names another connection, another manager
    (address or port) or another registration (agent id or key fingerprint)
    than the job, or the agent's `client.keys` holds another agent id or a
    key with another fingerprint than the record: code
@@ -358,7 +387,10 @@ are) has no account of Wazuh's own:
   one step. Unchanged text is not written when only SYSTEM,
   Administrators and TrustedInstaller have rights on the file.
 - The MSI installs with `msiexec /i <file> /qn /norestart`, a fresh install
-  with `WAZUH_MANAGER` and `WAZUH_MANAGER_PORT` as properties; it doesn't
+  with `WAZUH_MANAGER` and `WAZUH_MANAGER_PORT` as properties: the one
+  place job text reaches a command line. The address passed the check of
+  `manager.address` (an IP literal or labels of `[A-Za-z0-9-]`), so it
+  can't hold a space, quote, `=` or `;` that would add a property; it doesn't
   start the service, the job does (`WazuhSvc`, set to start
   automatically).
 
@@ -380,7 +412,11 @@ server generated for the installation, when the job carries `sca_policy`:
   the agent's folder) like the other files: through the folder handle,
   staged, `root:wazuh` 0640 on Linux, SYSTEM and Administrators on
   Windows. Not into Wazuh's `ruleset/sca`, which the agent loads whole and
-  its packages replace.
+  its packages replace. On Linux Wazuh's own account can change it
+  afterwards, as it can change `ossec.conf` (`/var/ossec/etc` is
+  `wazuh:wazuh` 0770): the agent's root process runs a local policy's
+  commands, so this gives that account nothing it couldn't already reach
+  through `ossec.conf`. On Windows only SYSTEM and Administrators can.
 - It is written before the block, which names it by its full path in
   `<sca><policies><policy>`. Wazuh adds the policies of a second `<sca>`
   element to those of the first, and the path holds no `etc/shared/`, so
@@ -458,7 +494,7 @@ members besides `run_id`, `started_at`, `finished_at`:
 | Status | When |
 |---|---|
 | `ok` | Done; for `ensure` the agent is connected. |
-| `error` | `code` says why: `invalid_job`, `unsupported_action`, `no_package`, `package_newer_than_manager`, `agent_newer_than_manager`, `agent_not_managed`, `agent_managed_elsewhere`, `version_unreadable`, `agent_folder_unsafe`, `file_changed`, `block_changed`, `rollback_failed`, `enrolment_missing`, `download_failed`, `download_too_large`, `hash_mismatch`, `install_failed`, `config_failed`, `keys_failed`, `service_failed`, `not_connected`; for `remove` also `uninstall_failed`, for `manage` `agent_missing`. |
+| `error` | `code` says why: `invalid_job`, `unsupported_action`, `no_package`, `package_newer_than_manager`, `agent_newer_than_manager`, `agent_not_managed`, `agent_managed_elsewhere`, `version_unreadable`, `agent_folder_unsafe`, `file_changed`, `block_changed`, `rollback_failed`, `enrolment_missing`, `download_failed`, `download_too_large`, `hash_mismatch`, `install_failed`, `config_failed`, `keys_failed`, `service_failed`, `not_connected`, `busy` (another changing job ran for all of this one's time); for `remove` also `uninstall_failed`, for `manage` and `upgrade` `agent_missing`. |
 | `permission_denied` | `not_elevated`. |
 | `unsupported` | `unsupported_os` (macOS in this version). |
 
@@ -491,7 +527,8 @@ in each `wazuh_agent` answer, and for `action: report`:
   "state": "connected",
   "last_keepalive": "2026-12-06T20:31:28Z",
   "last_ack": "2026-12-06T20:31:30Z",
-  "error": ""
+  "error": "",
+  "servers": [{"address": "wazuh.example.com", "port": 1514, "protocol": "tcp"}]
 }
 ```
 
@@ -505,6 +542,7 @@ in each `wazuh_agent` answer, and for `action: report`:
 | `agent_id` | The first field of the first line of `client.keys`, only when it is 3 to 9 digits. |
 | `key_fp` | The fingerprint of the fourth field of that line (above), only when it is 64 hex digits; empty otherwise. |
 | `manager` | The first `<server>` of NeoDesk's block, else of the file: `address:port`. |
+| `servers` | With `managed`, the managers NeoDesk's record keeps reachable in an isolation (`address`, `port`, `protocol`); empty otherwise. |
 | `service` | `running`, `stopped`, `missing`, `unknown`. |
 | `state` | `status` of the agent's state file `wazuh-agentd.state`: `connected`, `pending`, `disconnected`; `stopped` when the service doesn't run, `not_installed`, `unknown`. |
 | `last_keepalive`, `last_ack` | From the state file, as RFC 3339 UTC, empty when the file has none (4.14.11 leaves `last_keepalive` empty while connected; `last_ack` is set). |
