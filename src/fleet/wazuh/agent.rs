@@ -4,8 +4,8 @@
 //! (docs/wazuh-agent-job.md).
 //!
 //! On Linux every file of the agent is read and written through folder
-//! handles (files.rs); the Windows branches stay for the Windows part,
-//! which this version doesn't run (W70).
+//! handles (files.rs); on Windows only once nobody but administrators can
+//! change the agent's folder (win.rs).
 
 use std::{
     io::{Read, Write},
@@ -162,15 +162,6 @@ fn which(program: &str) -> bool {
         .any(|dir| Path::new(dir).join(program).is_file())
 }
 
-/// A file of up to `max` bytes as text; None when it can't be read.
-#[cfg(windows)]
-fn read_small(path: &Path, max: u64) -> Option<String> {
-    let file = std::fs::File::open(path).ok()?;
-    let mut bytes = Vec::new();
-    file.take(max).read_to_end(&mut bytes).ok()?;
-    String::from_utf8(bytes).ok()
-}
-
 /// Whether the agent's program is there. A Wazuh manager has the same
 /// folder: it counts as no agent.
 pub fn installed(p: &Paths) -> bool {
@@ -189,18 +180,18 @@ pub fn is_manager(p: &Paths) -> bool {
 #[cfg(unix)]
 pub use super::files::{FileId, Staging};
 
-/// Which file was read (Linux only; the Windows code keeps no identity).
 #[cfg(windows)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FileId;
+pub use super::win::FileId;
 
-/// Where new files are written first (Linux only).
+/// Where new files are written first: on Windows next to the file they
+/// replace, in a folder only administrators can write (win.rs).
 #[cfg(windows)]
 pub struct Staging;
 
 /// The agent's folders, opened once for a look or a job. On Linux they are
 /// held as handles: `/var/ossec` reached through root's folders, and its
-/// `etc`, which belongs to Wazuh's account.
+/// `etc`, which belongs to Wazuh's account. On Windows the folder is used
+/// by its path once only administrators can change it (win.rs).
 pub struct Agent {
     #[cfg(unix)]
     ossec: super::files::Dir,
@@ -215,9 +206,31 @@ pub struct Agent {
 }
 
 /// `client.keys`' and `ossec.conf`'s fixed rights (what Wazuh's own
-/// packages set: `root:wazuh`).
+/// packages set: `root:wazuh`), and the policy file's.
 pub const CONF_MODE: u32 = 0o660;
 pub const KEYS_MODE: u32 = 0o640;
+pub const POLICY_MODE: u32 = 0o640;
+
+/// The mode a file of the agent's configuration folder gets, by its name.
+fn mode_of(name: &str) -> u32 {
+    match name {
+        "client.keys" => KEYS_MODE,
+        "ossec.conf" => CONF_MODE,
+        _ => POLICY_MODE,
+    }
+}
+
+/// Where a policy file NeoDesk places goes: next to `ossec.conf`, in the
+/// agent's configuration folder, whose files NeoDesk opens through its
+/// handle. Not in Wazuh's own `ruleset/sca`, which the agent loads whole
+/// and its packages replace.
+pub fn policy_path(p: &Paths, name: &str) -> PathBuf {
+    if cfg!(windows) {
+        p.dir.join(name)
+    } else {
+        p.dir.join("etc").join(name)
+    }
+}
 
 impl Agent {
     /// Opens the agent's folders; None when the agent's folder is not
@@ -240,9 +253,11 @@ impl Agent {
 
     #[cfg(windows)]
     pub fn open(p: &Paths) -> std::io::Result<Option<Agent>> {
-        if !p.dir.is_dir() {
-            return Ok(None);
+        match std::fs::symlink_metadata(&p.dir) {
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            _ => {}
         }
+        super::win::check_folder(&p.dir)?;
         Ok(Some(Agent { dir: p.dir.clone() }))
     }
 
@@ -274,12 +289,14 @@ impl Agent {
 
     #[cfg(windows)]
     pub fn version(&self) -> Option<Version> {
-        if let Some(v) =
-            read_small(&self.dir.join("VERSION.json"), 4096).and_then(|t| text::version_of_json(&t))
-        {
+        let read = |name: &str, max: u64| -> Option<String> {
+            let (bytes, _) = super::win::read_id(&self.dir, name, max).ok()??;
+            String::from_utf8(bytes).ok()
+        };
+        if let Some(v) = read("VERSION.json", 4096).and_then(|t| text::version_of_json(&t)) {
             return Some(v);
         }
-        read_small(&self.dir.join("VERSION"), 256).and_then(|t| text::version_of_file(&t))
+        read("VERSION", 256).and_then(|t| text::version_of_file(&t))
     }
 
     /// `ossec.conf`, at most [`MAX_CONF`] bytes.
@@ -296,7 +313,7 @@ impl Agent {
 
     #[cfg(windows)]
     pub fn conf_read(&self) -> std::io::Result<Option<(Vec<u8>, FileId)>> {
-        Ok(self.conf()?.map(|b| (b, FileId)))
+        super::win::read_id(&self.dir, "ossec.conf", MAX_CONF)
     }
 
     /// A fresh staging folder for this job's writes (`files::Staging`).
@@ -312,18 +329,7 @@ impl Agent {
 
     #[cfg(windows)]
     pub fn conf(&self) -> std::io::Result<Option<Vec<u8>>> {
-        match std::fs::File::open(self.dir.join("ossec.conf")) {
-            Ok(file) => {
-                let mut bytes = Vec::new();
-                file.take(MAX_CONF + 1).read_to_end(&mut bytes)?;
-                if bytes.len() as u64 > MAX_CONF {
-                    return Err(std::io::Error::other("too_large"));
-                }
-                Ok(Some(bytes))
-            }
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(err) => Err(err),
-        }
+        Ok(self.conf_read()?.map(|(bytes, _)| bytes))
     }
 
     /// The agent id and key fingerprint of `client.keys`' first line.
@@ -333,16 +339,7 @@ impl Agent {
             .etc
             .read_prefix("client.keys", text::KEYS_LINE_MAX as u64)?;
         #[cfg(windows)]
-        let bytes = match std::fs::File::open(self.dir.join("client.keys")) {
-            Ok(file) => {
-                let mut bytes = Vec::new();
-                file.take(text::KEYS_LINE_MAX as u64)
-                    .read_to_end(&mut bytes)?;
-                Some(bytes)
-            }
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
-            Err(err) => return Err(err),
-        };
+        let bytes = super::win::read_prefix(&self.dir, "client.keys", text::KEYS_LINE_MAX as u64)?;
         Ok(bytes.map(Keys::of).unwrap_or_default())
     }
 
@@ -356,9 +353,12 @@ impl Agent {
         };
         #[cfg(windows)]
         let (bytes, at) = {
-            let path = self.dir.join("wazuh-agent.state");
-            let at = std::fs::metadata(&path).ok()?.modified().ok()?;
-            (read_small(&path, 16 * 1024)?.into_bytes(), at)
+            let name = "wazuh-agent.state";
+            let at = super::win::modified(&self.dir, name).ok()??;
+            (
+                super::win::read_prefix(&self.dir, name, 16 * 1024).ok()??,
+                at,
+            )
         };
         Some((text::parse_state(&String::from_utf8_lossy(&bytes)), at))
     }
@@ -397,6 +397,8 @@ impl Agent {
             .map(Some)
     }
 
+    /// On Windows every file NeoDesk writes gets the same rights: SYSTEM
+    /// and Administrators, nothing inherited (win.rs).
     #[cfg(windows)]
     fn put(
         &self,
@@ -404,14 +406,12 @@ impl Agent {
         name: &str,
         bytes: &[u8],
         _mode: u32,
-        _expect: Option<FileId>,
+        expect: Option<FileId>,
     ) -> std::io::Result<Option<FileId>> {
-        let path = self.dir.join(name);
-        if std::fs::read(&path).map_or(false, |old| old == bytes) {
+        if super::win::holds(&self.dir, name, bytes)? {
             return Ok(None);
         }
-        replace_file(&path, bytes)?;
-        Ok(Some(FileId))
+        super::win::replace(&self.dir, name, bytes, expect).map(Some)
     }
 
     pub fn write_conf(
@@ -441,11 +441,7 @@ impl Agent {
         old: Option<&[u8]>,
         written: FileId,
     ) -> std::io::Result<()> {
-        let mode = if name == "client.keys" {
-            KEYS_MODE
-        } else {
-            CONF_MODE
-        };
+        let mode = mode_of(name);
         match old {
             Some(bytes) => self
                 .put(staging, name, bytes, mode, Some(written))
@@ -453,13 +449,48 @@ impl Agent {
             #[cfg(unix)]
             None => self.etc.remove_expected(name, Some(written)),
             #[cfg(windows)]
-            None => {
-                let _ = written;
-                match std::fs::remove_file(self.dir.join(name)) {
-                    Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(err),
-                    _ => Ok(()),
-                }
-            }
+            None => super::win::remove_expected(&self.dir, name, Some(written)),
+        }
+    }
+
+    /// A policy file NeoDesk placed (`name` is one of NeoDesk's own), at
+    /// most as large as a policy may be, and which file it was; none when
+    /// it isn't there.
+    pub fn policy_read(&self, name: &str) -> std::io::Result<(Option<Vec<u8>>, Option<FileId>)> {
+        #[cfg(unix)]
+        let read = self.etc.read_id(name, super::job::MAX_POLICY as u64 + 1);
+        #[cfg(windows)]
+        let read = super::win::read_id(&self.dir, name, super::job::MAX_POLICY as u64 + 1);
+        Ok(match read? {
+            Some((bytes, id)) => (Some(bytes), Some(id)),
+            None => (None, None),
+        })
+    }
+
+    pub fn write_policy(
+        &self,
+        staging: &Staging,
+        name: &str,
+        bytes: &[u8],
+        expect: Option<FileId>,
+    ) -> std::io::Result<Option<FileId>> {
+        self.put(staging, name, bytes, POLICY_MODE, expect)
+    }
+
+    /// Removes a policy file NeoDesk placed earlier; a link at the name is
+    /// removed, not followed.
+    pub fn remove_policy(&self, name: &str) -> std::io::Result<()> {
+        if !super::text::is_policy_name(name) {
+            return Ok(());
+        }
+        #[cfg(unix)]
+        return self.etc.remove(name);
+        #[cfg(windows)]
+        match super::win::current(&self.dir, name) {
+            Ok(None) => Ok(()),
+            Ok(Some(id)) => super::win::remove_expected(&self.dir, name, Some(id)),
+            // A link or anything else at the name goes as a name
+            Err(_) => std::fs::remove_file(self.dir.join(name)),
         }
     }
 
@@ -469,11 +500,7 @@ impl Agent {
         #[cfg(unix)]
         let read = self.etc.read_id("client.keys", text::KEYS_LINE_MAX as u64);
         #[cfg(windows)]
-        let read = match std::fs::read(self.dir.join("client.keys")) {
-            Ok(b) => Ok(Some((b, FileId))),
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(err) => Err(err),
-        };
+        let read = super::win::read_id(&self.dir, "client.keys", text::KEYS_LINE_MAX as u64);
         read
     }
 }
@@ -481,13 +508,14 @@ impl Agent {
 /// The reason code of an error from the agent's folder.
 pub fn folder_code(err: &std::io::Error) -> &'static str {
     #[cfg(unix)]
-    match super::files::unsafe_reason(err) {
-        Some("file_changed") => return "file_changed",
-        Some(_) => return "agent_folder_unsafe",
-        None => {}
+    let reason = super::files::unsafe_reason(err);
+    #[cfg(windows)]
+    let reason = super::win::unsafe_reason(err);
+    match reason {
+        Some("file_changed") => "file_changed",
+        Some(_) => "agent_folder_unsafe",
+        None => "config_failed",
     }
-    let _ = err;
-    "config_failed"
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -626,7 +654,7 @@ impl Report {
 /// holds when the state names this agent's id and key fingerprint.
 pub fn read_report(p: &Paths, managed: Option<&super::Managed>, deadline: Deadline) -> Report {
     let mut report = Report {
-        supported: cfg!(target_os = "linux"),
+        supported: super::runs_on(os()),
         ..Default::default()
     };
     if !report.supported {
@@ -952,70 +980,178 @@ pub fn install(
     }
 }
 
-/// Replaces `path` with `bytes` on Windows: written to a new file next to
-/// it and moved over it with ReplaceFileW, which keeps the replaced file's
-/// security descriptor. Not reached in this version (W70): what a Windows
-/// run still has to prove is in the pull request.
-#[cfg(windows)]
-pub fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let dir = path
-        .parent()
-        .ok_or_else(|| std::io::Error::other("no folder"))?;
-    let name = path
-        .file_name()
-        .ok_or_else(|| std::io::Error::other("no file name"))?;
-    let tmp = dir.join(format!(
-        ".{}.neodesk-{}",
-        name.to_string_lossy(),
-        uuid::Uuid::new_v4().simple()
-    ));
-    let result = write_new(&tmp, bytes).and_then(|_| swap(&tmp, path));
-    if result.is_err() {
-        let _ = std::fs::remove_file(&tmp);
+/// The package manager that knows the agent's package: "deb", "rpm", or
+/// None when neither does (or this is Windows).
+#[cfg(not(windows))]
+pub fn package_known(deadline: Deadline) -> Option<&'static str> {
+    let limit = deadline.cap(Duration::from_secs(30));
+    if which("dpkg-query") {
+        // Removed but not purged ("config-files") still has files
+        if let Ok(status) = process::quick(
+            "dpkg-query",
+            &["-W", "-f=${db:Status-Status}", "wazuh-agent"],
+            limit,
+        ) {
+            if !matches!(status.trim(), "" | "not-installed") {
+                return Some("deb");
+            }
+        }
     }
-    result
+    if which("rpm") && process::quick("rpm", &["-q", "wazuh-agent"], limit).is_ok() {
+        return Some("rpm");
+    }
+    None
 }
 
-#[cfg(windows)]
-fn write_new(tmp: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(tmp)?;
-    file.write_all(bytes)?;
-    file.sync_all()
+/// Where the service's unit files can be.
+#[cfg(not(windows))]
+const UNIT_FILES: [&str; 3] = [
+    "/usr/lib/systemd/system/wazuh-agent.service",
+    "/lib/systemd/system/wazuh-agent.service",
+    "/etc/systemd/system/wazuh-agent.service",
+];
+
+/// Whether anything of the agent is here: its folder, its package or its
+/// service. Remove answers `installed: false` only when none is.
+#[cfg(not(windows))]
+pub fn present(p: &Paths, deadline: Deadline) -> bool {
+    std::fs::symlink_metadata(&p.dir).is_ok()
+        || package_known(deadline).is_some()
+        || UNIT_FILES
+            .iter()
+            .any(|f| std::fs::symlink_metadata(f).is_ok())
 }
 
-/// ReplaceFileW keeps the replaced file's security descriptor and
-/// attributes; a file that isn't there yet takes the folder's.
-#[cfg(windows)]
-fn swap(tmp: &Path, path: &Path) -> std::io::Result<()> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows::{
-        core::PCWSTR,
-        Win32::Storage::FileSystem::{ReplaceFileW, REPLACE_FILE_FLAGS},
-    };
-    if !path.exists() {
-        return std::fs::rename(tmp, path);
+/// Stops the agent's service and keeps it from starting again.
+pub fn stop(deadline: Deadline) {
+    let limit = deadline.cap(Duration::from_secs(90));
+    if cfg!(windows) {
+        let _ = process::quick("net.exe", &["stop", SERVICE], limit);
+    } else if systemd() {
+        let _ = process::quick("systemctl", &["stop", SERVICE], limit);
+        let _ = process::quick("systemctl", &["disable", SERVICE], limit);
+    } else {
+        let _ = process::quick("/var/ossec/bin/wazuh-control", &["stop"], limit);
     }
-    let wide = |p: &Path| {
-        p.as_os_str()
-            .encode_wide()
-            .chain(std::iter::once(0))
-            .collect::<Vec<u16>>()
+}
+
+/// Uninstalls the agent with its configuration: the service stopped, the
+/// package purged by the package manager that knows it, then whatever is
+/// left of its folder removed through folder handles without following
+/// links (files.rs).
+#[cfg(not(windows))]
+pub fn uninstall(p: &Paths, budget: Duration) -> Result<(), Failed> {
+    let deadline = Deadline::after(budget);
+    stop(deadline);
+    let run = |program: &str, args: &[&str]| -> Result<(), Failed> {
+        let mut command = Command::new(program);
+        command.args(args).env("DEBIAN_FRONTEND", "noninteractive");
+        let out = process::run(command, deadline.cap(Duration::from_secs(600))).map_err(|err| {
+            failed(
+                "uninstall_failed",
+                format!("{program} could not start: {err}"),
+            )
+        })?;
+        match out.exit_code {
+            Some(0) if !out.timed_out => Ok(()),
+            code => Err(failed(
+                "uninstall_failed",
+                format!(
+                    "{program} failed ({code:?}): {}",
+                    text::cut(out.output.trim(), 2000)
+                ),
+            )),
+        }
     };
-    let (target, source) = (wide(path), wide(tmp));
-    unsafe {
-        ReplaceFileW(
-            PCWSTR(target.as_ptr()),
-            PCWSTR(source.as_ptr()),
-            PCWSTR::null(),
-            REPLACE_FILE_FLAGS(0),
-            None,
-            None,
+    match package_known(deadline) {
+        Some("deb") if which("apt-get") => run("apt-get", &["purge", "-y", "wazuh-agent"])?,
+        Some("deb") => run("dpkg", &["--purge", "wazuh-agent"])?,
+        Some(_) if which("dnf") => run("dnf", &["remove", "-y", "wazuh-agent"])?,
+        Some(_) if which("yum") => run("yum", &["remove", "-y", "wazuh-agent"])?,
+        Some(_) => run("rpm", &["-e", "wazuh-agent"])?,
+        None => {}
+    }
+    remove_folder(p).map_err(|err| {
+        failed(
+            "uninstall_failed",
+            format!(
+                "What the package left in the agent's folder can't be removed: {}",
+                super::files::unsafe_reason(&err)
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| err.kind().to_string())
+            ),
         )
+    })?;
+    if systemd() {
+        let limit = deadline.cap(Duration::from_secs(30));
+        let _ = process::quick("systemctl", &["reset-failed", SERVICE], limit);
+        let _ = process::quick("systemctl", &["daemon-reload"], limit);
     }
-    .map_err(|err| std::io::Error::other(err.to_string()))
+    Ok(())
+}
+
+/// Whether anything of the agent is here (Windows): its folder, its
+/// product in Windows Installer or its service.
+#[cfg(windows)]
+pub fn present(p: &Paths, deadline: Deadline) -> bool {
+    std::fs::symlink_metadata(&p.dir).is_ok()
+        || !super::win::product_codes().is_empty()
+        || service(p, deadline) != Service::Missing
+}
+
+/// Uninstalls the agent (Windows): the service stopped, the product
+/// removed by Windows Installer with its product code from the registry,
+/// then what is left of the agent's folder, once only administrators can
+/// change it.
+#[cfg(windows)]
+pub fn uninstall(p: &Paths, budget: Duration) -> Result<(), Failed> {
+    let deadline = Deadline::after(budget);
+    stop(deadline);
+    for code in super::win::product_codes() {
+        let mut command = Command::new("msiexec.exe");
+        command.args(["/x", code.as_str(), "/qn", "/norestart"]);
+        let out = process::run(command, deadline.cap(Duration::from_secs(600))).map_err(|err| {
+            failed(
+                "uninstall_failed",
+                format!("msiexec could not start: {err}"),
+            )
+        })?;
+        // 3010: a restart is asked for; 1605: the product is gone already
+        match out.exit_code {
+            Some(0) | Some(3010) | Some(1605) if !out.timed_out => {}
+            code => {
+                return Err(failed(
+                    "uninstall_failed",
+                    format!(
+                        "msiexec failed ({code:?}): {}",
+                        text::cut(out.output.trim(), 2000)
+                    ),
+                ))
+            }
+        }
+    }
+    super::win::remove_folder(&p.dir).map_err(|err| {
+        failed(
+            "uninstall_failed",
+            format!(
+                "What the uninstall left in the agent's folder can't be removed: {}",
+                super::win::unsafe_reason(&err)
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| err.kind().to_string())
+            ),
+        )
+    })
+}
+
+/// Removes the agent's folder and everything in it through the handle of
+/// its parent, which must be root's and writable by nobody else.
+#[cfg(not(windows))]
+pub fn remove_folder(p: &Paths) -> std::io::Result<()> {
+    let (Some(parent), Some(name)) = (p.dir.parent(), p.dir.file_name()) else {
+        return Err(std::io::Error::other("no parent folder"));
+    };
+    let parent = super::files::Dir::open_trusted(parent, &p.trust)?;
+    parent.remove_tree(&name.to_string_lossy())
 }
 
 /// Starts the agent, or restarts it when `restart` is set; every command

@@ -516,6 +516,110 @@ impl Dir {
     }
 }
 
+/// How deep [`Dir::remove_tree`] goes; Wazuh's folders are far less deep.
+const MAX_DEPTH: usize = 32;
+
+impl Dir {
+    /// Removes the folder `name` in this folder with everything in it.
+    /// Nothing is followed: a link (also one at `name` itself) is removed
+    /// as a name, a folder is entered through its handle only when it is
+    /// one, and never one on another file system (a mount point ends the
+    /// removal with `mount`). Nothing when the name isn't there.
+    pub fn remove_tree(&self, name: &str) -> io::Result<()> {
+        let target = leaf(name)?;
+        let dev = fstat(self.fd.as_raw_fd())?.st_dev;
+        let child = match open_dir_at(self.fd.as_raw_fd(), &target) {
+            Ok(fd) => Dir { fd },
+            Err(err) if err.raw_os_error() == Some(libc::ENOENT) => return Ok(()),
+            // A link or a file at the name: the name goes
+            Err(err) if unsafe_reason(&err) == Some("folder_link") => {
+                return unlink(self, &target, 0);
+            }
+            Err(err) => return Err(err),
+        };
+        empty_tree(&child, dev, 0)?;
+        unlink(self, &target, libc::AT_REMOVEDIR)
+    }
+}
+
+fn unlink(dir: &Dir, name: &CString, flags: libc::c_int) -> io::Result<()> {
+    if unsafe { libc::unlinkat(dir.fd.as_raw_fd(), name.as_ptr(), flags) } != 0 {
+        let err = io::Error::last_os_error();
+        if err.raw_os_error() != Some(libc::ENOENT) {
+            return Err(err);
+        }
+    }
+    Ok(())
+}
+
+/// The names in a folder, without `.` and `..`.
+fn names_in(dir: &Dir) -> io::Result<Vec<CString>> {
+    let fd = unsafe { libc::fcntl(dir.fd.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 0) };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let stream = unsafe { libc::fdopendir(fd) };
+    if stream.is_null() {
+        unsafe { libc::close(fd) };
+        return Err(io::Error::last_os_error());
+    }
+    // A duplicated descriptor shares its position: start at the top
+    unsafe { libc::rewinddir(stream) };
+    let mut names = Vec::new();
+    loop {
+        let entry = unsafe { libc::readdir(stream) };
+        if entry.is_null() {
+            break;
+        }
+        let name = unsafe { std::ffi::CStr::from_ptr((*entry).d_name.as_ptr()) };
+        if name.to_bytes() != b"." && name.to_bytes() != b".." {
+            names.push(name.to_owned());
+        }
+    }
+    unsafe { libc::closedir(stream) };
+    Ok(names)
+}
+
+/// Removes everything in `dir`, which is on the device `dev`.
+fn empty_tree(dir: &Dir, dev: libc::dev_t, depth: usize) -> io::Result<()> {
+    if depth > MAX_DEPTH {
+        return Err(unsafe_err("too_deep"));
+    }
+    if fstat(dir.fd.as_raw_fd())?.st_dev != dev {
+        return Err(unsafe_err("mount"));
+    }
+    for name in names_in(dir)? {
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        if unsafe {
+            libc::fstatat(
+                dir.fd.as_raw_fd(),
+                name.as_ptr(),
+                &mut st,
+                libc::AT_SYMLINK_NOFOLLOW,
+            )
+        } != 0
+        {
+            let err = io::Error::last_os_error();
+            if err.raw_os_error() == Some(libc::ENOENT) {
+                continue;
+            }
+            return Err(err);
+        }
+        if kind(&st) == libc::S_IFDIR as u32 {
+            // Entered through its handle, so a swap after the look above
+            // can't lead anywhere else
+            let child = Dir {
+                fd: open_dir_at(dir.fd.as_raw_fd(), &name)?,
+            };
+            empty_tree(&child, dev, depth + 1)?;
+            unlink(dir, &name, libc::AT_REMOVEDIR)?;
+        } else {
+            unlink(dir, &name, 0)?;
+        }
+    }
+    Ok(())
+}
+
 /// The id of the group `wazuh`; None when there is none.
 pub fn wazuh_gid() -> Option<u32> {
     let name = CString::new("wazuh").ok()?;
@@ -879,6 +983,53 @@ mod tests {
         assert!(std::fs::symlink_metadata(&stage_path).unwrap().is_dir());
         drop(st);
         assert!(t.root.join("var/ossec").exists());
+    }
+
+    #[test]
+    fn a_folder_is_removed_whole_without_following_a_link() {
+        let (t, trust) = tree();
+        let ossec = t.root.join("var/ossec");
+        // What a package leaves: files, folders, and links planted by
+        // Wazuh's account that point out of the folder
+        let outside = t.root.join("outside");
+        std::fs::create_dir_all(outside.join("deep")).unwrap();
+        std::fs::write(outside.join("deep/keep"), b"keep").unwrap();
+        std::fs::create_dir_all(ossec.join("etc/shared/a/b")).unwrap();
+        std::fs::write(ossec.join("etc/client.keys"), b"line").unwrap();
+        std::fs::write(ossec.join("etc/shared/a/b/f"), b"x").unwrap();
+        std::os::unix::fs::symlink(&outside, ossec.join("etc/out-dir")).unwrap();
+        std::os::unix::fs::symlink(outside.join("deep/keep"), ossec.join("etc/shared/out-file"))
+            .unwrap();
+        let fifo = cstr(ossec.join("etc/fifo").as_os_str().as_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+        let var = Dir::open_trusted(&t.root.join("var"), &trust).unwrap();
+        var.remove_tree("ossec").unwrap();
+        assert!(
+            std::fs::symlink_metadata(&ossec).is_err(),
+            "the folder stays"
+        );
+        assert_eq!(std::fs::read(outside.join("deep/keep")).unwrap(), b"keep");
+        // Again: nothing there is no error
+        var.remove_tree("ossec").unwrap();
+        // A link in place of the folder itself goes as a link
+        std::os::unix::fs::symlink(&outside, &ossec).unwrap();
+        var.remove_tree("ossec").unwrap();
+        assert!(std::fs::symlink_metadata(&ossec).is_err());
+        assert_eq!(std::fs::read(outside.join("deep/keep")).unwrap(), b"keep");
+        assert_eq!(reason(var.remove_tree("../outside")), "name");
+        assert!(outside.exists());
+    }
+
+    #[test]
+    fn a_folder_too_deep_is_not_removed_blindly() {
+        let (t, trust) = tree();
+        let mut deep = t.root.join("var/ossec");
+        for _ in 0..(MAX_DEPTH + 2) {
+            deep = deep.join("d");
+        }
+        std::fs::create_dir_all(&deep).unwrap();
+        let var = Dir::open_trusted(&t.root.join("var"), &trust).unwrap();
+        assert_eq!(reason(var.remove_tree("ossec")), "too_deep");
     }
 
     #[test]
