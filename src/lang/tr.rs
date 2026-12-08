@@ -1596,5 +1596,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-restart-mail-other", "Bu yeniden başlatma için e-posta almayacaksınız."),
         ("nd-restart-notice-hint", "Diğer bilgisayar yeniden çevrimiçi olduğunda bildirim alırsınız."),
         ("nd-restart-notice-mail", "Bana e-posta da gönder"),
+        ("nd-response-from-it", "BT biriminizden"),
+        ("nd-response-from-it-name", "BT biriminizden ({})"),
+        ("nd-response-isolated", "BT biriminiz tarafından yalıtıldı: bu bilgisayar yalnızca BT biriminizin izin verdiği sunuculara ulaşabilir."),
+        ("nd-response-isolated-name", "BT biriminiz ({}) tarafından yalıtıldı: bu bilgisayar yalnızca BT biriminizin izin verdiği sunuculara ulaşabilir."),
+        ("nd-response-isolated-until", "Yalıtım {} tarihinde sona erer."),
+        ("sessions_blocked", "BT biriminiz tarafından engellendi"),
     ].iter().cloned().collect();
 }

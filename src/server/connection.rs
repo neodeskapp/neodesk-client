@@ -2366,6 +2366,11 @@ impl Connection {
         if self.authorized {
             return true;
         }
+        if let Some(refusal) = refusal_at_authorization() {
+            log::info!("#{} Refused: new sessions are blocked by the device's IT", self.inner.id);
+            self.send_login_error(refusal).await;
+            return false;
+        }
         #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
         self.nd_guard_hiding();
         // NeoDesk Headless: a file session works in a helper that runs as
@@ -3757,6 +3762,14 @@ impl Connection {
         // After handling CloseReason messages, proceed to process other message types
         if let Some(message::Union::LoginRequest(lr)) = msg.union {
             if !self.check_login_scope(&lr).await {
+                return false;
+            }
+            // A block of the device's IT refuses every new session, direct
+            // or relayed (response/mod.rs); running ones go on
+            #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+            if crate::response::sessions_blocked() {
+                log::info!("#{} Refused: new sessions are blocked by the device's IT", self.inner.id);
+                self.send_login_error(crate::response::BLOCKED_TEXT).await;
                 return false;
             }
             self.awaiting_2fa = false;
@@ -8251,10 +8264,30 @@ fn wildcard_match(pattern: &str, text: &str) -> bool {
     pi == p.len()
 }
 
+/// Why a login that is about to be let in is refused now: a login that
+/// waited for a second factor or for the person's click while the device's
+/// IT blocked new sessions isn't let in either.
+fn refusal_at_authorization() -> Option<&'static str> {
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    if crate::response::sessions_blocked() {
+        return Some(crate::response::BLOCKED_TEXT);
+    }
+    None
+}
+
 #[cfg(test)]
 mod test {
     #[allow(unused)]
     use super::*;
+
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn a_login_let_in_while_sessions_are_blocked_is_refused() {
+        let _block = crate::response::block_for_test();
+        assert_eq!(refusal_at_authorization(), Some(crate::response::BLOCKED_TEXT));
+        drop(_block);
+        assert_eq!(refusal_at_authorization(), None);
+    }
 
     // The registry is process-global and the harness runs tests in parallel threads, so every
     // test that admits connections holds this first; a poisoned lock is still a lock.

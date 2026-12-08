@@ -183,6 +183,21 @@ impl StateStore for StateFolder {
     }
 }
 
+/// The manager of the agent NeoDesk installed here, with its port: the
+/// isolation keeps it reachable (docs/response-actions.md). None without
+/// a finished install of NeoDesk's.
+pub fn managed_manager() -> Option<(String, u16)> {
+    if !capable() {
+        return None;
+    }
+    StateFolder
+        .read()
+        .ok()
+        .flatten()
+        .filter(|m| m.installed)
+        .map(|m| (m.manager_address, m.manager_port))
+}
+
 /// Whether ensure may change the agent that is here, by NeoDesk's own
 /// state: only an agent whose install NeoDesk finished for this
 /// connection, this manager and this registration, still with the agent

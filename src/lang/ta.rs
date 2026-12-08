@@ -1596,5 +1596,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-restart-mail-other", "இந்த மறுதொடக்கம் பற்றி மின்னஞ்சல் வராது."),
         ("nd-restart-notice-hint", "அவர்களின் கணினி மீண்டும் ஆன்லைனுக்கு வந்ததும் உங்களுக்கு அறிவிப்பு வரும்."),
         ("nd-restart-notice-mail", "எனக்கு மின்னஞ்சலும் அனுப்பு"),
+        ("nd-response-from-it", "உங்கள் IT துறையிடமிருந்து"),
+        ("nd-response-from-it-name", "உங்கள் IT துறையிடமிருந்து ({})"),
+        ("nd-response-isolated", "உங்கள் IT துறை இந்தக் கணினியைத் தனிமைப்படுத்தியுள்ளது: IT துறை அனுமதிக்கும் சேவையகங்களை மட்டுமே இது அணுக முடியும்."),
+        ("nd-response-isolated-name", "உங்கள் IT துறை ({}) இந்தக் கணினியைத் தனிமைப்படுத்தியுள்ளது: IT துறை அனுமதிக்கும் சேவையகங்களை மட்டுமே இது அணுக முடியும்."),
+        ("nd-response-isolated-until", "தனிமைப்படுத்தல் {} அன்று முடிவடையும்."),
+        ("sessions_blocked", "உங்கள் IT துறை தடுத்துள்ளது"),
     ].iter().cloned().collect();
 }

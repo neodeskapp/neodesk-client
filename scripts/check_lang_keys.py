@@ -111,6 +111,16 @@ NOT_TEXT = {
     "nd-tickets-unread": "IPC name",
     # Version tag of the enrollment proof (src/hbbs_http/enrollment.rs).
     "nd-enrollment-v1": "enrollment proof version",
+    # The isolation note the server process writes for the windows
+    # (src/response/mod.rs NOTE_OPTION, isolation_notice.dart).
+    "nd-isolation-note": "response/mod.rs NOTE_OPTION, option",
+    # ICMPv6 type names of nftables in the isolation's rules
+    # (src/response/rules.rs).
+    "nd-router-solicit": "nftables ICMPv6 type",
+    "nd-router-advert": "nftables ICMPv6 type",
+    "nd-neighbor-solicit": "nftables ICMPv6 type",
+    "nd-neighbor-advert": "nftables ICMPv6 type",
+    "nd-redirect": "nftables ICMPv6 type",
     # Widget keys inside a conditional, where NOT_TEXT_CONTEXT doesn't see them.
     "nd-chat-helper": "ValueKey in nd_chat_page.dart",
 }

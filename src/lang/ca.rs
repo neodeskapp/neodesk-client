@@ -1596,5 +1596,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-restart-mail-other", "No rebreu cap correu sobre aquest reinici."),
         ("nd-restart-notice-hint", "Rebreu una notificació quan l'altre ordinador torni a estar en línia."),
         ("nd-restart-notice-mail", "Envia'm també un correu"),
+        ("nd-response-from-it", "Del vostre departament d'informàtica"),
+        ("nd-response-from-it-name", "Del vostre departament d'informàtica ({})"),
+        ("nd-response-isolated", "Aïllat pel vostre departament d'informàtica: aquest ordinador només pot accedir als servidors que el vostre departament d'informàtica permet."),
+        ("nd-response-isolated-name", "Aïllat pel vostre departament d'informàtica ({}): aquest ordinador només pot accedir als servidors que el vostre departament d'informàtica permet."),
+        ("nd-response-isolated-until", "L'aïllament acaba el {}."),
+        ("sessions_blocked", "Blocat pel vostre departament d'informàtica"),
     ].iter().cloned().collect();
 }

@@ -48,6 +48,11 @@ pub(crate) fn device_identity() -> identity::FleetIdentity {
     )
 }
 
+/// Whether this process runs as SYSTEM (Windows) or root.
+pub fn host_is_elevated() -> bool {
+    host::is_elevated()
+}
+
 pub fn is_fleet_command(name: &str) -> bool {
     matches!(name, RUN | RESOURCES | COMPLIANCE)
 }

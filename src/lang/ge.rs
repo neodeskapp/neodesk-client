@@ -1596,5 +1596,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-restart-mail-other", "ამ გადატვირთვაზე ელფოსტას ვერ მიიღებთ."),
         ("nd-restart-notice-hint", "როცა მეორე კომპიუტერი ისევ ონლაინ იქნება, მიიღებთ შეტყობინებას."),
         ("nd-restart-notice-mail", "ელფოსტაც გამომიგზავნეთ"),
+        ("nd-response-from-it", "თქვენი IT განყოფილებისგან"),
+        ("nd-response-from-it-name", "თქვენი IT განყოფილებისგან ({})"),
+        ("nd-response-isolated", "იზოლირებულია თქვენი IT განყოფილების მიერ: ეს კომპიუტერი მხოლოდ იმ სერვერებს უკავშირდება, რომლებსაც IT განყოფილება უშვებს."),
+        ("nd-response-isolated-name", "იზოლირებულია თქვენი IT განყოფილების ({}) მიერ: ეს კომპიუტერი მხოლოდ იმ სერვერებს უკავშირდება, რომლებსაც IT განყოფილება უშვებს."),
+        ("nd-response-isolated-until", "იზოლაცია დასრულდება {}."),
+        ("sessions_blocked", "დაბლოკილია თქვენი IT განყოფილების მიერ"),
     ].iter().cloned().collect();
 }

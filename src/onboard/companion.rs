@@ -1001,6 +1001,10 @@ admission=3f9c"));
     #[test]
     fn the_full_client_keeps_its_own_settings_and_names_the_rule() {
         let _one = POLICY_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        // The IPC tests replace the whole config meanwhile otherwise
+        let _config = crate::ipc::device_key_tests::DEVICE_KEY_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         Config::set_option("approve-mode".to_owned(), "password".to_owned());
         note_access_policy(None);
         apply_full_client_policy(&json!({"policies": {"connection": {"mode": "ask_always"},
@@ -1028,6 +1032,10 @@ admission=3f9c"));
     #[test]
     fn the_policy_sets_the_way_in() {
         let _one = POLICY_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        // The IPC tests replace the whole config meanwhile otherwise
+        let _config = crate::ipc::device_key_tests::DEVICE_KEY_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         note_access_policy(None);
         apply_policy(&json!({"policies": {"connection": {"mode": "ask_always"}, "security": {"allow_uninstall": false}}}));
         assert_eq!(applied(), Some(companion_policy::Resolved { allow_uninstall: false }));

@@ -1596,5 +1596,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-restart-mail-other", "Erről az újraindításról nem kap e-mailt."),
         ("nd-restart-notice-hint", "Értesítést kap, amikor a másik számítógép újra online lesz."),
         ("nd-restart-notice-mail", "E-mailt is kérek"),
+        ("nd-response-from-it", "Az informatikai részlegétől"),
+        ("nd-response-from-it-name", "Az informatikai részlegétől ({})"),
+        ("nd-response-isolated", "Az informatikai részlege elkülönítette: ez a számítógép csak az informatikai részlege által engedélyezett kiszolgálókat éri el."),
+        ("nd-response-isolated-name", "Az informatikai részlege elkülönítette ({}): ez a számítógép csak az informatikai részlege által engedélyezett kiszolgálókat éri el."),
+        ("nd-response-isolated-until", "Az elkülönítés vége: {}."),
+        ("sessions_blocked", "Az informatikai részlege letiltotta"),
     ].iter().cloned().collect();
 }

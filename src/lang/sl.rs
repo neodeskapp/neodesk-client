@@ -1596,5 +1596,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-restart-mail-other", "Za ta ponovni zagon ne boste dobili e-pošte."),
         ("nd-restart-notice-hint", "Ko bo drugi računalnik spet na spletu, boste dobili obvestilo."),
         ("nd-restart-notice-mail", "Pošlji mi tudi e-pošto"),
+        ("nd-response-from-it", "Od vašega oddelka IT"),
+        ("nd-response-from-it-name", "Od vašega oddelka IT ({})"),
+        ("nd-response-isolated", "Izoliral vaš oddelek IT: ta računalnik lahko dostopa samo do strežnikov, ki jih dovoli vaš oddelek IT."),
+        ("nd-response-isolated-name", "Izoliral vaš oddelek IT ({}): ta računalnik lahko dostopa samo do strežnikov, ki jih dovoli vaš oddelek IT."),
+        ("nd-response-isolated-until", "Izolacija se konča {}."),
+        ("sessions_blocked", "Blokiral vaš oddelek IT"),
     ].iter().cloned().collect();
 }

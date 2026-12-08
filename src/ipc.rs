@@ -7,6 +7,8 @@ mod ipc_fs;
 mod ipc_lock;
 use ipc_lock::Peer;
 pub use ipc_lock::{is_unlock_pin_set, unlock_process, unlock_with_pin};
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+pub use ipc_lock::response_release;
 // The DRM/KMS capture producer, the `_drm` channel and its SCM_RIGHTS framing live in their own
 // module, declared the same way as the other pieces of this file, so the opt-in feature adds a
 // bounded, self-contained surface here instead of ~1800 lines in the middle of the shared IPC.
@@ -557,6 +559,11 @@ pub enum Data {
     /// Windows takes only from unlocked or elevated processes
     /// (settings_lock.rs).
     SettingsLock(SettingsLock),
+    /// An administrator of the device releases the block and the isolation
+    /// of the device's IT (response/mod.rs): None asks, the answer says
+    /// "released", "none" or "refused".
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    NdResponseRelease(Option<String>),
     /// The chat window's socket and files, through the process that keeps
     /// the device token (nd_chat.rs).
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -1500,6 +1507,33 @@ async fn handle(data: Data, stream: &mut Connection, peer: &Peer) {
                         ));
                     }
                 }
+                // While the device's IT blocks or isolates it, its servers
+                // change only through an administrator of the device, and
+                // such a change releases both first (response/mod.rs)
+                #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+                match crate::response::server_change(
+                    &mut value,
+                    &Config::get_options(),
+                    crate::response::servers_locked(),
+                    peer.may_override_response(),
+                ) {
+                    crate::response::ServerChange::Release => {
+                        crate::response::release_local("server change");
+                    }
+                    crate::response::ServerChange::Refused => {
+                        peer.refused("a change of the servers while the device's IT blocks or isolates it");
+                    }
+                    crate::response::ServerChange::Free => {}
+                }
+                #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+                if crate::response::keep_unpaused(
+                    &mut value,
+                    &Config::get_options(),
+                    crate::response::servers_locked(),
+                    peer.may_override_response(),
+                ) {
+                    peer.refused("Pause while the device's IT blocks or isolates it");
+                }
                 let _chk = CheckIfRestart::new();
                 let _nat = CheckTestNatType::new();
                 if let Some(v) = value.get("privacy-mode-impl-key") {
@@ -1543,6 +1577,8 @@ async fn handle(data: Data, stream: &mut Connection, peer: &Peer) {
             allow_err!(stream.send(&Data::SyncConfig(None)).await);
         }
         Data::SettingsLock(request) => ipc_lock::serve(request, stream, peer).await,
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+        Data::NdResponseRelease(None) => ipc_lock::serve_response_release(stream, peer).await,
         Data::SyncConfig(None) => {
             allow_err!(
                 stream

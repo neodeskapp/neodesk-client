@@ -124,6 +124,9 @@ pub fn device_capabilities() -> Vec<&'static str> {
     if crate::fleet::wazuh::capable() {
         capabilities.push(crate::fleet::wazuh::CAPABILITY);
     }
+    // The device response actions it carries out (response/mod.rs)
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    capabilities.extend(crate::response::capabilities());
     // Incoming-only restricts the connection direction, not the features
     // available after an approved operator session.
     capabilities

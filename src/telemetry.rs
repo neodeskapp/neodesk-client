@@ -1193,6 +1193,14 @@ fn command_refused(command: &str) -> bool {
 }
 
 pub fn process_commands(commands: &[Value]) -> Vec<Value> {
+    process_commands_at(commands, std::time::Instant::now())
+}
+
+/// [`process_commands`] for commands of an answer that arrived at
+/// `arrived`: a response command's expiry counts from then, however long
+/// the rest of the answer took.
+pub fn process_commands_at(commands: &[Value], arrived: std::time::Instant) -> Vec<Value> {
+    let _ = arrived;
     let mut results = Vec::new();
     for command in commands {
         let id = match command.get("id").and_then(Value::as_i64) {
@@ -1211,6 +1219,17 @@ pub fn process_commands(commands: &[Value]) -> Vec<Value> {
                 crate::onboard::is_installed_companion(),
             );
             if let Some(result) = crate::fleet::accept(id, command_name, &args, refused) {
+                results.push(result);
+            }
+            continue;
+        }
+        // Response actions keep their own record by action_id
+        // (response/ledger.rs): a command sent again gets the first result
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+        if crate::response::wire::is_command(command_name) {
+            if let Some(result) =
+                crate::response::process_command(id, command_name, command, arrived)
+            {
                 results.push(result);
             }
             continue;

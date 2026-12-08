@@ -1596,5 +1596,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-restart-mail-other", "Vi ne ricevos retmesaĝon pri ĉi tiu restartigo."),
         ("nd-restart-notice-hint", "Vi ricevos sciigon, kiam ilia komputilo estos denove enreta."),
         ("nd-restart-notice-mail", "Sendu al mi ankaŭ retmesaĝon"),
+        ("nd-response-from-it", "De via IT-fako"),
+        ("nd-response-from-it-name", "De via IT-fako ({})"),
+        ("nd-response-isolated", "Izolita de via IT-fako: ĉi tiu komputilo povas atingi nur la servilojn, kiujn via IT-fako permesas."),
+        ("nd-response-isolated-name", "Izolita de via IT-fako ({}): ĉi tiu komputilo povas atingi nur la servilojn, kiujn via IT-fako permesas."),
+        ("nd-response-isolated-until", "La izolado finiĝas je {}."),
+        ("sessions_blocked", "Blokita de via IT-fako"),
     ].iter().cloned().collect();
 }

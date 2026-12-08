@@ -411,6 +411,10 @@ pub fn core_main() -> Option<CoreMainAction> {
                 hbb_common::allow_err!(platform::release_rustdesk_scheme_of_machine());
                 return None;
             } else if args[0] == "--lift-resource-rules" {
+                // The uninstallers run this: the isolation rules of the
+                // device's IT go too (response/mod.rs)
+                #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+                crate::response::release_offline();
                 // The uninstaller: USB storage and optical drives as they
                 // were before the server's rules (resource_control)
                 crate::resource_control::lift();
@@ -519,6 +523,10 @@ pub fn core_main() -> Option<CoreMainAction> {
             }
             return None;
         } else if args[0] == "--lift-resource-rules" {
+            // The uninstallers run this: the isolation rules of the
+            // device's IT go too (response/mod.rs)
+            #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+            crate::response::release_offline();
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             crate::resource_control::lift();
             return None;
@@ -555,6 +563,30 @@ pub fn core_main() -> Option<CoreMainAction> {
                 crate::tray::start_tray();
                 // prevent server exit when encountering errors from tray
                 hbb_common::allow_err!(handler.join());
+            }
+            return None;
+        } else if args[0] == "--release-response" {
+            // An administrator of the device releases the block and the
+            // isolation of the device's IT (response/mod.rs); the device
+            // reports it as released_by local_admin
+            #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+            {
+                if !(crate::platform::is_installed() && is_root()) {
+                    cli_refuse(CLI_NEEDS_ADMIN);
+                }
+                let answer = match crate::ipc::response_release() {
+                    Ok(answer) => answer,
+                    // The service doesn't run: release here
+                    Err(_) if cfg!(not(windows)) => {
+                        if crate::response::release_offline() { "released" } else { "none" }.to_owned()
+                    }
+                    Err(err) => cli_refuse(&format!("The NeoDesk service did not answer: {err}")),
+                };
+                match answer.as_str() {
+                    "released" => println!("Released: new sessions and the network are open again."),
+                    "none" => println!("Nothing was blocked or isolated."),
+                    _ => cli_refuse(CLI_NEEDS_ADMIN),
+                }
             }
             return None;
         } else if args[0] == "--unlock-settings" {
@@ -856,6 +888,12 @@ pub fn core_main() -> Option<CoreMainAction> {
 fn import_config_command(path: &str, is_root: bool) -> Result<(), &'static str> {
     if !is_root {
         return Err(CLI_NEEDS_ADMIN);
+    }
+    // A new configuration can change the servers: an administrator's
+    // import releases the block and the isolation of the device's IT first
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    if crate::ipc::response_release().is_err() {
+        crate::response::release_offline();
     }
     let path = std::path::Path::new(path);
     let filepath = if path.is_absolute() {

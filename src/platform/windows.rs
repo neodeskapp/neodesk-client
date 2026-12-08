@@ -1561,6 +1561,32 @@ pub fn is_root() -> bool {
     unsafe { is_local_system() == TRUE }
 }
 
+/// Whether Windows says session `session_id` is locked.
+pub fn session_locked(session_id: u32) -> bool {
+    unsafe { is_session_locked(session_id) == TRUE }
+}
+
+/// Locks session `session_id` from the service: in this process's own
+/// session with LockWorkStation, in another one (the service of NeoDesk
+/// Headless runs in session 0) with the system's rundll32 started there.
+/// Whether it was started; [`session_locked`] says whether it took.
+pub fn lock_session(session_id: u32) -> bool {
+    if get_current_process_session_id() == Some(session_id) {
+        try_change_desktop();
+        lock_screen();
+        return true;
+    }
+    let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_owned());
+    let cmd = format!("\"{root}\\System32\\rundll32.exe\" user32.dll,LockWorkStation");
+    match launch_privileged_process(session_id, &cmd) {
+        Ok(h) if !h.is_null() => {
+            unsafe { CloseHandle(h) };
+            true
+        }
+        _ => false,
+    }
+}
+
 pub fn lock_screen() {
     extern "system" {
         pub fn LockWorkStation() -> BOOL;

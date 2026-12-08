@@ -55,6 +55,27 @@ for _ in $(seq 30); do
 done
 docker exec "$TAG" systemctl is-active --quiet neodesk || fail "the service isn't active"
 docker exec "$TAG" systemctl is-enabled --quiet neodesk || fail "the service isn't enabled"
+# The unit that loads a saved isolation at boot, before the network
+docker exec "$TAG" systemctl is-enabled --quiet neodesk-isolation || fail "the isolation unit isn't enabled"
+docker exec "$TAG" systemctl show neodesk-isolation -p Before --value | grep -qw network-pre.target \
+  || fail "the isolation unit doesn't run before network-pre.target"
+after="$(docker exec "$TAG" systemctl show neodesk-isolation -p After --value)"
+for unit in nftables.service firewalld.service; do
+  grep -qw "$unit" <<<"$after" || fail "the isolation unit doesn't run after $unit, whose start flushes the ruleset"
+done
+# A script another account could have put there is never loaded: the folder
+# writable by others, then the script of another user
+boot=/var/lib/neodesk-isolation
+refused() {
+  docker exec "$TAG" systemctl reset-failed neodesk-isolation >/dev/null 2>&1 || true
+  docker exec "$TAG" sh -c "$1" || fail "setting up the boot script failed"
+  if docker exec "$TAG" systemctl start neodesk-isolation 2>/dev/null; then fail "the boot unit loaded a script that isn't root's alone ($2)"; fi
+  docker exec "$TAG" journalctl -u neodesk-isolation --no-pager | grep -qF "$3 is not root-only" \
+    || fail "the boot unit didn't say why it refused ($2)"
+}
+refused "mkdir -p -m 0777 $boot && chmod 0777 $boot && echo 'table inet x {}' > $boot/isolation.nft && chmod 0600 $boot/isolation.nft" "folder 0777" "$boot"
+refused "chmod 0700 $boot && chown nobody $boot/isolation.nft" "script of nobody" "$boot/isolation.nft"
+docker exec "$TAG" rm -rf "$boot"
 id=""
 for _ in $(seq 30); do
   id="$(docker exec "$TAG" timeout 20 neodesk --get-id 2>/dev/null | tr -d '[:space:]' || true)"
