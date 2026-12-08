@@ -97,7 +97,9 @@ and treats the agent's folder as `ensure` does (below). Only the codes in
 One job that changes the agent (`ensure`, `remove`, `manage`, `upgrade`)
 runs at a time on a device: a second one waits for the first within its
 own time and, when that runs out, answers `error` with code `busy`,
-nothing changed. `report` never waits.
+nothing changed. `report` never waits. The server takes `busy` as no
+failure: it doesn't count for the rollout's stop and the rollout tries
+again at its next run.
 
 **`remove`**: the device uninstalls the agent NeoDesk manages.
 
@@ -421,6 +423,35 @@ package manager's version query (`dpkg-query -W <package>` or
 device's system name says it uses), with nothing of the device's or the
 job's text in them.
 
+A check that can't apply to a kind of install is left out of that
+kind's text rather than reading "not applicable" or failed:
+
+- NeoDesk Desktop on Windows has no version check: the MSI keeps the
+  version under its product code, only the exe installer under the
+  app's name.
+- The Companion gets a policy only when its identity says `companion`
+  (the MSI's install-time file with `companion=Y`); its ID server and
+  key checks read that file, and it has no version check either. One
+  built by the console's generator has its server in the signed config,
+  which no check can read, and gets no policy.
+- Linux has a version check only when the device's system name says
+  whether it uses dpkg or rpm. NeoDesk Headless from the tar.gz has no
+  package to ask and fails the version check: set no minimum version for
+  such a fleet.
+- The unattended check (Desktop) follows what the server decides for the
+  device: the organization's connection mode first (`ask_always`: off,
+  `unattended`: on), then the device's access policy; it is there only
+  when that says off, and not at all without a mode and an access
+  policy.
+
+A changed policy reaches devices only through the connection's agent
+rollout while it is on. A single device's `ensure` or `manage` carries
+the policy as it is at that moment. A rollout run that can't read this
+installation's ID server or key judges no device by its policy, so a
+value missing for a moment changes no name; switching the policy on or
+off, or another minimum version, starts a new judgement for the
+rollout's stop.
+
 - `name` is `neodesk`, then up to 56 of `[a-z0-9_-]`, then `.yml`: no
   file of Wazuh's has such a name. `content` is the policy's text, 1 byte
   to 256 KiB, without NUL; `sha256` its SHA-256 in hex. A policy that
@@ -566,7 +597,7 @@ in each `wazuh_agent` answer, and for `action: report`:
 | `agent_id` | The first field of the first line of `client.keys`, only when it is 3 to 9 digits. |
 | `key_fp` | The fingerprint of the fourth field of that line (above), only when it is 64 hex digits; empty otherwise. |
 | `manager` | The first `<server>` of NeoDesk's block, else of the file: `address:port`. |
-| `policy` | The `policy` of NeoDesk's state (the policy file NeoDesk placed), `""` when it placed none. Always present when NeoDesk's state is a valid record; the server judges no device by a report without it. |
+| `policy` | The `policy` of NeoDesk's state (the policy file NeoDesk placed), `""` without a record or a policy. Always present; the server judges no device by a report without it (a client from before). |
 | `servers` | With `managed`, the managers NeoDesk's record keeps reachable in an isolation (`address`, `port`, `protocol`); empty otherwise. |
 | `service` | `running`, `stopped`, `missing`, `unknown`. |
 | `state` | `status` of the agent's state file `wazuh-agentd.state`: `connected`, `pending`, `disconnected`; `stopped` when the service doesn't run, `not_installed`, `unknown`. |
