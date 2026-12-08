@@ -477,8 +477,9 @@ rollout's stop.
   agent's folder.
 - Wazuh can take until the agent's next scan (12 hours by default) or its
   next restart to show a new or changed policy: the agent evaluates it
-  right after the job's restart, but Wazuh 4.14 sometimes doesn't store
-  the summary the agent sends then.
+  right after the job's restart, but in the first seconds after a start
+  the agent's event buffer is often full and can drop the policy's
+  results.
 - Its text is in no log line, result or report. Its name is in the
   report's `policy` (below): the server's rollout compares it with the
   name the device should have and sends `ensure` (`manage` for an
