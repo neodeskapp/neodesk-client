@@ -416,9 +416,10 @@ changed name. The policy's id is `neodesk_client`; its checks have
 NeoDesk's ids 950000 to 950099. The text holds this installation's ID
 server, relay and key, and the connection's minimum client version, each
 only after it matched a strict pattern; the only commands in it are the
-package managers' version queries (`dpkg-query -W <package>`,
-`rpm -q <package>`, Linux, only with a minimum version), with nothing of
-the device's or the job's text in them.
+package manager's version query (`dpkg-query -W <package>` or
+`rpm -q <package>`, Linux only, only with a minimum version, the one the
+device's system name says it uses), with nothing of the device's or the
+job's text in them.
 
 - `name` is `neodesk`, then up to 56 of `[a-z0-9_-]`, then `.yml`: no
   file of Wazuh's has such a name. `content` is the policy's text, 1 byte
@@ -429,11 +430,7 @@ the device's or the job's text in them.
   the agent's folder) like the other files: through the folder handle,
   staged, `root:wazuh` 0640 on Linux, SYSTEM and Administrators on
   Windows. Not into Wazuh's `ruleset/sca`, which the agent loads whole and
-  its packages replace. On Linux Wazuh's own account can change it
-  afterwards, as it can change `ossec.conf` (`/var/ossec/etc` is
-  `wazuh:wazuh` 0770): the agent's root process runs a local policy's
-  commands, so this gives that account nothing it couldn't already reach
-  through `ossec.conf`. On Windows only SYSTEM and Administrators can.
+  its packages replace.
 - It is written before the block, which names it by its full path in
   `<sca><policies><policy>`. Wazuh adds the policies of a second `<sca>`
   element to those of the first, and the path holds no `etc/shared/`, so
@@ -447,6 +444,11 @@ the device's or the job's text in them.
   name the device should have and sends `ensure` (`manage` for an
   adopted agent) when they differ in a report newer than the device's
   last job.
+- On Linux the `wazuh` group can write `/var/ossec/etc`, so Wazuh's own
+  account could replace the file and have root run its commands at the
+  next scan. That gives it nothing new: the same account can already
+  edit `ossec.conf` and add a command root runs. On Windows only SYSTEM
+  and Administrators can.
 
 ### NeoDesk's block
 
@@ -564,7 +566,7 @@ in each `wazuh_agent` answer, and for `action: report`:
 | `agent_id` | The first field of the first line of `client.keys`, only when it is 3 to 9 digits. |
 | `key_fp` | The fingerprint of the fourth field of that line (above), only when it is 64 hex digits; empty otherwise. |
 | `manager` | The first `<server>` of NeoDesk's block, else of the file: `address:port`. |
-| `policy` | The `policy` of NeoDesk's state (the policy file NeoDesk placed), `""` when it placed none or has no record. Always present: the server's rollout compares it with the policy it sends. |
+| `policy` | The `policy` of NeoDesk's state (the policy file NeoDesk placed), `""` when it placed none. Always present when NeoDesk's state is a valid record; the server judges no device by a report without it. |
 | `servers` | With `managed`, the managers NeoDesk's record keeps reachable in an isolation (`address`, `port`, `protocol`); empty otherwise. |
 | `service` | `running`, `stopped`, `missing`, `unknown`. |
 | `state` | `status` of the agent's state file `wazuh-agentd.state`: `connected`, `pending`, `disconnected`; `stopped` when the service doesn't run, `not_installed`, `unknown`. |
