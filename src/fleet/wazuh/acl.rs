@@ -101,6 +101,21 @@ pub fn only_trusted(owner: Who, dacl: Option<&[Entry]>, rights: u32) -> Result<(
     Ok(())
 }
 
+/// Whether a file of the agent is as NeoDesk writes it: its list
+/// protected (nothing inherited from the folder, so an entry added to the
+/// folder later never reaches it) and nobody but SYSTEM, Administrators
+/// and TrustedInstaller with any right. Err gives the reason.
+pub fn private_file(
+    owner: Who,
+    protected: bool,
+    dacl: Option<&[Entry]>,
+) -> Result<(), &'static str> {
+    if !protected {
+        return Err("inherited");
+    }
+    only_trusted(owner, dacl, ANY)
+}
+
 /// What an exit code of msiexec means for the job.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Msi {
@@ -273,6 +288,36 @@ mod tests {
         assert_eq!(Who::of(ADMINS), Who::Administrators);
         assert_eq!(Who::of(TRUSTED_INSTALLER), Who::TrustedInstaller);
         assert_eq!(Who::of("S-1-3-0"), Who::Other);
+    }
+
+    #[test]
+    fn a_file_is_private_only_with_a_protected_list_of_the_trusted() {
+        let full = 0x001f_01ff;
+        let admins = [
+            e(ACCESS_ALLOWED, 0, full, Who::System),
+            e(ACCESS_ALLOWED, 0, full, Who::Administrators),
+        ];
+        assert_eq!(
+            private_file(Who::Administrators, true, Some(&admins)),
+            Ok(())
+        );
+        // The same entries inherited from the folder: not as NeoDesk
+        // writes it (the MSI's and a package upgrade's files)
+        let inherited = [
+            e(ACCESS_ALLOWED, 0x10, full, Who::System),
+            e(ACCESS_ALLOWED, 0x10, full, Who::Administrators),
+        ];
+        assert_eq!(
+            private_file(Who::Administrators, false, Some(&inherited)),
+            Err("inherited")
+        );
+        // Protected, but someone else may read it
+        let users_read = [admins[0], e(ACCESS_ALLOWED, 0, 0x0012_00a9, Who::Other)];
+        assert_eq!(
+            private_file(Who::Administrators, true, Some(&users_read)),
+            Err("writable")
+        );
+        assert_eq!(private_file(Who::Other, true, Some(&admins)), Err("owner"));
     }
 
     #[test]

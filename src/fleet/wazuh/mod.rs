@@ -930,6 +930,51 @@ fn manage(
     changes: &mut Changes,
     store: &dyn StateStore,
 ) -> Outcome {
+    manage_at(
+        &agent::paths(),
+        job,
+        job_deadline,
+        changes,
+        store,
+        &System::REAL,
+    )
+}
+
+/// The steps of a job that touch the system beyond the agent's files:
+/// the package's download and install, and the service's start with the
+/// wait for `connected`. The tests put their own in.
+struct System<'a> {
+    install: &'a dyn Fn(
+        &job::Package,
+        &job::Manager,
+        bool,
+        Deadline,
+    ) -> Result<agent::Installed, Outcome>,
+    connect: &'a dyn Fn(
+        &Agent,
+        &agent::Paths,
+        &str,
+        SystemTime,
+        &mut Changes,
+        Deadline,
+    ) -> Result<(), Outcome>,
+}
+
+impl System<'static> {
+    const REAL: System<'static> = System {
+        install: &fetch_and_install,
+        connect: &connect,
+    };
+}
+
+fn manage_at(
+    paths: &agent::Paths,
+    job: &Job,
+    job_deadline: Deadline,
+    changes: &mut Changes,
+    store: &dyn StateStore,
+    system: &System,
+) -> Outcome {
     let job_started = SystemTime::now();
     let deadline = job_deadline.minus(REPORT_RESERVE);
     let Some(manager) = job.manager.as_ref() else {
@@ -939,7 +984,6 @@ fn manage(
             "The job names no manager.".to_owned(),
         );
     };
-    let paths = agent::paths();
     let missing = || -> Outcome {
         (
             "error",
@@ -947,14 +991,14 @@ fn manage(
             "No Wazuh agent is installed here.".to_owned(),
         )
     };
-    if agent::is_manager(&paths) || !agent::installed(&paths) {
+    if agent::is_manager(paths) || !agent::installed(paths) {
         return missing();
     }
     let state = match read_state(store) {
         Ok(state) => state,
         Err(outcome) => return outcome,
     };
-    let agent = match open_agent(&paths, missing()) {
+    let agent = match open_agent(paths, missing()) {
         Ok(agent) => agent,
         Err(outcome) => return outcome,
     };
@@ -969,11 +1013,16 @@ fn manage(
         Ok(key_fp) => key_fp,
         Err(refused) => return refused,
     };
-    // The managers the agent really uses: its block keeps them, and an
-    // isolation must keep them reachable
-    let servers = match agent_servers(&agent) {
-        Ok(servers) => servers,
-        Err(refused) => return refused,
+    // The managers the agent really uses, which an isolation must keep
+    // reachable: read from its configuration once, at the adoption. A
+    // later manage keeps the recorded ones: Wazuh's own account can write
+    // ossec.conf, and an isolation in force must not widen because of it
+    let (servers, note) = match kept_servers(state.as_ref(), job, &key_fp) {
+        Some(servers) => (servers, String::new()),
+        None => match agent_servers(&agent) {
+            Ok(read) => read,
+            Err(refused) => return refused,
+        },
     };
     // A block NeoDesk's state doesn't name is someone else's
     let expect_block = state
@@ -991,7 +1040,7 @@ fn manage(
         server: false,
         labels: job.labels.clone(),
         audit_file: job.audit_file.then(audit_file_path),
-        policy: policy_path(&paths, job.policy.as_ref()),
+        policy: policy_path(paths, job.policy.as_ref()),
     };
     let (undo, block_text) = match write_files(
         &agent,
@@ -1026,14 +1075,9 @@ fn manage(
             .unwrap_or_default(),
         servers,
     };
-    if let Err(outcome) = connect(
-        &agent,
-        &paths,
-        "its manager",
-        job_started,
-        changes,
-        deadline,
-    ) {
+    if let Err(outcome) =
+        (system.connect)(&agent, paths, "its manager", job_started, changes, deadline)
+    {
         return fail_after_writes(undo, &agent, &staging, outcome, changes, job_deadline);
     }
     if state.as_ref() != Some(&next) {
@@ -1059,26 +1103,50 @@ fn manage(
         "",
         if changes.0.is_empty() {
             format!(
-                "NeoDesk manages the Wazuh agent here (agent {}); nothing changed.",
+                "NeoDesk manages the Wazuh agent here (agent {}); nothing changed.{note}",
                 next.agent_id
             )
         } else {
             format!(
-                "NeoDesk manages the Wazuh agent here now (agent {}); it is connected.",
+                "NeoDesk manages the Wazuh agent here now (agent {}); it is connected.{note}",
                 next.agent_id
             )
         },
     )
 }
 
+/// The servers NeoDesk's record keeps for an agent it already manages
+/// through this connection with this key; None for an adoption.
+fn kept_servers(state: Option<&Managed>, job: &Job, key_fp: &str) -> Option<Vec<text::Server>> {
+    state
+        .filter(|m| {
+            m.installed
+                && m.connection == job.connection
+                && m.agent_id == job.agent_id
+                && m.key_fp == key_fp
+        })
+        .map(|m| m.servers.clone())
+}
+
 /// The managers an agent's own configuration names (text::servers_of):
 /// what manage records for the isolation. An agent whose configuration
 /// names none NeoDesk takes is refused.
-fn agent_servers(agent: &Agent) -> Result<Vec<text::Server>, Outcome> {
-    let servers = match agent.conf() {
+fn agent_servers(agent: &Agent) -> Result<(Vec<text::Server>, String), Outcome> {
+    let mut servers = match agent.conf() {
         Ok(Some(conf)) => text::servers_of(&String::from_utf8_lossy(&conf)),
         Ok(None) => Vec::new(),
         Err(err) => return Err(folder_failed(&err, "ossec.conf")),
+    };
+    // Only the first ones are recorded; the job's answer says so
+    let note = if servers.len() > text::MAX_SERVERS {
+        let named = servers.len();
+        servers.truncate(text::MAX_SERVERS);
+        format!(
+            " The agent's configuration names {named} managers; an isolation keeps the first {} reachable.",
+            text::MAX_SERVERS
+        )
+    } else {
+        String::new()
     };
     if servers.is_empty() {
         return Err((
@@ -1088,7 +1156,7 @@ fn agent_servers(agent: &Agent) -> Result<Vec<text::Server>, Outcome> {
                 .to_owned(),
         ));
     }
-    Ok(servers)
+    Ok((servers, note))
 }
 
 /// Whether manage may take the agent whose `client.keys` says `keys`: it
@@ -1252,6 +1320,24 @@ fn upgrade(
     changes: &mut Changes,
     store: &dyn StateStore,
 ) -> Outcome {
+    upgrade_at(
+        &agent::paths(),
+        job,
+        job_deadline,
+        changes,
+        store,
+        &System::REAL,
+    )
+}
+
+fn upgrade_at(
+    paths: &agent::Paths,
+    job: &Job,
+    job_deadline: Deadline,
+    changes: &mut Changes,
+    store: &dyn StateStore,
+    system: &System,
+) -> Outcome {
     let job_started = SystemTime::now();
     let deadline = job_deadline.minus(REPORT_RESERVE);
     let Some(manager) = job.manager.as_ref() else {
@@ -1261,8 +1347,7 @@ fn upgrade(
             "The job names no manager.".to_owned(),
         );
     };
-    let paths = agent::paths();
-    if agent::is_manager(&paths) {
+    if agent::is_manager(paths) {
         return (
             "error",
             "agent_not_managed",
@@ -1280,13 +1365,13 @@ fn upgrade(
             "No Wazuh agent is installed here.".to_owned(),
         )
     };
-    if !agent::installed(&paths) {
+    if !agent::installed(paths) {
         return match record_named(state.as_ref(), job) {
             Ok(_) => missing(),
             Err(refused) => refused,
         };
     }
-    let agent = match open_agent(&paths, missing()) {
+    let agent = match open_agent(paths, missing()) {
         Ok(agent) => agent,
         Err(outcome) => return outcome,
     };
@@ -1314,7 +1399,7 @@ fn upgrade(
         );
     }
     drop(agent);
-    let installed = match fetch_and_install(package, manager, false, deadline) {
+    let installed = match (system.install)(package, manager, false, deadline) {
         Ok(installed) => installed,
         Err(outcome) => return outcome,
     };
@@ -1343,7 +1428,7 @@ fn upgrade(
         )
     };
     let agent = match open_agent(
-        &paths,
+        paths,
         (
             "error",
             "install_failed",
@@ -1382,14 +1467,9 @@ fn upgrade(
     if let Err(outcome) = rights_right(&agent, &staging, true, changes) {
         return outcome;
     }
-    if let Err(outcome) = connect(
-        &agent,
-        &paths,
-        "its manager",
-        job_started,
-        changes,
-        deadline,
-    ) {
+    if let Err(outcome) =
+        (system.connect)(&agent, paths, "its manager", job_started, changes, deadline)
+    {
         return outcome;
     }
     let now = agent.version().map(|v| v.to_string()).unwrap_or_default();
@@ -2303,7 +2383,7 @@ mod tests {
         .unwrap();
         // The job says wazuh.example.com:1514 over TCP
         assert_eq!(
-            agent_servers(&agent).unwrap(),
+            agent_servers(&agent).unwrap().0,
             vec![server("10.0.0.7", 1515, true)]
         );
         std::fs::write(
@@ -2312,12 +2392,25 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            agent_servers(&agent).unwrap(),
+            agent_servers(&agent).unwrap().0,
             vec![
                 server("10.0.0.7", 1514, false),
                 server("10.0.0.8", 1514, false)
             ]
         );
+        // More than four: the first four, and the answer says so
+        let six: String = (1..=6)
+            .map(|n| format!("<server><address>10.0.1.{n}</address></server>"))
+            .collect();
+        std::fs::write(
+            &conf,
+            format!("<ossec_config><client>{six}</client></ossec_config>\n"),
+        )
+        .unwrap();
+        let (four, note) = agent_servers(&agent).unwrap();
+        assert_eq!(four.len(), 4);
+        assert_eq!(four[3].address, "10.0.1.4");
+        assert!(note.contains("names 6 managers"), "{note}");
         std::fs::write(&conf, "<ossec_config>\n</ossec_config>\n").unwrap();
         assert_eq!(agent_servers(&agent).unwrap_err().1, "config_failed");
         // The report names what the record keeps reachable, only while
@@ -2444,6 +2537,211 @@ mod tests {
             !paths.dir.join("etc").join(&old.name).exists(),
             "the old policy stays"
         );
+    }
+
+    /// A fake agent with its program, version 4.14.10, and a configuration
+    /// whose manager is 10.0.0.7 over UDP (the jobs name
+    /// wazuh.example.com over TCP).
+    #[cfg(target_os = "linux")]
+    fn fake_adoptable() -> (Fake, agent::Paths) {
+        let (fake, paths) = fake_agent();
+        std::fs::create_dir_all(paths.dir.join("bin")).unwrap();
+        std::fs::write(paths.dir.join("bin/wazuh-agentd"), b"").unwrap();
+        std::fs::write(
+            paths.dir.join("VERSION.json"),
+            br#"{"version": "v4.14.10"}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            paths.dir.join("etc/ossec.conf"),
+            "<ossec_config><client><server><address>10.0.0.7</address><protocol>udp</protocol></server></client></ossec_config>\n",
+        )
+        .unwrap();
+        (fake, paths)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn manage_job(policy_text: &str) -> Job {
+        use sha2::Digest;
+        let sha: String = sha2::Sha256::digest(policy_text.as_bytes())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let name = format!("neodesk-client-{}.yml", &sha[..8]);
+        job::parse(
+            &json!({"v": 1, "action": "manage", "connection": "conn-1", "agent_id": "016",
+            "manager": {"address": "wazuh.example.com", "version": "4.14.11"},
+            "labels": {"neodesk.device_id": "123"},
+            "sca_policy": {"name": name, "sha256": sha, "content": policy_text}}),
+        )
+        .unwrap()
+    }
+
+    #[cfg(target_os = "linux")]
+    fn no_system<'a>(
+        connects: &'a std::cell::Cell<u32>,
+        install: &'a dyn Fn(
+            &job::Package,
+            &job::Manager,
+            bool,
+            Deadline,
+        ) -> Result<agent::Installed, Outcome>,
+    ) -> System<'a> {
+        System {
+            install,
+            connect: Box::leak(Box::new(
+                move |_: &Agent,
+                      _: &agent::Paths,
+                      _: &str,
+                      _: SystemTime,
+                      _: &mut Changes,
+                      _: Deadline| {
+                    connects.set(connects.get() + 1);
+                    Ok(())
+                },
+            )),
+        }
+    }
+
+    /// The managers of an adopted agent are read once, at the adoption: a
+    /// server added to its configuration later doesn't widen an isolation,
+    /// while a second manage still replaces the policy.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_later_manage_keeps_the_recorded_managers() {
+        let (_fake, paths) = fake_adoptable();
+        let store = MemoryState {
+            state: RefCell::new(None),
+            fail_writes: false,
+        };
+        let connects = std::cell::Cell::new(0);
+        let no_install =
+            |_: &job::Package,
+             _: &job::Manager,
+             _: bool,
+             _: Deadline|
+             -> Result<agent::Installed, Outcome> { panic!("manage installs nothing") };
+        let system = no_system(&connects, &no_install);
+        let deadline = Deadline::after(Duration::from_secs(60));
+        let first = manage_job("policy:\n  id: neodesk_client\n# a\n");
+        let mut changes = Changes::default();
+        let (status, code, _) = manage_at(&paths, &first, deadline, &mut changes, &store, &system);
+        assert_eq!((status, code), ("ok", ""));
+        let adopted = store.state.borrow().clone().unwrap();
+        assert_eq!(adopted.servers, vec![server("10.0.0.7", 1514, true)]);
+        let old = first.policy.as_ref().unwrap().name.clone();
+        assert_eq!(adopted.policy, old);
+        // Wazuh's account adds a manager to the configuration
+        let conf = String::from_utf8(read(&paths, "ossec.conf")).unwrap();
+        std::fs::write(
+            paths.dir.join("etc/ossec.conf"),
+            format!("<ossec_config><client><server><address>203.0.113.9</address><port>443</port></server></client></ossec_config>\n{conf}"),
+        )
+        .unwrap();
+        let second = manage_job("policy:\n  id: neodesk_client\n# b\n");
+        let mut changes = Changes::default();
+        let (status, code, _) = manage_at(&paths, &second, deadline, &mut changes, &store, &system);
+        assert_eq!((status, code), ("ok", ""));
+        let now = store.state.borrow().clone().unwrap();
+        assert_eq!(
+            now.servers, adopted.servers,
+            "the record's managers changed"
+        );
+        let new = second.policy.as_ref().unwrap().name.clone();
+        assert_eq!(now.policy, new);
+        assert!(paths.dir.join("etc").join(&new).exists());
+        assert!(!paths.dir.join("etc").join(&old).exists());
+    }
+
+    /// upgrade counts only when the installer brought the package's
+    /// version: an installer that left the old one is install_failed.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn upgrade_checks_the_version_the_installer_left() {
+        let (_fake, paths) = fake_adoptable();
+        let store = MemoryState {
+            state: RefCell::new(None),
+            fail_writes: false,
+        };
+        let connects = std::cell::Cell::new(0);
+        let no_install =
+            |_: &job::Package,
+             _: &job::Manager,
+             _: bool,
+             _: Deadline|
+             -> Result<agent::Installed, Outcome> { panic!("manage installs nothing") };
+        let deadline = Deadline::after(Duration::from_secs(60));
+        let mut changes = Changes::default();
+        let adopt = manage_at(
+            &paths,
+            &manage_job("policy:\n  id: neodesk_client\n"),
+            deadline,
+            &mut changes,
+            &store,
+            &no_system(&connects, &no_install),
+        );
+        assert_eq!(adopt.0, "ok");
+        let packages: Vec<Value> = [
+            ("x86_64", "deb"),
+            ("aarch64", "deb"),
+            ("x86_64", "rpm"),
+            ("aarch64", "rpm"),
+        ]
+        .iter()
+        .map(|(arch, format)| {
+            json!({"os": "linux", "arch": arch, "format": format, "version": "4.14.11",
+                "url": "https://packages.wazuh.com/x", "sha512": "ab".repeat(64)})
+        })
+        .collect();
+        let job = job::parse(&json!({"v": 1, "action": "upgrade", "connection": "conn-1", "agent_id": "016",
+            "manager": {"address": "wazuh.example.com", "version": "4.14.11"}, "packages": packages}))
+        .unwrap();
+        let version = paths.dir.join("VERSION.json");
+        // An installer that kept the old version
+        let kept = |_: &job::Package,
+                    _: &job::Manager,
+                    _: bool,
+                    _: Deadline|
+         -> Result<agent::Installed, Outcome> {
+            Ok(agent::Installed {
+                restart_pending: false,
+            })
+        };
+        let mut changes = Changes::default();
+        let (status, code, _) = upgrade_at(
+            &paths,
+            &job,
+            deadline,
+            &mut changes,
+            &store,
+            &no_system(&connects, &kept),
+        );
+        assert_eq!((status, code), ("error", "install_failed"));
+        assert!(!changes.0.contains(&"upgraded"));
+        // One that brought it
+        let brought = |_: &job::Package,
+                       _: &job::Manager,
+                       _: bool,
+                       _: Deadline|
+         -> Result<agent::Installed, Outcome> {
+            std::fs::write(&version, br#"{"version": "v4.14.11"}"#).unwrap();
+            Ok(agent::Installed {
+                restart_pending: false,
+            })
+        };
+        let before = connects.get();
+        let mut changes = Changes::default();
+        let (status, code, _) = upgrade_at(
+            &paths,
+            &job,
+            deadline,
+            &mut changes,
+            &store,
+            &no_system(&connects, &brought),
+        );
+        assert_eq!((status, code), ("ok", ""));
+        assert!(changes.0.contains(&"upgraded"));
+        assert_eq!(connects.get(), before + 1);
     }
 
     #[cfg(target_os = "linux")]

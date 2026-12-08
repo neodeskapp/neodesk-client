@@ -194,6 +194,19 @@ pub fn host_port(address: &str) -> Option<(String, Option<u16>)> {
 /// The device's own servers by role, with the ports to allow (wire format
 /// 5.3: "the device adds its own configuration on top").
 fn own_entries(allow: &AllowList) -> Vec<(String, Vec<Port>)> {
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    let wazuh = crate::fleet::wazuh::managed_servers();
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    let wazuh: Vec<crate::fleet::wazuh::text::Server> = Vec::new();
+    own_entries_with(allow, &wazuh)
+}
+
+/// own_entries with the managers of the Wazuh agent NeoDesk manages
+/// (NeoDesk's record) given.
+fn own_entries_with(
+    allow: &AllowList,
+    wazuh: &[crate::fleet::wazuh::text::Server],
+) -> Vec<(String, Vec<Port>)> {
     use hbb_common::config::Config;
     let tcp = |port| Port { port, tcp: true };
     let udp = |port| Port { port, tcp: false };
@@ -226,10 +239,9 @@ fn own_entries(allow: &AllowList) -> Vec<(String, Vec<Port>)> {
         out.push((host, ports));
     }
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
-    out.extend(manager_entries(
-        &crate::fleet::wazuh::managed_servers(),
-        &role_ports(allow, "wazuh_manager", &[]),
-    ));
+    out.extend(manager_entries(wazuh, &role_ports(allow, "wazuh_manager", &[])));
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    let _ = wazuh;
     out
 }
 
@@ -759,6 +771,30 @@ fn windows_firewall_on() -> Result<(), FwError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The isolation plan's own entries carry the managers NeoDesk's record
+    /// names for the Wazuh agent: an adopted agent's UDP manager, and both
+    /// of two.
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn the_plan_keeps_the_recorded_wazuh_managers() {
+        use crate::fleet::wazuh::text::Server;
+        let allow = AllowList { version: "1".to_owned(), entries: Vec::new() };
+        let find = |entries: &[(String, Vec<Port>)], host: &str| {
+            entries.iter().find(|(h, _)| h == host).map(|(_, p)| p.clone())
+        };
+        let udp = [Server { address: "192.0.2.30".to_owned(), port: 1514, udp: true }];
+        let entries = own_entries_with(&allow, &udp);
+        assert_eq!(find(&entries, "192.0.2.30"), Some(vec![Port { port: 1514, tcp: false }]), "{entries:?}");
+        let two = [
+            Server { address: "192.0.2.31".to_owned(), port: 1514, udp: false },
+            Server { address: "wazuh-2.example.com".to_owned(), port: 1515, udp: true },
+        ];
+        let entries = own_entries_with(&allow, &two);
+        assert_eq!(find(&entries, "192.0.2.31"), Some(vec![Port { port: 1514, tcp: true }]));
+        assert_eq!(find(&entries, "wazuh-2.example.com"), Some(vec![Port { port: 1515, tcp: false }]));
+        assert_eq!(find(&own_entries_with(&allow, &[]), "192.0.2.31"), None);
+    }
 
     #[cfg(unix)]
     #[test]

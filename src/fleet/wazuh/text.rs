@@ -430,7 +430,8 @@ fn without_comments(conf: &str) -> String {
 /// `<server>` with an address that passes [`check_address`], its port (1514
 /// when missing) and its protocol (`tcp` when missing, else `tcp` or
 /// `udp`). Commented-out servers and those with another value are left
-/// out; at most [`MAX_SERVERS`].
+/// out. A name is given without a trailing dot (the isolation resolves it
+/// that way). NeoDesk records the first [`MAX_SERVERS`] of them.
 pub fn servers_of(conf: &str) -> Vec<Server> {
     let text = without_comments(conf);
     let mut out = Vec::new();
@@ -461,6 +462,11 @@ pub fn servers_of(conf: &str) -> Vec<Server> {
             Some("udp") => true,
             _ => continue,
         };
+        let address = if address.parse::<std::net::IpAddr>().is_ok() {
+            address
+        } else {
+            address.strip_suffix('.').unwrap_or(address)
+        };
         let s = Server {
             address: address.to_owned(),
             port,
@@ -468,9 +474,6 @@ pub fn servers_of(conf: &str) -> Vec<Server> {
         };
         if !out.contains(&s) {
             out.push(s);
-        }
-        if out.len() == MAX_SERVERS {
-            break;
         }
     }
     out
@@ -1024,15 +1027,21 @@ mod tests {
         ] {
             assert_eq!(servers_of(&none), vec![], "{none}");
         }
-        // At most four, the same one once
+        // All of them in the file's order, the same one once
         let many: String = (1..=6)
             .map(|n| format!("<server><address>10.0.0.{n}</address></server><server><address>10.0.0.{n}</address></server>"))
             .collect();
         let got = servers_of(&format!(
             "<ossec_config><client>{many}</client></ossec_config>"
         ));
-        assert_eq!(got.len(), MAX_SERVERS);
+        assert_eq!(got.len(), 6);
         assert_eq!(got[3].address, "10.0.0.4");
+        // A name with a trailing dot is recorded without it, as the
+        // isolation can open it
+        let dotted = servers_of(
+            "<ossec_config><client><server><address>wazuh.example.com.</address></server></client></ossec_config>",
+        );
+        assert_eq!(dotted[0].address, "wazuh.example.com");
     }
 
     #[test]

@@ -37,8 +37,9 @@ use windows::{
                 ConvertStringSecurityDescriptorToSecurityDescriptorW, ConvertStringSidToSidW,
                 GetNamedSecurityInfoW, GetSecurityInfo, SDDL_REVISION_1, SE_FILE_OBJECT,
             },
-            EqualSid, GetAce, ACE_HEADER, ACL, DACL_SECURITY_INFORMATION,
-            OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES,
+            EqualSid, GetAce, GetSecurityDescriptorControl, ACE_HEADER, ACL,
+            DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
+            SECURITY_ATTRIBUTES,
         },
         Storage::FileSystem::{
             CreateFileW, GetFileInformationByHandle, MoveFileExW, BY_HANDLE_FILE_INFORMATION,
@@ -221,6 +222,25 @@ fn only_trusted(s: &Security, rights: u32) -> io::Result<Result<(), &'static str
     Ok(acl::only_trusted(owner, list.as_deref(), rights))
 }
 
+/// SE_DACL_PROTECTED: the list inherits nothing from the folder.
+const SE_DACL_PROTECTED: u16 = 0x1000;
+
+/// Whether a file's security descriptor is as NeoDesk writes it
+/// (acl::private_file).
+fn private_file(s: &Security) -> io::Result<Result<(), &'static str>> {
+    let mut control = 0u16;
+    let mut revision = 0u32;
+    unsafe { GetSecurityDescriptorControl(s.sd, &mut control, &mut revision) }
+        .map_err(|e| io::Error::other(e.to_string()))?;
+    let owner = who(s.owner)?;
+    let list = entries(s.dacl)?;
+    Ok(acl::private_file(
+        owner,
+        control & SE_DACL_PROTECTED != 0,
+        list.as_deref(),
+    ))
+}
+
 /// Checks the agent's folder and every folder above it: real folders (no
 /// reparse point), owned by SYSTEM, Administrators or TrustedInstaller,
 /// none of which anybody else may rename, replace or re-permit, and the
@@ -355,14 +375,15 @@ pub fn current(dir: &Path, name: &str) -> io::Result<Option<FileId>> {
     Ok(open(dir, name)?.map(|(_, i)| FileId::of(&i)))
 }
 
-/// Whether the file is there with exactly `bytes`, and nobody but SYSTEM,
-/// Administrators and TrustedInstaller may read or change it.
+/// Whether the file is there with exactly `bytes`, its list protected
+/// (nothing inherited) and nobody but SYSTEM, Administrators and
+/// TrustedInstaller with any right on it: as NeoDesk writes it.
 pub fn holds(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<bool> {
     let Some((file, i)) = open(dir, name)? else {
         return Ok(false);
     };
     let size = (u64::from(i.nFileSizeHigh) << 32) | u64::from(i.nFileSizeLow);
-    if size != bytes.len() as u64 || only_trusted(&security_of(&file)?, acl::ANY)?.is_err() {
+    if size != bytes.len() as u64 || private_file(&security_of(&file)?)?.is_err() {
         return Ok(false);
     }
     let mut old = Vec::with_capacity(bytes.len());
