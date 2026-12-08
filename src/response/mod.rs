@@ -324,6 +324,21 @@ pub fn sessions_blocked() -> bool {
     BLOCKED.load(Ordering::SeqCst)
 }
 
+/// Blocks new sessions in a test until the guard goes; one test at a time.
+#[cfg(test)]
+pub(crate) fn block_for_test() -> impl Drop {
+    static ONE: Mutex<()> = Mutex::new(());
+    struct Unblock(#[allow(dead_code)] std::sync::MutexGuard<'static, ()>);
+    impl Drop for Unblock {
+        fn drop(&mut self) {
+            BLOCKED.store(false, Ordering::SeqCst);
+        }
+    }
+    let guard = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    BLOCKED.store(true, Ordering::SeqCst);
+    Unblock(guard)
+}
+
 /// Whether the device is isolated: it then takes sessions through the
 /// relay only.
 pub fn isolated() -> bool {
@@ -676,6 +691,34 @@ fn spawn_message_worker() {
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    #[test]
+    fn a_commands_expiry_counts_from_when_its_answer_arrived() {
+        let _config = crate::ipc::device_key_tests::DEVICE_KEY_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let me = me();
+        let server_time = Utc::now();
+        let command = |action_id: String| {
+            json!({"id": 4711, "command": wire::MESSAGE, "args": {
+                "v": 1, "action_id": action_id, "device_id": me.device_id, "key_fp": me.key_fp,
+                "issued_at": wire::format_time(server_time),
+                "expires_at": wire::format_time(server_time + chrono::Duration::seconds(60)),
+                "server_time": wire::format_time(server_time),
+                "title": "", "text": "",
+            }})
+        };
+        let fresh_id = || hex::encode(hbb_common::rand::random::<[u8; 16]>());
+        let code_of = |results: Vec<Value>| results[0]["result"]["code"].as_str().unwrap_or("").to_owned();
+        // The answer came two minutes ago; the rest of it (a lasting state)
+        // took that long: the command's minute is over
+        let Some(arrived) = Instant::now().checked_sub(Duration::from_secs(120)) else { return };
+        let results = crate::telemetry::process_commands_at(&[command(fresh_id())], arrived);
+        assert_eq!(code_of(results), code::EXPIRED);
+        // Arrived now: not expired (refused for its empty title instead)
+        let results = crate::telemetry::process_commands_at(&[command(fresh_id())], Instant::now());
+        assert_ne!(code_of(results), code::EXPIRED);
+    }
 
     #[test]
     fn a_state_file_that_cant_be_read_is_never_taken_for_none() {

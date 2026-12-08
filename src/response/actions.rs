@@ -32,37 +32,68 @@ fn kind_name(kind: &crate::server::AuthConnType) -> &'static str {
 /// Ends every incoming session, as the console's disconnect list does,
 /// and waits until they are closed.
 pub fn end_sessions() -> Outcome {
-    let ids = crate::server::Connection::alive_conns();
-    let mut kinds: Vec<&'static str> = crate::server::AUTHED_CONNS
-        .lock()
-        .map(|conns| {
-            conns
-                .iter()
-                .filter(|c| ids.contains(&c.conn_id))
-                .map(|c| kind_name(&c.conn_type))
-                .collect()
-        })
-        .unwrap_or_default();
+    end_sessions_with(&LiveSessions, END_WAIT, Duration::from_millis(200))
+}
+
+/// The incoming sessions end_sessions works on: the server's own, or a
+/// test's.
+pub(crate) trait Sessions {
+    /// The IDs of the sessions that are open now.
+    fn alive(&self) -> Vec<i32>;
+    /// The kinds of the sessions `ids`, as section 3.1 names them.
+    fn kinds(&self, ids: &[i32]) -> Vec<&'static str>;
+    /// Tells the sessions `ids` to close.
+    fn disconnect(&self, ids: Vec<i32>);
+}
+
+struct LiveSessions;
+
+impl Sessions for LiveSessions {
+    fn alive(&self) -> Vec<i32> {
+        crate::server::Connection::alive_conns()
+    }
+    fn kinds(&self, ids: &[i32]) -> Vec<&'static str> {
+        crate::server::AUTHED_CONNS
+            .lock()
+            .map(|conns| {
+                conns
+                    .iter()
+                    .filter(|c| ids.contains(&c.conn_id))
+                    .map(|c| kind_name(&c.conn_type))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+    fn disconnect(&self, ids: Vec<i32>) {
+        crate::hbbs_http::sync::disconnect(ids);
+    }
+}
+
+/// End sessions on `sessions`: every open one is told to close, and the
+/// result says how many closed within `wait` and of which kinds.
+pub(crate) fn end_sessions_with(sessions: &dyn Sessions, wait: Duration, step: Duration) -> Outcome {
+    let ids = sessions.alive();
+    let mut kinds = sessions.kinds(&ids);
     kinds.sort();
     kinds.dedup();
     if ids.is_empty() {
         return Outcome::done(json!({"ended": 0, "kinds": []}));
     }
-    crate::hbbs_http::sync::disconnect(ids.clone());
+    sessions.disconnect(ids.clone());
     let start = Instant::now();
     loop {
-        let alive = crate::server::Connection::alive_conns();
+        let alive = sessions.alive();
         let left = ids.iter().filter(|id| alive.contains(id)).count();
         if left == 0 {
             return Outcome::done(json!({"ended": ids.len(), "kinds": kinds}));
         }
-        if start.elapsed() >= END_WAIT {
+        if start.elapsed() >= wait {
             return Outcome::failed(
                 code::FAILED,
-                &format!("{left} of {} sessions were still open after {} seconds.", ids.len(), END_WAIT.as_secs()),
+                &format!("{left} of {} sessions were still open after {} seconds.", ids.len(), wait.as_secs()),
             );
         }
-        std::thread::sleep(Duration::from_millis(200));
+        std::thread::sleep(step);
     }
 }
 
@@ -343,6 +374,59 @@ pub fn message_data(shown_at: &str, confirmed_at: Option<&str>) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::RefCell;
+    use std::collections::BTreeMap;
+
+    /// Sessions by ID with their kinds; `stubborn` ones don't close when
+    /// told to.
+    #[derive(Default)]
+    struct FakeSessions {
+        open: RefCell<BTreeMap<i32, &'static str>>,
+        stubborn: Vec<i32>,
+        told: RefCell<Vec<i32>>,
+    }
+
+    impl Sessions for FakeSessions {
+        fn alive(&self) -> Vec<i32> {
+            self.open.borrow().keys().copied().collect()
+        }
+        fn kinds(&self, ids: &[i32]) -> Vec<&'static str> {
+            ids.iter().filter_map(|id| self.open.borrow().get(id).copied()).collect()
+        }
+        fn disconnect(&self, ids: Vec<i32>) {
+            self.told.borrow_mut().extend(&ids);
+            self.open.borrow_mut().retain(|id, _| !ids.contains(id) || self.stubborn.contains(id));
+        }
+    }
+
+    fn fake(open: &[(i32, &'static str)], stubborn: &[i32]) -> FakeSessions {
+        FakeSessions {
+            open: RefCell::new(open.iter().copied().collect()),
+            stubborn: stubborn.to_vec(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn end_sessions_ends_each_kind_and_says_how_many() {
+        let ms = Duration::from_millis(1);
+        let sessions = fake(&[(7, "remote"), (8, "file"), (9, "remote"), (10, "shell")], &[]);
+        let o = end_sessions_with(&sessions, Duration::from_millis(50), ms);
+        assert_eq!(o.outcome, "done");
+        assert_eq!(o.data, json!({"ended": 4, "kinds": ["file", "remote", "shell"]}));
+        assert_eq!(*sessions.told.borrow(), vec![7, 8, 9, 10]);
+        assert!(sessions.alive().is_empty());
+        // Nothing open: done, nothing told
+        let none = fake(&[], &[]);
+        let o = end_sessions_with(&none, Duration::from_millis(50), ms);
+        assert_eq!(o.data, json!({"ended": 0, "kinds": []}));
+        assert!(none.told.borrow().is_empty());
+        // A session that doesn't close in time: failed, and how many stayed
+        let sessions = fake(&[(1, "remote"), (2, "camera")], &[2]);
+        let o = end_sessions_with(&sessions, Duration::from_millis(20), ms);
+        assert_eq!(o.outcome, "failed");
+        assert!(o.message.starts_with("1 of 2 sessions were still open"), "{}", o.message);
+    }
 
     #[test]
     fn a_lock_is_done_only_when_every_session_is_locked() {
