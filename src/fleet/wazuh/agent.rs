@@ -629,6 +629,9 @@ pub struct Report {
     /// The managers NeoDesk's record keeps reachable in an isolation;
     /// empty unless `managed`
     pub servers: Vec<text::Server>,
+    /// The policy file NeoDesk's record names; empty without a record or
+    /// a policy. The server's rollout compares it with the one it sends.
+    pub policy: String,
 }
 
 impl Report {
@@ -648,6 +651,7 @@ impl Report {
             "last_keepalive": self.last_keepalive,
             "last_ack": self.last_ack,
             "error": self.error,
+            "policy": self.policy,
             "servers": self.servers.iter().map(|s| serde_json::json!({
                 "address": s.address, "port": s.port, "protocol": s.protocol()})).collect::<Vec<_>>(),
         })
@@ -666,6 +670,7 @@ pub fn read_report(p: &Paths, managed: Option<&super::Managed>, deadline: Deadli
         report.state = "unsupported".to_owned();
         return report;
     }
+    report.policy = managed.map(|m| m.policy.clone()).unwrap_or_default();
     report.installed = installed(p);
     let agent = match Agent::open(p) {
         Ok(agent) => agent,

@@ -1748,6 +1748,8 @@ mod tests {
             "last_keepalive",
             "last_ack",
             "error",
+            "policy",
+            "servers",
         ] {
             assert!(report.get(member).is_some(), "{member} is missing");
         }
@@ -2337,6 +2339,21 @@ mod tests {
         assert_eq!(
             agent::read_report(&paths, Some(&other), deadline).json()["servers"],
             json!([])
+        );
+        // The report names the policy file NeoDesk's record names, "" for
+        // none, so the server can see a policy it should replace or remove
+        assert_eq!(report["policy"], json!(""));
+        let with_policy = Managed {
+            policy: "neodesk-client-1a2b3c4d.yml".to_owned(),
+            ..mine.clone()
+        };
+        assert_eq!(
+            agent::read_report(&paths, Some(&with_policy), deadline).json()["policy"],
+            json!("neodesk-client-1a2b3c4d.yml")
+        );
+        assert_eq!(
+            agent::read_report(&paths, None, deadline).json()["policy"],
+            json!("")
         );
     }
 
