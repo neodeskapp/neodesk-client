@@ -3,6 +3,7 @@
 //! runs.
 
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use super::text::{self, Version};
 
@@ -10,11 +11,39 @@ use super::text::{self, Version};
 pub const MAX_PACKAGE: u64 = 200 * 1024 * 1024;
 const MAX_PACKAGES: usize = 8;
 const MAX_URL: usize = 2048;
+/// The largest policy file the client writes.
+pub const MAX_POLICY: usize = 256 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     Ensure,
     Report,
+    /// Uninstall the agent NeoDesk manages
+    Remove,
+    /// Add NeoDesk's block to an agent someone else installed
+    Manage,
+    /// Install a newer package over the agent NeoDesk manages
+    Upgrade,
+}
+
+/// The configuration-check (SCA) policy the server generated for this
+/// installation: written as it is into the agent's folder and named in
+/// NeoDesk's block. The client never builds policy text itself.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Policy {
+    /// The file's name (`text::is_policy_name`)
+    pub name: String,
+    pub content: String,
+}
+
+/// The policy's text stays out of every log line and result.
+impl std::fmt::Debug for Policy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Policy")
+            .field("name", &self.name)
+            .field("bytes", &self.content.len())
+            .finish()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -100,10 +129,14 @@ pub struct Job {
     pub audit_file: bool,
     /// The install this job belongs to; only echoed
     pub reference: String,
-    /// Whether ensure may take over an agent NeoDesk doesn't manage (C4;
-    /// no server sends it yet)
+    /// Parsed and ignored: taking over an agent NeoDesk doesn't manage is
+    /// the action `manage`
     pub take_over: bool,
     pub enrolment: Option<Enrolment>,
+    /// The agent remove, manage and upgrade are for
+    pub agent_id: String,
+    /// The policy file ensure and manage place
+    pub policy: Option<Policy>,
 }
 
 /// Why a job is refused before anything runs: the code and the field.
@@ -148,7 +181,9 @@ pub fn parse(object: &Value) -> Result<Job, Bad> {
     let action = match text_of(object, "action").unwrap_or("") {
         "ensure" => Action::Ensure,
         "report" => Action::Report,
-        "upgrade" | "remove" => return Err(bad("unsupported_action", "action")),
+        "remove" => Action::Remove,
+        "manage" => Action::Manage,
+        "upgrade" => Action::Upgrade,
         _ => return Err(invalid("action")),
     };
     let connection = text_of(object, "connection").unwrap_or("").to_owned();
@@ -169,18 +204,69 @@ pub fn parse(object: &Value) -> Result<Job, Bad> {
         reference,
         take_over: false,
         enrolment: None,
+        agent_id: String::new(),
+        policy: None,
     };
     if action == Action::Report {
         return Ok(job);
     }
-    // NeoDesk's state names the connection: ensure needs one
+    // NeoDesk's state names the connection: every other action needs one
     if job.connection.is_empty() {
         return Err(invalid("connection"));
+    }
+    let enrolment = object.get("enrolment").filter(|v| !v.is_null());
+    if action != Action::Ensure {
+        // These act on an agent that is there, named by its id; none of
+        // them carries a key
+        job.agent_id = text_of(object, "agent_id").unwrap_or("").to_owned();
+        if !text::is_agent_id(&job.agent_id) {
+            return Err(invalid("agent_id"));
+        }
+        if enrolment.is_some() {
+            return Err(invalid("enrolment"));
+        }
+    }
+    if action == Action::Remove {
+        return Ok(job);
     }
     job.manager = Some(parse_manager(
         object.get("manager").unwrap_or(&Value::Null),
     )?);
-    let manager_version = job.manager.as_ref().map(|m| m.version);
+    if matches!(action, Action::Ensure | Action::Upgrade) {
+        job.packages = parse_packages(object, job.manager.as_ref().map(|m| m.version))?;
+    }
+    if action == Action::Upgrade {
+        return Ok(job);
+    }
+    job.labels = parse_labels(object.get("labels").unwrap_or(&Value::Null))?;
+    job.audit_file = object
+        .get("audit_file")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    job.policy = match object.get("sca_policy") {
+        None | Some(Value::Null) => None,
+        Some(policy) => Some(parse_policy(policy)?),
+    };
+    if action == Action::Manage {
+        return Ok(job);
+    }
+    job.take_over = match object.get("take_over") {
+        None | Some(Value::Null) => false,
+        Some(v) => v.as_bool().ok_or(invalid("take_over"))?,
+    };
+    if let Some(enrolment) = enrolment {
+        let field = |key: &str| text_of(enrolment, key).unwrap_or("").to_owned();
+        let parsed = Enrolment::new(field("agent_id"), field("agent_name"), field("key"));
+        match parsed.keys_line() {
+            Ok(mut line) => wipe(&mut line),
+            Err(_) => return Err(invalid("enrolment")),
+        }
+        job.enrolment = Some(parsed);
+    }
+    Ok(job)
+}
+
+fn parse_packages(object: &Value, manager_version: Option<Version>) -> Result<Vec<Package>, Bad> {
     let packages = object
         .get("packages")
         .and_then(Value::as_array)
@@ -188,14 +274,19 @@ pub fn parse(object: &Value) -> Result<Job, Bad> {
     if packages.is_empty() || packages.len() > MAX_PACKAGES {
         return Err(invalid("packages"));
     }
+    let mut out = Vec::with_capacity(packages.len());
     for package in packages {
         let package = parse_package(package)?;
         if Some(package.version) > manager_version {
             return Err(bad("package_newer_than_manager", "packages"));
         }
-        job.packages.push(package);
+        out.push(package);
     }
-    let labels = object.get("labels").unwrap_or(&Value::Null);
+    Ok(out)
+}
+
+fn parse_labels(labels: &Value) -> Result<[String; 3], Bad> {
+    let mut out: [String; 3] = Default::default();
     if !labels.is_object() || labels.as_object().map_or(0, |o| o.len()) > text::LABEL_KEYS.len() {
         return Err(invalid("labels"));
     }
@@ -206,32 +297,43 @@ pub fn parse(object: &Value) -> Result<Job, Bad> {
             .ok_or(invalid("labels"))?;
         let value = value.as_str().ok_or(invalid("labels"))?;
         text::check_label(value).map_err(|_| invalid("labels"))?;
-        job.labels[at] = value.to_owned();
+        out[at] = value.to_owned();
     }
-    if job.labels[0].is_empty() {
+    if out[0].is_empty() {
         return Err(invalid("labels"));
     }
-    if !job.labels[1].is_empty() && !job.labels[1].starts_with("https://") {
+    if !out[1].is_empty() && !out[1].starts_with("https://") {
         return Err(invalid("labels"));
     }
-    job.audit_file = object
-        .get("audit_file")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    job.take_over = match object.get("take_over") {
-        None | Some(Value::Null) => false,
-        Some(v) => v.as_bool().ok_or(invalid("take_over"))?,
-    };
-    if let Some(enrolment) = object.get("enrolment").filter(|v| !v.is_null()) {
-        let field = |key: &str| text_of(enrolment, key).unwrap_or("").to_owned();
-        let parsed = Enrolment::new(field("agent_id"), field("agent_name"), field("key"));
-        match parsed.keys_line() {
-            Ok(mut line) => wipe(&mut line),
-            Err(_) => return Err(invalid("enrolment")),
-        }
-        job.enrolment = Some(parsed);
+    Ok(out)
+}
+
+/// `{"name": "neodesk-….yml", "sha256": "<64 hex>", "content": "<text>"}`:
+/// the name one NeoDesk's own, the text at most [`MAX_POLICY`] bytes
+/// without NUL, and its SHA-256 the one named.
+fn parse_policy(policy: &Value) -> Result<Policy, Bad> {
+    let field = |key: &str| text_of(policy, key).unwrap_or("");
+    let (name, content, sha256) = (field("name"), field("content"), field("sha256"));
+    if !policy.is_object()
+        || !text::is_policy_name(name)
+        || content.is_empty()
+        || content.len() > MAX_POLICY
+        || content.contains('\0')
+        || !is_hex(sha256, 64)
+    {
+        return Err(invalid("sca_policy"));
     }
-    Ok(job)
+    let got: String = Sha256::digest(content.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    if !got.eq_ignore_ascii_case(sha256) {
+        return Err(invalid("sca_policy"));
+    }
+    Ok(Policy {
+        name: name.to_owned(),
+        content: content.to_owned(),
+    })
 }
 
 fn parse_manager(manager: &Value) -> Result<Manager, Bad> {
@@ -266,11 +368,11 @@ fn parse_package(package: &Value) -> Result<Package, Bad> {
     let os = text_of(package, "os").unwrap_or("");
     let arch = text_of(package, "arch").unwrap_or("");
     let format = text_of(package, "format").unwrap_or("");
-    // windows stays accepted for the Windows part, which this version
-    // doesn't run (W70)
-    if !matches!(os, "windows" | "linux")
+    // macos stays accepted for the macOS part, which this version doesn't
+    // run; a client picks only a package of its own system
+    if !matches!(os, "windows" | "linux" | "macos")
         || !matches!(arch, "x86_64" | "aarch64" | "any")
-        || !matches!(format, "msi" | "deb" | "rpm")
+        || !matches!(format, "msi" | "deb" | "rpm" | "pkg")
     {
         return Err(invalid("packages"));
     }
@@ -465,10 +567,8 @@ mod tests {
             assert_eq!(err, invalid(field), "{path:?} = {value}");
         }
         assert_eq!(
-            parse(&json!({"v": 1, "action": "remove"}))
-                .unwrap_err()
-                .code,
-            "unsupported_action"
+            parse(&json!({"v": 1, "action": "remove"})).unwrap_err(),
+            invalid("connection")
         );
         assert_eq!(
             parse(&with(ensure(), &["packages"], json!([]))).unwrap_err(),
@@ -479,6 +579,133 @@ mod tests {
             parse(&with(ensure(), &["packages"], many)).unwrap_err(),
             invalid("packages")
         );
+    }
+
+    fn policy_of(content: &str) -> Value {
+        let sha: String = Sha256::digest(content.as_bytes())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        json!({"name": "neodesk-client.yml", "sha256": sha, "content": content})
+    }
+
+    const POLICY: &str = "policy:\n  id: neodesk_client\n";
+
+    #[test]
+    fn remove_needs_the_connection_and_the_agent_only() {
+        let job = parse(
+            &json!({"v": 1, "action": "remove", "connection": "c-1", "ref": "r",
+            "agent_id": "017"}),
+        )
+        .unwrap();
+        assert_eq!(job.action, Action::Remove);
+        assert_eq!(job.agent_id, "017");
+        assert!(job.manager.is_none() && job.packages.is_empty() && job.policy.is_none());
+        for (member, value) in [
+            ("agent_id", json!("17")),
+            ("agent_id", json!("abc")),
+            ("agent_id", Value::Null),
+            ("connection", json!("")),
+        ] {
+            let mut bad =
+                json!({"v": 1, "action": "remove", "connection": "c-1", "agent_id": "017"});
+            bad[member] = value.clone();
+            assert_eq!(
+                parse(&bad).unwrap_err(),
+                invalid(member),
+                "{member} = {value}"
+            );
+        }
+        // No action but ensure carries a key
+        let keyed = json!({"v": 1, "action": "remove", "connection": "c-1", "agent_id": "017",
+            "enrolment": {"agent_id": "017", "agent_name": "pc", "key": "0f".repeat(32)}});
+        assert_eq!(parse(&keyed).unwrap_err(), invalid("enrolment"));
+    }
+
+    fn manage() -> Value {
+        json!({"v": 1, "action": "manage", "connection": "c-1", "ref": "r", "agent_id": "017",
+            "manager": {"address": "wazuh.example.com", "port": 1514, "protocol": "tcp", "version": "4.14.11"},
+            "labels": {"neodesk.device_id": "123456789"}, "audit_file": true,
+            "sca_policy": policy_of(POLICY)})
+    }
+
+    #[test]
+    fn manage_takes_the_block_and_the_policy_but_no_package_or_key() {
+        let job = parse(&manage()).unwrap();
+        assert_eq!(job.action, Action::Manage);
+        assert_eq!(job.labels[0], "123456789");
+        assert!(job.audit_file && job.packages.is_empty() && job.enrolment.is_none());
+        let policy = job.policy.as_ref().unwrap();
+        assert_eq!(
+            (policy.name.as_str(), policy.content.as_str()),
+            ("neodesk-client.yml", POLICY)
+        );
+        assert!(
+            !format!("{job:?}").contains("neodesk_client"),
+            "the policy's text is in Debug"
+        );
+        let mut no_manager = manage();
+        no_manager.as_object_mut().unwrap().remove("manager");
+        assert_eq!(parse(&no_manager).unwrap_err(), invalid("manager"));
+        let mut keyed = manage();
+        keyed["enrolment"] = json!({"agent_id": "017", "agent_name": "pc", "key": "0f".repeat(32)});
+        assert_eq!(parse(&keyed).unwrap_err(), invalid("enrolment"));
+        let mut no_policy = manage();
+        no_policy.as_object_mut().unwrap().remove("sca_policy");
+        assert!(parse(&no_policy).unwrap().policy.is_none());
+    }
+
+    #[test]
+    fn a_policy_is_taken_only_whole_and_as_hashed() {
+        let mut wrong_hash = policy_of(POLICY);
+        wrong_hash["content"] = json!("policy:\n  id: other\n");
+        let mut wrong_name = policy_of(POLICY);
+        wrong_name["name"] = json!("ossec.conf");
+        let mut traversal = policy_of(POLICY);
+        traversal["name"] = json!("../neodesk.yml");
+        let too_large = policy_of(&"x".repeat(MAX_POLICY + 1));
+        for bad in [
+            wrong_hash,
+            wrong_name,
+            traversal,
+            too_large,
+            policy_of("a\0b"),
+            policy_of(""),
+            json!("neodesk-client.yml"),
+        ] {
+            for action in [manage(), ensure()] {
+                let job = with(action, &["sca_policy"], bad.clone());
+                assert_eq!(parse(&job).unwrap_err(), invalid("sca_policy"), "{bad}");
+            }
+        }
+        let job = parse(&with(ensure(), &["sca_policy"], policy_of(POLICY))).unwrap();
+        assert_eq!(job.policy.unwrap().content, POLICY);
+    }
+
+    #[test]
+    fn upgrade_takes_packages_and_never_one_above_the_manager() {
+        let up = json!({"v": 1, "action": "upgrade", "connection": "c-1", "ref": "r", "agent_id": "017",
+            "manager": {"address": "wazuh.example.com", "version": "4.14.11"},
+            "packages": ensure()["packages"].clone()});
+        let job = parse(&up).unwrap();
+        assert_eq!(job.action, Action::Upgrade);
+        assert_eq!(job.packages.len(), 2);
+        assert!(job.policy.is_none() && job.labels[0].is_empty());
+        let newer = with(up.clone(), &["packages", "0", "version"], json!("4.14.12"));
+        assert_eq!(
+            parse(&newer).unwrap_err().code,
+            "package_newer_than_manager"
+        );
+        let mut none = up.clone();
+        none.as_object_mut().unwrap().remove("packages");
+        assert_eq!(parse(&none).unwrap_err(), invalid("packages"));
+        let mac = with(
+            up,
+            &["packages"],
+            json!([{"os": "macos", "arch": "aarch64", "format": "pkg", "version": "4.14.11",
+                "url": "https://packages.wazuh.com/4.x/macos/wazuh-agent-4.14.11-1.arm64.pkg", "sha512": "ab".repeat(64)}]),
+        );
+        assert_eq!(parse(&mac).unwrap().packages[0].format, "pkg");
     }
 
     #[test]

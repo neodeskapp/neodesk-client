@@ -118,11 +118,13 @@ pub fn device_capabilities() -> Vec<&'static str> {
     if config::is_remote_connection_mode_controlled() {
         capabilities.push("connection-mode.remote-control");
     }
-    // Takes the wazuh_agent fleet task and reports its agent: a Linux
-    // client running as root only, for now (W70; docs/wazuh-agent-job.md)
+    // Takes the wazuh_agent fleet task with all its actions and reports
+    // its agent: a client with full rights on a system the job runs on
+    // (docs/wazuh-agent-job.md)
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     if crate::fleet::wazuh::capable() {
         capabilities.push(crate::fleet::wazuh::CAPABILITY);
+        capabilities.push(crate::fleet::wazuh::ACTIONS_CAPABILITY);
     }
     // The device response actions it carries out (response/mod.rs)
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]

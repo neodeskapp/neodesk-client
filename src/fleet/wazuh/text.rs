@@ -21,10 +21,17 @@ pub struct Block {
     pub address: String,
     pub port: u16,
     pub protocol: String,
+    /// Whether the block names the manager (`<client><server>`). An agent
+    /// NeoDesk manages without having installed it (the job's `manage`)
+    /// keeps the manager it was installed with: its block has none.
+    pub server: bool,
     /// Values of [`LABEL_KEYS`], in that order; an empty one is left out
     pub labels: [String; 3],
     /// The device audit file the agent reads; None writes no localfile
     pub audit_file: Option<String>,
+    /// The configuration-check (SCA) policy file NeoDesk placed, by its
+    /// full path; None names none
+    pub policy: Option<String>,
 }
 
 /// Why a value can't go into the agent's configuration.
@@ -70,12 +77,34 @@ pub fn check_label(value: &str) -> Result<(), Invalid> {
 
 /// A path for `<location>`: absolute, one line, no XML characters.
 pub fn check_location(path: &str) -> Result<(), Invalid> {
+    check_path(path, "audit_file")
+}
+
+/// An absolute path of one line without XML characters; `what` names the
+/// value when it isn't one.
+fn check_path(path: &str, what: &'static str) -> Result<(), Invalid> {
     let absolute = path.starts_with('/') || path.get(1..3) == Some(":\\");
     if !absolute || path.len() > 512 || path.chars().any(|c| c.is_control() || "<>&\"'".contains(c))
     {
-        return Err(Invalid("audit_file"));
+        return Err(Invalid(what));
     }
     Ok(())
+}
+
+/// The name of a policy file NeoDesk places: `neodesk`, then up to 56 of
+/// `[a-z0-9_-]`, then `.yml`. No other file of the agent's folder has
+/// such a name, so a policy can never replace one of Wazuh's.
+pub fn is_policy_name(name: &str) -> bool {
+    let Some(middle) = name
+        .strip_prefix("neodesk")
+        .and_then(|rest| rest.strip_suffix(".yml"))
+    else {
+        return false;
+    };
+    middle.len() <= 56
+        && middle
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
 }
 
 /// `value` with the five XML characters escaped. The checks above refuse
@@ -112,6 +141,9 @@ impl Block {
         if let Some(path) = &self.audit_file {
             check_location(path)?;
         }
+        if let Some(path) = &self.policy {
+            check_path(path, "sca_policy")?;
+        }
         Ok(())
     }
 
@@ -121,16 +153,22 @@ impl Block {
             BEGIN.to_owned(),
             "<ossec_config>".to_owned(),
             "  <client>".to_owned(),
-            "    <server>".to_owned(),
-            format!("      <address>{}</address>", xml_escape(&self.address)),
-            format!("      <port>{}</port>", self.port),
-            format!("      <protocol>{}</protocol>", xml_escape(&self.protocol)),
-            "    </server>".to_owned(),
+        ];
+        if self.server {
+            lines.extend([
+                "    <server>".to_owned(),
+                format!("      <address>{}</address>", xml_escape(&self.address)),
+                format!("      <port>{}</port>", self.port),
+                format!("      <protocol>{}</protocol>", xml_escape(&self.protocol)),
+                "    </server>".to_owned(),
+            ]);
+        }
+        lines.extend([
             "    <enrollment>".to_owned(),
             "      <enabled>no</enabled>".to_owned(),
             "    </enrollment>".to_owned(),
             "  </client>".to_owned(),
-        ];
+        ]);
         let labels: Vec<(&str, &String)> = LABEL_KEYS
             .iter()
             .copied()
@@ -153,6 +191,13 @@ impl Block {
             lines.push("    <log_format>json</log_format>".to_owned());
             lines.push("    <only-future-events>no</only-future-events>".to_owned());
             lines.push("  </localfile>".to_owned());
+        }
+        if let Some(path) = &self.policy {
+            lines.push("  <sca>".to_owned());
+            lines.push("    <policies>".to_owned());
+            lines.push(format!("      <policy>{}</policy>", xml_escape(path)));
+            lines.push("    </policies>".to_owned());
+            lines.push("  </sca>".to_owned());
         }
         lines.push("</ossec_config>".to_owned());
         lines.push(END.to_owned());
@@ -324,10 +369,117 @@ pub fn with_block(
 /// The first `<server>`'s address and port of a configuration: of
 /// NeoDesk's block when it has one, else of the whole file.
 pub fn manager_of(conf: &str) -> Option<String> {
-    let scope = match find_block(conf) {
-        Ok(Some((start, end))) => &conf[start..end],
-        _ => conf,
-    };
+    // A block without a server (an agent NeoDesk manages but didn't
+    // install) leaves the agent on the server of the rest of the file
+    if let Ok(Some((start, end))) = find_block(conf) {
+        if let Some(found) = first_server(&conf[start..end]) {
+            return Some(found);
+        }
+    }
+    first_server(conf)
+}
+
+/// How many managers NeoDesk records of an agent's configuration.
+pub const MAX_SERVERS: usize = 4;
+
+/// A manager an agent connects to: address, port and protocol.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Server {
+    pub address: String,
+    pub port: u16,
+    pub udp: bool,
+}
+
+impl Server {
+    pub fn protocol(&self) -> &'static str {
+        if self.udp {
+            "udp"
+        } else {
+            "tcp"
+        }
+    }
+}
+
+/// `conf` with XML comments and CDATA sections blanked out, so what they
+/// hold is never read as an element.
+fn without_comments(conf: &str) -> String {
+    let mut out = String::with_capacity(conf.len());
+    let mut rest = conf;
+    loop {
+        let comment = rest.find("<!--");
+        let cdata = rest.find("<![CDATA[");
+        let (at, close) = match (comment, cdata) {
+            (Some(c), Some(d)) if d < c => (d, "]]>"),
+            (Some(c), _) => (c, "-->"),
+            (None, Some(d)) => (d, "]]>"),
+            (None, None) => {
+                out.push_str(rest);
+                return out;
+            }
+        };
+        out.push_str(&rest[..at]);
+        out.push(' ');
+        match rest[at + 4..].find(close) {
+            Some(end) => rest = &rest[at + 4 + end + close.len()..],
+            None => return out,
+        }
+    }
+}
+
+/// The managers an agent's configuration names, in the file's order: every
+/// `<server>` with an address that passes [`check_address`], its port (1514
+/// when missing) and its protocol (`tcp` when missing, else `tcp` or
+/// `udp`). Commented-out servers and those with another value are left
+/// out. A name is given without a trailing dot (the isolation resolves it
+/// that way). NeoDesk records the first [`MAX_SERVERS`] of them.
+pub fn servers_of(conf: &str) -> Vec<Server> {
+    let text = without_comments(conf);
+    let mut out = Vec::new();
+    let mut rest = text.as_str();
+    while let Some(at) = rest.find("<server>") {
+        let after = &rest[at + "<server>".len()..];
+        let end = after.find("</server>").unwrap_or(after.len());
+        let server = &after[..end];
+        rest = &after[end..];
+        let Some(address) = element(server, "address") else {
+            continue;
+        };
+        if check_address(address).is_err() {
+            continue;
+        }
+        let port = match element(server, "port") {
+            None => 1514,
+            Some(p) => match p.parse::<u16>() {
+                Ok(p) if p > 0 => p,
+                _ => continue,
+            },
+        };
+        let udp = match element(server, "protocol")
+            .map(str::to_ascii_lowercase)
+            .as_deref()
+        {
+            None | Some("tcp") => false,
+            Some("udp") => true,
+            _ => continue,
+        };
+        let address = if address.parse::<std::net::IpAddr>().is_ok() {
+            address
+        } else {
+            address.strip_suffix('.').unwrap_or(address)
+        };
+        let s = Server {
+            address: address.to_owned(),
+            port,
+            udp,
+        };
+        if !out.contains(&s) {
+            out.push(s);
+        }
+    }
+    out
+}
+
+fn first_server(scope: &str) -> Option<String> {
     let mut rest = scope;
     while let Some(at) = rest.find("<server>") {
         let after = &rest[at + "<server>".len()..];
@@ -355,6 +507,20 @@ fn element<'a>(text: &'a str, name: &str) -> Option<&'a str> {
     let start = text.find(&open)? + open.len();
     let end = text[start..].find(&close)? + start;
     Some(text[start..end].trim())
+}
+
+/// A Windows Installer product code: `{8-4-4-4-12}` hex digits in braces.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn is_product_code(code: &str) -> bool {
+    let Some(inner) = code.strip_prefix('{').and_then(|c| c.strip_suffix('}')) else {
+        return false;
+    };
+    let parts: Vec<&str> = inner.split('-').collect();
+    parts.len() == 5
+        && parts
+            .iter()
+            .zip([8, 4, 4, 4, 12])
+            .all(|(p, n)| p.len() == n && p.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
 // ---- client.keys
@@ -574,12 +740,14 @@ mod tests {
             address: "wazuh.example.com".to_owned(),
             port: 1514,
             protocol: "tcp".to_owned(),
+            server: true,
             labels: [
                 "123456789".to_owned(),
                 "https://desk.example.com/devices?open=123456789".to_owned(),
                 "org-1".to_owned(),
             ],
             audit_file: Some("/var/lib/neodesk-audit/device-audit.json".to_owned()),
+            policy: None,
         }
     }
 
@@ -766,6 +934,130 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn a_managed_agents_block_keeps_its_manager_and_names_the_policy() {
+        let mut b = block();
+        b.server = false;
+        b.policy = Some("/var/ossec/etc/neodesk-client.yml".to_owned());
+        let once = wb(STOCK_LINUX, &b).unwrap().unwrap();
+        let (start, end) = find_block(&once).unwrap().unwrap();
+        let inside = &once[start..end];
+        assert!(!inside.contains("<server>"), "{inside}");
+        assert!(!inside.contains("wazuh.example.com"), "{inside}");
+        assert!(
+            inside.contains("<enrollment>\n      <enabled>no</enabled>"),
+            "{inside}"
+        );
+        assert!(
+            inside.contains(
+                "<sca>\n    <policies>\n      <policy>/var/ossec/etc/neodesk-client.yml</policy>"
+            ),
+            "{inside}"
+        );
+        assert!(single_element(inside));
+        // The agent's own server is the one reported
+        assert_eq!(manager_of(&once).as_deref(), Some("10.219.0.10:1514"));
+        assert_eq!(wb(&once, &b).unwrap(), None, "a second run wrote");
+        // An install's block names its manager and no policy by default
+        assert!(!block().render("\n").contains("<sca>"));
+        for bad in ["relative.yml", "/x/<p>.yml", "/x/a\nb.yml"] {
+            b.policy = Some(bad.to_owned());
+            assert_eq!(wb(STOCK_LINUX, &b), Err(Invalid("sca_policy")), "{bad:?}");
+        }
+        b.policy = Some("C:\\Program Files (x86)\\ossec-agent\\neodesk-client.yml".to_owned());
+        assert!(wb(STOCK_LINUX, &b).is_ok());
+    }
+
+    #[test]
+    fn only_neodesks_own_policy_names_are_taken() {
+        for good in ["neodesk.yml", "neodesk-client.yml", "neodesk_a-1.yml"] {
+            assert!(is_policy_name(good), "{good}");
+        }
+        for bad in [
+            "ossec.conf",
+            "client.keys",
+            "neodesk-client.yaml",
+            "neodesk-Client.yml",
+            "neodesk/../ossec.conf.yml",
+            "neodesk-client.yml.yml",
+            "../neodesk.yml",
+            "xneodesk.yml",
+            "neodesk client.yml",
+        ] {
+            assert!(!is_policy_name(bad), "{bad}");
+        }
+        assert!(is_policy_name(&format!("neodesk{}.yml", "a".repeat(56))));
+        assert!(!is_policy_name(&format!("neodesk{}.yml", "a".repeat(57))));
+    }
+
+    #[test]
+    fn the_managers_an_agent_really_uses_are_read_from_its_configuration() {
+        // The stock part names an address, a port and UDP the job doesn't
+        let conf = "<ossec_config>\n  <client>\n    <server>\n      <address>10.0.0.7</address>\n      <port>1515</port>\n      <protocol>UDP</protocol>\n    </server>\n    <server>\n      <address>wazuh-2.lan</address>\n    </server>\n  </client>\n</ossec_config>\n";
+        let mut b = block();
+        b.server = false;
+        let managed = wb(conf, &b).unwrap().unwrap();
+        assert_eq!(
+            servers_of(&managed),
+            vec![
+                Server {
+                    address: "10.0.0.7".to_owned(),
+                    port: 1515,
+                    udp: true
+                },
+                Server {
+                    address: "wazuh-2.lan".to_owned(),
+                    port: 1514,
+                    udp: false
+                },
+            ]
+        );
+        // None at all, the installer's placeholder, a commented-out one,
+        // one in CDATA, a bad port or protocol: no manager
+        for none in [
+            STOCK_LINUX.replace("10.219.0.10", "MANAGER_IP"),
+            "<ossec_config><client><!-- <server><address>10.0.0.9</address></server> --></client></ossec_config>".to_owned(),
+            "<ossec_config><x><![CDATA[<server><address>10.0.0.9</address></server>]]></x></ossec_config>".to_owned(),
+            "<ossec_config><client><server><address>10.0.0.9</address><port>0</port></server></client></ossec_config>".to_owned(),
+            "<ossec_config><client><server><address>10.0.0.9</address><protocol>sctp</protocol></server></client></ossec_config>".to_owned(),
+            "<ossec_config><client><server><address>a b;c</address></server></client></ossec_config>".to_owned(),
+            "<ossec_config></ossec_config>".to_owned(),
+        ] {
+            assert_eq!(servers_of(&none), vec![], "{none}");
+        }
+        // All of them in the file's order, the same one once
+        let many: String = (1..=6)
+            .map(|n| format!("<server><address>10.0.0.{n}</address></server><server><address>10.0.0.{n}</address></server>"))
+            .collect();
+        let got = servers_of(&format!(
+            "<ossec_config><client>{many}</client></ossec_config>"
+        ));
+        assert_eq!(got.len(), 6);
+        assert_eq!(got[3].address, "10.0.0.4");
+        // A name with a trailing dot is recorded without it, as the
+        // isolation can open it
+        let dotted = servers_of(
+            "<ossec_config><client><server><address>wazuh.example.com.</address></server></client></ossec_config>",
+        );
+        assert_eq!(dotted[0].address, "wazuh.example.com");
+    }
+
+    #[test]
+    fn only_a_product_code_goes_to_the_uninstaller() {
+        assert!(is_product_code("{0D2E8E5F-8C2A-4C5B-9E7D-1A2B3C4D5E6F}"));
+        for bad in [
+            "0D2E8E5F-8C2A-4C5B-9E7D-1A2B3C4D5E6F",
+            "{0D2E8E5F-8C2A-4C5B-9E7D-1A2B3C4D5E6}",
+            "{0D2E8E5F-8C2A-4C5B-9E7D-1A2B3C4D5E6G}",
+            "{0D2E8E5F-8C2A-4C5B-9E7D1A2B-3C4D5E6F}",
+            "{0D2E8E5F-8C2A-4C5B-9E7D-1A2B3C4D5E6F} /i x",
+            "/i x.msi",
+            "",
+        ] {
+            assert!(!is_product_code(bad), "{bad}");
+        }
     }
 
     #[test]

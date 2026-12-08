@@ -788,6 +788,42 @@ nft list tables
         }
     }
 
+    /// An isolation keeps the managers the Wazuh agent really uses, with
+    /// their protocol: UDP stays UDP on every platform.
+    #[test]
+    fn the_wazuh_managers_stay_reachable_with_their_protocol() {
+        use crate::fleet::wazuh::text::Server;
+        let servers = [
+            Server { address: "192.0.2.30".to_owned(), port: 1515, udp: true },
+            Server { address: "2001:DB8::30".to_owned(), port: 1514, udp: false },
+            // Never a rule for an address the job's check wouldn't take
+            Server { address: "bad host".to_owned(), port: 1514, udp: false },
+        ];
+        let entries = super::super::firewall::manager_entries(&servers, &[]);
+        assert_eq!(entries.len(), 2, "{entries:?}");
+        let mut p = plan();
+        for (host, ports) in &entries {
+            for port in ports {
+                p.targets.insert(Target { addr: host.parse().unwrap(), port: port.port, tcp: port.tcp });
+            }
+        }
+        let nft = nftables(&p);
+        assert!(nft.contains("ip daddr 192.0.2.30 udp dport 1515 accept"), "{nft}");
+        assert!(!nft.contains("ip daddr 192.0.2.30 tcp dport 1515"), "{nft}");
+        assert!(nft.contains("ip6 daddr 2001:db8::30 tcp dport 1514 accept"), "{nft}");
+        let anchor = pf(&p);
+        assert!(anchor.contains("pass out quick inet proto udp to 192.0.2.30 port 1515 keep state"), "{anchor}");
+        assert!(!anchor.contains("proto tcp to 192.0.2.30 port 1515"), "{anchor}");
+        let rules = windows(&p, 1);
+        assert!(!win_blocks(&rules, "out", 17, "192.0.2.30", 1515, 50000, 0), "UDP to the manager is blocked on Windows");
+        assert!(win_blocks(&rules, "out", 6, "192.0.2.30", 1515, 50000, 0), "TCP to it passes on Windows");
+        assert!(!win_blocks(&rules, "out", 6, "2001:db8::30", 1514, 50000, 0));
+        // The allow list's ports for the role come with each manager
+        let role = [super::super::wire::Port { port: 55000, tcp: true }];
+        let with_role = super::super::firewall::manager_entries(&servers[..1], &role);
+        assert_eq!(with_role[0].1.len(), 2);
+    }
+
     #[test]
     fn a_link_local_resolver_keeps_dns_on_windows() {
         let mut p = plan();
