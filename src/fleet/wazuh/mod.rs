@@ -36,10 +36,9 @@ pub const CAPABILITY: &str = "wazuh_agent_v1";
 /// The capability of the actions remove, manage and upgrade.
 pub const ACTIONS_CAPABILITY: &str = "wazuh_agent_v2";
 
-/// Whether the job runs on Windows. A Windows client announces the
-/// capabilities only once a run as the SYSTEM service against a manager
-/// has passed (W70).
-const ON_WINDOWS: bool = false;
+/// Whether the job runs on Windows (as the SYSTEM service). Proven
+/// against a manager by the harness part win-wazuh (W70).
+const ON_WINDOWS: bool = true;
 
 /// How long ensure waits for the agent to connect.
 const CONNECT_WAIT: Duration = Duration::from_secs(90);
@@ -1484,22 +1483,16 @@ mod tests {
     }
 
     #[test]
-    fn only_linux_as_root_takes_the_job() {
-        assert!(announced("linux", true));
-        for (os, elevated) in [
-            ("linux", false),
-            ("windows", true),
-            ("windows", false),
-            ("macos", true),
-        ] {
-            assert!(!announced(os, elevated), "{os} {elevated}");
+    fn only_linux_and_windows_with_full_rights_take_the_job() {
+        for os in ["linux", "windows"] {
+            assert!(announced(os, true), "{os}");
+            assert!(!announced(os, false), "{os}");
+            assert!(refusal(os, true).is_none(), "{os}");
+            assert_eq!(refusal(os, false).unwrap().1, "not_elevated", "{os}");
         }
-        for os in ["windows", "macos"] {
-            let (status, code, _) = refusal(os, true).unwrap();
-            assert_eq!((status, code), ("unsupported", "unsupported_os"), "{os}");
-        }
-        assert_eq!(refusal("linux", false).unwrap().1, "not_elevated");
-        assert!(refusal("linux", true).is_none());
+        assert!(!announced("macos", true));
+        let (status, code, _) = refusal("macos", true).unwrap();
+        assert_eq!((status, code), ("unsupported", "unsupported_os"));
     }
 
     #[test]
@@ -1684,15 +1677,6 @@ mod tests {
             ..managed("conn-2", "017", &fp('a'))
         };
         assert!(manage_record(Some(&unfinished), &here, &job).is_ok());
-    }
-
-    #[test]
-    fn the_capabilities_follow_the_system_and_its_rights() {
-        assert!(runs_on("linux"));
-        assert_eq!(runs_on("windows"), ON_WINDOWS);
-        assert!(!runs_on("macos"));
-        assert_eq!(announced("windows", true), ON_WINDOWS);
-        assert!(!announced("windows", false) && !announced("macos", true));
     }
 
     #[test]
