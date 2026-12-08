@@ -528,6 +528,7 @@ in each `wazuh_agent` answer, and for `action: report`:
   "last_keepalive": "2026-12-06T20:31:28Z",
   "last_ack": "2026-12-06T20:31:30Z",
   "error": "",
+  "policy": "neodesk-client-1a2b3c4d.yml",
   "servers": [{"address": "wazuh.example.com", "port": 1514, "protocol": "tcp"}]
 }
 ```
@@ -542,6 +543,7 @@ in each `wazuh_agent` answer, and for `action: report`:
 | `agent_id` | The first field of the first line of `client.keys`, only when it is 3 to 9 digits. |
 | `key_fp` | The fingerprint of the fourth field of that line (above), only when it is 64 hex digits; empty otherwise. |
 | `manager` | The first `<server>` of NeoDesk's block, else of the file: `address:port`. |
+| `policy` | The `policy` of NeoDesk's state (the policy file NeoDesk placed), `""` when it placed none or has no record. Always present: the server's rollout compares it with the policy it sends. |
 | `servers` | With `managed`, the managers NeoDesk's record keeps reachable in an isolation (`address`, `port`, `protocol`); empty otherwise. |
 | `service` | `running`, `stopped`, `missing`, `unknown`. |
 | `state` | `status` of the agent's state file `wazuh-agentd.state`: `connected`, `pending`, `disconnected`; `stopped` when the service doesn't run, `not_installed`, `unknown`. |
