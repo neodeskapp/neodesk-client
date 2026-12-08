@@ -17,7 +17,10 @@ root service takes administrator tasks (neodesk#885). The server sends the
 job only to a device whose last verified identity lists it and whose
 system is Linux, Windows or macOS; to
 any other device it refuses before anything is registered in Wazuh, with
-the code `wazuh_agent_unsupported` or `os_unsupported`. A client that gets
+the code `client_too_old` or `os_unsupported`. It refuses `ensure`,
+`manage` and `upgrade` the same way, with `agents_sync_off`, while the
+connection's agents sync is off: only the sync sees the agent connected
+(neodesk#1010). A client that gets
 the job without knowing it answers `unsupported_type`, as for any unknown
 fleet task type. A client keeps working with a server that never sends it:
 the report in the snapshot is then stored like any other snapshot kind and
@@ -73,7 +76,7 @@ device signed; a heartbeat without one gets no commands. Instead of
 | `labels` | Exactly the three keys shown. Values up to 256 characters, no control characters and none of `<>&"'`; `neodesk.url` is empty or `https://`. |
 | `audit_file` | Whether the block reads the device audit file (part E). |
 | `take_over` | Optional, `false` when missing. Not sent: taking over an agent NeoDesk doesn't manage is the action `manage` (below). A client parses it and ignores it. |
-| `sca_policy` | Optional, in `ensure` and `manage`: the configuration-check (SCA) policy the server generated for this installation, `{"name", "sha256", "content"}` (below, "The policy file"). |
+| `sca_policy` | Optional, in `ensure` and `manage`: the configuration-check (SCA) policy the server generated for this installation, `{"name", "sha256", "content"}` (below, "The policy file"). Only while the connection's switch "Check the NeoDesk client's settings with Wazuh" is on; a job without it removes a policy the device has. |
 | `enrolment` | Only in `ensure`, only in the sealed answer. `agent_id` is `[0-9]{3,9}`, `agent_name` `[A-Za-z0-9_.-]{1,128}`, `key` 64 hex digits. An `ensure` without it is refused (`enrolment_missing`). |
 
 `timeout_seconds` bounds the whole job (10 to 3600; the server sends 900).
@@ -400,8 +403,22 @@ are) has no account of Wazuh's own:
 server generated for the installation, when the job carries `sca_policy`:
 
 ```json
-"sca_policy": {"name": "neodesk-client.yml", "sha256": "<64 hex digits>", "content": "policy:\n  id: …"}
+"sca_policy": {"name": "neodesk-client-1a2b3c4d.yml", "sha256": "<64 hex digits>", "content": "policy:\n  id: …"}
 ```
+
+The server sends it while the connection's switch "Check the NeoDesk
+client's settings with Wazuh" is on (off by default), one text per kind
+of device: its system (Linux, Windows), its product (NeoDesk Desktop, the
+Companion, NeoDesk Headless) and its access policy. The server writes the
+name `neodesk-client-<8 hex digits>.yml`, the digits the start of the
+SHA-256 of the text without its `file:` line, so a changed policy is a
+changed name. The policy's id is `neodesk_client`; its checks have
+NeoDesk's ids 950000 to 950099. The text holds this installation's ID
+server, relay and key, and the connection's minimum client version, each
+only after it matched a strict pattern; the only commands in it are the
+package managers' version queries (`dpkg-query -W <package>`,
+`rpm -q <package>`, Linux, only with a minimum version), with nothing of
+the device's or the job's text in them.
 
 - `name` is `neodesk`, then up to 56 of `[a-z0-9_-]`, then `.yml`: no
   file of Wazuh's has such a name. `content` is the policy's text, 1 byte
@@ -425,7 +442,11 @@ server generated for the installation, when the job carries `sca_policy`:
   finished job whose policy has another name than NeoDesk's state, or
   that has none, removes the earlier file. `remove` takes it with the
   agent's folder.
-- Its text is in no log line, result or report.
+- Its text is in no log line, result or report. Its name is in the
+  report's `policy` (below): the server's rollout compares it with the
+  name the device should have and sends `ensure` (`manage` for an
+  adopted agent) when they differ in a report newer than the device's
+  last job.
 
 ### NeoDesk's block
 
@@ -444,7 +465,7 @@ of the file between two exact lines:
     …
   </labels>
   <localfile>…the device audit file, with audit_file…</localfile>
-  <sca><policies><policy>/var/ossec/etc/neodesk-client.yml</policy></policies></sca>
+  <sca><policies><policy>/var/ossec/etc/neodesk-client-1a2b3c4d.yml</policy></policies></sca>
 </ossec_config>
 <!-- NeoDesk end -->
 ```
