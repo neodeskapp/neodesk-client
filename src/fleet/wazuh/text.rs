@@ -379,6 +379,103 @@ pub fn manager_of(conf: &str) -> Option<String> {
     first_server(conf)
 }
 
+/// How many managers NeoDesk records of an agent's configuration.
+pub const MAX_SERVERS: usize = 4;
+
+/// A manager an agent connects to: address, port and protocol.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Server {
+    pub address: String,
+    pub port: u16,
+    pub udp: bool,
+}
+
+impl Server {
+    pub fn protocol(&self) -> &'static str {
+        if self.udp {
+            "udp"
+        } else {
+            "tcp"
+        }
+    }
+}
+
+/// `conf` with XML comments and CDATA sections blanked out, so what they
+/// hold is never read as an element.
+fn without_comments(conf: &str) -> String {
+    let mut out = String::with_capacity(conf.len());
+    let mut rest = conf;
+    loop {
+        let comment = rest.find("<!--");
+        let cdata = rest.find("<![CDATA[");
+        let (at, close) = match (comment, cdata) {
+            (Some(c), Some(d)) if d < c => (d, "]]>"),
+            (Some(c), _) => (c, "-->"),
+            (None, Some(d)) => (d, "]]>"),
+            (None, None) => {
+                out.push_str(rest);
+                return out;
+            }
+        };
+        out.push_str(&rest[..at]);
+        out.push(' ');
+        match rest[at + 4..].find(close) {
+            Some(end) => rest = &rest[at + 4 + end + close.len()..],
+            None => return out,
+        }
+    }
+}
+
+/// The managers an agent's configuration names, in the file's order: every
+/// `<server>` with an address that passes [`check_address`], its port (1514
+/// when missing) and its protocol (`tcp` when missing, else `tcp` or
+/// `udp`). Commented-out servers and those with another value are left
+/// out; at most [`MAX_SERVERS`].
+pub fn servers_of(conf: &str) -> Vec<Server> {
+    let text = without_comments(conf);
+    let mut out = Vec::new();
+    let mut rest = text.as_str();
+    while let Some(at) = rest.find("<server>") {
+        let after = &rest[at + "<server>".len()..];
+        let end = after.find("</server>").unwrap_or(after.len());
+        let server = &after[..end];
+        rest = &after[end..];
+        let Some(address) = element(server, "address") else {
+            continue;
+        };
+        if check_address(address).is_err() {
+            continue;
+        }
+        let port = match element(server, "port") {
+            None => 1514,
+            Some(p) => match p.parse::<u16>() {
+                Ok(p) if p > 0 => p,
+                _ => continue,
+            },
+        };
+        let udp = match element(server, "protocol")
+            .map(str::to_ascii_lowercase)
+            .as_deref()
+        {
+            None | Some("tcp") => false,
+            Some("udp") => true,
+            _ => continue,
+        };
+        let s = Server {
+            address: address.to_owned(),
+            port,
+            udp,
+        };
+        if !out.contains(&s) {
+            out.push(s);
+        }
+        if out.len() == MAX_SERVERS {
+            break;
+        }
+    }
+    out
+}
+
 fn first_server(scope: &str) -> Option<String> {
     let mut rest = scope;
     while let Some(at) = rest.find("<server>") {
@@ -890,6 +987,52 @@ mod tests {
         }
         assert!(is_policy_name(&format!("neodesk{}.yml", "a".repeat(56))));
         assert!(!is_policy_name(&format!("neodesk{}.yml", "a".repeat(57))));
+    }
+
+    #[test]
+    fn the_managers_an_agent_really_uses_are_read_from_its_configuration() {
+        // The stock part names an address, a port and UDP the job doesn't
+        let conf = "<ossec_config>\n  <client>\n    <server>\n      <address>10.0.0.7</address>\n      <port>1515</port>\n      <protocol>UDP</protocol>\n    </server>\n    <server>\n      <address>wazuh-2.lan</address>\n    </server>\n  </client>\n</ossec_config>\n";
+        let mut b = block();
+        b.server = false;
+        let managed = wb(conf, &b).unwrap().unwrap();
+        assert_eq!(
+            servers_of(&managed),
+            vec![
+                Server {
+                    address: "10.0.0.7".to_owned(),
+                    port: 1515,
+                    udp: true
+                },
+                Server {
+                    address: "wazuh-2.lan".to_owned(),
+                    port: 1514,
+                    udp: false
+                },
+            ]
+        );
+        // None at all, the installer's placeholder, a commented-out one,
+        // one in CDATA, a bad port or protocol: no manager
+        for none in [
+            STOCK_LINUX.replace("10.219.0.10", "MANAGER_IP"),
+            "<ossec_config><client><!-- <server><address>10.0.0.9</address></server> --></client></ossec_config>".to_owned(),
+            "<ossec_config><x><![CDATA[<server><address>10.0.0.9</address></server>]]></x></ossec_config>".to_owned(),
+            "<ossec_config><client><server><address>10.0.0.9</address><port>0</port></server></client></ossec_config>".to_owned(),
+            "<ossec_config><client><server><address>10.0.0.9</address><protocol>sctp</protocol></server></client></ossec_config>".to_owned(),
+            "<ossec_config><client><server><address>a b;c</address></server></client></ossec_config>".to_owned(),
+            "<ossec_config></ossec_config>".to_owned(),
+        ] {
+            assert_eq!(servers_of(&none), vec![], "{none}");
+        }
+        // At most four, the same one once
+        let many: String = (1..=6)
+            .map(|n| format!("<server><address>10.0.0.{n}</address></server><server><address>10.0.0.{n}</address></server>"))
+            .collect();
+        let got = servers_of(&format!(
+            "<ossec_config><client>{many}</client></ossec_config>"
+        ));
+        assert_eq!(got.len(), MAX_SERVERS);
+        assert_eq!(got[3].address, "10.0.0.4");
     }
 
     #[test]

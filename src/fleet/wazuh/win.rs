@@ -27,6 +27,7 @@ use std::{
     time::SystemTime,
 };
 
+use super::acl::{self, Entry, Who};
 use windows::{
     core::PCWSTR,
     Win32::{
@@ -71,41 +72,14 @@ pub fn unsafe_reason(err: &io::Error) -> Option<&'static str> {
         .map(|u| u.0)
 }
 
-const SYSTEM: &str = "S-1-5-18";
-const ADMINS: &str = "S-1-5-32-544";
-const TRUSTED_INSTALLER: &str = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464";
 /// Owner Administrators; a protected list of SYSTEM and Administrators
 /// with full control and nothing inherited.
 const FILE_SDDL: &str = "O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)";
 
-// Access rights that let someone change a folder's contents or the
-// folder itself (winnt.h)
-const FILE_ADD_FILE: u32 = 0x0002;
-const FILE_ADD_SUBDIRECTORY: u32 = 0x0004;
-const FILE_WRITE_EA: u32 = 0x0010;
-const FILE_DELETE_CHILD: u32 = 0x0040;
-const FILE_WRITE_ATTRIBUTES: u32 = 0x0100;
-const DELETE: u32 = 0x0001_0000;
-const WRITE_DAC: u32 = 0x0004_0000;
-const WRITE_OWNER: u32 = 0x0008_0000;
-const GENERIC_ALL: u32 = 0x1000_0000;
-const GENERIC_WRITE: u32 = 0x4000_0000;
-const ACCESS_ALLOWED_ACE_TYPE: u8 = 0;
-const INHERIT_ONLY_ACE: u8 = 0x08;
 const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
 const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
 const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
 const FILE_GENERIC_WRITE: u32 = 0x0012_0116;
-/// What renames, replaces or re-permits a folder on the way.
-const CHANGES_FOLDER: u32 = DELETE | FILE_DELETE_CHILD | WRITE_DAC | WRITE_OWNER | GENERIC_ALL;
-/// What also puts something into the folder.
-const FILLS_FOLDER: u32 = CHANGES_FOLDER
-    | FILE_ADD_FILE
-    | FILE_ADD_SUBDIRECTORY
-    | FILE_WRITE_EA
-    | FILE_WRITE_ATTRIBUTES
-    | GENERIC_WRITE;
-
 fn wide(s: &OsStr) -> Vec<u16> {
     s.encode_wide().chain(std::iter::once(0)).collect()
 }
@@ -129,14 +103,19 @@ fn sid(text: &str) -> io::Result<Sid> {
     Ok(Sid(p))
 }
 
-fn trusted(s: PSID) -> io::Result<bool> {
-    for t in [SYSTEM, ADMINS, TRUSTED_INSTALLER] {
-        let t = sid(t)?;
+/// Whom a SID names, by comparing it with the three trusted ones.
+fn who(s: PSID) -> io::Result<Who> {
+    for (text, who) in [
+        (acl::SYSTEM, Who::System),
+        (acl::ADMINS, Who::Administrators),
+        (acl::TRUSTED_INSTALLER, Who::TrustedInstaller),
+    ] {
+        let t = sid(text)?;
         if unsafe { EqualSid(s, t.0) }.is_ok() {
-            return Ok(true);
+            return Ok(who);
         }
     }
-    Ok(false)
+    Ok(Who::Other)
 }
 
 /// The owner and the list of a security descriptor, freed when dropped.
@@ -203,12 +182,10 @@ fn security_of(file: &File) -> io::Result<Security> {
     Ok(s)
 }
 
-/// The allowed entries of a list that apply to the object itself: the
-/// SID and the rights. A missing list (everyone may do anything) is an
-/// error.
-fn allowed(dacl: *mut ACL) -> io::Result<Vec<(PSID, u32)>> {
+/// The entries of a list as acl.rs judges them; None for no list.
+fn entries(dacl: *mut ACL) -> io::Result<Option<Vec<Entry>>> {
     if dacl.is_null() {
-        return Err(unsafe_err("no_list"));
+        return Ok(None);
     }
     let count = unsafe { (*dacl).AceCount };
     let mut out = Vec::new();
@@ -216,37 +193,32 @@ fn allowed(dacl: *mut ACL) -> io::Result<Vec<(PSID, u32)>> {
         let mut ace: *mut core::ffi::c_void = std::ptr::null_mut();
         unsafe { GetAce(dacl, n, &mut ace) }.map_err(|e| io::Error::other(e.to_string()))?;
         let header = unsafe { &*(ace as *const ACE_HEADER) };
-        if header.AceFlags & INHERIT_ONLY_ACE != 0 {
-            continue;
-        }
-        if header.AceType != ACCESS_ALLOWED_ACE_TYPE {
-            // Denied entries only take rights away; other kinds (callback,
-            // object entries) aren't on files Wazuh's installer makes
-            if header.AceType == 1 {
-                continue;
-            }
-            return Err(unsafe_err("unknown_entry"));
-        }
-        // ACCESS_ALLOWED_ACE: the header, the mask, then the SID
-        let mask = unsafe { *((ace as *const u8).add(4) as *const u32) };
-        let sid = PSID(unsafe { (ace as *mut u8).add(8) } as *mut core::ffi::c_void);
-        out.push((sid, mask));
+        let (kind, flags) = (header.AceType, header.AceFlags);
+        // Allowed and denied entries: the header, the mask, then the SID;
+        // other kinds are refused by their kind alone
+        let (mask, who) = if kind == acl::ACCESS_ALLOWED || kind == acl::ACCESS_DENIED {
+            let mask = unsafe { *((ace as *const u8).add(4) as *const u32) };
+            let sid = PSID(unsafe { (ace as *mut u8).add(8) } as *mut core::ffi::c_void);
+            (mask, who(sid)?)
+        } else {
+            (0, Who::Other)
+        };
+        out.push(Entry {
+            kind,
+            flags,
+            mask,
+            who,
+        });
     }
-    Ok(out)
+    Ok(Some(out))
 }
 
 /// Whether nobody but SYSTEM, Administrators and TrustedInstaller has any
-/// of `rights` by the list, and one of them owns the object.
-fn only_trusted(s: &Security, rights: u32) -> io::Result<bool> {
-    if !trusted(s.owner)? {
-        return Ok(false);
-    }
-    for (who, mask) in allowed(s.dacl)? {
-        if mask & rights != 0 && !trusted(who)? {
-            return Ok(false);
-        }
-    }
-    Ok(true)
+/// of `rights` on the object (acl.rs); Err with the reason otherwise.
+fn only_trusted(s: &Security, rights: u32) -> io::Result<Result<(), &'static str>> {
+    let owner = who(s.owner)?;
+    let list = entries(s.dacl)?;
+    Ok(acl::only_trusted(owner, list.as_deref(), rights))
 }
 
 /// Checks the agent's folder and every folder above it: real folders (no
@@ -266,13 +238,22 @@ pub fn check_folder(dir: &Path) -> io::Result<()> {
         if !meta.is_dir() {
             return Err(unsafe_err("not_a_folder"));
         }
-        let rights = if n <= 1 { FILLS_FOLDER } else { CHANGES_FOLDER };
-        if !only_trusted(&security_of_path(p)?, rights)? {
-            return Err(unsafe_err(if n == 0 {
-                "folder_writable"
-            } else {
-                "parent_writable"
-            }));
+        let rights = if n <= 1 {
+            acl::FILLS_FOLDER
+        } else {
+            acl::CHANGES_FOLDER
+        };
+        match only_trusted(&security_of_path(p)?, rights)? {
+            Ok(()) => {}
+            Err("owner") => return Err(unsafe_err("folder_owner")),
+            Err("writable") => {
+                return Err(unsafe_err(if n == 0 {
+                    "folder_writable"
+                } else {
+                    "parent_writable"
+                }))
+            }
+            Err(other) => return Err(unsafe_err(other)),
         }
     }
     Ok(())
@@ -381,7 +362,7 @@ pub fn holds(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<bool> {
         return Ok(false);
     };
     let size = (u64::from(i.nFileSizeHigh) << 32) | u64::from(i.nFileSizeLow);
-    if size != bytes.len() as u64 || !only_trusted(&security_of(&file)?, u32::MAX)? {
+    if size != bytes.len() as u64 || only_trusted(&security_of(&file)?, acl::ANY)?.is_err() {
         return Ok(false);
     }
     let mut old = Vec::with_capacity(bytes.len());

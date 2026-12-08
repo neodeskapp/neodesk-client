@@ -626,6 +626,9 @@ pub struct Report {
     pub last_keepalive: String,
     pub last_ack: String,
     pub error: String,
+    /// The managers NeoDesk's record keeps reachable in an isolation;
+    /// empty unless `managed`
+    pub servers: Vec<text::Server>,
 }
 
 impl Report {
@@ -645,6 +648,8 @@ impl Report {
             "last_keepalive": self.last_keepalive,
             "last_ack": self.last_ack,
             "error": self.error,
+            "servers": self.servers.iter().map(|s| serde_json::json!({
+                "address": s.address, "port": s.port, "protocol": s.protocol()})).collect::<Vec<_>>(),
         })
     }
 }
@@ -711,6 +716,9 @@ pub fn read_report(p: &Paths, managed: Option<&super::Managed>, deadline: Deadli
     match agent.keys() {
         Ok(keys) => {
             report.managed = managed.map_or(false, |m| m.matches(&keys));
+            if report.managed {
+                report.servers = managed.map(|m| m.servers.clone()).unwrap_or_default();
+            }
             report.agent_id = keys.agent_id.unwrap_or_default();
             report.key_fp = keys.key_fp.unwrap_or_default();
         }
@@ -836,6 +844,20 @@ pub fn download(package: &Package, budget: Duration) -> Result<Download, Failed>
             format!("The package can't be written: {err}"),
         )
     })?;
+    store_checked(&mut response, &mut file, limit, budget, &package.sha512)?;
+    Ok(download)
+}
+
+/// Copies `from` into `file` within `budget`, at most `limit` bytes,
+/// hashing as it writes, and is Ok only when the SHA-512 of what it wrote
+/// is `want`. The caller removes the file on Err.
+pub fn store_checked(
+    from: &mut dyn Read,
+    file: &mut std::fs::File,
+    limit: u64,
+    budget: Duration,
+    want: &str,
+) -> Result<u64, Failed> {
     let started = Instant::now();
     let mut hash = Sha512::new();
     let mut written: u64 = 0;
@@ -844,7 +866,7 @@ pub fn download(package: &Package, budget: Duration) -> Result<Download, Failed>
         if started.elapsed() > budget {
             return Err(failed("download_failed", "The download took too long."));
         }
-        let n = response
+        let n = from
             .read(&mut buf)
             .map_err(|err| failed("download_failed", format!("The download failed: {err}")))?;
         if n == 0 {
@@ -871,15 +893,14 @@ pub fn download(package: &Package, budget: Duration) -> Result<Download, Failed>
             format!("The package can't be written: {err}"),
         )
     })?;
-    drop(file);
     let got = hex(&hash.finalize());
-    if !hash_matches(&got, &package.sha512) {
+    if !hash_matches(&got, want) {
         return Err(failed(
             "hash_mismatch",
             format!("The package's SHA-512 is not the one the server named ({written} bytes). Nothing was installed."),
         ));
     }
-    Ok(download)
+    Ok(written)
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -901,21 +922,39 @@ pub fn sha512_of(path: &Path) -> String {
 
 /// Installs the package. A fresh install tells Wazuh's installer the
 /// manager, so its stock block doesn't keep the placeholder.
+/// The manager as Windows Installer properties for a fresh MSI install.
+/// The one place job text reaches a command line: the address passed
+/// text::check_address (an IP literal or labels of `[A-Za-z0-9-]`), so it
+/// holds no space, quote, `=` or `;` that could add a property, and the
+/// port is a number.
+pub fn msi_properties(manager: &Manager) -> [String; 2] {
+    [
+        format!("WAZUH_MANAGER={}", manager.address),
+        format!("WAZUH_MANAGER_PORT={}", manager.port),
+    ]
+}
+
+/// What an installer run left: whether Windows wants a restart before the
+/// new files are used (msiexec's 3010 and 1641).
+#[derive(Debug, PartialEq, Eq)]
+pub struct Installed {
+    pub restart_pending: bool,
+}
+
 pub fn install(
     file: &Path,
     package: &Package,
     manager: &Manager,
     fresh: bool,
     budget: Duration,
-) -> Result<(), Failed> {
+) -> Result<Installed, Failed> {
     let port = manager.port.to_string();
     let mut command = match package.format.as_str() {
         "msi" => {
             let mut c = Command::new("msiexec.exe");
             c.arg("/i").arg(file).args(["/qn", "/norestart"]);
             if fresh {
-                c.arg(format!("WAZUH_MANAGER={}", manager.address));
-                c.arg(format!("WAZUH_MANAGER_PORT={port}"));
+                c.args(msi_properties(manager));
             }
             c
         }
@@ -967,9 +1006,25 @@ pub fn install(
             "The installer did not finish in time.",
         ));
     }
-    // 3010: Windows Installer asks for a restart, the agent runs anyway
+    if package.format == "msi" {
+        use super::acl::Msi;
+        return match super::acl::msi_exit(outcome.exit_code) {
+            Msi::Done => Ok(Installed {
+                restart_pending: false,
+            }),
+            Msi::RestartNeeded | Msi::Restarting => Ok(Installed {
+                restart_pending: true,
+            }),
+            _ => Err(failed(
+                "install_failed",
+                super::acl::msi_sentence(outcome.exit_code),
+            )),
+        };
+    }
     match outcome.exit_code {
-        Some(0) | Some(3010) => Ok(()),
+        Some(0) => Ok(Installed {
+            restart_pending: false,
+        }),
         code => Err(failed(
             "install_failed",
             format!(
@@ -1292,6 +1347,82 @@ mod tests {
         assert!(report.installed && !report.readable, "{report:?}");
         assert_eq!(report.error, "not_readable");
         assert_eq!(report.state, "unknown");
+    }
+
+    /// The download keeps nothing whose SHA-512 isn't the server's, and
+    /// nothing larger than its limit.
+    #[test]
+    fn the_download_is_checked_against_the_servers_hash() {
+        let dir = std::env::temp_dir().join(format!(
+            "neodesk-wazuh-dl-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let abc = "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f";
+        let store = |bytes: &[u8], limit: u64, want: &str, name: &str| {
+            let mut file = std::fs::File::create(dir.join(name)).unwrap();
+            store_checked(
+                &mut std::io::Cursor::new(bytes.to_vec()),
+                &mut file,
+                limit,
+                Duration::from_secs(30),
+                want,
+            )
+        };
+        assert_eq!(store(b"abc", 100, abc, "a").unwrap(), 3);
+        assert_eq!(
+            store(b"abd", 100, abc, "b").unwrap_err().code,
+            "hash_mismatch"
+        );
+        assert_eq!(
+            store(b"abc", 100, &"0".repeat(128), "c").unwrap_err().code,
+            "hash_mismatch"
+        );
+        assert_eq!(
+            store(b"abc", 2, abc, "d").unwrap_err().code,
+            "download_too_large"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The manager reaches msiexec's command line as two properties, and
+    /// only after the job's address check: nothing in it can add another.
+    #[test]
+    fn the_msi_properties_take_only_a_checked_address() {
+        let job = |address: &str| {
+            super::super::job::parse(
+                &serde_json::json!({"v": 1, "action": "upgrade", "connection": "c", "agent_id": "017",
+                "manager": {"address": address, "port": 1515, "version": "4.14.11"},
+                "packages": [{"os": "windows", "arch": "any", "format": "msi", "version": "4.14.11",
+                    "url": "https://packages.wazuh.com/4.x/windows/wazuh-agent-4.14.11-1.msi", "sha512": "ab".repeat(64)}]}),
+            )
+        };
+        for bad in [
+            "wazuh.example.com WAZUH_REGISTRATION_SERVER=evil",
+            "a b",
+            "wazuh\"x",
+            "a=b",
+            "a;b",
+            "wazuh.example.com\tWAZUH_AGENT_GROUP=x",
+            "a'b",
+            "/qn",
+        ] {
+            assert_eq!(job(bad).unwrap_err().field, "manager.address", "{bad:?}");
+        }
+        let parsed = job("wazuh-1.example.com").unwrap();
+        let props = msi_properties(parsed.manager.as_ref().unwrap());
+        assert_eq!(
+            props,
+            [
+                "WAZUH_MANAGER=wazuh-1.example.com".to_owned(),
+                "WAZUH_MANAGER_PORT=1515".to_owned()
+            ]
+        );
+        let v6 = job("fd00::5").unwrap();
+        assert_eq!(
+            msi_properties(v6.manager.as_ref().unwrap())[0],
+            "WAZUH_MANAGER=fd00::5"
+        );
     }
 
     #[test]

@@ -527,7 +527,6 @@ impl Dir {
     /// removal with `mount`). Nothing when the name isn't there.
     pub fn remove_tree(&self, name: &str) -> io::Result<()> {
         let target = leaf(name)?;
-        let dev = fstat(self.fd.as_raw_fd())?.st_dev;
         let child = match open_dir_at(self.fd.as_raw_fd(), &target) {
             Ok(fd) => Dir { fd },
             Err(err) if err.raw_os_error() == Some(libc::ENOENT) => return Ok(()),
@@ -537,6 +536,9 @@ impl Dir {
             }
             Err(err) => return Err(err),
         };
+        // The folder may be a mount of its own; nothing inside it on
+        // another file system is entered
+        let dev = fstat(child.fd.as_raw_fd())?.st_dev;
         empty_tree(&child, dev, 0)?;
         unlink(self, &target, libc::AT_REMOVEDIR)
     }

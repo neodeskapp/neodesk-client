@@ -14,6 +14,7 @@
 //! and on Windows as SYSTEM; macOS answers `unsupported_os` until the
 //! Companion's root service takes administrator tasks (neodesk#885).
 
+pub mod acl;
 mod agent;
 #[cfg(unix)]
 mod files;
@@ -105,6 +106,44 @@ pub struct Managed {
     /// The name of the policy file NeoDesk placed in the agent's folder;
     /// empty when there is none
     pub policy: String,
+    /// The managers the agent connects to, which an isolation keeps
+    /// reachable: the job's for an agent NeoDesk installed, those of the
+    /// agent's own configuration for one it took over (1 to 4)
+    pub servers: Vec<text::Server>,
+}
+
+/// The servers of a record as JSON.
+fn servers_json(servers: &[text::Server]) -> Value {
+    Value::Array(
+        servers
+            .iter()
+            .map(|s| json!({"address": s.address, "port": s.port, "protocol": s.protocol()}))
+            .collect(),
+    )
+}
+
+/// The servers of a record; None when one isn't valid or there are none
+/// or too many. Each address passes the check of the job's.
+fn servers_from(v: &Value) -> Option<Vec<text::Server>> {
+    let list = v.as_array()?;
+    if list.is_empty() || list.len() > text::MAX_SERVERS {
+        return None;
+    }
+    list.iter()
+        .map(|s| {
+            let address = s.get("address")?.as_str()?.to_owned();
+            text::check_address(&address).ok()?;
+            let port = u16::try_from(s.get("port")?.as_u64()?)
+                .ok()
+                .filter(|p| *p > 0)?;
+            let udp = match s.get("protocol")?.as_str()? {
+                "tcp" => false,
+                "udp" => true,
+                _ => return None,
+            };
+            Some(text::Server { address, port, udp })
+        })
+        .collect()
 }
 
 impl Managed {
@@ -128,6 +167,7 @@ impl Managed {
                 None => String::new(),
                 Some(name) => name.as_str()?.to_owned(),
             },
+            servers: servers_from(v.get("servers")?)?,
         };
         let token = |t: &str| {
             (1..=64).contains(&t.len())
@@ -147,7 +187,7 @@ impl Managed {
     pub fn json(&self) -> Vec<u8> {
         let mut v = json!({"v": 1, "connection": self.connection, "manager_address": self.manager_address,
             "manager_port": self.manager_port, "agent_id": self.agent_id, "key_fp": self.key_fp,
-            "block": self.block, "installed": self.installed});
+            "block": self.block, "installed": self.installed, "servers": servers_json(&self.servers)});
         if !self.policy.is_empty() {
             v["policy"] = json!(self.policy);
         }
@@ -214,19 +254,20 @@ impl StateStore for StateFolder {
     }
 }
 
-/// The manager of the agent NeoDesk installed here, with its port: the
-/// isolation keeps it reachable (docs/response-actions.md). None without
-/// a finished install of NeoDesk's.
-pub fn managed_manager() -> Option<(String, u16)> {
+/// The managers the agent NeoDesk manages here connects to, with port and
+/// protocol: the isolation keeps them reachable
+/// (docs/response-actions.md). Empty without NeoDesk's record.
+pub fn managed_servers() -> Vec<text::Server> {
     if !capable() {
-        return None;
+        return Vec::new();
     }
     StateFolder
         .read()
         .ok()
         .flatten()
         .filter(|m| m.installed)
-        .map(|m| (m.manager_address, m.manager_port))
+        .map(|m| m.servers)
+        .unwrap_or_default()
 }
 
 /// Whether ensure may change the agent that is here, by NeoDesk's own
@@ -352,11 +393,19 @@ pub fn execute(run_id: i64, job: &Job, timeout: Duration, elevated: bool) -> (St
         Action::Report => ("ok", "", "The Wazuh agent was read.".to_owned()),
         action => match refusal(agent::os(), elevated) {
             Some(refused) => refused,
-            None => match action {
-                Action::Ensure => ensure(job, deadline, &mut changes, &StateFolder),
-                Action::Manage => manage(job, deadline, &mut changes, &StateFolder),
-                Action::Remove => remove(job, deadline, &mut changes, &StateFolder),
-                _ => upgrade(job, deadline, &mut changes, &StateFolder),
+            None => match one_at_a_time(deadline.minus(REPORT_RESERVE)) {
+                None => (
+                    "error",
+                    "busy",
+                    "Another Wazuh agent job ran on this device for all of this job's time. Nothing was changed."
+                        .to_owned(),
+                ),
+                Some(_running) => match action {
+                    Action::Ensure => ensure(job, deadline, &mut changes, &StateFolder),
+                    Action::Manage => manage(job, deadline, &mut changes, &StateFolder),
+                    Action::Remove => remove(job, deadline, &mut changes, &StateFolder),
+                    _ => upgrade(job, deadline, &mut changes, &StateFolder),
+                },
             },
         },
     };
@@ -379,6 +428,29 @@ pub fn execute(run_id: i64, job: &Job, timeout: Duration, elevated: bool) -> (St
         result["code"] = json!(code);
     }
     (status.to_owned(), result)
+}
+
+/// The one job that changes the agent at a time: fleet tasks run on
+/// threads of their own, and two jobs on the same files would interleave.
+static CHANGING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Waits until no other changing job runs, at most until `deadline`; None
+/// when the time ran out. report never waits.
+fn one_at_a_time(deadline: Deadline) -> Option<std::sync::MutexGuard<'static, ()>> {
+    loop {
+        match CHANGING.try_lock() {
+            Ok(guard) => return Some(guard),
+            // A job that panicked left nothing half done that the lock
+            // guards: its files have their own checks
+            Err(std::sync::TryLockError::Poisoned(p)) => return Some(p.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) => {}
+        }
+        let left = deadline.left();
+        if left.is_zero() {
+            return None;
+        }
+        std::thread::sleep(left.min(Duration::from_millis(500)));
+    }
 }
 
 fn folder_failed(err: &std::io::Error, what: &str) -> Outcome {
@@ -452,6 +524,16 @@ fn ensure_steps(
     changes: &mut Changes,
     store: &dyn StateStore,
 ) -> Outcome {
+    ensure_at(&agent::paths(), job, job_deadline, changes, store)
+}
+
+fn ensure_at(
+    paths: &agent::Paths,
+    job: &Job,
+    job_deadline: Deadline,
+    changes: &mut Changes,
+    store: &dyn StateStore,
+) -> Outcome {
     let job_started = SystemTime::now();
     let deadline = job_deadline.minus(REPORT_RESERVE);
     let Some(manager) = job.manager.as_ref() else {
@@ -468,8 +550,7 @@ fn ensure_steps(
             "The job brought no enrolment.".to_owned(),
         );
     };
-    let paths = agent::paths();
-    if agent::is_manager(&paths) {
+    if agent::is_manager(paths) {
         return (
             "error",
             "agent_not_managed",
@@ -495,12 +576,22 @@ fn ensure_steps(
             .as_ref()
             .map(|p| p.name.clone())
             .unwrap_or_default(),
+        servers: vec![text::Server {
+            address: manager.address.clone(),
+            port: manager.port,
+            udp: manager.protocol == "udp",
+        }],
     };
-    let installed_before = agent::installed(&paths);
+    let installed_before = agent::installed(paths);
+    if !installed_before {
+        if let Err(refused) = nothing_of_an_agent(agent::present(paths, deadline)) {
+            return refused;
+        }
+    }
     let mut installed_version = None;
     if installed_before {
         let agent = match open_agent(
-            &paths,
+            paths,
             (
                 "error",
                 "agent_folder_unsafe",
@@ -539,7 +630,7 @@ fn ensure_steps(
             return outcome;
         }
         changes.add(if fresh { "installed" } else { "upgraded" });
-        if !agent::installed(&paths) {
+        if !agent::installed(paths) {
             return (
                 "error",
                 "install_failed",
@@ -548,7 +639,7 @@ fn ensure_steps(
         }
     }
     let agent = match open_agent(
-        &paths,
+        paths,
         (
             "error",
             "install_failed",
@@ -569,7 +660,7 @@ fn ensure_steps(
         server: true,
         labels: job.labels.clone(),
         audit_file: job.audit_file.then(audit_file_path),
-        policy: policy_path(&paths, job.policy.as_ref()),
+        policy: policy_path(paths, job.policy.as_ref()),
     };
     let mut line = match enrolment.keys_line() {
         Ok(line) => line,
@@ -600,7 +691,7 @@ fn ensure_steps(
     next.block = agent::block_digest(&block_text);
     if let Err(outcome) = connect(
         &agent,
-        &paths,
+        paths,
         &manager.address,
         job_started,
         changes,
@@ -643,6 +734,22 @@ fn ensure_steps(
             )
         },
     )
+}
+
+/// A fresh install goes ahead only when nothing of an agent is here: no
+/// folder, package or product, or service without its program (another
+/// install folder, a broken install). An installer run over that could
+/// change an agent NeoDesk doesn't manage.
+fn nothing_of_an_agent(present: bool) -> Result<(), Outcome> {
+    if present {
+        return Err((
+            "error",
+            "agent_not_managed",
+            "Parts of a Wazuh agent are here (its folder, package or service) without its program. NeoDesk left them as they are."
+                .to_owned(),
+        ));
+    }
+    Ok(())
 }
 
 /// The device audit file the block names.
@@ -691,7 +798,7 @@ fn fetch_and_install(
     manager: &job::Manager,
     fresh: bool,
     deadline: Deadline,
-) -> Result<(), Outcome> {
+) -> Result<agent::Installed, Outcome> {
     let budget = deadline.left().saturating_sub(CONNECT_WAIT);
     if budget < Duration::from_secs(10) {
         return Err((
@@ -705,9 +812,46 @@ fn fetch_and_install(
         short if short < Duration::from_secs(30) => deadline.left(),
         left => left,
     };
-    agent::install(&file.path, package, manager, fresh, install_budget)
+    let installed = agent::install(&file.path, package, manager, fresh, install_budget)
         .map_err(|f| ("error", f.code, f.message))?;
     drop(file);
+    Ok(installed)
+}
+
+/// Puts the owner, mode or access list of `ossec.conf` and `client.keys`
+/// right without changing their content, after a package ran over them or
+/// for an agent someone else installed: on Windows SYSTEM and
+/// Administrators only, on Linux `root:wazuh` 0660 and 0640. Each file is
+/// rewritten only when its rights differ, and only while it is still the
+/// file that was read; the key's bytes are wiped.
+fn rights_right(
+    agent: &Agent,
+    staging: &agent::Staging,
+    keys_too: bool,
+    changes: &mut Changes,
+) -> Result<(), Outcome> {
+    if let Ok(Some((conf, id))) = agent.conf_read() {
+        match agent.write_conf(staging, &conf, Some(id)) {
+            Ok(Some(_)) => changes.add("config"),
+            Ok(None) => {}
+            Err(err) => return Err(folder_failed(&err, "ossec.conf")),
+        }
+    }
+    if keys_too {
+        match agent.keys_read() {
+            Ok(Some((mut bytes, id))) => {
+                let written = agent.write_keys(staging, &bytes, Some(id));
+                bytes.iter_mut().for_each(|b| *b = 0);
+                match written {
+                    Ok(Some(_)) => changes.add("keys"),
+                    Ok(None) => {}
+                    Err(err) => return Err(folder_failed(&err, "client.keys")),
+                }
+            }
+            Ok(None) => {}
+            Err(err) => return Err(folder_failed(&err, "client.keys")),
+        }
+    }
     Ok(())
 }
 
@@ -825,6 +969,12 @@ fn manage(
         Ok(key_fp) => key_fp,
         Err(refused) => return refused,
     };
+    // The managers the agent really uses: its block keeps them, and an
+    // isolation must keep them reachable
+    let servers = match agent_servers(&agent) {
+        Ok(servers) => servers,
+        Err(refused) => return refused,
+    };
     // A block NeoDesk's state doesn't name is someone else's
     let expect_block = state
         .as_ref()
@@ -857,6 +1007,10 @@ fn manage(
         Ok(written) => written,
         Err(outcome) => return outcome,
     };
+    // An adopted agent's key keeps its content, and gets NeoDesk's rights
+    if let Err(outcome) = rights_right(&agent, &staging, true, changes) {
+        return fail_after_writes(undo, &agent, &staging, outcome, changes, job_deadline);
+    }
     let next = Managed {
         connection: job.connection.clone(),
         manager_address: manager.address.clone(),
@@ -870,6 +1024,7 @@ fn manage(
             .as_ref()
             .map(|p| p.name.clone())
             .unwrap_or_default(),
+        servers,
     };
     if let Err(outcome) = connect(
         &agent,
@@ -914,6 +1069,26 @@ fn manage(
             )
         },
     )
+}
+
+/// The managers an agent's own configuration names (text::servers_of):
+/// what manage records for the isolation. An agent whose configuration
+/// names none NeoDesk takes is refused.
+fn agent_servers(agent: &Agent) -> Result<Vec<text::Server>, Outcome> {
+    let servers = match agent.conf() {
+        Ok(Some(conf)) => text::servers_of(&String::from_utf8_lossy(&conf)),
+        Ok(None) => Vec::new(),
+        Err(err) => return Err(folder_failed(&err, "ossec.conf")),
+    };
+    if servers.is_empty() {
+        return Err((
+            "error",
+            "config_failed",
+            "The agent's configuration names no manager (a <server> with an address NeoDesk takes). Nothing was changed."
+                .to_owned(),
+        ));
+    }
+    Ok(servers)
 }
 
 /// Whether manage may take the agent whose `client.keys` says `keys`: it
@@ -966,8 +1141,18 @@ fn remove(
     changes: &mut Changes,
     store: &dyn StateStore,
 ) -> Outcome {
-    remove_at(&agent::paths(), job, job_deadline, changes, store)
+    remove_at(
+        &agent::paths(),
+        job,
+        job_deadline,
+        changes,
+        store,
+        &agent::uninstall,
+    )
 }
+
+/// What uninstalls the agent: agent::uninstall; the tests count calls.
+type Uninstall<'a> = &'a dyn Fn(&agent::Paths, Duration) -> Result<(), agent::Failed>;
 
 fn remove_at(
     paths: &agent::Paths,
@@ -975,6 +1160,7 @@ fn remove_at(
     job_deadline: Deadline,
     changes: &mut Changes,
     store: &dyn StateStore,
+    uninstall: Uninstall,
 ) -> Outcome {
     let deadline = job_deadline.minus(REPORT_RESERVE);
     if agent::is_manager(paths) {
@@ -1012,19 +1198,26 @@ fn remove_at(
             Err(refused) => refused,
         };
     }
-    let keys = match Agent::open(paths) {
-        Ok(Some(agent)) => match agent.keys() {
-            Ok(keys) => Some(keys),
-            Err(err) => return folder_failed(&err, "client.keys"),
-        },
-        Ok(None) => None,
-        Err(err) => return folder_failed(&err, "the agent's folder"),
-    };
-    if let Err(refused) = record_for(state.as_ref(), keys.as_ref(), job) {
+    if agent::installed(paths) {
+        let keys = match Agent::open(paths) {
+            Ok(Some(agent)) => match agent.keys() {
+                Ok(keys) => Some(keys),
+                Err(err) => return folder_failed(&err, "client.keys"),
+            },
+            Ok(None) => None,
+            Err(err) => return folder_failed(&err, "the agent's folder"),
+        };
+        if let Err(refused) = record_for(state.as_ref(), keys.as_ref(), job) {
+            return refused;
+        }
+    } else if let Err(refused) = record_named(state.as_ref(), job) {
+        // The agent's program is gone (a remove that stopped half way, after
+        // the package took client.keys): the record alone says what is left
+        // is NeoDesk's
         return refused;
     }
     let budget = deadline.left();
-    if let Err(f) = agent::uninstall(paths, budget) {
+    if let Err(f) = uninstall(paths, budget) {
         return ("error", f.code, f.message);
     }
     changes.add("removed");
@@ -1121,10 +1314,20 @@ fn upgrade(
         );
     }
     drop(agent);
-    if let Err(outcome) = fetch_and_install(package, manager, false, deadline) {
-        return outcome;
+    let installed = match fetch_and_install(package, manager, false, deadline) {
+        Ok(installed) => installed,
+        Err(outcome) => return outcome,
+    };
+    if installed.restart_pending {
+        return (
+            "error",
+            "install_failed",
+            format!(
+                "The package {} is installed, but a restart of Windows is needed before the agent runs it. NeoDesk didn't restart the agent.",
+                package.version
+            ),
+        );
     }
-    changes.add("upgraded");
     let unchanged = |what: &str| -> Outcome {
         (
             "error",
@@ -1134,7 +1337,7 @@ fn upgrade(
                 "block_changed"
             },
             format!(
-                "The package {} is installed, but {what} is not the one NeoDesk recorded. The agent was not restarted.",
+                "The package {} is installed, but {what} is not the one NeoDesk recorded. NeoDesk didn't restart the agent (Wazuh's Linux packages restart an agent that was running).",
                 package.version
             ),
         )
@@ -1167,6 +1370,18 @@ fn upgrade(
         Ok(keys) if record.matches(&keys) => {}
         _ => return unchanged("client.keys"),
     }
+    // Upgraded only when the agent is at the package's version
+    if let Err(outcome) = upgraded_to(agent.version(), package.version) {
+        return outcome;
+    }
+    changes.add("upgraded");
+    let staging = match agent.staging() {
+        Ok(staging) => staging,
+        Err(err) => return folder_failed(&err, "the staging folder in the agent's folder"),
+    };
+    if let Err(outcome) = rights_right(&agent, &staging, true, changes) {
+        return outcome;
+    }
     if let Err(outcome) = connect(
         &agent,
         &paths,
@@ -1186,6 +1401,24 @@ fn upgrade(
             record.agent_id
         ),
     )
+}
+
+/// Whether the agent is at the package's version after the installer ran:
+/// a package manager that kept the old one, or files waiting for a restart,
+/// is no upgrade.
+fn upgraded_to(now: Option<text::Version>, want: text::Version) -> Result<(), Outcome> {
+    match now {
+        Some(now) if now == want => Ok(()),
+        now => Err((
+            "error",
+            "install_failed",
+            format!(
+                "The installer ended, but the agent is at {}, not {want}.",
+                now.map(|v| v.to_string())
+                    .unwrap_or_else(|| "an unreadable version".to_owned()),
+            ),
+        )),
+    }
 }
 
 /// The installed agent's version, refused when it can't be read (it could
@@ -1542,6 +1775,15 @@ mod tests {
             block: fp('d'),
             installed: true,
             policy: String::new(),
+            servers: vec![server("wazuh.example.com", 1514, false)],
+        }
+    }
+
+    fn server(address: &str, port: u16, udp: bool) -> text::Server {
+        text::Server {
+            address: address.to_owned(),
+            port,
+            udp,
         }
     }
 
@@ -1706,6 +1948,34 @@ mod tests {
         ] {
             assert_eq!(Managed::parse(&bad.json()), None, "{bad:?}");
         }
+        // The managers, one to four of them, each a valid one
+        let two = Managed {
+            servers: vec![
+                server("10.0.0.7", 1515, true),
+                server("wazuh-2.lan", 1514, false),
+            ],
+            ..mine.clone()
+        };
+        assert_eq!(Managed::parse(&two.json()), Some(two.clone()));
+        assert!(String::from_utf8(two.json())
+            .unwrap()
+            .contains(r#"{"address":"10.0.0.7","port":1515,"protocol":"udp"}"#));
+        for servers in [
+            vec![],
+            vec![server("10.0.0.1", 1514, false); 5],
+            vec![server("a b", 1514, false)],
+            vec![server("10.0.0.1", 0, false)],
+        ] {
+            let bad = Managed {
+                servers: servers.clone(),
+                ..mine.clone()
+            };
+            assert_eq!(Managed::parse(&bad.json()), None, "{servers:?}");
+        }
+        let odd_protocol = String::from_utf8(mine.json())
+            .unwrap()
+            .replace(r#""protocol":"tcp""#, r#""protocol":"sctp""#);
+        assert_eq!(Managed::parse(odd_protocol.as_bytes()), None);
         // The policy NeoDesk placed, by a name of its own
         let with_policy = Managed {
             policy: "neodesk-client.yml".to_owned(),
@@ -2015,6 +2285,61 @@ mod tests {
         assert!(!paths.dir.join("etc/neodesk-client.yml").exists());
     }
 
+    /// manage records the managers the agent's own configuration names,
+    /// not the job's: another address, port and protocol, all of them, and
+    /// refuses an agent whose configuration names none.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn manage_records_the_managers_the_agent_really_uses() {
+        let (_fake, paths) = fake_agent();
+        let conf = paths.dir.join("etc/ossec.conf");
+        let agent = Agent::open(&paths).unwrap().unwrap();
+        std::fs::write(
+            &conf,
+            "<ossec_config><client><server><address>10.0.0.7</address><port>1515</port><protocol>udp</protocol></server></client></ossec_config>\n",
+        )
+        .unwrap();
+        // The job says wazuh.example.com:1514 over TCP
+        assert_eq!(
+            agent_servers(&agent).unwrap(),
+            vec![server("10.0.0.7", 1515, true)]
+        );
+        std::fs::write(
+            &conf,
+            "<ossec_config><client><server><address>10.0.0.7</address></server><server><address>10.0.0.8</address><protocol>tcp</protocol></server></client></ossec_config>\n",
+        )
+        .unwrap();
+        assert_eq!(
+            agent_servers(&agent).unwrap(),
+            vec![
+                server("10.0.0.7", 1514, false),
+                server("10.0.0.8", 1514, false)
+            ]
+        );
+        std::fs::write(&conf, "<ossec_config>\n</ossec_config>\n").unwrap();
+        assert_eq!(agent_servers(&agent).unwrap_err().1, "config_failed");
+        // The report names what the record keeps reachable, only while
+        // the record is the agent's
+        std::fs::create_dir_all(paths.dir.join("bin")).unwrap();
+        std::fs::write(paths.dir.join("bin/wazuh-agentd"), b"").unwrap();
+        let old_fp = agent::key_fingerprint("1".repeat(64).as_bytes());
+        let deadline = Deadline::after(Duration::from_secs(30));
+        let mine = Managed {
+            servers: vec![server("10.0.0.7", 1515, true)],
+            ..managed("conn-1", "016", &old_fp)
+        };
+        let report = agent::read_report(&paths, Some(&mine), deadline).json();
+        assert_eq!(
+            report["servers"],
+            json!([{"address": "10.0.0.7", "port": 1515, "protocol": "udp"}])
+        );
+        let other = managed("conn-1", "016", &fp('b'));
+        assert_eq!(
+            agent::read_report(&paths, Some(&other), deadline).json()["servers"],
+            json!([])
+        );
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn remove_of_a_gone_agent_drops_only_this_jobs_record() {
@@ -2027,7 +2352,9 @@ mod tests {
         };
         let run = |store: &MemoryState, job: &Job| {
             let mut changes = Changes::default();
-            remove_at(&paths, job, deadline, &mut changes, store)
+            remove_at(&paths, job, deadline, &mut changes, store, &|_, _| {
+                panic!("a gone agent is uninstalled")
+            })
         };
         if agent::present(&paths, deadline) {
             return; // a real agent on this computer: nothing to learn here
@@ -2056,6 +2383,8 @@ mod tests {
     #[test]
     fn remove_leaves_an_agent_that_isnt_this_records() {
         let (_fake, paths) = fake_agent();
+        std::fs::create_dir_all(paths.dir.join("bin")).unwrap();
+        std::fs::write(paths.dir.join("bin/wazuh-agentd"), b"").unwrap();
         let deadline = Deadline::after(Duration::from_secs(30));
         // client.keys holds agent 016 with another key than the record
         let other = managed("conn-1", "016", &fp('b'));
@@ -2064,13 +2393,19 @@ mod tests {
             fail_writes: false,
         };
         let mut changes = Changes::default();
+        let calls = std::cell::Cell::new(0);
         let (status, code, _) = remove_at(
             &paths,
             &action("remove", "conn-1", "016"),
             deadline,
             &mut changes,
             &s,
+            &|_, _| {
+                calls.set(calls.get() + 1);
+                Ok(())
+            },
         );
+        assert_eq!(calls.get(), 0, "the uninstaller ran");
         assert_eq!((status, code), ("error", "agent_managed_elsewhere"));
         assert!(changes.0.is_empty());
         assert!(
@@ -2078,6 +2413,168 @@ mod tests {
             "the agent's files went"
         );
         assert_eq!(*s.state.borrow(), Some(other));
+    }
+
+    /// A remove that stopped half way (the package took client.keys and the
+    /// program, the folder's rest stayed) is finished by the next one: the
+    /// record alone is enough once the program is gone.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_remove_retried_after_a_partial_uninstall_finishes() {
+        let (_fake, paths) = fake_agent();
+        let deadline = Deadline::after(Duration::from_secs(30));
+        let nothing = agent::test_paths(&std::env::temp_dir().join("neodesk-wazuh-none"));
+        if agent::present(&nothing, deadline) {
+            return; // a real agent's package or unit on this computer
+        }
+        let old_fp = agent::key_fingerprint("1".repeat(64).as_bytes());
+        let mine = managed("conn-1", "016", &old_fp);
+        std::fs::remove_file(paths.dir.join("etc/client.keys")).unwrap();
+        let s = MemoryState {
+            state: RefCell::new(Some(mine.clone())),
+            fail_writes: false,
+        };
+        let calls = std::cell::Cell::new(0);
+        let uninstall = |p: &agent::Paths, _: Duration| {
+            calls.set(calls.get() + 1);
+            agent::remove_folder(p).map_err(|e| agent::failed("uninstall_failed", e.to_string()))
+        };
+        let mut changes = Changes::default();
+        let (status, code, _) = remove_at(
+            &paths,
+            &action("remove", "conn-1", "016"),
+            deadline,
+            &mut changes,
+            &s,
+            &uninstall,
+        );
+        assert_eq!((status, code), ("ok", ""));
+        assert_eq!(calls.get(), 1);
+        assert!(!paths.dir.exists(), "the rest of the folder stays");
+        assert_eq!(*s.state.borrow(), None);
+        // Another connection's or agent's record still refuses it
+        let (_fake2, paths2) = fake_agent();
+        std::fs::remove_file(paths2.dir.join("etc/client.keys")).unwrap();
+        for job in [
+            action("remove", "conn-2", "016"),
+            action("remove", "conn-1", "017"),
+        ] {
+            let s = MemoryState {
+                state: RefCell::new(Some(mine.clone())),
+                fail_writes: false,
+            };
+            let mut changes = Changes::default();
+            let (status, _, _) = remove_at(&paths2, &job, deadline, &mut changes, &s, &uninstall);
+            assert_eq!(status, "error");
+            assert!(paths2.dir.exists());
+        }
+        assert_eq!(calls.get(), 1);
+    }
+
+    /// ensure over the rest of an agent without its program (another install
+    /// folder, a broken install) installs nothing.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn ensure_installs_nothing_over_parts_of_an_agent() {
+        let (_fake, paths) = fake_agent();
+        let before = read(&paths, "ossec.conf");
+        let store = MemoryState {
+            state: RefCell::new(None),
+            fail_writes: false,
+        };
+        let job = job::parse(&ensure_job()).unwrap();
+        let mut changes = Changes::default();
+        let (status, code, _) = ensure_at(
+            &paths,
+            &job,
+            Deadline::after(Duration::from_secs(30)),
+            &mut changes,
+            &store,
+        );
+        assert_eq!((status, code), ("error", "agent_not_managed"));
+        assert!(changes.0.is_empty());
+        assert_eq!(read(&paths, "ossec.conf"), before);
+    }
+
+    /// A second changing job waits for the first and answers busy when its
+    /// time runs out; report never waits.
+    #[test]
+    fn one_changing_job_at_a_time() {
+        let held = one_at_a_time(Deadline::after(Duration::from_secs(5))).unwrap();
+        assert!(one_at_a_time(Deadline::after(Duration::from_millis(300))).is_none());
+        if cfg!(target_os = "linux") {
+            // An ensure without enrolment: should the lock let it through, it
+            // ends at once with enrolment_missing and touches nothing
+            let mut no_key = ensure_job();
+            no_key.as_object_mut().unwrap().remove("enrolment");
+            let job = job::parse(&no_key).unwrap();
+            let (status, result) = execute(7, &job, Duration::from_secs(11), true);
+            assert_eq!(
+                (status.as_str(), result["code"].as_str()),
+                ("error", Some("busy"))
+            );
+            assert_eq!(result["changes"], json!([]));
+        }
+        let report = job::parse(&json!({"v": 1, "action": "report"})).unwrap();
+        let started = std::time::Instant::now();
+        assert_eq!(execute(8, &report, Duration::from_secs(30), true).0, "ok");
+        assert!(started.elapsed() < Duration::from_secs(5));
+        drop(held);
+        assert!(one_at_a_time(Deadline::after(Duration::from_secs(1))).is_some());
+    }
+
+    #[test]
+    fn an_upgrade_is_done_only_at_the_packages_version() {
+        let want = text::Version(4, 14, 11);
+        assert!(upgraded_to(Some(want), want).is_ok());
+        for now in [
+            Some(text::Version(4, 14, 10)),
+            Some(text::Version(4, 14, 12)),
+            None,
+        ] {
+            assert_eq!(
+                upgraded_to(now, want).unwrap_err().1,
+                "install_failed",
+                "{now:?}"
+            );
+        }
+    }
+
+    /// After a package ran, or for an agent someone else installed, the
+    /// rights of ossec.conf and client.keys are put right; their content
+    /// stays.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_files_rights_are_put_right_without_changing_them() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let (_fake, paths) = fake_agent();
+        let (conf, keys) = (read(&paths, "ossec.conf"), read(&paths, "client.keys"));
+        for name in ["ossec.conf", "client.keys"] {
+            std::fs::set_permissions(
+                paths.dir.join("etc").join(name),
+                std::fs::Permissions::from_mode(0o644),
+            )
+            .unwrap();
+        }
+        let agent = Agent::open(&paths).unwrap().unwrap();
+        let staging = agent.staging().unwrap();
+        let mut changes = Changes::default();
+        rights_right(&agent, &staging, true, &mut changes).unwrap();
+        assert_eq!(changes.0, ["config", "keys"]);
+        assert_eq!(
+            (read(&paths, "ossec.conf"), read(&paths, "client.keys")),
+            (conf, keys)
+        );
+        let mode = |name: &str| {
+            std::fs::metadata(paths.dir.join("etc").join(name))
+                .unwrap()
+                .mode()
+                & 0o7777
+        };
+        assert_eq!((mode("ossec.conf"), mode("client.keys")), (0o660, 0o640));
+        let mut again = Changes::default();
+        rights_right(&agent, &staging, true, &mut again).unwrap();
+        assert!(again.0.is_empty(), "{:?}", again.0);
     }
 
     #[cfg(target_os = "linux")]

@@ -226,12 +226,31 @@ fn own_entries(allow: &AllowList) -> Vec<(String, Vec<Port>)> {
         out.push((host, ports));
     }
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
-    if let Some((host, port)) = crate::fleet::wazuh::managed_manager() {
-        let mut ports = role_ports(allow, "wazuh_manager", &[]);
-        ports.push(tcp(port));
-        out.push((host, ports));
-    }
+    out.extend(manager_entries(
+        &crate::fleet::wazuh::managed_servers(),
+        &role_ports(allow, "wazuh_manager", &[]),
+    ));
     out
+}
+
+/// The managers the Wazuh agent NeoDesk manages connects to, each with the
+/// allow list's ports for the role and its own port and protocol (UDP where
+/// the agent uses it). The record's addresses passed the job's address
+/// check, and host_ok again here.
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+pub(super) fn manager_entries(
+    servers: &[crate::fleet::wazuh::text::Server],
+    role: &[Port],
+) -> Vec<(String, Vec<Port>)> {
+    servers
+        .iter()
+        .filter(|s| super::wire::host_ok(&s.address))
+        .map(|s| {
+            let mut ports = role.to_vec();
+            ports.push(Port { port: s.port, tcp: !s.udp });
+            (s.address.to_lowercase(), ports)
+        })
+        .collect()
 }
 
 fn resolve(host: &str) -> Vec<IpAddr> {
