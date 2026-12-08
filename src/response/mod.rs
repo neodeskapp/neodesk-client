@@ -90,25 +90,33 @@ fn ledger_path() -> PathBuf {
 }
 
 /// Writes `bytes` to `path` through a file next to it, readable by its
-/// owner only.
+/// owner only. The file next to it is made new: a link planted at its name
+/// is never followed (O_NOFOLLOW | O_EXCL on Unix), only removed.
 pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let tmp = path.with_extension("tmp");
+    match std::fs::remove_file(&tmp) {
+        Ok(()) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err),
+    }
     {
         let mut options = std::fs::OpenOptions::new();
-        options.write(true).create(true).truncate(true);
+        options.write(true).create_new(true);
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
+            options.mode(0o600).custom_flags(hbb_common::libc::O_NOFOLLOW | hbb_common::libc::O_CLOEXEC);
         }
         let mut file = options.open(&tmp)?;
+        // On the open file: the umask can't widen it, and no path is
+        // looked up again
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        }
         std::io::Write::write_all(&mut file, bytes)?;
         file.sync_all()?;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
     }
     std::fs::rename(&tmp, path)
 }
@@ -181,11 +189,26 @@ fn lists_lasting() -> bool {
     capabilities().iter().any(|c| *c == CAP_BLOCK_SESSIONS || *c == CAP_ISOLATE)
 }
 
-fn saved_from_disk() -> Saved {
-    std::fs::read_to_string(state_path())
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
+/// The state as the file has it: the default when there is no file, Err
+/// when the file is there and can't be read, which never counts as "not
+/// isolated".
+fn saved_in(path: &Path) -> Result<Saved, String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => serde_json::from_str(&text).map_err(|err| format!("{}: {err}", path.display())),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Saved::default()),
+        Err(err) => Err(format!("{}: {err}", path.display())),
+    }
+}
+
+/// The lasting state from the file, or one that knows it couldn't read it.
+fn lasting_from_disk(at: Now) -> Lasting {
+    match saved_in(&state_path()) {
+        Ok(saved) => Lasting::load(saved, at),
+        Err(err) => {
+            log::error!("response: the state file can't be read: {err}");
+            Lasting::unreadable(at)
+        }
+    }
 }
 
 fn save(lasting: &Lasting) {
@@ -223,7 +246,7 @@ fn publish(lasting: &Lasting, at: Now) {
 fn with_lasting<R>(f: impl FnOnce(&mut Lasting, &mut firewall::System, Now) -> (bool, R)) -> R {
     let at = now();
     let mut guard = LASTING.lock().unwrap_or_else(|e| e.into_inner());
-    let lasting = guard.get_or_insert_with(|| Lasting::load(saved_from_disk(), at));
+    let lasting = guard.get_or_insert_with(|| lasting_from_disk(at));
     let mut fw = FIREWALL.lock().unwrap_or_else(|e| e.into_inner());
     let (changed, out) = f(lasting, &mut fw, at);
     if changed {
@@ -344,7 +367,7 @@ pub fn release_local(why: &str) -> bool {
 /// the same, on the state file and the rules of this computer.
 pub fn release_offline() -> bool {
     let at = now();
-    let mut lasting = Lasting::load(saved_from_disk(), at);
+    let mut lasting = lasting_from_disk(at);
     let mut fw = firewall::System::default();
     let was = lasting.release_local(&mut fw);
     save(&lasting);
@@ -653,6 +676,40 @@ fn spawn_message_worker() {
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    #[test]
+    fn a_state_file_that_cant_be_read_is_never_taken_for_none() {
+        let dir = std::env::temp_dir().join(format!("nd-response-state-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.json");
+        let _ = std::fs::remove_file(&path);
+        // No file: nothing was ever in force
+        assert_eq!(saved_in(&path), Ok(Saved::default()));
+        // A file cut short or written by something else
+        std::fs::write(&path, b"{\"revision\": 4, \"isolation\": {\"confirm").unwrap();
+        assert!(saved_in(&path).is_err());
+        std::fs::write(&path, br#"{"revision": 4}"#).unwrap();
+        assert_eq!(saved_in(&path).map(|s| s.revision), Ok(4));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_private_write_never_follows_a_link_at_its_temporary_name() {
+        let dir = std::env::temp_dir().join(format!("nd-response-write-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let victim = dir.join("victim");
+        std::fs::write(&victim, b"keep me").unwrap();
+        let path = dir.join("isolation.nft");
+        std::os::unix::fs::symlink(&victim, path.with_extension("tmp")).unwrap();
+        write_private(&path, b"table inet x {}").unwrap();
+        assert_eq!(std::fs::read(&victim).unwrap(), b"keep me", "the link was followed");
+        assert_eq!(std::fs::read(&path).unwrap(), b"table inet x {}");
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(std::fs::metadata(&victim).unwrap().permissions().mode() & 0o777 != 0o600, true);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn a_repeated_action_gets_its_first_result_and_doesnt_run_again() {

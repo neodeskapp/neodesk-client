@@ -45,7 +45,9 @@ pub trait Enforcer {
     /// resolve (`server_unresolved`) or the platform can't isolate.
     fn plan(&mut self, allow: &AllowList, keep: &BTreeSet<Target>, resolve: bool) -> Result<Plan, FwError>;
     /// Puts the rules for `plan` in force, replacing NeoDesk's earlier
-    /// ones. On Err nothing of NeoDesk's is left in force.
+    /// ones without a moment between the two sets. On Err the rules in
+    /// force before stay as they were where the platform can keep them;
+    /// [`Enforcer::check`] says whether they did.
     fn isolate(&mut self, plan: &Plan) -> Result<(), FwError>;
     /// Removes every rule of NeoDesk's.
     fn release(&mut self) -> Result<(), String>;
@@ -54,16 +56,28 @@ pub trait Enforcer {
     fn rules_present(&mut self) -> bool {
         false
     }
+    /// Whether the rules for `plan` are in force as the firewall enforces
+    /// them now: still there, and not kept out by a policy or a firewall
+    /// switched off. Asked at every tick; a platform may answer from its
+    /// last look for a while when looking is slow.
+    fn check(&mut self, _plan: &Plan) -> Result<(), FwError> {
+        Ok(())
+    }
 }
 
+// Every member has a default: a state file of an older build, without a
+// member a later build added, still reads, and never drops a live
+// isolation
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct SavedBlock {
     pub action_id: String,
     /// When the device put it in force, device clock.
     pub since: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct SavedIsolation {
     pub action_id: String,
     pub since: String,
@@ -81,6 +95,7 @@ pub struct SavedIsolation {
 
 /// What survives a restart, in the state file.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Saved {
     pub revision: u64,
     pub outcome: String,
@@ -119,7 +134,17 @@ pub struct Lasting {
     /// not up yet, a failed call): it is tried again at every tick until
     /// this time, monotonic.
     restore_until: Option<u64>,
+    /// The outcome the report had before the rules went out of force; it
+    /// comes back when they are in force again.
+    lapsed: Option<(String, String, String)>,
+    /// The state file couldn't be read: NeoDesk's rules found at the start
+    /// stay in force and are reported, until a sealed answer's state
+    /// settles what holds.
+    unreadable: bool,
 }
+
+/// Why the report says what it says while the state file can't be read.
+pub const STATE_UNREADABLE: &str = "state_unreadable";
 
 fn allow_to_json(allow: &AllowList) -> Value {
     json!({
@@ -180,6 +205,8 @@ impl Lasting {
             silent: Vec::new(),
             release_pending: false,
             restore_until: None,
+            lapsed: None,
+            unreadable: false,
         };
         if let Some(iso) = &s.saved.isolation {
             if !iso.confirmed {
@@ -190,6 +217,14 @@ impl Lasting {
                 s.until_deadline = Some(now.mono_ms + left);
             }
         }
+        s
+    }
+
+    /// After a start whose state file couldn't be read: nothing is known,
+    /// and rules found in the firewall stay (see [`Lasting::restore`]).
+    pub fn unreadable(now: Now) -> Self {
+        let mut s = Self::load(Saved::default(), now);
+        s.unreadable = true;
         s
     }
 
@@ -284,6 +319,12 @@ impl Lasting {
         };
         let arrived = now.mono_ms;
         let left_ms = |until: DateTime<Utc>| (until - state.server_time).num_milliseconds();
+        // The state file couldn't be read: the server's state settles
+        // what holds, whatever its revision, and rules it doesn't name go
+        let settle = std::mem::take(&mut self.unreadable);
+        if settle {
+            self.release_pending = true;
+        }
         // A sealed answer that carries the isolating revision or a higher
         // one confirms it; the answer that brought it doesn't
         let mut changed = false;
@@ -294,10 +335,10 @@ impl Lasting {
                 changed = true;
             }
         }
-        if state.revision < self.saved.revision {
+        if state.revision < self.saved.revision && !settle {
             return changed;
         }
-        if state.revision == self.saved.revision {
+        if state.revision == self.saved.revision && !settle {
             // Only the allow list and the time left change
             if let (Some(new), Some(iso)) = (state.isolation.as_ref(), self.saved.isolation.as_mut()) {
                 if let Some(until) = new.until {
@@ -392,6 +433,11 @@ impl Lasting {
                             resolvers,
                         });
                         self.last_resolve = Some(arrived);
+                        // In force now: a retry after a start or a lapse is
+                        // over, and the report says so at once
+                        self.restore_until = None;
+                        self.lapsed = None;
+                        self.release_pending = false;
                     }
                     Err((c, message)) => {
                         // Never half isolated and never reported isolated
@@ -401,7 +447,10 @@ impl Lasting {
                         // the device is not isolated and says so
                         if let Some(old) = self.saved.isolation.as_ref() {
                             let old = saved_plan(old);
-                            if let Err((c2, message2)) = enf.isolate(&old) {
+                            // Where the platform kept the old set through
+                            // the failure, nothing needs putting back
+                            let kept = enf.check(&old).is_ok();
+                            if let Err((c2, message2)) = if kept { Ok(()) } else { enf.isolate(&old) } {
                                 hbb_common::log::error!(
                                     "response: the isolation in force was not put back ({c2}): {message2}"
                                 );
@@ -442,9 +491,9 @@ impl Lasting {
         }
         if plan != old {
             if let Err((c, message)) = enf.isolate(&plan) {
-                // The enforcer left nothing in force: put the old rules back
+                // The old rules go back unless the platform kept them
                 hbb_common::log::error!("response: the refreshed rules failed ({c}): {message}");
-                if enf.isolate(&old).is_err() {
+                if enf.check(&old).is_err() && enf.isolate(&old).is_err() {
                     self.release_isolation(enf, "");
                     self.set_outcome("failed", c, &message);
                 }
@@ -464,18 +513,22 @@ impl Lasting {
     /// the new resolution of names every 5 minutes and of the system's
     /// resolvers each time. Returns whether anything changed.
     pub fn tick(&mut self, now: Now, enf: &mut dyn Enforcer) -> bool {
-        if self.release_pending && self.saved.isolation.is_none() {
+        if self.release_pending && self.saved.isolation.is_none() && !self.unreadable {
             self.release_isolation(enf, "");
         }
         if let (Some(until), Some(iso)) = (self.restore_until, self.saved.isolation.as_ref()) {
             match enf.isolate(&saved_plan(iso)) {
                 Ok(()) => {
                     self.restore_until = None;
+                    if let Some((outcome, c, message)) = self.lapsed.take() {
+                        self.set_outcome(&outcome, &c, &message);
+                    }
                     return true;
                 }
                 Err((c, message)) if now.mono_ms >= until => {
                     hbb_common::log::error!("response: the isolation was not restored ({c}): {message}");
                     self.restore_until = None;
+                    self.lapsed = None;
                     self.saved.isolation = None;
                     self.confirm_deadline = None;
                     self.until_deadline = None;
@@ -496,6 +549,21 @@ impl Lasting {
             self.release_isolation(enf, "until");
             return true;
         }
+        // The rules can go without NeoDesk: a firewall service that flushes
+        // the ruleset, a policy that keeps local rules out of force. They
+        // go back at once; when they can't, the report says not isolated,
+        // with the reason, and the device tries again
+        if let Some(iso) = self.saved.isolation.as_ref() {
+            let plan = saved_plan(iso);
+            if let Err((c, message)) = enf.check(&plan) {
+                hbb_common::log::warn!("response: the isolation is not in force ({c}): {message}; applying it again");
+                if let Err((c, message)) = enf.isolate(&plan) {
+                    hbb_common::log::error!("response: the isolation is not back ({c}): {message}");
+                    self.lapse(c, &message, now);
+                    return true;
+                }
+            }
+        }
         let resolve = self
             .last_resolve
             .map_or(true, |at| now.mono_ms.saturating_sub(at) >= RESOLVE_EVERY_MS);
@@ -514,18 +582,41 @@ impl Lasting {
     /// other connection: with the addresses saved, without asking DNS.
     pub fn restore(&mut self, enf: &mut dyn Enforcer, now: Now) {
         let Some(iso) = self.saved.isolation.as_ref() else {
+            if self.unreadable {
+                // Nothing to keep when no rule of NeoDesk's is there
+                if enf.rules_present() {
+                    hbb_common::log::warn!(
+                        "response: the state file can't be read; the isolation rules found stay until the server's state arrives"
+                    );
+                } else {
+                    self.unreadable = false;
+                }
+            }
             return;
         };
-        // Rules the firewall kept (Windows over a reboot, the boot unit on
-        // Linux) stay as they are
-        if enf.rules_present() {
+        // Rules the firewall kept and enforces (Windows over a reboot, the
+        // boot unit on Linux) stay as they are
+        let plan = saved_plan(iso);
+        if enf.check(&plan).is_ok() {
             return;
         }
-        let plan = saved_plan(iso);
         if let Err((c, message)) = enf.isolate(&plan) {
             // A start-up race (the firewall service not up yet) is no
             // reason to give the isolation up: try again for a while
             hbb_common::log::warn!("response: the isolation is not back yet ({c}): {message}");
+            self.lapse(c, &message, now);
+        }
+    }
+
+    /// The rules are out of force and couldn't go back: the report says
+    /// not isolated with the reason, and every tick tries again for
+    /// [`RESTORE_RETRY_MS`].
+    fn lapse(&mut self, c: &str, message: &str, now: Now) {
+        if self.lapsed.is_none() {
+            self.lapsed = Some((self.saved.outcome.clone(), self.saved.code.clone(), self.saved.message.clone()));
+        }
+        self.set_outcome("failed", c, message);
+        if self.restore_until.is_none() {
             self.restore_until = Some(now.mono_ms + RESTORE_RETRY_MS);
         }
     }
@@ -534,7 +625,7 @@ impl Lasting {
     /// process stopped in the middle of an isolation left them without
     /// saving it, and nothing would ever report or release them.
     pub fn drop_unsaved_rules(&mut self, enf: &mut dyn Enforcer) {
-        if self.saved.isolation.is_some() || self.release_pending || !enf.rules_present() {
+        if self.saved.isolation.is_some() || self.release_pending || self.unreadable || !enf.rules_present() {
             return;
         }
         hbb_common::log::info!("response: removing isolation rules that no saved state stands behind");
@@ -551,7 +642,8 @@ impl Lasting {
     /// An administrator of the device released block and isolation
     /// (section 5.4). Returns whether anything was in force.
     pub fn release_local(&mut self, enf: &mut dyn Enforcer) -> Released {
-        let was = Released { block: self.blocked(), isolation: self.isolated() };
+        let was = Released { block: self.blocked(), isolation: self.isolated() || self.unreadable };
+        self.unreadable = false;
         self.saved.block = None;
         // The rules go even when the state says nothing is in force
         self.release_pending = true;
@@ -565,6 +657,23 @@ impl Lasting {
     /// `response_report` (section 6).
     pub fn report(&self, now: Now) -> Value {
         let s = &self.saved;
+        if self.unreadable {
+            return json!({
+                "v": 1,
+                "revision": 0,
+                "outcome": "failed",
+                "code": STATE_UNREADABLE,
+                "message": "The saved state can't be read; the isolation rules found stay until the server's state arrives.",
+                "blocked": false,
+                "blocked_since": "",
+                "isolated": true,
+                "isolated_since": "",
+                "isolated_until": "",
+                "allow_version": "",
+                "confirmed": false,
+                "released_by": "",
+            });
+        }
         json!({
             "v": 1,
             "revision": s.revision,
@@ -601,6 +710,13 @@ mod tests {
         api_addr: Option<&'static str>,
         resolvers: Vec<&'static str>,
         releases: usize,
+        /// The rules are there but out of force (a policy, the firewall
+        /// off): the check fails and so does a new apply
+        out_of_force: Option<&'static str>,
+        /// A failed apply leaves the rules in force before as they were
+        /// (Linux's one transaction, Windows' new set removed alone)
+        keeps_on_failure: bool,
+        isolates: usize,
     }
 
     impl Enforcer for Fake {
@@ -624,8 +740,14 @@ mod tests {
             Ok(Plan { targets, resolvers: self.resolvers.iter().map(|r| r.parse().unwrap()).collect() })
         }
         fn isolate(&mut self, plan: &Plan) -> Result<(), FwError> {
+            self.isolates += 1;
+            if let Some(c) = self.out_of_force {
+                return Err((c, "out of force".into()));
+            }
             if let Some(c) = self.fail_isolate {
-                self.rules = None;
+                if !self.keeps_on_failure {
+                    self.rules = None;
+                }
                 if self.fail_once {
                     self.fail_isolate = None;
                 }
@@ -641,6 +763,16 @@ mod tests {
         }
         fn rules_present(&mut self) -> bool {
             self.rules.is_some()
+        }
+        fn check(&mut self, _plan: &Plan) -> Result<(), FwError> {
+            if let Some(c) = self.out_of_force {
+                return Err((c, "out of force".into()));
+            }
+            if self.rules.is_some() {
+                Ok(())
+            } else {
+                Err((code::FAILED, "gone".into()))
+            }
         }
     }
 
@@ -837,6 +969,132 @@ mod tests {
         t.drop_unsaved_rules(&mut fw);
         assert_eq!(fw.releases, releases);
         assert!(fw.rules.is_some());
+    }
+
+    #[test]
+    fn rules_that_vanish_go_back_at_the_next_tick() {
+        let (mut s, mut fw) = (fresh(), Fake::default());
+        s.on_answer(Some(&state(2, false, true, None, 'c')), &me(), at(0), &mut fw);
+        s.on_answer(Some(&state(2, false, true, None, 'c')), &me(), at(10), &mut fw);
+        let plan = fw.rules.clone();
+        // nftables.service flushed the ruleset
+        fw.rules = None;
+        s.tick(at(25), &mut fw);
+        assert_eq!(fw.rules, plan, "the rules must go back at the next tick");
+        let r = s.report(at(26));
+        assert_eq!(r["isolated"], true);
+        assert_eq!(r["outcome"], "done");
+    }
+
+    #[test]
+    fn rules_kept_out_of_force_are_reported_with_the_reason_until_they_are_back() {
+        let (mut s, mut fw) = (fresh(), Fake::default());
+        s.on_answer(Some(&state(2, false, true, None, 'c')), &me(), at(0), &mut fw);
+        s.on_answer(Some(&state(2, false, true, None, 'c')), &me(), at(10), &mut fw);
+        // A policy keeps local rules out of force: they are there, Windows
+        // doesn't enforce them, and a new apply is refused
+        fw.out_of_force = Some(code::FIREWALL_UNAVAILABLE);
+        assert!(s.tick(at(25), &mut fw));
+        let r = s.report(at(26));
+        assert_eq!(r["isolated"], false, "rules out of force are no isolation");
+        assert_eq!(r["outcome"], "failed");
+        assert_eq!(r["code"], code::FIREWALL_UNAVAILABLE);
+        // The policy goes: the next tick puts the rules back, and the
+        // report is as before
+        fw.out_of_force = None;
+        assert!(s.tick(at(40), &mut fw));
+        let r = s.report(at(41));
+        assert_eq!(r["isolated"], true);
+        assert_eq!(r["confirmed"], true);
+        assert_eq!(r["outcome"], "done");
+        assert_eq!(r["code"], "");
+    }
+
+    #[test]
+    fn an_unreadable_state_file_keeps_the_rules_until_the_servers_state() {
+        // NeoDesk's rules are there, the state file can't be read
+        let mut fw = Fake { rules: Some(Plan::default()), ..Fake::default() };
+        let mut s = Lasting::unreadable(at(0));
+        s.restore(&mut fw, at(0));
+        s.drop_unsaved_rules(&mut fw);
+        s.tick(at(15), &mut fw);
+        assert!(fw.rules.is_some(), "rules must stay while the state is unknown");
+        assert_eq!(fw.releases, 0);
+        let r = s.report(at(16));
+        assert_eq!(r["isolated"], true);
+        assert_eq!(r["code"], STATE_UNREADABLE);
+        // The server's state settles it: nothing in force, the rules go
+        assert!(s.on_answer(Some(&state(4, false, false, None, 'c')), &me(), at(20), &mut fw));
+        assert!(fw.rules.is_none());
+        let r = s.report(at(21));
+        assert_eq!(r["isolated"], false);
+        assert_eq!(r["revision"], 4);
+        assert_eq!(r["code"], "");
+        // Or it isolates: the server's rules replace the ones found
+        let mut fw = Fake { rules: Some(Plan::default()), ..Fake::default() };
+        let mut s = Lasting::unreadable(at(0));
+        s.restore(&mut fw, at(0));
+        // The same revision the device can't know it had
+        assert!(s.on_answer(Some(&state(0, false, true, None, 'c')), &me(), at(20), &mut fw));
+        assert_ne!(fw.rules, Some(Plan::default()));
+        assert_eq!(s.report(at(21))["isolated"], true);
+        s.tick(at(35), &mut fw);
+        assert!(fw.rules.is_some());
+        // With no rule of NeoDesk's there is nothing to keep
+        let mut fw = Fake::default();
+        let mut s = Lasting::unreadable(at(0));
+        s.restore(&mut fw, at(0));
+        let r = s.report(at(1));
+        assert_eq!(r["isolated"], false);
+        assert_eq!(r["code"], "");
+    }
+
+    #[test]
+    fn a_state_file_without_a_newer_member_still_reads() {
+        let saved: Saved = serde_json::from_str(
+            r#"{"revision":3,"outcome":"done","isolation":{"action_id":"x","since":"2026-12-07T10:00:00.000Z","revision":3,"confirmed":true}}"#,
+        )
+        .unwrap();
+        assert_eq!(saved.revision, 3);
+        assert!(saved.isolation.as_ref().map_or(false, |i| i.confirmed));
+        assert_eq!(saved.released_by, "");
+    }
+
+    #[test]
+    fn a_higher_revision_during_the_start_retry_is_reported_at_once() {
+        let (mut s, mut fw) = (fresh(), Fake::default());
+        s.on_answer(Some(&state(2, false, true, None, 'c')), &me(), at(0), &mut fw);
+        fw.rules = None;
+        fw.fail_isolate = Some(code::FIREWALL_UNAVAILABLE);
+        fw.fail_once = true;
+        let mut s = Lasting::load(s.saved.clone(), at(100));
+        s.restore(&mut fw, at(100));
+        assert_eq!(s.report(at(101))["isolated"], false);
+        // The firewall is up; a higher revision comes before the next tick
+        assert!(s.on_answer(Some(&state(3, false, true, None, 'd')), &me(), at(102), &mut fw));
+        let r = s.report(at(102));
+        assert!(fw.rules.is_some());
+        assert_eq!(r["isolated"], true, "applied, so reported isolated at once");
+        assert_eq!(r["outcome"], "done");
+    }
+
+    #[test]
+    fn a_failed_new_set_leaves_the_old_one_in_force_without_a_gap() {
+        let (mut s, mut fw) = (fresh(), Fake::default());
+        s.on_answer(Some(&state(2, false, true, None, 'c')), &me(), at(0), &mut fw);
+        let old = fw.rules.clone();
+        // The new set fails; the platform kept the old one through it
+        fw.api_addr = Some("192.0.2.11");
+        fw.fail_isolate = Some(code::FAILED);
+        fw.keeps_on_failure = true;
+        let isolates = fw.isolates;
+        s.on_answer(Some(&state(3, false, true, None, 'd')), &me(), at(10), &mut fw);
+        assert_eq!(fw.isolates, isolates + 1, "the old set must not be taken out and put back");
+        assert_eq!(fw.rules, old);
+        assert_eq!(fw.releases, 0);
+        let r = s.report(at(11));
+        assert_eq!(r["isolated"], true);
+        assert_eq!(r["outcome"], "failed");
     }
 
     #[test]
