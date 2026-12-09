@@ -1986,6 +1986,12 @@ pub fn clear_unattended_access() -> bool {
     }
     Config::set_option(unattended_off::OPTION.to_owned(), String::new());
     log::info!("An administrator of this device cleared the server's unattended access ({had})");
+    // The device audit file says so (W109); a value that doesn't read was
+    // off, as the refusal reads it
+    let old = hbb_common::audit::ServerDecision::parse(&had).unwrap_or(hbb_common::audit::ServerDecision::Off);
+    crate::device_audit::emit(hbb_common::audit::DeviceEvent::UnattendedChanged(
+        hbb_common::audit::AccessChange::ServerDecision { old },
+    ));
     true
 }
 

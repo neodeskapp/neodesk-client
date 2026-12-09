@@ -162,9 +162,22 @@ fn pipeline() -> Option<&'static Pipeline> {
 
 /// Records `event` when this process records anything. Never waits.
 pub fn emit(event: DeviceEvent) {
+    #[cfg(test)]
+    TEST_EMITTED.with(|emitted| emitted.borrow_mut().push(event.clone()));
     if recording() {
         submit(event);
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_EMITTED: std::cell::RefCell<Vec<DeviceEvent>> = std::cell::RefCell::new(Vec::new());
+}
+
+/// The events this thread emitted since the last call, for tests.
+#[cfg(test)]
+pub fn take_test_emitted() -> Vec<DeviceEvent> {
+    TEST_EMITTED.with(|emitted| std::mem::take(&mut *emitted.borrow_mut()))
 }
 
 fn submit(event: DeviceEvent) -> bool {
