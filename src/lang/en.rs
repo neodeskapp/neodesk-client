@@ -986,6 +986,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-help-lead-short", "Did someone from {} give you a code or a link? Enter it here."),
         ("nd-rcv-help-lead-short-nocompany", "Did your support team give you a code or a link? Enter it here."),
         ("nd-set-org-approval", "Your organization's policy decides how sessions to this computer are accepted."),
+        ("nd-set-unattended-off", "Your IT switched unattended access off for this computer, so its permanent password lets nobody in. The one-time password and accepting each session here still work."),
         ("nd-rcv-unattended", "Your support team can connect to this computer without asking you."),
         ("nd-rcv-unattended-when", "Your support team can connect to this computer without asking you, {}."),
         ("nd-rcv-range", "{} to {}"),

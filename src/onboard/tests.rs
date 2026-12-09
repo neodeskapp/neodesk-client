@@ -2708,3 +2708,79 @@ fn the_state_of_the_companions_program_names_its_offer() {
     let state: Value = serde_json::from_str(&super::local_state_json()).unwrap();
     assert_eq!(state["companionInstall"], "");
 }
+
+/// neodeskapp/neodesk#1017: the server's decision about unattended access
+/// sits in the service's option. Only a sealed answer's field changes it,
+/// an answer without the field (an older server, or none while the device
+/// is offline) keeps it, and the window can neither change nor drop it.
+/// The tests that write the server's unattended access decision into the
+/// config, one at a time.
+static UNATTENDED_OPTION_TESTS: Mutex<()> = Mutex::new(());
+
+#[test]
+fn the_servers_decision_closes_the_permanent_password_until_the_server_opens_it() {
+    use super::unattended_off::OPTION;
+    use hbb_common::config::Config;
+    let _serial = UNATTENDED_OPTION_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let before = Config::get_option(OPTION);
+    Config::set_option(OPTION.to_owned(), String::new());
+    assert!(!super::permanent_password_refused(), "never decided: as before");
+    super::note_unattended_access(None);
+    assert!(!super::permanent_password_refused(), "an older server decides nothing");
+
+    super::note_unattended_access(Some(&json!("off")));
+    assert!(super::permanent_password_refused());
+    super::note_unattended_access(None);
+    assert!(super::permanent_password_refused(), "no field: the last decision holds");
+
+    let current = Config::get_options();
+    let mut opened: HashMap<String, String> = [
+        (OPTION.to_owned(), "on".to_owned()),
+        ("other".to_owned(), "x".to_owned()),
+    ]
+    .into();
+    super::keep_service_options(&mut opened, &current);
+    assert_eq!(opened.get(OPTION).map(String::as_str), Some("off"), "the window opened it");
+    assert_eq!(opened.get("other").map(String::as_str), Some("x"));
+    let mut dropped: HashMap<String, String> = HashMap::new();
+    super::keep_service_options(&mut dropped, &current);
+    assert_eq!(dropped.get(OPTION).map(String::as_str), Some("off"), "the window dropped it");
+
+    super::note_unattended_access(Some(&json!("on")));
+    assert!(!super::permanent_password_refused());
+    super::note_unattended_access(Some(&json!(true)));
+    assert!(super::permanent_password_refused(), "a field of another kind is off");
+    super::note_unattended_access(Some(&json!("none")));
+    assert!(!super::permanent_password_refused());
+    assert_eq!(Config::get_option(OPTION), "");
+    let mut added: HashMap<String, String> = [(OPTION.to_owned(), "off".to_owned())].into();
+    super::keep_service_options(&mut added, &Config::get_options());
+    assert_eq!(added.get(OPTION), None, "nor can the window close it");
+    Config::set_option(OPTION.to_owned(), before);
+}
+
+/// W109: an administrator's clear of the server's decision is in the
+/// device audit file, with the value it removed; a clear when there was
+/// none writes nothing.
+#[test]
+fn the_clear_of_the_servers_decision_is_in_the_device_audit_file() {
+    use super::unattended_off::OPTION;
+    use hbb_common::audit::{AccessChange, DeviceEvent, ServerDecision};
+    use hbb_common::config::Config;
+    let _serial = UNATTENDED_OPTION_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let before = Config::get_option(OPTION);
+    crate::device_audit::take_test_emitted();
+    for (kept, old) in [("off", ServerDecision::Off), ("on", ServerDecision::On), ("garbled", ServerDecision::Off)] {
+        Config::set_option(OPTION.to_owned(), kept.to_owned());
+        assert!(super::clear_unattended_access(), "{kept}");
+        assert_eq!(Config::get_option(OPTION), "");
+        assert_eq!(
+            crate::device_audit::take_test_emitted(),
+            vec![DeviceEvent::UnattendedChanged(AccessChange::ServerDecision { old })],
+            "{kept}"
+        );
+    }
+    assert!(!super::clear_unattended_access(), "nothing to clear");
+    assert!(crate::device_audit::take_test_emitted().is_empty(), "a clear of nothing writes nothing");
+    Config::set_option(OPTION.to_owned(), before);
+}

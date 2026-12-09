@@ -4,7 +4,7 @@
 
 import 'package:flutter_hbb/desktop/pages/cm/cm_widgets.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_setting_page.dart'
-    show orgApprovalLine;
+    show orgApprovalLine, unattendedOffLine;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'harness.dart';
@@ -28,6 +28,20 @@ void main() {
     useLanguage('de');
     expect(orgApprovalLine('ask_always'),
         'Die Richtlinie deiner Organisation legt fest, wie Sitzungen auf diesem Computer angenommen werden.');
+    useLanguage('en');
+  });
+
+  test('the settings page says why the permanent password lets nobody in',
+      () {
+    useLanguage('en');
+    expect(unattendedOffLine('off'),
+        "Your IT switched unattended access off for this computer, so its permanent password lets nobody in. The one-time password and accepting each session here still work.");
+    expect(unattendedOffLine('something else'), unattendedOffLine('off'));
+    expect(unattendedOffLine(''), isNull);
+    expect(unattendedOffLine('on'), isNull);
+    useLanguage('de');
+    expect(unattendedOffLine('off'),
+        'Deine IT hat den unbeaufsichtigten Zugriff für diesen Computer ausgeschaltet, deshalb lässt sein permanentes Passwort niemanden herein. Das Einmalpasswort und das Akzeptieren jeder Sitzung hier funktionieren weiter.');
     useLanguage('en');
   });
 }

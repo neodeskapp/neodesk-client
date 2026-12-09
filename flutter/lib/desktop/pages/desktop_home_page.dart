@@ -13,6 +13,8 @@ import 'package:flutter_hbb/common/widgets/login.dart' show loginDialog;
 import 'package:flutter_hbb/common/widgets/scam_warning.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/pages/connection_page.dart';
+import 'package:flutter_hbb/desktop/pages/desktop_setting_page.dart'
+    show unattendedOffLine, kOptionNdUnattendedAccess;
 import 'package:flutter_hbb/desktop/pages/home/home_widgets.dart';
 import 'package:flutter_hbb/desktop/pages/nd_chat_page.dart';
 import 'package:flutter_hbb/desktop/widgets/update_check.dart';
@@ -130,7 +132,16 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         final branding = BrandingModel.current;
         final company = branding.companyName.value.trim();
         final signOut = gFFI.userModel.serverSignOut;
+        // The server switched unattended access off: why the permanent
+        // password lets nobody in
+        final unattendedLine = unattendedOffLine(
+            bind.mainGetOptionSync(key: kOptionNdUnattendedAccess));
         final notices = <Widget>[
+          if (unattendedLine != null)
+            Text(unattendedLine,
+                key: const ValueKey('nd-home-unattended-off'),
+                style: context.ndText.body
+                    .copyWith(color: context.nd.textMuted)),
           if (signOut.ended.value)
             SignedOutNotice(onSignIn: loginDialog, onClose: signOut.clear),
           // While the device's IT isolates this computer

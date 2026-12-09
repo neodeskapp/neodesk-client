@@ -37,6 +37,7 @@ pub(crate) mod session_policy;
 pub mod scam_guard;
 mod support;
 pub(crate) mod unattended;
+pub(crate) mod unattended_off;
 
 pub use caller::{caller_check_of, CallerCheck, Helper};
 pub use unattended::Unattended;
@@ -1931,7 +1932,7 @@ pub fn keep_service_options(
     incoming: &mut std::collections::HashMap<String, String>,
     current: &std::collections::HashMap<String, String>,
 ) {
-    for key in [OPTION_ORG_MANAGED] {
+    for key in [OPTION_ORG_MANAGED, unattended_off::OPTION] {
         match current.get(key) {
             Some(value) => {
                 incoming.insert(key.to_owned(), value.clone());
@@ -1940,6 +1941,86 @@ pub fn keep_service_options(
                 incoming.remove(key);
             }
         }
+    }
+}
+
+/// Whether the server's last sealed decision switched unattended access
+/// off, so no permanent password lets anyone in ([`unattended_off`]).
+/// Never on NeoDesk Headless, whose device password has the shell's own
+/// rules (A282, W108).
+pub fn permanent_password_refused() -> bool {
+    #[cfg(test)]
+    if let Some(refused) = TEST_REFUSED.with(|r| r.get()) {
+        return refused;
+    }
+    unattended_off::permanent_refused_for(&Config::get_option(unattended_off::OPTION), crate::headless::ENABLED)
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_REFUSED: std::cell::Cell<Option<bool>> = std::cell::Cell::new(None);
+}
+
+/// Sets [`permanent_password_refused`] for this thread's tests until the
+/// guard drops, without touching the config other tests read.
+#[cfg(test)]
+pub fn test_refused(refused: bool) -> impl Drop {
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            TEST_REFUSED.with(|r| r.set(None));
+        }
+    }
+    TEST_REFUSED.with(|r| r.set(Some(refused)));
+    Reset
+}
+
+/// An administrator of the device clears the server's decision
+/// (`--clear-unattended-access`), for a device that left NeoDesk: its
+/// permanent password works as set again until a NeoDesk server's next
+/// sealed answer says otherwise. True when there was one.
+pub fn clear_unattended_access() -> bool {
+    let had = Config::get_option(unattended_off::OPTION);
+    if had.is_empty() {
+        return false;
+    }
+    Config::set_option(unattended_off::OPTION.to_owned(), String::new());
+    log::info!("An administrator of this device cleared the server's unattended access ({had})");
+    // The device audit file says so (W109); a value that doesn't read was
+    // off, as the refusal reads it
+    let old = hbb_common::audit::ServerDecision::parse(&had).unwrap_or(hbb_common::audit::ServerDecision::Off);
+    crate::device_audit::emit(hbb_common::audit::DeviceEvent::UnattendedChanged(
+        hbb_common::audit::AccessChange::ServerDecision { old },
+    ));
+    true
+}
+
+/// Takes the server's decision about unattended access from a sealed
+/// heartbeat answer (`field` is its `unattended_access`). Call it only for
+/// an answer whose envelope opened and verified.
+pub fn note_unattended_access(field: Option<&serde_json::Value>) {
+    // NeoDesk Headless takes no decision: nobody is at it to allow a
+    // session (W108)
+    if crate::headless::ENABLED {
+        return;
+    }
+    let field = match field {
+        None => unattended_off::Field::Missing,
+        Some(serde_json::Value::String(text)) => unattended_off::Field::Text(text),
+        Some(_) => unattended_off::Field::Other,
+    };
+    let Some(next) = unattended_off::stored_after(field) else {
+        return;
+    };
+    let now = Config::get_option(unattended_off::OPTION);
+    if now != next {
+        log::info!(
+            "The server's unattended access for this device: {} (was {}); the permanent password {}",
+            if next.is_empty() { "none" } else { next },
+            if now.is_empty() { "none" } else { now.as_str() },
+            if unattended_off::permanent_refused(next) { "lets nobody in" } else { "works as set" }
+        );
+        Config::set_option(unattended_off::OPTION.to_owned(), next.to_owned());
     }
 }
 

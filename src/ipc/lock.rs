@@ -369,6 +369,36 @@ pub async fn response_release() -> ResultType<String> {
     }
 }
 
+/// From an administrator's process: asks the server process to clear the
+/// server's unattended access decision (`--clear-unattended-access`). The
+/// answer is "cleared", "none" (there was none) or "refused".
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+#[tokio::main(flavor = "current_thread")]
+pub async fn unattended_clear() -> ResultType<String> {
+    let mut conn = connect(1000, "").await?;
+    conn.send(&Data::NdUnattendedClear(None)).await?;
+    match conn.next_timeout(15000).await? {
+        Some(Data::NdUnattendedClear(Some(answer))) => Ok(answer),
+        _ => bail!("no answer to the clear"),
+    }
+}
+
+/// The server process's side of [`unattended_clear`]: only LocalSystem or
+/// root and an elevated administrator may (an unlocked process or the
+/// unlock PIN don't count).
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+pub(crate) async fn serve_unattended_clear(stream: &mut Connection, peer: &Peer) {
+    let answer = if !peer.may_override_response() {
+        peer.refused("a clear of the server's unattended access decision");
+        "refused"
+    } else if crate::onboard::clear_unattended_access() {
+        "cleared"
+    } else {
+        "none"
+    };
+    allow_err!(stream.send(&Data::NdUnattendedClear(Some(answer.to_owned()))).await);
+}
+
 /// The server process's side of [`response_release`].
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub(crate) async fn serve_response_release(stream: &mut Connection, peer: &Peer) {
