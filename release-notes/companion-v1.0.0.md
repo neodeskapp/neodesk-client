@@ -10,7 +10,7 @@ NeoDesk Companion 1.0.0 is the app for the computers you support: the person the
 
 - **Fleet tasks on a managed Companion.** An installed, managed Companion (installed with the MSI and its server, or your server's own build) reports itself and runs fleet tasks, compliance scans and telemetry commands. On Windows it runs them through its service. On macOS it runs scripts as the signed-in user and compliance scans; install, update, restart and file deployment fail with "This device can't run tasks that need administrator rights" (neodeskapp/neodesk#885).
 - **Wazuh:** on Windows the server can install, enrol, upgrade, take over and remove the Wazuh agent through the Companion's service, as with NeoDesk Desktop.
-- **Response actions:** the Companion carries out what the server sends, as NeoDesk Desktop does: end sessions, block new sessions, lock the screen and a message on Windows, isolation on Windows, and a heartbeat at once when the server asks.
+- **Response actions:** on Windows, the installed Companion carries out what the server sends through its service, as NeoDesk Desktop does: end sessions, block new sessions, lock the screen, a message to the person and isolation from the network (Windows Firewall), and a heartbeat at once when the server asks. A Companion that runs without being installed, and the Companion on macOS, take none of them.
 - **Device audit file:** the installed Companion on Windows writes its sessions, refusals and setting changes to the file the computer's Wazuh agent reads, when the server switches it on.
 
 ## Known issues
