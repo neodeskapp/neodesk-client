@@ -61,6 +61,57 @@ def msi_properties(path):
     sys.exit("need msiinfo (apt install msitools) to read the MSI packages")
 
 
+def manifest_files(version, tag, repo, published_at, installers):
+    """The manifests of one release, by file name. installers are the
+    entries of the installer manifest's Installers list, as text."""
+    head = "# Written by packaging/winget/make_manifests.py in neodeskapp/neodesk-client\n"
+    schema = "# yaml-language-server: $schema=https://aka.ms/winget-manifest.{}.%s.schema.json\n\n" % MANIFEST_VERSION
+    common = f"PackageIdentifier: {IDENTIFIER}\nPackageVersion: {version}\n"
+    files = {
+        f"{IDENTIFIER}.yaml": head + schema.format("version") + common
+        + f"DefaultLocale: en-US\nManifestType: version\nManifestVersion: {MANIFEST_VERSION}\n",
+        f"{IDENTIFIER}.installer.yaml": head + schema.format("installer") + common
+        # The MSI refuses Windows 7 and 8 since 1.6.0, so winget mustn't offer it there
+        + "MinimumOSVersion: 10.0.0.0\n"
+        + "InstallerType: wix\nScope: machine\nInstallModes:\n- interactive\n- silent\n- silentWithProgress\n"
+        + "UpgradeBehavior: install\nProtocols:\n- neodesk\n"
+        + f"ReleaseDate: {published_at[:10]}\nInstallers:\n" + "".join(installers)
+        + f"ManifestType: installer\nManifestVersion: {MANIFEST_VERSION}\n",
+        f"{IDENTIFIER}.locale.en-US.yaml": head + schema.format("defaultLocale") + common
+        + "PackageLocale: en-US\n"
+        + "Publisher: NeoDesk\n"
+        + "PublisherUrl: https://neode.sk\n"
+        + "PublisherSupportUrl: https://github.com/neodeskapp/neodesk-client/issues\n"
+        + "PrivacyUrl: https://docs.neode.sk/project/privacy/\n"
+        + "Author: NeoDesk contributors\n"
+        + "PackageName: NeoDesk Desktop\n"
+        + "PackageUrl: https://neode.sk\n"
+        + "License: AGPL-3.0-only\n"
+        + "LicenseUrl: https://github.com/neodeskapp/neodesk-client/blob/main/LICENCE\n"
+        + "ShortDescription: Remote desktop app for your own NeoDesk server.\n"
+        + "Description: |-\n"
+        + "  NeoDesk Desktop lets you connect to other computers and lets people you allow\n"
+        + "  connect to this one, through your own NeoDesk server. It's based on RustDesk.\n"
+        + "Moniker: neodesk\n"
+        + "Tags:\n- remote-desktop\n- remote-support\n- remote-access\n- rustdesk\n- self-hosted\n"
+        + f"ReleaseNotesUrl: https://github.com/{repo}/releases/tag/{tag}\n"
+        + f"ManifestType: defaultLocale\nManifestVersion: {MANIFEST_VERSION}\n",
+        f"{IDENTIFIER}.locale.de-DE.yaml": head + schema.format("locale") + common
+        + "PackageLocale: de-DE\n"
+        + "Publisher: NeoDesk\n"
+        + "PackageName: NeoDesk Desktop\n"
+        + "License: AGPL-3.0-only\n"
+        + "ShortDescription: Remote-Desktop-App für deinen eigenen NeoDesk-Server.\n"
+        + "Description: |-\n"
+        + "  Mit NeoDesk Desktop verbindest du dich über deinen eigenen NeoDesk-Server mit\n"
+        + "  anderen Computern, und Personen, denen du es erlaubst, können sich mit diesem\n"
+        + "  Computer verbinden. NeoDesk Desktop basiert auf RustDesk.\n"
+        + "Tags:\n- fernzugriff\n- fernwartung\n- remote-desktop\n- self-hosted\n"
+        + f"ManifestType: locale\nManifestVersion: {MANIFEST_VERSION}\n",
+    }
+    return files
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--tag", required=True)
@@ -96,49 +147,7 @@ def main():
             f"    UpgradeCode: '{props['UpgradeCode']}'\n")
 
     folder = os.path.join(args.out, "manifests", "n", *IDENTIFIER.split("."), version)
-    head = "# Written by packaging/winget/make_manifests.py in neodeskapp/neodesk-client\n"
-    schema = "# yaml-language-server: $schema=https://aka.ms/winget-manifest.{}.%s.schema.json\n\n" % MANIFEST_VERSION
-    common = f"PackageIdentifier: {IDENTIFIER}\nPackageVersion: {version}\n"
-    files = {
-        f"{IDENTIFIER}.yaml": head + schema.format("version") + common
-        + f"DefaultLocale: en-US\nManifestType: version\nManifestVersion: {MANIFEST_VERSION}\n",
-        f"{IDENTIFIER}.installer.yaml": head + schema.format("installer") + common
-        + "InstallerType: wix\nScope: machine\nInstallModes:\n- interactive\n- silent\n- silentWithProgress\n"
-        + "UpgradeBehavior: install\nProtocols:\n- neodesk\n"
-        + f"ReleaseDate: {info['publishedAt'][:10]}\nInstallers:\n" + "".join(installers)
-        + f"ManifestType: installer\nManifestVersion: {MANIFEST_VERSION}\n",
-        f"{IDENTIFIER}.locale.en-US.yaml": head + schema.format("defaultLocale") + common
-        + "PackageLocale: en-US\n"
-        + "Publisher: NeoDesk\n"
-        + "PublisherUrl: https://neode.sk\n"
-        + "PublisherSupportUrl: https://github.com/neodeskapp/neodesk-client/issues\n"
-        + "PrivacyUrl: https://docs.neode.sk/project/privacy/\n"
-        + "Author: NeoDesk contributors\n"
-        + "PackageName: NeoDesk Desktop\n"
-        + "PackageUrl: https://neode.sk\n"
-        + "License: AGPL-3.0-only\n"
-        + "LicenseUrl: https://github.com/neodeskapp/neodesk-client/blob/main/LICENCE\n"
-        + "ShortDescription: Remote desktop app for your own NeoDesk server.\n"
-        + "Description: |-\n"
-        + "  NeoDesk Desktop lets you connect to other computers and lets people you allow\n"
-        + "  connect to this one, through your own NeoDesk server. It's based on RustDesk.\n"
-        + "Moniker: neodesk\n"
-        + "Tags:\n- remote-desktop\n- remote-support\n- remote-access\n- rustdesk\n- self-hosted\n"
-        + f"ReleaseNotesUrl: https://github.com/{args.repo}/releases/tag/{args.tag}\n"
-        + f"ManifestType: defaultLocale\nManifestVersion: {MANIFEST_VERSION}\n",
-        f"{IDENTIFIER}.locale.de-DE.yaml": head + schema.format("locale") + common
-        + "PackageLocale: de-DE\n"
-        + "Publisher: NeoDesk\n"
-        + "PackageName: NeoDesk Desktop\n"
-        + "License: AGPL-3.0-only\n"
-        + "ShortDescription: Remote-Desktop-App für deinen eigenen NeoDesk-Server.\n"
-        + "Description: |-\n"
-        + "  Mit NeoDesk Desktop verbindest du dich über deinen eigenen NeoDesk-Server mit\n"
-        + "  anderen Computern, und Personen, denen du es erlaubst, können sich mit diesem\n"
-        + "  Computer verbinden. NeoDesk Desktop basiert auf RustDesk.\n"
-        + "Tags:\n- fernzugriff\n- fernwartung\n- remote-desktop\n- self-hosted\n"
-        + f"ManifestType: locale\nManifestVersion: {MANIFEST_VERSION}\n",
-    }
+    files = manifest_files(version, args.tag, args.repo, info["publishedAt"], installers)
     for name, text in files.items():
         write(os.path.join(folder, name), text)
     print(folder)
