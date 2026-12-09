@@ -934,6 +934,12 @@ fn strategy_option_locked(key: &str) -> bool {
     if key == crate::onboard::OPTION_ORG_MANAGED {
         return true;
     }
+    // The server's unattended access decision comes only from the sealed
+    // answer's own field (onboard/unattended_off.rs, #1017)
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    if key == crate::onboard::unattended_off::OPTION {
+        return true;
+    }
     // Bake-in override-* / overwrite maps must win over heartbeat strategy.
     if crate::ui_interface::is_option_fixed(key) {
         return true;
@@ -1589,6 +1595,15 @@ mod nudge_tests {
         let answer =
             read_heartbeat_answer(&sealed.to_string(), |_| Ok(json!({"unattended_access": "off"}))).unwrap();
         assert_eq!(answer.sealed_only.get("unattended_access"), Some(&json!("off")));
+    }
+
+    /// A strategy can't write the server's unattended access decision: only
+    /// the sealed answer's own field does (#1017).
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn a_strategy_cannot_write_the_unattended_decision() {
+        assert!(strategy_option_locked(crate::onboard::unattended_off::OPTION));
+        assert!(strategy_option_locked(crate::kx_minimum::OPTION));
     }
 
     #[test]

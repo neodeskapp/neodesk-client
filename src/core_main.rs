@@ -653,11 +653,14 @@ pub fn core_main() -> Option<CoreMainAction> {
             println!("Done.");
             // The server's decision about unattended access holds over a
             // password set here (#1017)
+            // The service's value, as this build reads it: never on
+            // NeoDesk Headless (onboard permanent_password_refused)
             let service = crate::ipc::get_options();
-            if crate::onboard::unattended_off::permanent_refused(
+            if crate::onboard::unattended_off::permanent_refused_for(
                 service
                     .get(crate::onboard::unattended_off::OPTION)
                     .map_or("", String::as_str),
+                crate::headless::ENABLED,
             ) {
                 println!("{}", crate::onboard::unattended_off::CLI_NOTE);
             }

@@ -4025,6 +4025,43 @@ pub(crate) mod device_key_tests {
         assert_eq!(says("permanent-password-set").as_deref(), Some("Y"));
     }
 
+    /// neodeskapp/neodesk#1017: none of the three ways another process
+    /// hands the service options or a whole config writes the server's
+    /// unattended access decision: the window's options, the whole config
+    /// of a process that may change the locked settings, and a session's
+    /// config sync to the root service.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn no_ipc_path_writes_the_servers_unattended_decision() {
+        let _lock = lock();
+        let _files = ConfigFilesGuard::new();
+        let key = crate::onboard::unattended_off::OPTION;
+        Config::set_option(key.to_owned(), "off".to_owned());
+
+        start_test_listener("_ua_main");
+        let mut options = Config::get_options_for_other_process();
+        options.insert(key.to_owned(), "on".to_owned());
+        ask("_ua_main", &[request(&Data::Options(Some(options)))]).expect("the test IPC server answers");
+        assert_eq!(Config::get_option(key), "off", "the window's options");
+
+        let mut config2 = Config2::get();
+        config2.options.remove(key);
+        ask("_ua_main", &[request(&Data::SyncConfig(Some(Box::new((Config::get(), config2)))))])
+            .expect("the test IPC server answers");
+        assert_eq!(Config::get_option(key), "off", "the whole config of an unlocked process");
+
+        start_test_listener(ipc_lock::TEST_SERVICE_POSTFIX);
+        let mut config2 = Config2::get();
+        config2.options.insert(key.to_owned(), "on".to_owned());
+        ask(
+            ipc_lock::TEST_SERVICE_POSTFIX,
+            &[request(&Data::SyncConfig(Some(Box::new((Config::get(), config2)))))],
+        )
+        .expect("the test IPC server answers");
+        assert_eq!(Config::get_option(key), "off", "a session's config sync to the root service");
+        Config::set_option(key.to_owned(), String::new());
+    }
+
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn a_config_sent_over_the_ipc_does_not_replace_the_device_secrets() {
