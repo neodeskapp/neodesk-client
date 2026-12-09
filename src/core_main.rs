@@ -626,6 +626,16 @@ pub fn core_main() -> Option<CoreMainAction> {
                 cli_refuse(&err.to_string());
             }
             println!("Done.");
+            // The server's decision about unattended access holds over a
+            // password set here (#1017)
+            let service = crate::ipc::get_options();
+            if crate::onboard::unattended_off::permanent_refused(
+                service
+                    .get(crate::onboard::unattended_off::OPTION)
+                    .map_or("", String::as_str),
+            ) {
+                println!("{}", crate::onboard::unattended_off::CLI_NOTE);
+            }
             return None;
         } else if args[0] == "--set-unlock-pin" {
             if config::Config::is_disable_unlock_pin() {

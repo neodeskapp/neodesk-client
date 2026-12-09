@@ -1559,6 +1559,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-help-lead-short", "Calicunu de {} t'at dadu unu còdighe o unu ligàmene? Inserta·lu inoghe."),
         ("nd-rcv-help-lead-short-nocompany", "S'assistèntzia tua t'at dadu unu còdighe o unu ligàmene? Inserta·lu inoghe."),
         ("nd-set-org-approval", "Sa polìtica de s'organizatzione tua decidet comente s'atzetant sas sessiones in custu elaboradore."),
+        ("nd-set-unattended-off", "S'IT tua at istudadu s'atzessu sena controllu pro custu elaboradore, duncas sa crae permanente sua non faghet intrare a nemos. Sa crae de unu solu impreu e atzetare cada sessione inoghe funtzionant galu."),
         ("nd-rcv-unattended", "S'assistèntzia tua si podet connètere a custu elaboradore chene ti preguntare."),
         ("nd-rcv-unattended-when", "S'assistèntzia tua si podet connètere a custu elaboradore chene ti preguntare, {}."),
         ("nd-rcv-range", "{}–{}"),

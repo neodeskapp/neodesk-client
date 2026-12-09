@@ -1559,6 +1559,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-help-lead-short", "Kapott kódot vagy linket a(z) {} munkatársától? Adja meg itt."),
         ("nd-rcv-help-lead-short-nocompany", "Kapott kódot vagy linket az ügyfélszolgálattól? Adja meg itt."),
         ("nd-set-org-approval", "A szervezete házirendje határozza meg, hogyan fogadja el ez a számítógép a munkameneteket."),
+        ("nd-set-unattended-off", "Az informatikusai kikapcsolták a felügyelet nélküli hozzáférést ehhez a számítógéphez, ezért az állandó jelszava senkit sem enged be. Az egyszer használatos jelszó és az egyes munkamenetek itt történő elfogadása továbbra is működik."),
         ("nd-rcv-unattended", "Az ügyfélszolgálat az Ön megkérdezése nélkül is kapcsolódhat ehhez a számítógéphez."),
         ("nd-rcv-unattended-when", "Az ügyfélszolgálat az Ön megkérdezése nélkül is kapcsolódhat ehhez a számítógéphez, {}."),
         ("nd-rcv-range", "{}–{}"),

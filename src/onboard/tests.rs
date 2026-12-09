@@ -2708,3 +2708,48 @@ fn the_state_of_the_companions_program_names_its_offer() {
     let state: Value = serde_json::from_str(&super::local_state_json()).unwrap();
     assert_eq!(state["companionInstall"], "");
 }
+
+/// neodeskapp/neodesk#1017: the server's decision about unattended access
+/// sits in the service's option. Only a sealed answer's field changes it,
+/// an answer without the field (an older server, or none while the device
+/// is offline) keeps it, and the window can neither change nor drop it.
+#[test]
+fn the_servers_decision_closes_the_permanent_password_until_the_server_opens_it() {
+    use super::unattended_off::OPTION;
+    use hbb_common::config::Config;
+    let before = Config::get_option(OPTION);
+    Config::set_option(OPTION.to_owned(), String::new());
+    assert!(!super::permanent_password_refused(), "never decided: as before");
+    super::note_unattended_access(None);
+    assert!(!super::permanent_password_refused(), "an older server decides nothing");
+
+    super::note_unattended_access(Some(&json!("off")));
+    assert!(super::permanent_password_refused());
+    super::note_unattended_access(None);
+    assert!(super::permanent_password_refused(), "no field: the last decision holds");
+
+    let current = Config::get_options();
+    let mut opened: HashMap<String, String> = [
+        (OPTION.to_owned(), "on".to_owned()),
+        ("other".to_owned(), "x".to_owned()),
+    ]
+    .into();
+    super::keep_service_options(&mut opened, &current);
+    assert_eq!(opened.get(OPTION).map(String::as_str), Some("off"), "the window opened it");
+    assert_eq!(opened.get("other").map(String::as_str), Some("x"));
+    let mut dropped: HashMap<String, String> = HashMap::new();
+    super::keep_service_options(&mut dropped, &current);
+    assert_eq!(dropped.get(OPTION).map(String::as_str), Some("off"), "the window dropped it");
+
+    super::note_unattended_access(Some(&json!("on")));
+    assert!(!super::permanent_password_refused());
+    super::note_unattended_access(Some(&json!(true)));
+    assert!(super::permanent_password_refused(), "a field of another kind is off");
+    super::note_unattended_access(Some(&json!("none")));
+    assert!(!super::permanent_password_refused());
+    assert_eq!(Config::get_option(OPTION), "");
+    let mut added: HashMap<String, String> = [(OPTION.to_owned(), "off".to_owned())].into();
+    super::keep_service_options(&mut added, &Config::get_options());
+    assert_eq!(added.get(OPTION), None, "nor can the window close it");
+    Config::set_option(OPTION.to_owned(), before);
+}

@@ -1559,6 +1559,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-help-lead-short", "Có người từ {} đã gửi cho bạn mã hoặc liên kết? Hãy nhập vào đây."),
         ("nd-rcv-help-lead-short-nocompany", "Đội hỗ trợ đã gửi cho bạn mã hoặc liên kết? Hãy nhập vào đây."),
         ("nd-set-org-approval", "Chính sách của tổ chức bạn quyết định cách chấp nhận các phiên tới máy tính này."),
+        ("nd-set-unattended-off", "Bộ phận IT của bạn đã tắt truy cập không giám sát cho máy tính này, vì vậy mật khẩu cố định của máy không cho ai vào. Mật khẩu dùng một lần và việc chấp nhận từng phiên tại đây vẫn hoạt động."),
         ("nd-rcv-unattended", "Đội hỗ trợ có thể kết nối tới máy tính này mà không cần hỏi bạn."),
         ("nd-rcv-unattended-when", "Đội hỗ trợ có thể kết nối tới máy tính này mà không cần hỏi bạn, vào {}."),
         ("nd-rcv-range", "{} đến {}"),

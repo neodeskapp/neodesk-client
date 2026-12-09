@@ -1559,6 +1559,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-help-lead-short", "{} 的人員有給您代碼或連結嗎？在這裡輸入。"),
         ("nd-rcv-help-lead-short-nocompany", "您的支援團隊有給您代碼或連結嗎？在這裡輸入。"),
         ("nd-set-org-approval", "這台電腦如何接受工作階段，由您組織的政策決定。"),
+        ("nd-set-unattended-off", "你的 IT 部門已為這台電腦關閉無人值守存取，因此它的固定密碼不會讓任何人進入。一次性密碼和在這裡接受每個工作階段仍然可用。"),
         ("nd-rcv-unattended", "您的支援團隊可以直接連線到這台電腦，不需先詢問您。"),
         ("nd-rcv-unattended-when", "您的支援團隊可以在 {} 直接連線到這台電腦，不需先詢問您。"),
         ("nd-rcv-range", "{}至{}"),

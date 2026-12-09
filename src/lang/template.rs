@@ -1471,6 +1471,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-help-lead-short", ""),
         ("nd-rcv-help-lead-short-nocompany", ""),
         ("nd-set-org-approval", ""),
+        ("nd-set-unattended-off", ""),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", ""),
         ("nd-rcv-unattended", ""),
         ("nd-rcv-unattended-when", ""),

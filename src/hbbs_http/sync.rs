@@ -552,6 +552,15 @@ async fn start_hbbs_sync_async() {
                                 sealed_only.get("access_policy"),
                             );
                         }
+                        // Whether the permanent password lets anyone in, as
+                        // the server decides it for this device (#1017); only
+                        // a sealed answer says it
+                        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                        if secure_response {
+                            crate::onboard::note_unattended_access(
+                                sealed_only.get(crate::onboard::unattended_off::FIELD),
+                            );
+                        }
                         // The Companion's badge while the chat socket is down
                         #[cfg(not(any(target_os = "android", target_os = "ios")))]
                         if let Some(count) = sealed_only.remove("tickets_unread").and_then(|v| v.as_u64()) {
@@ -683,6 +692,7 @@ const SEALED_ONLY: &[&str] = &[
     "pause_report",
     "min_kx_version",
     "response_state",
+    "unattended_access",
 ];
 
 /// Status key with the heartbeat URL whose server said, in its last sealed
@@ -1558,6 +1568,27 @@ mod nudge_tests {
         .unwrap();
         assert_eq!(answer.sealed_only.get("response_state"), Some(&state));
         assert_eq!(answer.sealed_only.get("telemetry_commands"), Some(&json!([command])));
+    }
+
+    /// The server's decision about unattended access (#1017) counts only
+    /// from inside the sealed envelope: an answer anyone on the way could
+    /// write never opens or closes the permanent password.
+    #[test]
+    fn unattended_access_comes_from_inside_the_envelope_only() {
+        let plain = json!({"unattended_access": "on"});
+        let answer = read_heartbeat_answer(&plain.to_string(), |_| Err("no envelope".to_owned())).unwrap();
+        assert_eq!(answer.fields.get("unattended_access"), None);
+        assert_eq!(answer.sealed_only.get("unattended_access"), None);
+        let mut beside = plain.clone();
+        beside["neodesk_envelope"] = json!({"version": 1});
+        let answer = read_heartbeat_answer(&beside.to_string(), |_| Ok(json!({}))).unwrap();
+        assert!(answer.sealed);
+        assert_eq!(answer.sealed_only.get("unattended_access"), None);
+        assert_eq!(answer.fields.get("unattended_access"), None);
+        let sealed = json!({"neodesk_envelope": {"version": 1}});
+        let answer =
+            read_heartbeat_answer(&sealed.to_string(), |_| Ok(json!({"unattended_access": "off"}))).unwrap();
+        assert_eq!(answer.sealed_only.get("unattended_access"), Some(&json!("off")));
     }
 
     #[test]

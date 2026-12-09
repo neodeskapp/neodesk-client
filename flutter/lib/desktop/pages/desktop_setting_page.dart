@@ -1193,7 +1193,15 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
               "true";
           final orgLine =
               orgApprovalLine(bind.mainGetOptionSync(key: kOptionNdOrgApproval));
+          final unattendedLine = unattendedOffLine(
+              bind.mainGetOptionSync(key: kOptionNdUnattendedAccess));
           return _Card(title: 'Password', children: [
+            if (unattendedLine != null)
+              Text(unattendedLine,
+                      key: const ValueKey('nd-unattended-off-line'),
+                      style: context.ndText.body
+                          .copyWith(color: context.nd.textMuted))
+                  .marginOnly(bottom: 8),
             if (orgLine != null)
               Text(orgLine,
                       key: const ValueKey('nd-org-approval-line'),
@@ -3180,6 +3188,18 @@ String? orgApprovalLine(String option) =>
     option == 'ask_always' || option == 'vouched'
         ? tr('nd-set-org-approval')
         : null;
+
+/// The service's option with the server's decision about unattended access
+/// for this computer (src/onboard/unattended_off.rs OPTION).
+const kOptionNdUnattendedAccess = 'nd-unattended-access';
+
+/// The read-only line on the settings page when the server switched
+/// unattended access off, so the permanent password lets nobody in; null
+/// otherwise. Anything but "on" and none counts as off, as in the service.
+String? unattendedOffLine(String option) {
+  final value = option.trim();
+  return value.isEmpty || value == 'on' ? null : tr('nd-set-unattended-off');
+}
 
 bool _hidingShownOn(String key) => hidingOptionShownOn(
     bind.mainGetOptionSync(key: key),
