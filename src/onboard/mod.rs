@@ -1946,14 +1946,58 @@ pub fn keep_service_options(
 
 /// Whether the server's last sealed decision switched unattended access
 /// off, so no permanent password lets anyone in ([`unattended_off`]).
+/// Never on NeoDesk Headless, whose device password has the shell's own
+/// rules (A282, W108).
 pub fn permanent_password_refused() -> bool {
-    unattended_off::permanent_refused(&Config::get_option(unattended_off::OPTION))
+    #[cfg(test)]
+    if let Some(refused) = TEST_REFUSED.with(|r| r.get()) {
+        return refused;
+    }
+    unattended_off::permanent_refused_for(&Config::get_option(unattended_off::OPTION), crate::headless::ENABLED)
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_REFUSED: std::cell::Cell<Option<bool>> = std::cell::Cell::new(None);
+}
+
+/// Sets [`permanent_password_refused`] for this thread's tests until the
+/// guard drops, without touching the config other tests read.
+#[cfg(test)]
+pub fn test_refused(refused: bool) -> impl Drop {
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            TEST_REFUSED.with(|r| r.set(None));
+        }
+    }
+    TEST_REFUSED.with(|r| r.set(Some(refused)));
+    Reset
+}
+
+/// An administrator of the device clears the server's decision
+/// (`--clear-unattended-access`), for a device that left NeoDesk: its
+/// permanent password works as set again until a NeoDesk server's next
+/// sealed answer says otherwise. True when there was one.
+pub fn clear_unattended_access() -> bool {
+    let had = Config::get_option(unattended_off::OPTION);
+    if had.is_empty() {
+        return false;
+    }
+    Config::set_option(unattended_off::OPTION.to_owned(), String::new());
+    log::info!("An administrator of this device cleared the server's unattended access ({had})");
+    true
 }
 
 /// Takes the server's decision about unattended access from a sealed
 /// heartbeat answer (`field` is its `unattended_access`). Call it only for
 /// an answer whose envelope opened and verified.
 pub fn note_unattended_access(field: Option<&serde_json::Value>) {
+    // NeoDesk Headless takes no decision: nobody is at it to allow a
+    // session (W108)
+    if crate::headless::ENABLED {
+        return;
+    }
     let field = match field {
         None => unattended_off::Field::Missing,
         Some(serde_json::Value::String(text)) => unattended_off::Field::Text(text),

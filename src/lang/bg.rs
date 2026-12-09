@@ -1588,6 +1588,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-lead", "Поставете линка за покана или кода, който ви даде екипът по поддръжка. След това той ще може да ви помага на този компютър."),
         ("nd-rcv-setup-done-lead", "Хората от {} могат да ви помагат на този компютър, когато имате нужда. В този прозорец можете да им пишете или да съобщите за проблем."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "Организацията на този компютър изисква човекът на него да разрешава всяка сесия. Свържете се без парола и изчакайте да приеме."),
+        ("This computer takes no permanent password: its IT switched unattended access off. Use the one-time password, or connect without a password and wait for the person at the computer to accept.", "Този компютър не приема постоянна парола: ИТ отделът му изключи достъпа без надзор. Използвайте еднократната парола или се свържете без парола и изчакайте човекът на компютъра да приеме."),
         ("nd-restart-notice-back", "{} отново е онлайн."),
         ("nd-restart-mail-no-address", "Няма да получите имейл, защото профилът ви няма имейл адрес."),
         ("nd-restart-mail-off", "Няма да получите имейл, защото сървърът не изпраща имейли."),

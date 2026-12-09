@@ -3403,12 +3403,11 @@ impl Connection {
         }
         // The server's decision about unattended access closes the
         // permanent password on every path, the logon screen fallback and a
-        // preset password included (#1017). A right one is logged, so the
-        // computer's log says why it didn't let the caller in
+        // preset password included (#1017). What was typed is never
+        // compared with it then, so no answer tells a right permanent
+        // password from a wrong one (W108)
         if (password::permanent_enabled() || allow_permanent_password) && permanent_password_refused() {
-            if self.matches_permanent_password() {
-                log::info!("Refused the permanent password: the server switched unattended access off for this computer");
-            }
+            log::info!("The permanent password was not tried: the server switched unattended access off for this computer");
             return false;
         }
         if permanent_password_allowed(allow_permanent_password) && self.matches_permanent_password() {
@@ -3912,8 +3911,7 @@ impl Connection {
             let allow_logon_screen_password = {
                 let option_on =
                     crate::get_builtin_option(keys::OPTION_ALLOW_LOGON_SCREEN_PASSWORD) == "Y";
-                crate::onboard::logon_screen_password_allowed(option_on, option_on && is_logon())
-                    && !permanent_password_refused()
+                logon_fallback_allowed(option_on, option_on && is_logon())
             };
 
             // NeoDesk Headless (A282): nobody sits at the computer to click
@@ -4098,8 +4096,13 @@ impl Connection {
                 if !self.validate_password(allow_logon_screen_password) {
                     self.update_failure_with_scope(failure, false, 0, FailureScope::Default);
                     self.check_update_temporary_password(false);
-                    self.send_login_error(crate::client::LOGIN_MSG_PASSWORD_WRONG)
-                        .await;
+                    // Under the server's refusal the caller hears why, the
+                    // same for every password that isn't the one-time one
+                    self.send_login_error(wrong_password_answer(
+                        permanent_password_refused(),
+                        password::permanent_enabled() || allow_logon_screen_password,
+                    ))
+                    .await;
                     self.try_start_cm(lr.my_id, lr.my_name, false);
                 } else {
                     self.update_failure_with_scope(failure, true, 0, FailureScope::Default);
@@ -8287,8 +8290,22 @@ fn wildcard_match(pattern: &str, text: &str) -> bool {
 }
 
 /// What the caller hears when a login by the permanent password is refused
-/// because the server switched unattended access off (#1017).
-const PERMANENT_PASSWORD_REFUSED: &str = "The IT of this computer switched unattended access off, so its permanent password lets nobody in. Use the one-time password or connect without a password and wait for the person at the computer to accept.";
+/// because the server switched unattended access off (#1017). The caller's
+/// app translates it (a key in src/lang).
+const PERMANENT_PASSWORD_REFUSED: &str = "This computer takes no permanent password: its IT switched unattended access off. Use the one-time password, or connect without a password and wait for the person at the computer to accept.";
+
+/// What a caller hears for a password that let nobody in: the server's
+/// refusal when it closes a permanent password this computer would take
+/// (`permanent_tried`), else "wrong password" as before. It is the same
+/// for a right and a wrong permanent password, which is never compared
+/// then.
+fn wrong_password_answer(refused: bool, permanent_tried: bool) -> &'static str {
+    if refused && permanent_tried {
+        PERMANENT_PASSWORD_REFUSED
+    } else {
+        crate::client::LOGIN_MSG_PASSWORD_WRONG
+    }
+}
 
 /// Whether the server's last sealed decision switched unattended access off
 /// for this computer (onboard/unattended_off.rs).
@@ -8311,6 +8328,14 @@ fn permanent_password_allowed(logon_fallback: bool) -> bool {
     );
     #[cfg(any(target_os = "android", target_os = "ios"))]
     return password::permanent_enabled() || logon_fallback;
+}
+
+/// Whether the logon screen fallback (`allow-logon-screen-password`) may take
+/// a permanent password: never on the Companion, and never while the
+/// server's decision refuses the permanent password (#1017).
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn logon_fallback_allowed(option_on: bool, on_logon_screen: bool) -> bool {
+    crate::onboard::logon_screen_password_allowed(option_on, on_logon_screen) && !permanent_password_refused()
 }
 
 /// Whether some password can let a caller in now
@@ -8357,6 +8382,34 @@ fn refusal_at_authorization() -> Option<&'static str> {
 mod test {
     #[allow(unused)]
     use super::*;
+
+    /// neodeskapp/neodesk#1017: the server's decision closes the permanent
+    /// password at each place the login reads it, and leaves the one-time
+    /// password and the person's Allow alone.
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn the_servers_refusal_closes_the_permanent_password_where_a_login_reads_it() {
+        let _off = crate::onboard::test_refused(true);
+        assert!(permanent_password_refused());
+        assert!(!permanent_password_allowed(false), "the permanent password");
+        assert!(!permanent_password_allowed(true), "the logon screen fallback");
+        assert!(!logon_fallback_allowed(true, true), "the logon screen fallback is off");
+        assert!(permanent_refused_at_authorization(ConnAuditPrimaryAuth::PermanentPassword),
+            "a login that waited for its second factor");
+        assert!(!permanent_refused_at_authorization(ConnAuditPrimaryAuth::TemporaryPassword));
+        assert!(!permanent_refused_at_authorization(ConnAuditPrimaryAuth::Click));
+        // The caller hears the refusal, for a right and a wrong one alike
+        assert_eq!(wrong_password_answer(true, true), PERMANENT_PASSWORD_REFUSED);
+        assert_eq!(wrong_password_answer(true, false), crate::client::LOGIN_MSG_PASSWORD_WRONG,
+            "a computer that takes the one-time password only");
+        drop(_off);
+        let _on = crate::onboard::test_refused(false);
+        assert!(!permanent_password_refused());
+        assert_eq!(permanent_password_allowed(true), true, "the logon screen fallback as before");
+        assert_eq!(logon_fallback_allowed(true, true), !crate::onboard::is_companion_package());
+        assert!(!permanent_refused_at_authorization(ConnAuditPrimaryAuth::PermanentPassword));
+        assert_eq!(wrong_password_answer(false, true), crate::client::LOGIN_MSG_PASSWORD_WRONG);
+    }
 
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     #[test]

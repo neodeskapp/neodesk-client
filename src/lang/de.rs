@@ -1420,6 +1420,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-set-org-approval", "Die Richtlinie deiner Organisation legt fest, wie Sitzungen auf diesem Computer angenommen werden."),
         ("nd-set-unattended-off", "Deine IT hat den unbeaufsichtigten Zugriff für diesen Computer ausgeschaltet, deshalb lässt sein permanentes Passwort niemanden herein. Das Einmalpasswort und das Akzeptieren jeder Sitzung hier funktionieren weiter."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "Die Organisation dieses Computers verlangt, dass die Person am Computer jede Sitzung erlaubt. Verbinde dich ohne Passwort und warte, bis sie annimmt."),
+        ("This computer takes no permanent password: its IT switched unattended access off. Use the one-time password, or connect without a password and wait for the person at the computer to accept.", "Dieser Computer nimmt kein dauerhaftes Passwort an: Seine IT hat den Zugriff ohne Nachfrage ausgeschaltet. Nutze das Einmalpasswort oder verbinde dich ohne Passwort und warte, bis die Person am Computer annimmt."),
         ("nd-rcv-unattended", "Dein Support-Team kann sich ohne Nachfrage mit diesem Computer verbinden."),
         ("nd-rcv-unattended-when", "Dein Support-Team kann sich ohne Nachfrage mit diesem Computer verbinden, {}."),
         ("nd-rcv-range", "{} bis {}"),

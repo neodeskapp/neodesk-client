@@ -589,6 +589,31 @@ pub fn core_main() -> Option<CoreMainAction> {
                 }
             }
             return None;
+        } else if args[0] == "--clear-unattended-access" {
+            // An administrator of the device clears the server's
+            // unattended access decision, for a device that left NeoDesk
+            // (onboard/unattended_off.rs, #1017); a NeoDesk server's next
+            // sealed answer sets it again
+            #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+            {
+                if !(crate::platform::is_installed() && is_root()) {
+                    cli_refuse(CLI_NEEDS_ADMIN);
+                }
+                let answer = match crate::ipc::unattended_clear() {
+                    Ok(answer) => answer,
+                    // The service doesn't run: clear here
+                    Err(_) if cfg!(not(windows)) => {
+                        if crate::onboard::clear_unattended_access() { "cleared" } else { "none" }.to_owned()
+                    }
+                    Err(err) => cli_refuse(&format!("The NeoDesk service did not answer: {err}")),
+                };
+                match answer.as_str() {
+                    "cleared" => println!("Cleared: the permanent password works as set until a NeoDesk server decides again."),
+                    "none" => println!("There was no decision of a server to clear."),
+                    _ => cli_refuse(CLI_NEEDS_ADMIN),
+                }
+            }
+            return None;
         } else if args[0] == "--unlock-settings" {
             // Unlock with administrator rights: the window starts this
             // elevated with its process ID, and the service lets that

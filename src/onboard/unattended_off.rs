@@ -23,6 +23,13 @@
 //!   what the device had; a device that never had a decision behaves as
 //!   before.
 //! - A field or stored value that doesn't read counts as off.
+//! - The config sync of a user's session can't write it (ipc.rs
+//!   keep_service_owned); an administrator of the device clears it with
+//!   `--clear-unattended-access`, for a device that left NeoDesk.
+//! - When it is off, what a caller typed is checked against the one-time
+//!   password only: the permanent password is never compared, so no answer
+//!   tells a right one from a wrong one.
+//! - NeoDesk Headless takes no decision ([`permanent_refused_for`]).
 //!
 //! This file uses nothing but std, so its tests also run on their own:
 //! `rustc --edition 2021 --test src/onboard/unattended_off.rs`.
@@ -33,7 +40,7 @@ pub const OPTION: &str = "nd-unattended-access";
 
 /// What `--password` adds when the server's decision refuses the
 /// permanent password.
-pub const CLI_NOTE: &str = "Note: the IT of this computer switched unattended access off in NeoDesk, so the permanent password lets nobody in until it is switched on again.";
+pub const CLI_NOTE: &str = "Note: the IT of this computer switched unattended access off in NeoDesk, so the permanent password lets nobody in until it is switched on again. On a computer that no longer uses a NeoDesk server, an administrator clears that with --clear-unattended-access.";
 
 /// The field of the sealed heartbeat answer.
 pub const FIELD: &str = "unattended_access";
@@ -67,6 +74,13 @@ pub fn stored_after(field: Field) -> Option<&'static str> {
 /// "on" and none.
 pub fn permanent_refused(stored: &str) -> bool {
     !matches!(stored.trim(), "" | "on")
+}
+
+/// [`permanent_refused`] for this build: NeoDesk Headless (`headless`)
+/// never refuses, as nobody is at it to allow a session and its device
+/// password has the shell's own rules (A282, W108).
+pub fn permanent_refused_for(stored: &str, headless: bool) -> bool {
+    !headless && permanent_refused(stored)
 }
 
 /// Whether a login may try the permanent password: the client's own
@@ -117,6 +131,16 @@ mod tests {
             let stored = stored_after(Field::Text(word)).unwrap();
             assert_eq!(permanent_refused(stored), word != "on" && word != "none", "{word}");
         }
+    }
+
+    /// W108: a Headless shell login by its device password still works in
+    /// an "Ask always" organization.
+    #[test]
+    fn headless_never_refuses_its_device_password() {
+        assert!(!permanent_refused_for("off", true));
+        assert!(permanent_refused_for("off", false));
+        assert!(!permanent_refused_for("", false));
+        assert!(permanent_allowed(permanent_refused_for("off", true), true, false));
     }
 
     #[test]

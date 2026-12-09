@@ -9,6 +9,8 @@ use ipc_lock::Peer;
 pub use ipc_lock::{is_unlock_pin_set, unlock_process, unlock_with_pin};
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub use ipc_lock::response_release;
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+pub use ipc_lock::unattended_clear;
 // The DRM/KMS capture producer, the `_drm` channel and its SCM_RIGHTS framing live in their own
 // module, declared the same way as the other pieces of this file, so the opt-in feature adds a
 // bounded, self-contained surface here instead of ~1800 lines in the middle of the shared IPC.
@@ -564,6 +566,11 @@ pub enum Data {
     /// "released", "none" or "refused".
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     NdResponseRelease(Option<String>),
+    /// An administrator of the device clears the server's unattended
+    /// access decision (onboard/unattended_off.rs, #1017): None asks, the
+    /// answer says "cleared", "none" or "refused".
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    NdUnattendedClear(Option<String>),
     /// The chat window's socket and files, through the process that keeps
     /// the device token (nd_chat.rs).
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -1543,10 +1550,8 @@ async fn handle(data: Data, stream: &mut Connection, peer: &Peer) {
                 let drm_capture_was_on = crate::platform::linux::drm_login_screen_allowed();
                 // What the server's strategy manages stays the server's (A267)
                 crate::hbbs_http::sync::keep_server_managed(&mut value, &Config::get_options());
-                // The server's minimum key exchange version stays the server's
-                crate::kx_minimum::keep(&mut value, &Config::get_options());
-                #[cfg(not(any(target_os = "android", target_os = "ios")))]
-                crate::onboard::keep_service_options(&mut value, &Config::get_options());
+                // What only the service writes stays the service's
+                keep_service_owned(&mut value, &Config::get_options());
                 Config::set_options_from_other_process(value);
                 allow_err!(stream.send(&Data::Options(None)).await);
                 // Not from a UI that hosts this IPC itself: its copy of the config can be older
@@ -1570,7 +1575,10 @@ async fn handle(data: Data, stream: &mut Connection, peer: &Peer) {
                 allow_err!(stream.send(&Data::SyncConfig(None)).await);
                 return;
             }
-            let (config, config2) = *configs;
+            let (config, mut config2) = *configs;
+            // The whole config, but not what only the service writes: the
+            // server's sealed decisions (#1017)
+            keep_service_owned(&mut config2.options, &Config::get_options());
             let _chk = CheckIfRestart::new();
             Config::set_from_other_process(config);
             Config2::set_from_other_process(config2);
@@ -1579,6 +1587,8 @@ async fn handle(data: Data, stream: &mut Connection, peer: &Peer) {
         Data::SettingsLock(request) => ipc_lock::serve(request, stream, peer).await,
         #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
         Data::NdResponseRelease(None) => ipc_lock::serve_response_release(stream, peer).await,
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+        Data::NdUnattendedClear(None) => ipc_lock::serve_unattended_clear(stream, peer).await,
         Data::SyncConfig(None) => {
             allow_err!(
                 stream
@@ -2277,6 +2287,21 @@ pub(crate) fn audit_channel_peer(stream: &Connection) -> Option<u32> {
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+/// Keeps the options only the service writes, as the service has them, in
+/// options or a whole config another process hands it (the window's
+/// settings, a session's config sync): the server's minimum key exchange
+/// version and the decisions the device keeps for the organization
+/// (onboard keep_service_options), among them the server's unattended
+/// access (#1017).
+pub(crate) fn keep_service_owned(
+    incoming: &mut HashMap<String, String>,
+    current: &HashMap<String, String>,
+) {
+    crate::kx_minimum::keep(incoming, current);
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    crate::onboard::keep_service_options(incoming, current);
+}
+
 async fn handle_service_sync(data: Data, stream: &mut Connection, peer: &Peer) {
     let public_config = || {
         Box::new((
@@ -2300,6 +2325,9 @@ async fn handle_service_sync(data: Data, stream: &mut Connection, peer: &Peer) {
                 if Config::keep_locked_fields(&mut config, &mut config2) {
                     kept.push("the ID, password, unlock PIN or proxy".to_owned());
                 }
+                // What only the service writes (the server's sealed
+                // decisions, #1017) stays the service's
+                keep_service_owned(&mut config2.options, &Config::get_options());
                 if !kept.is_empty() {
                     peer.refused(&format!("a change to {}", kept.join(", ")));
                 }
@@ -3122,6 +3150,32 @@ pub async fn set_install_option(k: String, v: String) -> ResultType<()> {
 #[cfg(test)]
 mod test {
     use super::*;
+
+    /// neodeskapp/neodesk#1017: a session's config sync, the window's
+    /// options and the whole config of an unlocked process can neither
+    /// change, drop nor add the server's unattended access decision.
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn the_config_sync_cannot_write_the_servers_unattended_decision() {
+        let key = crate::onboard::unattended_off::OPTION.to_owned();
+        let current: HashMap<String, String> = [(key.clone(), "off".to_owned())].into();
+        let mut opened: HashMap<String, String> =
+            [(key.clone(), "on".to_owned()), ("other".to_owned(), "x".to_owned())].into();
+        keep_service_owned(&mut opened, &current);
+        assert_eq!(opened.get(&key).map(String::as_str), Some("off"));
+        assert_eq!(opened.get("other").map(String::as_str), Some("x"));
+        let mut dropped: HashMap<String, String> = HashMap::new();
+        keep_service_owned(&mut dropped, &current);
+        assert_eq!(dropped.get(&key).map(String::as_str), Some("off"));
+        let mut added: HashMap<String, String> = [(key.clone(), "off".to_owned())].into();
+        keep_service_owned(&mut added, &HashMap::new());
+        assert_eq!(added.get(&key), None);
+        // The minimum key exchange version the same way
+        let kx: HashMap<String, String> = [(crate::kx_minimum::OPTION.to_owned(), "1".to_owned())].into();
+        let mut lowered: HashMap<String, String> = [(crate::kx_minimum::OPTION.to_owned(), "0".to_owned())].into();
+        keep_service_owned(&mut lowered, &kx);
+        assert_eq!(lowered.get(crate::kx_minimum::OPTION).map(String::as_str), Some("1"));
+    }
 
     #[test]
     fn the_service_pipes_of_an_installed_client_get_protected_names() {

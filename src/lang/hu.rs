@@ -1588,6 +1588,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-lead", "Illessze be az ügyfélszolgálattól kapott meghívólinket vagy kódot. Ezután segíthetnek Önnek ezen a számítógépen."),
         ("nd-rcv-setup-done-lead", "Ha szükséges, {} segíthet Önnek ezen a számítógépen. Ebben az ablakban írhat nekik, vagy jelezhet egy problémát."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "A számítógép szervezete megköveteli, hogy a gépnél ülő minden munkamenetet engedélyezzen. Csatlakozzon jelszó nélkül, és várja meg, amíg elfogadja."),
+        ("This computer takes no permanent password: its IT switched unattended access off. Use the one-time password, or connect without a password and wait for the person at the computer to accept.", "Ez a számítógép nem fogad el állandó jelszót: az informatikusai kikapcsolták a felügyelet nélküli hozzáférést. Használja az egyszer használatos jelszót, vagy csatlakozzon jelszó nélkül, és várja meg, hogy a számítógépnél ülő elfogadja."),
         ("nd-restart-notice-back", "{} újra online."),
         ("nd-restart-mail-no-address", "Nem kap e-mailt, mert a fiókjához nem tartozik e-mail-cím."),
         ("nd-restart-mail-off", "Nem kap e-mailt, mert a kiszolgáló nem küld e-mailt."),
