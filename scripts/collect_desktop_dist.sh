@@ -126,6 +126,15 @@ collect() {
     fi
   done
 
+  # NeoDesk Headless of the same run (neodesk-headless.yml), under the names
+  # that workflow gives its packages. They go into SHA256SUMS with the rest;
+  # Desktop's update manifest leaves them out (write_desktop_manifest.py).
+  if [ -d "${raw}/headless" ]; then
+    find "${raw}/headless" -type f \( -name 'neodesk-headless_*.deb' -o -name 'neodesk-headless-*.rpm' \
+      -o -name 'neodesk-headless-*-linux-*.tar.gz' -o -name 'neodesk-headless-*-windows-*.zip' \) \
+      -exec cp {} "${dist}/clean/" \;
+  fi
+
   # Never publish Companion bake-ins from CI, under the old or the new name.
   local bad
   bad="$(find "${dist}/clean" \

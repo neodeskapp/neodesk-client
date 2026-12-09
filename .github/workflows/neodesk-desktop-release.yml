@@ -167,14 +167,28 @@ jobs:
       require-macos-notarization: ${{ needs.prepare.outputs.publish == 'true' }}
     secrets: inherit
 
+  # NeoDesk Headless from the same commit and with the same version: its
+  # packages go out with Desktop's release, in its SHA256SUMS, and stay out
+  # of Desktop's update manifest. Only runs that build every platform.
+  headless:
+    name: Build NeoDesk Headless
+    needs: prepare
+    if: needs.prepare.outputs.platforms == 'all'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/neodesk-headless.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+
   package:
     name: Package clean NeoDesk Desktop
-    needs: [prepare, build]
-    # A release needs every build. Artifact-only runs package whatever built,
-    # so one broken platform does not hide the others.
+    needs: [prepare, build, headless]
+    # A release needs every build, Headless included. Artifact-only runs
+    # package whatever built, so one broken platform does not hide the others.
     if: >-
       always() && needs.prepare.result == 'success' &&
-      (needs.build.result == 'success' ||
+      ((needs.build.result == 'success' &&
+        (needs.headless.result == 'success' || needs.prepare.outputs.publish != 'true')) ||
        (needs.prepare.outputs.publish != 'true' && needs.build.result == 'failure'))
     runs-on: ubuntu-22.04
     permissions:
@@ -226,6 +240,14 @@ jobs:
           path: dist-raw/windows-installers
           merge-multiple: true
 
+      - name: Download NeoDesk Headless
+        if: needs.headless.result == 'success' || needs.headless.result == 'failure'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: neodesk-headless-*
+          path: dist-raw/headless
+          merge-multiple: false
+
       - name: Collect packages under their published names
         shell: bash
         run: |
@@ -254,33 +276,7 @@ jobs:
       - name: Write clean desktop manifest
         if: needs.prepare.outputs.publish == 'true'
         shell: bash
-        run: |
-          python3 - <<'PY'
-          import hashlib, json, os
-          from pathlib import Path
-          version = os.environ["VERSION"]
-          root = Path("dist/clean")
-          assets = []
-          for p in sorted(root.glob("neodesk-*")):
-              if p.name.endswith("manifest.json"):
-                  continue
-              h = hashlib.sha256(p.read_bytes()).hexdigest()
-              assets.append({"name": p.name, "sha256": h, "size": p.stat().st_size})
-          manifest = {
-              "schema_version": 1,
-              "product": os.environ.get("PRODUCT", "neodesk-desktop"),
-              "sku": os.environ.get("PRODUCT_SKU", "neodesk-desktop"),
-              "variant": "clean",
-              "version": version,
-              "note": (
-                  "Official NeoDesk Desktop. No custom.txt / no Companion bake-in. "
-                  "Configure Settings → Network. NeoDesk Companion (incoming only) has separate companion-v* releases."
-              ),
-              "assets": assets,
-          }
-          Path("dist/clean/neodesk-desktop-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
-          print(json.dumps(manifest, indent=2))
-          PY
+        run: python3 scripts/write_desktop_manifest.py dist/clean --version "${VERSION}"
 
       - name: Write SHA256SUMS
         shell: bash

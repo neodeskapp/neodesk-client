@@ -292,6 +292,33 @@ def _other_assets(product: str, asset_dir: Path, repo: str, tag: str) -> list[st
     return other
 
 
+# NeoDesk Headless, which Desktop's releases carry since 1.6.0, under the
+# names neodesk-headless.yml gives its packages
+_HEADLESS_KINDS = (
+    (re.compile(r"^neodesk-headless_.+_(amd64|arm64)\.deb$"), "Debian and Ubuntu package"),
+    (re.compile(r"^neodesk-headless-.+\.(x86_64|aarch64)\.rpm$"), "RHEL and Fedora package"),
+    (re.compile(r"^neodesk-headless-.+-linux-(x86_64|aarch64)\.tar\.gz$"), "any Linux with systemd"),
+    (re.compile(r"^neodesk-headless-.+-windows-(x86_64|aarch64)\.zip$"), "Windows Server, with install.ps1"),
+)
+_HEADLESS_ARCHES = {"amd64": "x64", "x86_64": "x64", "arm64": "ARM64", "aarch64": "ARM64"}
+
+
+def _headless_assets(asset_dir: Path, repo: str, tag: str) -> list[str]:
+    """One line per NeoDesk Headless package: a link, what it is for and its
+    architecture."""
+    lines = []
+    for path in sorted(asset_dir.iterdir()):
+        if not path.is_file():
+            continue
+        for pattern, text in _HEADLESS_KINDS:
+            m = pattern.match(path.name)
+            if m:
+                link = f"[{path.name}]({_url(repo, tag, path.name)})"
+                lines.append(f"- {link}: {text}, {_HEADLESS_ARCHES[m.group(1)]}, {_size(path.stat().st_size)}")
+                break
+    return lines
+
+
 def _split_intro(intro: str) -> tuple[str, str]:
     """The notes' first paragraphs, up to their first heading, and the rest."""
     m = re.search(r"^#{1,6} ", intro, flags=re.M)
@@ -324,6 +351,16 @@ def render_notes(
         what = "NeoDesk Desktop" if product == "desktop" else "NeoDesk Companion"
         parts = [f"Official **{what}** build.", ""]
     parts += [SCAM_WARNING, "", "## Downloads", "", table]
+    headless = _headless_assets(asset_dir, repo, tag) if product == "desktop" else []
+    if headless:
+        parts += [
+            "### NeoDesk Headless",
+            "",
+            "The service-only app for servers without a desktop, from the same commit:",
+            "",
+            *headless,
+            "",
+        ]
     if rest:
         parts += [rest, ""]
 

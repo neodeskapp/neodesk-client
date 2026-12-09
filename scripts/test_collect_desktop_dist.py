@@ -430,9 +430,81 @@ def check_companion_manifest(tmp: Path) -> None:
                f"the manifest took {stray} for a package")
 
 
+# NeoDesk Headless as neodesk-headless.yml names its packages
+# (packaging/headless/build-packages.sh, the Windows job's zip).
+HEADLESS_PACKAGES = [
+    f"neodesk-headless_{VERSION}_amd64.deb",
+    f"neodesk-headless_{VERSION}_arm64.deb",
+    f"neodesk-headless-{VERSION}.x86_64.rpm",
+    f"neodesk-headless-{VERSION}.aarch64.rpm",
+    f"neodesk-headless-{VERSION}-linux-x86_64.tar.gz",
+    f"neodesk-headless-{VERSION}-linux-aarch64.tar.gz",
+    f"neodesk-headless-{VERSION}-windows-x86_64.zip",
+]
+
+
+def check_headless(tmp: Path) -> None:
+    """Desktop's release carries NeoDesk Headless of the same run: its packages
+    land in clean/ under their own names, SHA256SUMS lists them, Desktop's
+    update manifest leaves them out, and the notes list them apart from
+    Desktop's download table."""
+    raw, dist = tmp / "raw", tmp / "dist"
+    fake_raw(raw, {"linux-x86_64", "windows-x86_64"})
+    for i, name in enumerate(HEADLESS_PACKAGES):
+        # As the release workflow downloads them: one folder per artifact
+        artifact = "neodesk-headless-windows-x86_64" if name.endswith(".zip") else (
+            "neodesk-headless-linux-" + ("aarch64" if ("arm64" in name or "aarch64" in name) else "x86_64"))
+        write(raw / "headless" / artifact / name, f"headless {i}".encode())
+    write(raw / "headless" / "neodesk-headless-linux-x86_64" / "build.log", b"not a package")
+    result = run("collect", str(raw), str(dist), VERSION)
+    expect(result.returncode == 0, f"collect with Headless failed: {result.stderr}")
+    clean = dist / "clean"
+    names = {p.name for p in clean.iterdir()}
+    for name in HEADLESS_PACKAGES:
+        expect(name in names, f"clean/ lacks the Headless package {name}")
+    expect("build.log" not in names, "collect copied a file that is no Headless package")
+    expect(f"neodesk-{VERSION}-linux-x86_64.deb" in names, "Desktop's own packages are gone")
+
+    expect(run("sums", str(clean)).returncode == 0, "sums failed")
+    listed = {line.split("  ", 1)[1] for line in (clean / "SHA256SUMS").read_text().splitlines()}
+    for name in HEADLESS_PACKAGES:
+        expect(name in listed, f"SHA256SUMS does not list {name}")
+
+    result = subprocess.run([sys.executable, str(HERE / "write_desktop_manifest.py"), str(clean), "--version", VERSION],
+                            capture_output=True, text=True)
+    expect(result.returncode == 0, f"write_desktop_manifest failed: {result.stderr}")
+    manifest = json.loads((clean / "neodesk-desktop-manifest.json").read_text(encoding="utf-8"))
+    assets = {a["name"]: a for a in manifest["assets"]}
+    expect(manifest["sku"] == "neodesk-desktop" and manifest["version"] == VERSION, f"manifest head: {manifest}")
+    expect(not any(n.startswith("neodesk-headless") for n in assets),
+           f"Desktop's update manifest lists Headless packages: {sorted(assets)}")
+    deb = clean / f"neodesk-{VERSION}-linux-x86_64.deb"
+    expect(assets.get(deb.name, {}).get("sha256") == hashlib.sha256(deb.read_bytes()).hexdigest()
+           and assets[deb.name]["size"] == deb.stat().st_size, "the manifest's entry of Desktop's deb is wrong")
+    expect("SHA256SUMS" not in assets and "neodesk-desktop-manifest.json" not in assets,
+           "the manifest lists the checksums or itself")
+
+    notes_path = tmp / "notes.md"
+    table = subprocess.run(
+        [sys.executable, str(HERE / "generate_release_download_table.py"), "--product", "desktop",
+         "--asset-dir", str(clean), "--repo", "neodeskapp/neodesk-client", "--tag", f"desktop-v{VERSION}",
+         "--release-name", f"NeoDesk Desktop {VERSION}", "-o", str(notes_path)],
+        capture_output=True, text=True,
+    )
+    expect(table.returncode == 0, f"download table failed: {table.stderr}")
+    notes = notes_path.read_text(encoding="utf-8")
+    downloads, after = notes.split("</table>", 1)
+    base = f"https://github.com/neodeskapp/neodesk-client/releases/download/desktop-v{VERSION}/"
+    expect("neodesk-headless" not in downloads, "Desktop's download table links a Headless package")
+    expect("### NeoDesk Headless" in after, "the notes have no NeoDesk Headless part")
+    headless = after.split("### NeoDesk Headless", 1)[1].split("<details>", 1)[0]
+    for name in HEADLESS_PACKAGES:
+        expect(f"({base}{name})" in headless, f"the Headless part does not link {name}")
+
+
 def main() -> int:
     for check in (check_full, check_partial, check_empty, check_signature, check_prerelease_table,
-                  check_companion_table, check_companion_manifest):
+                  check_companion_table, check_companion_manifest, check_headless):
         with tempfile.TemporaryDirectory(prefix="neodesk-collect-") as value:
             check(Path(value))
         print(f"{check.__name__}: OK")
