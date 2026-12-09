@@ -3403,37 +3403,38 @@ impl Connection {
         }
         // The server's decision about unattended access closes the
         // permanent password on every path, the logon screen fallback and a
-        // preset password included (#1017)
-        if permanent_password_allowed(allow_permanent_password) {
-            let print_fallback = || {
-                if allow_permanent_password && !password::permanent_enabled() {
-                    log::info!("Permanent password accepted via logon-screen fallback");
-                }
-            };
-            // Strictly check storage usability before auth so malformed encrypted/hash storage
-            // cannot fall back to being accepted as legacy plaintext.
-            let (local_storage, local_salt) =
-                Config::get_local_permanent_password_storage_and_salt();
-            if !local_storage.is_empty() {
-                if local_permanent_password_storage_is_usable_for_auth(&local_storage, &local_salt)
-                    && self.validate_password_storage(&local_storage)
-                {
-                    self.set_conn_audit_primary_auth(ConnAuditPrimaryAuth::PermanentPassword);
-                    print_fallback();
-                    return true;
-                }
-            } else {
-                let (hard, salt) = Config::get_preset_password_storage_and_salt();
-                if preset_permanent_password_storage_is_usable_for_auth(&hard, &salt)
-                    && self.validate_preset_password_storage(&hard, &salt)
-                {
-                    self.set_conn_audit_primary_auth(ConnAuditPrimaryAuth::PermanentPassword);
-                    print_fallback();
-                    return true;
-                }
+        // preset password included (#1017). A right one is logged, so the
+        // computer's log says why it didn't let the caller in
+        if (password::permanent_enabled() || allow_permanent_password) && permanent_password_refused() {
+            if self.matches_permanent_password() {
+                log::info!("Refused the permanent password: the server switched unattended access off for this computer");
             }
+            return false;
+        }
+        if permanent_password_allowed(allow_permanent_password) && self.matches_permanent_password() {
+            self.set_conn_audit_primary_auth(ConnAuditPrimaryAuth::PermanentPassword);
+            if allow_permanent_password && !password::permanent_enabled() {
+                log::info!("Permanent password accepted via logon-screen fallback");
+            }
+            return true;
         }
         false
+    }
+
+    /// Whether the login's password is this computer's permanent password
+    /// (its own, or the preset one when it has none).
+    fn matches_permanent_password(&self) -> bool {
+        // Strictly check storage usability before auth so malformed encrypted/hash storage
+        // cannot fall back to being accepted as legacy plaintext.
+        let (local_storage, local_salt) = Config::get_local_permanent_password_storage_and_salt();
+        if !local_storage.is_empty() {
+            local_permanent_password_storage_is_usable_for_auth(&local_storage, &local_salt)
+                && self.validate_password_storage(&local_storage)
+        } else {
+            let (hard, salt) = Config::get_preset_password_storage_and_salt();
+            preset_permanent_password_storage_is_usable_for_auth(&hard, &salt)
+                && self.validate_preset_password_storage(&hard, &salt)
+        }
     }
 
     fn is_recent_session(&mut self, tfa: bool) -> bool {
