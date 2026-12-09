@@ -2286,7 +2286,6 @@ pub(crate) fn audit_channel_peer(stream: &Connection) -> Option<u32> {
     stream.peer_pid()
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 /// Keeps the options only the service writes, as the service has them, in
 /// options or a whole config another process hands it (the window's
 /// settings, a session's config sync): the server's minimum key exchange
@@ -2302,6 +2301,7 @@ pub(crate) fn keep_service_owned(
     crate::onboard::keep_service_options(incoming, current);
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 async fn handle_service_sync(data: Data, stream: &mut Connection, peer: &Peer) {
     let public_config = || {
         Box::new((
