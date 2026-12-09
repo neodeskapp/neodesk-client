@@ -229,6 +229,7 @@ jobs:
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends msitools
+          python3 packaging/winget/test_make_manifests.py
           python3 packaging/winget/make_manifests.py --tag "${TAG}" --out winget \
             --download-dir "${RUNNER_TEMP}/winget-download"
           find winget/manifests -type f -print -exec cat {} \;
