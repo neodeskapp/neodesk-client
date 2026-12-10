@@ -15,8 +15,10 @@
 #   macos_codesign.sh notarize <app|dmg>
 #       Sends it to Apple's notary service (MACOS_NOTARIZE_JSON, the App
 #       Store Connect API key as rcodesign's JSON, raw or in base64), waits
-#       up to NOTARY_MAX_WAIT seconds and staples the ticket. A rejection
-#       prints Apple's log.
+#       up to NOTARY_MAX_WAIT seconds and staples the ticket. An upload to
+#       Apple's storage that fails is sent again as a new submission, up to
+#       NOTARY_UPLOADS times, NOTARY_RETRY_SLEEP seconds apart and longer
+#       each time. A rejection prints Apple's log.
 #   macos_codesign.sh verify <file>...
 #       Checks a .app, .dmg, .zip or .tar.gz (the apps inside the last two):
 #       signatures, team, hardened runtime, entitlements, Gatekeeper's
@@ -40,6 +42,8 @@ TMP="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
 KEYCHAIN="${TMP}/neodesk-signing.keychain-db"
 NOTARY_KEY_FILE="${TMP}/neodesk-notary-key.json"
 NOTARY_MAX_WAIT="${NOTARY_MAX_WAIT:-3600}"
+NOTARY_UPLOADS="${NOTARY_UPLOADS:-3}"
+NOTARY_RETRY_SLEEP="${NOTARY_RETRY_SLEEP:-30}"
 ENTITLEMENTS_DEFAULT="$(cd "$(dirname "$0")/.." && pwd)/flutter/macos/Runner/Release.entitlements"
 
 fail() {
@@ -204,16 +208,33 @@ PY
 }
 
 notarize() {
-  local path="${1:?path}" log id status=0 attempt start left
+  local path="${1:?path}" log id status=0 attempt start left upload
   path="${path%/}"
   command -v rcodesign >/dev/null || fail "rcodesign is not installed"
   write_notary_key
   log="$(mktemp "${TMP}/notary.XXXXXX")"
-  echo "Sending $(basename "${path}") to Apple's notary service (waiting up to ${NOTARY_MAX_WAIT} s)"
   start="$(date +%s)"
-  rcodesign notary-submit --api-key-file "${NOTARY_KEY_FILE}" --wait \
-    --max-wait-seconds "${NOTARY_MAX_WAIT}" "${path}" 2>&1 | tee "${log}" || status=$?
-  id="$(sed -n 's/.*submission ID: \([0-9a-fA-F-]\{36\}\).*/\1/p' "${log}" | head -n 1)"
+  # rcodesign creates the submission, then uploads the file to Apple's S3
+  # storage. When that upload fails (a connect timeout from the runner),
+  # Apple has nothing to check and the submission never ends: send the
+  # file again as a new submission.
+  upload=1
+  while :; do
+    echo "Sending $(basename "${path}") to Apple's notary service (waiting up to ${NOTARY_MAX_WAIT} s)"
+    status=0
+    rcodesign notary-submit --api-key-file "${NOTARY_KEY_FILE}" --wait \
+      --max-wait-seconds "${NOTARY_MAX_WAIT}" "${path}" 2>&1 | tee "${log}" || status=$?
+    id="$(sed -n 's/.*submission ID: \([0-9a-fA-F-]\{36\}\).*/\1/p' "${log}" | head -n 1)"
+    if [ "${status}" -eq 0 ] || ! grep -q 's3 upload error' "${log}"; then
+      break
+    fi
+    if [ "${upload}" -ge "${NOTARY_UPLOADS}" ]; then
+      fail "Uploading $(basename "${path}") to Apple's notary service failed ${upload} times (last submission ${id:-none}); Apple got no file to check"
+    fi
+    echo "The upload of submission ${id:-none} failed; sending $(basename "${path}") again in $((upload * NOTARY_RETRY_SLEEP)) s (upload ${upload} of ${NOTARY_UPLOADS})"
+    sleep $((upload * NOTARY_RETRY_SLEEP))
+    upload=$((upload + 1))
+  done
   # A network error while polling ends rcodesign although Apple goes on
   # with the submission: wait on it again, up to the same limit in all.
   for attempt in 1 2 3 4 5; do
