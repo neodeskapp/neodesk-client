@@ -95,6 +95,17 @@ jobs:
       - name: NeoDesk
         run: xvfb-run -a cargo test --locked --features linux-pkg-config --lib
 
+  # The macOS signing script's notarisation, against a stand-in rcodesign
+  scripts:
+    name: macos_codesign.sh notarisation
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Notarisation retries
+        run: python3 scripts/test_macos_codesign_notarize.py
+
   bridge:
     uses: ./.github/workflows/bridge.yml
     with:
