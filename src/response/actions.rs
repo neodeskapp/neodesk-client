@@ -263,9 +263,30 @@ fn lock_platform() -> Outcome {
 }
 
 /// Whether this build shows the message window: the Windows service,
-/// which shows it in the signed-in person's session.
+/// which shows it in the signed-in person's session, and a Linux desktop
+/// with zenity or kdialog (desktop_message.rs). Not NeoDesk Headless,
+/// which has nobody at the screen.
 pub fn can_message() -> bool {
-    cfg!(windows) && crate::fleet::host_is_elevated()
+    #[cfg(windows)]
+    return crate::fleet::host_is_elevated();
+    #[cfg(target_os = "linux")]
+    return !crate::headless::ENABLED && linux_message_tool().is_some();
+    #[allow(unreachable_code)]
+    false
+}
+
+/// The dialog tool of this Linux desktop, found on the PATH or in the
+/// system's program folders.
+#[cfg(target_os = "linux")]
+fn linux_message_tool() -> Option<super::desktop_message::Tool> {
+    let path = std::env::var("PATH").unwrap_or_default();
+    let dirs: Vec<std::path::PathBuf> = path
+        .split(':')
+        .filter(|d| !d.is_empty())
+        .chain(["/usr/bin", "/bin", "/usr/local/bin"])
+        .map(std::path::PathBuf::from)
+        .collect();
+    super::desktop_message::pick(|program| dirs.iter().any(|d| d.join(program).is_file()))
 }
 
 /// The text above the message: who sent it.
@@ -358,7 +379,78 @@ fn show_platform(args: &MessageArgs, it_name: &str, shown: impl FnOnce()) -> Pre
     }
 }
 
-#[cfg(not(windows))]
+/// Shows the window with zenity or kdialog in the session of the person
+/// signed in at the screen: as that person, with that session's display,
+/// also when the server process runs as root.
+#[cfg(target_os = "linux")]
+fn show_platform(args: &MessageArgs, it_name: &str, shown: impl FnOnce()) -> Pressed {
+    use super::desktop_message::{self as dm, Closed, Tool};
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+    let Some(tool) = linux_message_tool() else {
+        return Pressed::Failed("Neither zenity nor kdialog is installed.".to_owned());
+    };
+    let mut desktop = crate::platform::linux::Desktop::default();
+    desktop.refresh();
+    if desktop.uid.is_empty()
+        || desktop.username.is_empty()
+        || desktop.is_login_wayland()
+        || (desktop.display.is_empty() && desktop.wl_display.is_empty())
+    {
+        return Pressed::NoUser;
+    }
+    let body = message_body(it_name, &args.text);
+    let mut cmd = Command::new(tool.program());
+    cmd.args(dm::args(tool, &args.title, &body, args.wait_seconds))
+        .envs(dm::session_env(&desktop.uid, &desktop.display, &desktop.xauth, &desktop.wl_display, &desktop.dbus))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let me = nix::unistd::geteuid();
+    if me.is_root() {
+        let Ok(uid) = desktop.uid.parse::<u32>() else {
+            return Pressed::NoUser;
+        };
+        let gid = match nix::unistd::User::from_uid(nix::unistd::Uid::from_raw(uid)) {
+            Ok(Some(user)) => user.gid.as_raw(),
+            _ => return Pressed::Failed(format!("The account of {} was not found.", desktop.username)),
+        };
+        cmd.uid(uid).gid(gid);
+        if !desktop.home.is_empty() {
+            cmd.env("HOME", &desktop.home);
+        }
+    } else if me.as_raw().to_string() != desktop.uid {
+        return Pressed::Failed("Another person is signed in at the screen.".to_owned());
+    }
+    let mut child = match cmd.spawn() {
+        Ok(child) => child,
+        Err(err) => return Pressed::Failed(format!("{} did not start: {err}", tool.program())),
+    };
+    shown();
+    // zenity ends itself at the limit; a few seconds more for it to do so
+    let limit = Duration::from_secs(args.wait_seconds)
+        + if tool == Tool::Zenity { Duration::from_secs(5) } else { Duration::ZERO };
+    let start = Instant::now();
+    let ended = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break dm::closed(tool, status.code(), false),
+            Ok(None) if start.elapsed() >= limit => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break dm::closed(tool, None, true);
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(200)),
+            Err(err) => break Closed::Failed(format!("{}: {err}", tool.program())),
+        }
+    };
+    match ended {
+        Closed::Ok => Pressed::Ok,
+        Closed::TimedOut => Pressed::TimedOut,
+        Closed::Failed(why) => Pressed::Failed(why),
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 fn show_platform(_args: &MessageArgs, _it_name: &str, _shown: impl FnOnce()) -> Pressed {
     Pressed::Failed("This platform doesn't show the message window.".to_owned())
 }
