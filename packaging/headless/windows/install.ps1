@@ -70,6 +70,9 @@ if ($Uninstall) {
     if (Get-Service -Name $service -ErrorAction SilentlyContinue) {
         & sc.exe delete $service | Out-Null
     }
+    # The installed version the service keeps for configuration checks
+    $versionKey = "HKLM:\SOFTWARE\NeoDesk\$service"
+    if (Test-Path $versionKey) { Remove-Item -Recurse -Force $versionKey }
     if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
     if ($KeepData) {
         Write-Output "NeoDesk Headless is removed. Its ID and join stay in $data for a reinstall."

@@ -749,6 +749,7 @@ async fn run_service(_arguments: Vec<OsString>) -> ResultType<()> {
 
     crate::device_audit::start(true);
     crate::device_audit::service_started();
+    note_installed_version();
     let served = serve().await;
     if let Err(err) = &served {
         log::error!("The service stops: {err}");
@@ -2218,6 +2219,7 @@ reg add {subkey} /f /v VersionBuild /t REG_DWORD /d {version_build}
 reg add {subkey} /f /v UninstallString /t REG_SZ /d \"\\\"{nested_exe}\\\" --uninstall\"
 reg add {subkey} /f /v EstimatedSize /t REG_DWORD /d {size}
 reg add {subkey} /f /v WindowsInstaller /t REG_DWORD /d 0
+{write_version}
 {mk_shortcut_commands}
 {uninstall_shortcut_commands}
 {tray_shortcuts}
@@ -2231,6 +2233,7 @@ copy /Y \"{tmp_path}\\Uninstall {app_name}.lnk\" \"{path}\\\"
 {sleep}
     ",
         subkey = install_commands::quoted(&subkey),
+        write_version = install_commands::write_version(&crate::get_app_name(), &reported_version()),
         display_icon = shortcut_icon_location.as_deref().unwrap_or(exe.as_str()),
         nested_exe = escape_nested_cmd_ampersands(&exe),
         version = crate::VERSION.replace("-", "."),
@@ -2512,6 +2515,43 @@ fn register_user_uri_scheme(hcu: &RegKey, scheme: &str, command: &str) {
 /// The `uninstall_printer` parameter determines whether the command to uninstall the remote printer
 /// is included in the generated uninstall script. If `uninstall_printer` is `false`, the printer
 /// related command is omitted from the script.
+/// The version this install reports to its server: the Companion's own
+/// version for a Companion build, the app's otherwise.
+fn reported_version() -> String {
+    use crate::updater::companion::{running_version, Kind};
+    for kind in [Kind::Generic, Kind::Embedded] {
+        let version = running_version(kind);
+        if !version.is_empty() {
+            return version;
+        }
+    }
+    crate::VERSION.to_owned()
+}
+
+/// Writes the installed app's version to its fixed key
+/// (install_commands::version_subkey, #1018) when the key holds another one
+/// or none: the MSI and NeoDesk Headless have only the service to write
+/// it, and it follows an update the service starts after.
+fn note_installed_version() {
+    let version = reported_version();
+    let subkey = install_commands::version_subkey(&crate::get_app_name());
+    let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+    let found: Option<String> = hklm
+        .open_subkey_with_flags(&subkey, KEY_READ | KEY_WOW64_64KEY)
+        .and_then(|key| key.get_value(install_commands::VERSION_VALUE))
+        .ok();
+    if !install_commands::version_needs_writing(found.as_deref(), &version) {
+        return;
+    }
+    let written = hklm
+        .create_subkey_with_flags(&subkey, KEY_WRITE | KEY_WOW64_64KEY)
+        .and_then(|(key, _)| key.set_value(install_commands::VERSION_VALUE, &version));
+    match written {
+        Ok(()) => log::info!("The installed version {version} is in HKLM\\{subkey}"),
+        Err(err) => log::warn!("Can't write the installed version to HKLM\\{subkey}: {err}"),
+    }
+}
+
 fn get_uninstall(kill_self: bool, uninstall_printer: bool) -> ResultType<String> {
     let (subkey, path, start_menu, installed_exe) = get_install_info();
     let installer_state = get_windows_installer_state(&subkey)?;
@@ -2540,6 +2580,7 @@ fn get_uninstall(kill_self: bool, uninstall_printer: bool) -> ResultType<String>
     {uninstall_printer_cmd}
     {uninstall_cert_cmd}
     reg delete {subkey} /f
+    {remove_version}
     {remove_marker_font}
     {uninstall_amyuni_idd}
     if exist \"{path}\" rd /s /q \"{path}\"
@@ -2550,6 +2591,7 @@ fn get_uninstall(kill_self: bool, uninstall_printer: bool) -> ResultType<String>
         before_uninstall=get_before_uninstall(kill_self),
         subkey = install_commands::quoted(&subkey),
         uninstall_amyuni_idd=get_uninstall_amyuni_idd(),
+        remove_version = install_commands::remove_version(&crate::get_app_name()),
         // The other NeoDesk app keeps showing the console it is installed
         remove_marker_font = if app_links::keeps_marker_font(&installed_exe) {
             String::new()
@@ -4343,7 +4385,9 @@ reg add {subkey} /f /v EstimatedSize /t REG_DWORD /d {size}
         } else {
             "".to_owned()
         };
-        format!("{}{}", reg_cmd_main, reg_cmd_msi)
+        // The one key every install keeps its version in (#1018)
+        let reg_cmd_version = install_commands::write_version(&crate::get_app_name(), &reported_version());
+        format!("{}{}\n{}\n", reg_cmd_main, reg_cmd_msi, reg_cmd_version)
     };
 
     // An install of a Companion build from before neodeskapp/neodesk#805

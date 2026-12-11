@@ -303,9 +303,67 @@ if exist \"{installed}\" del /f /q \"{installed}\" >nul 2>&1
     )
 }
 
+/// The key under HKEY_LOCAL_MACHINE that holds the installed app's version
+/// in its value [`VERSION_VALUE`], one place for every install: the exe
+/// installer, the MSI, an update and NeoDesk Headless
+/// (neodeskapp/neodesk#1018). The exe installer and an update write it,
+/// the service writes it again at each start (it is the only writer of an
+/// MSI or a Headless install), and an uninstall removes it.
+pub fn version_subkey(app_name: &str) -> String {
+    format!("SOFTWARE\\NeoDesk\\{app_name}")
+}
+
+/// The value of [`version_subkey`] with the version, as the app reports it
+/// to its server (`1.6.1`, `1.6.1-rc.2`).
+pub const VERSION_VALUE: &str = "Version";
+
+fn version_key(app_name: &str) -> String {
+    format!("HKEY_LOCAL_MACHINE\\{}", version_subkey(app_name))
+}
+
+/// Writes the installed app's version, in the 64-bit view of the registry
+/// whatever process runs the script.
+pub fn write_version(app_name: &str, version: &str) -> String {
+    format!(
+        "reg add {} /f /reg:64 /v {VERSION_VALUE} /t REG_SZ /d {}",
+        quoted(&version_key(app_name)),
+        quoted(version)
+    )
+}
+
+/// Removes the installed app's version, quietly when there is none.
+pub fn remove_version(app_name: &str) -> String {
+    format!("reg delete {} /f /reg:64 >nul 2>&1", quoted(&version_key(app_name)))
+}
+
+/// Whether the service writes the version at its start: the value it found
+/// (None for no key or no value) is another one.
+pub fn version_needs_writing(found: Option<&str>, version: &str) -> bool {
+    !version.is_empty() && found != Some(version)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// neodeskapp/neodesk#1018: one fixed key per app, written and removed
+    /// in the 64-bit view, which the Wazuh agent's configuration check reads.
+    #[test]
+    fn the_version_goes_to_one_key_per_app() {
+        assert_eq!(version_subkey("NeoDesk Desktop"), "SOFTWARE\\NeoDesk\\NeoDesk Desktop");
+        assert_eq!(
+            write_version("NeoDesk Companion", "1.0.1"),
+            "reg add \"HKEY_LOCAL_MACHINE\\SOFTWARE\\NeoDesk\\NeoDesk Companion\" /f /reg:64 /v Version /t REG_SZ /d \"1.0.1\""
+        );
+        assert_eq!(
+            remove_version("NeoDesk Headless"),
+            "reg delete \"HKEY_LOCAL_MACHINE\\SOFTWARE\\NeoDesk\\NeoDesk Headless\" /f /reg:64 >nul 2>&1"
+        );
+        assert!(version_needs_writing(None, "1.6.1"));
+        assert!(version_needs_writing(Some("1.6.0"), "1.6.1"));
+        assert!(!version_needs_writing(Some("1.6.1"), "1.6.1"));
+        assert!(!version_needs_writing(None, ""), "a build that doesn't know its version");
+    }
 
     const NAMES: &[&str] = &[
         "NeoDesk Desktop",

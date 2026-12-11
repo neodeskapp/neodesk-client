@@ -84,6 +84,14 @@
 				<RemoveRegistryKey Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\$(var.Product)" Action="removeOnInstall" />
 			</Component>
 
+			<!-- The installed version (HKLM\SOFTWARE\NeoDesk\<app>, value
+			     Version): the service writes it at each start, with the
+			     version the app reports; the uninstall removes it
+			     (neodeskapp/neodesk#1018). -->
+			<Component Id="Product.Registry.RemoveInstalledVersion" Guid="81DA6AD6-FED7-4EFE-8498-6158A91BCED8" Bitness="always64" KeyPath="yes">
+				<RemoveRegistryKey Root="HKLM" Key="SOFTWARE\NeoDesk\$(var.Product)" Action="removeOnUninstall" />
+			</Component>
+
 			<!-- The same entries under the app's old name. -->
 			<Component Id="Product.Registry.RemoveOldNameUninstall64" Guid="0E1B6B57-3C59-4D0B-9E0B-6C4D3B1E7A21" Bitness="always64" KeyPath="yes" Condition="LEGACY_APP_WINDOWS_INSTALLER=&quot;#1&quot;">
 				<RemoveRegistryKey Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\$(var.LegacyProduct)" Action="removeOnInstall" />
