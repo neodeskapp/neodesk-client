@@ -351,6 +351,22 @@ jobs:
         with:
           version: ${{ env.LLVM_VERSION }}
 
+      - name: Give Git Bash an unzip
+        # The Flutter action unpacks the SDK with unzip in Git Bash. The Windows
+        # runner images from 7 December 2026 have a Git without it, and the action
+        # then goes on without an SDK. Windows' own tar reads zip files.
+        shell: bash
+        run: |
+          if command -v unzip >/dev/null; then
+            echo "unzip is there: $(command -v unzip)"
+            exit 0
+          fi
+          dir="$RUNNER_TEMP/unzip-shim"
+          mkdir -p "$dir"
+          cp .github/scripts/unzip-with-tar.sh "$dir/unzip"
+          chmod +x "$dir/unzip"
+          cygpath -w "$dir" >> "$GITHUB_PATH"
+
       - name: Install flutter
         id: flutter
         # arm64 builds with FLUTTER_WINDOWS_ARM_VERSION (>=3.44); x64 stays on FLUTTER_VERSION.
@@ -362,6 +378,12 @@ jobs:
           channel: "stable"
           flutter-version: ${{ matrix.job.arch == 'aarch64' && env.FLUTTER_WINDOWS_ARM_VERSION || env.FLUTTER_VERSION }}
           architecture: x64
+
+      - name: Check the Flutter SDK is there
+        shell: bash
+        run: |
+          # The action ends green even when it unpacked nothing.
+          test -f "$FLUTTER_ROOT/bin/flutter.bat" || { echo "::error::no Flutter SDK in $FLUTTER_ROOT"; exit 1; }
 
       - name: Force arm64 Dart SDK + engine
         # The x64 SDK subosito installs bundles an x64 Dart with a matching engine-dart-sdk.stamp,
@@ -835,8 +857,22 @@ jobs:
           rcodesign --version
 
       - name: Install build runtime
+        timeout-minutes: 20
         run: |
-          brew install llvm create-dmg
+          # Homebrew has no bottles for Intel Macs any more, so llvm would be
+          # compiled there for hours. bindgen finds a libclang without it: the
+          # runner image's llvm@18 or Xcode's.
+          if [ "$(uname -m)" = arm64 ]; then
+            brew install llvm create-dmg
+          else
+            brew install create-dmg
+            found=""
+            for lib in /usr/local/opt/llvm*/lib/libclang.dylib \
+              "$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib/libclang.dylib"; do
+              if [ -f "$lib" ]; then echo "libclang: $lib"; found=1; fi
+            done
+            [ -n "$found" ] || { echo "::error::no libclang on this runner"; exit 1; }
+          fi
           # pkg-config is handled in a separate step, because it may be already installed by `macos-latest`(14.7.1) runner
           if command -v pkg-config &>/dev/null; then
               echo "pkg-config is already installed"
