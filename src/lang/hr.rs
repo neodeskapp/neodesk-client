@@ -1589,6 +1589,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-done-lead", "{} vam može pomoći na ovom računalu kad god vam zatreba. U ovom prozoru možete im pisati ili prijaviti problem."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "Organizacija ovog računala zahtijeva da osoba za računalom dopusti svaku sesiju. Povežite se bez lozinke i pričekajte da je prihvati."),
         ("This computer takes no permanent password: its IT switched unattended access off. Use the one-time password, or connect without a password and wait for the person at the computer to accept.", "Ovo računalo ne prihvaća trajnu lozinku: njegov IT isključio je pristup bez nadzora. Upotrijebite jednokratnu lozinku ili se povežite bez lozinke i pričekajte da osoba za računalom prihvati."),
+        ("This session ended: the IT of this computer switched unattended access off. Connect again with the one-time password, or wait for the person at the computer to accept.", "Ova sesija je završila: IT ovog računala isključio je pristup bez nadzora. Povežite se ponovno jednokratnom lozinkom ili pričekajte da osoba za računalom prihvati."),
         ("nd-restart-notice-back", "{} je ponovno na mreži."),
         ("nd-restart-mail-no-address", "Nećete dobiti e-poruku jer vaš račun nema adresu e-pošte."),
         ("nd-restart-mail-off", "Nećete dobiti e-poruku jer poslužitelj ne šalje e-poštu."),

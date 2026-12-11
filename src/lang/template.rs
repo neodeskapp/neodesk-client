@@ -1474,6 +1474,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-set-unattended-off", ""),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", ""),
         ("This computer takes no permanent password: its IT switched unattended access off. Use the one-time password, or connect without a password and wait for the person at the computer to accept.", ""),
+        ("This session ended: the IT of this computer switched unattended access off. Connect again with the one-time password, or wait for the person at the computer to accept.", ""),
         ("nd-rcv-unattended", ""),
         ("nd-rcv-unattended-when", ""),
         ("nd-rcv-range", ""),

@@ -1589,6 +1589,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-done-lead", "{} có thể hỗ trợ bạn trên máy tính này khi bạn cần. Trong cửa sổ này, bạn có thể nhắn tin cho họ hoặc báo cáo sự cố."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "Tổ chức của máy tính này yêu cầu người ở máy cho phép từng phiên. Hãy kết nối không dùng mật khẩu và chờ họ chấp nhận."),
         ("This computer takes no permanent password: its IT switched unattended access off. Use the one-time password, or connect without a password and wait for the person at the computer to accept.", "Máy tính này không nhận mật khẩu cố định: bộ phận IT của nó đã tắt truy cập không giám sát. Hãy dùng mật khẩu dùng một lần, hoặc kết nối không cần mật khẩu và chờ người ở máy tính chấp nhận."),
+        ("This session ended: the IT of this computer switched unattended access off. Connect again with the one-time password, or wait for the person at the computer to accept.", "Phiên này đã kết thúc: bộ phận IT của máy tính này đã tắt truy cập không giám sát. Hãy kết nối lại bằng mật khẩu dùng một lần, hoặc chờ người ở máy tính chấp nhận."),
         ("nd-restart-notice-back", "{} đã trực tuyến trở lại."),
         ("nd-restart-mail-no-address", "Bạn sẽ không nhận được email vì tài khoản của bạn không có địa chỉ email."),
         ("nd-restart-mail-off", "Bạn sẽ không nhận được email vì máy chủ không gửi email."),

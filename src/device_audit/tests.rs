@@ -306,6 +306,9 @@ fn close_reasons_map_to_end_and_refusal_reasons() {
     assert_eq!(end_reason_of("Timeout"), EndReason::Timeout);
     assert_eq!(end_reason_of("auto disconnect"), EndReason::Idle);
     assert_eq!(end_reason_of("recording stopped"), EndReason::Policy);
+    // The server switched unattended access off and the permanent password
+    // had let the session in (#1040)
+    assert_eq!(end_reason_of(crate::onboard::unattended_off::CLOSE_REASON), EndReason::Policy);
     assert_eq!(end_reason_of("stop service"), EndReason::ServiceStopped);
     assert_eq!(end_reason_of("switch sides"), EndReason::SwitchSides);
     assert_eq!(end_reason_of("Connection reset by peer (os error 104)"), EndReason::Error);

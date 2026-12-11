@@ -1266,10 +1266,11 @@ impl Connection {
                         conn.file_timer = crate::rustdesk_interval(time::interval_at(Instant::now() + SEC30, SEC30));
                     }
                 }
-                Ok(conns) = hbbs_rx.recv() => {
+                Ok((conns, why)) = hbbs_rx.recv() => {
                     if conns.contains(&id) {
-                        conn.send_close_reason_no_retry("Closed manually by web console").await;
-                        conn.on_close("web console", true).await;
+                        let (text, reason) = end_texts(why);
+                        conn.send_close_reason_no_retry(text).await;
+                        conn.on_close(reason, true).await;
                         break;
                     }
                 }
@@ -1606,10 +1607,13 @@ impl Connection {
                             bail!("Timeout");
                         }
                     }
-                    Ok(conns) = hbbs_rx.recv() => {
+                    Ok((conns, why)) = hbbs_rx.recv() => {
                         if conns.contains(&self.inner.id) {
                             // todo: check reconnect
-                            bail!("Closed manually by the web console");
+                            match why {
+                                crate::hbbs_http::sync::EndWhy::Server => bail!("Closed manually by the web console"),
+                                crate::hbbs_http::sync::EndWhy::UnattendedOff => bail!("{}", end_texts(why).1),
+                            }
                         }
                     }
                 }
@@ -2478,6 +2482,7 @@ impl Connection {
             self.session_key(),
             self.tx_from_authed.clone(),
             self.lr.clone(),
+            self.conn_audit_primary_auth == ConnAuditPrimaryAuth::PermanentPassword,
         ));
         self.session_last_recv_time = SESSIONS
             .lock()
@@ -7979,6 +7984,9 @@ pub struct AuthedConn {
     pub session_key: SessionKey,
     pub sender: mpsc::UnboundedSender<Data>,
     pub printer: bool,
+    /// The permanent password let the session in (`auth:
+    /// permanent_password` in its audit line).
+    pub by_permanent_password: bool,
 }
 
 mod raii {
@@ -8012,6 +8020,7 @@ mod raii {
             session_key: SessionKey,
             sender: mpsc::UnboundedSender<Data>,
             lr: LoginRequest,
+            by_permanent_password: bool,
         ) -> Self {
             let printer = conn_type == crate::server::AuthConnType::Remote
                 && crate::is_support_remote_print(&lr.version)
@@ -8024,6 +8033,7 @@ mod raii {
                 session_key,
                 sender,
                 printer,
+                by_permanent_password,
             });
             Self::check_wake_lock();
             use std::sync::Once;
@@ -8367,6 +8377,29 @@ fn permanent_refused_at_authorization(primary: ConnAuditPrimaryAuth) -> bool {
     };
 }
 
+/// The open sessions, each with whether the permanent password let it in.
+pub fn sessions_by_permanent_password() -> Vec<(i32, bool)> {
+    AUTHED_CONNS
+        .lock()
+        .map(|conns| conns.iter().map(|c| (c.conn_id, c.by_permanent_password)).collect())
+        .unwrap_or_default()
+}
+
+/// What the caller of a session the device ends for `why` hears, and the
+/// reason its connection closes with (device_audit end_reason_of).
+fn end_texts(why: crate::hbbs_http::sync::EndWhy) -> (&'static str, &'static str) {
+    match why {
+        crate::hbbs_http::sync::EndWhy::Server => ("Closed manually by web console", "web console"),
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        crate::hbbs_http::sync::EndWhy::UnattendedOff => (
+            crate::onboard::unattended_off::ENDED_TEXT,
+            crate::onboard::unattended_off::CLOSE_REASON,
+        ),
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        crate::hbbs_http::sync::EndWhy::UnattendedOff => ("Closed manually by web console", "web console"),
+    }
+}
+
 /// Why a login that is about to be let in is refused now: a login that
 /// waited for a second factor or for the person's click while the device's
 /// IT blocked new sessions isn't let in either.
@@ -8409,6 +8442,22 @@ mod test {
         assert_eq!(logon_fallback_allowed(true, true), !crate::onboard::is_companion_package());
         assert!(!permanent_refused_at_authorization(ConnAuditPrimaryAuth::PermanentPassword));
         assert_eq!(wrong_password_answer(false, true), crate::client::LOGIN_MSG_PASSWORD_WRONG);
+    }
+
+    /// neodeskapp/neodesk#1040: a session the device ends because the server
+    /// switched unattended access off tells its caller why, as a session
+    /// ended on this side, and the device audit file says a rule ended it.
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn a_session_ended_for_unattended_off_says_why() {
+        use crate::hbbs_http::sync::EndWhy;
+        let (text, reason) = end_texts(EndWhy::UnattendedOff);
+        assert_eq!(text, crate::client::UNATTENDED_OFF_ENDED);
+        assert_eq!(crate::client::close_reason_msgbox(text), ("info-nocancel", "nd-session-ended"));
+        assert_eq!(crate::device_audit::end_reason_of(reason), hbb_common::audit::EndReason::Policy);
+        let (text, reason) = end_texts(EndWhy::Server);
+        assert_eq!(text, "Closed manually by web console");
+        assert_eq!(crate::device_audit::end_reason_of(reason), hbb_common::audit::EndReason::ServerDisconnect);
     }
 
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
