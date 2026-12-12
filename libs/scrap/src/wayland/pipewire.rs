@@ -1,9 +1,8 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::error::Error;
 use std::os::unix::io::AsRawFd;
-use std::process::Command;
 use std::sync::{
-    atomic::{AtomicBool, AtomicU8, Ordering},
+    atomic::{AtomicBool, Ordering},
     Arc, Mutex,
 };
 use std::time::Duration;
@@ -23,7 +22,7 @@ use gstreamer_app::AppSink;
 use lazy_static::lazy_static;
 use serde::{Deserialize, Serialize};
 
-use hbb_common::{bail, config, platform::linux::CMD_SH, serde_json, ResultType};
+use hbb_common::{bail, config, serde_json, ResultType};
 
 use super::capturable::PixelProvider;
 use super::capturable::{Capturable, Recorder};
@@ -49,12 +48,22 @@ struct PipewireDisplayOffsetCache {
     // name1-x1-y1-width1-height1;name2-x2-y2-width2-height2;...
     display_key: String,
     restore_token: String,
-    offsets: Vec<(i32, i32)>,
+    offsets: HashMap<String, (i32, i32)>,
 }
 
 // KDE Plasma may not provide position info
 static HAS_POSITION_ATTR: AtomicBool = AtomicBool::new(false);
-static IS_SERVER_RUNNING: AtomicU8 = AtomicU8::new(0); // 0: uninitialized, 1:true, 2: false
+static USE_SCREENCAST_PORTAL: AtomicBool = AtomicBool::new(false);
+
+/// The installed host uses uinput. A standalone host gets input through the
+/// RemoteDesktop portal instead.
+pub fn set_use_screencast_portal(enabled: bool) {
+    USE_SCREENCAST_PORTAL.store(enabled, Ordering::SeqCst);
+}
+
+pub(crate) fn is_server_running() -> bool {
+    USE_SCREENCAST_PORTAL.load(Ordering::SeqCst)
+}
 
 impl PipewireDisplayOffsetCache {
     fn displays_to_key(displays: &Arc<Displays>) -> String {
@@ -68,23 +77,25 @@ impl PipewireDisplayOffsetCache {
 }
 
 #[inline]
-pub fn close_session() {
-    let _ = RDP_SESSION_INFO.lock().unwrap().take();
+pub fn close_session_and_clear_token(key: String) {
+    let mut info = RDP_SESSION_INFO.lock().unwrap();
+    config::LocalConfig::set_option(key, String::new());
+    *info = None;
     clear_wayland_displays_cache();
     HAS_POSITION_ATTR.store(false, Ordering::SeqCst);
 }
 
 #[inline]
 pub fn is_rdp_session_hold() -> bool {
-    RDP_SESSION_INFO.lock().unwrap().is_some()
+    matches!(RDP_SESSION_INFO.try_lock(), Ok(info) if info.is_some())
 }
 
-pub fn try_close_session() {
+pub fn try_close_session(should_close: impl FnOnce() -> bool) {
     let mut rdp_info = RDP_SESSION_INFO.lock().unwrap();
     let mut close = false;
     if let Some(rdp_info) = &*rdp_info {
         // If is server running and restore token is supported, there's no need to keep the session.
-        if is_server_running() && rdp_info.is_support_restore_token {
+        if is_server_running() && rdp_info.is_support_restore_token && should_close() {
             close = true;
         }
     }
@@ -103,9 +114,10 @@ pub struct RdpSessionInfo {
     pub is_support_restore_token: bool,
     pub resolution: Arc<Mutex<Option<(usize, usize)>>>,
 }
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct PwStreamInfo {
     pub path: u64,
+    id: Option<String>,
     source_type: u64,
     position: (i32, i32),
     size: (usize, usize),
@@ -229,11 +241,8 @@ impl Capturable for PipeWireCapturable {
 }
 
 fn get_res(capturable: PipeWireCapturable) -> Result<(usize, usize), Box<dyn Error>> {
-    let rec = PipeWireRecorder::new(capturable)?;
-    if let Some(sample) = rec
-        .appsink
-        .try_pull_sample(gst::ClockTime::from_mseconds(300))
-    {
+    let mut rec = PipeWireRecorder::new(capturable)?;
+    if let Some(sample) = rec.pull_sample(300)? {
         let cap = sample
             .get_caps()
             .ok_or("Failed get caps")?
@@ -262,6 +271,7 @@ pub struct PipeWireRecorder {
     height: usize,
     saved_raw_data: Vec<u8>, // for faster compare and copy
     dmabuf_frame: Vec<u8>,
+    dmabuf_fallback: Option<PipeWireCapturable>,
 }
 
 // A DRM format without a modifier suffix denotes linear memory. Restrict capture to
@@ -311,8 +321,8 @@ impl PipeWireRecorder {
         ));
         appsink.set_caps(Some(&caps));
 
-        let (pipeline, appsink) = match play_pipeline(&pipeline, &capturable) {
-            Ok(()) => (pipeline, appsink),
+        let (pipeline, appsink, dmabuf_fallback) = match play_pipeline(&pipeline, &capturable) {
+            Ok(()) => (pipeline, appsink, Some(capturable)),
             Err(e) => {
                 warn!(
                     "[gstreamer] System-memory pipeline {} failed ({}), retrying with linear DMA-BUF",
@@ -321,7 +331,8 @@ impl PipeWireRecorder {
                 );
                 // Release the PipeWire stream before connecting to the node again.
                 stop_pipeline(&pipeline);
-                build_dmabuf_pipeline(&capturable)?
+                let (pipeline, appsink) = build_dmabuf_pipeline(&capturable)?;
+                (pipeline, appsink, None)
             }
         };
 
@@ -336,29 +347,37 @@ impl PipeWireRecorder {
             is_cropped: false,
             saved_raw_data: Vec::new(),
             dmabuf_frame: Vec::new(),
+            dmabuf_fallback,
         })
     }
 }
 
-fn play_pipeline(
-    pipeline: &gst::Pipeline,
-    capturable: &PipeWireCapturable,
-) -> Result<(), gst::StateChangeError> {
+fn play_pipeline(pipeline: &gst::Pipeline, capturable: &PipeWireCapturable) -> ResultType<()> {
     let fd = capturable.fd.as_raw_fd();
     debug!("[gstreamer] Setting pipeline {} to PLAYING state...", fd);
     pipeline.set_state(gst::State::Playing)?;
+    let (result, state, pending) = pipeline.get_state(gst::ClockTime::from_mseconds(2000));
+    result?;
+    if state != gst::State::Playing {
+        warn!(
+            "[gstreamer] Pipeline {} state change incomplete: state={:?}, pending={:?}",
+            fd, state, pending
+        );
+    }
     if is_server_running() {
-        // Waiting before opening another stream avoids a PipeWire race. An error
-        // during asynchronous negotiation also needs to trigger the fallback.
-        let (result, state, pending) = pipeline.get_state(gst::ClockTime::from_mseconds(2000));
-        result?;
-        if state != gst::State::Playing {
-            warn!(
-                "[gstreamer] Pipeline {} state change incomplete: state={:?}, pending={:?}",
-                fd, state, pending
-            );
-        }
+        // Wait before opening another stream to avoid a PipeWire race.
         std::thread::sleep(Duration::from_millis(150));
+    }
+    check_pipeline_error(pipeline)
+}
+
+fn check_pipeline_error(pipeline: &gst::Pipeline) -> ResultType<()> {
+    if let Some(bus) = pipeline.get_bus() {
+        if let Some(message) = bus.pop_filtered(&[gst::MessageType::Error]) {
+            if let gst::MessageView::Error(error) = message.view() {
+                bail!("GStreamer capture failed: {} ({:?})", error.get_error(), error.get_debug());
+            }
+        }
     }
     Ok(())
 }
@@ -367,6 +386,7 @@ fn stop_pipeline(pipeline: &gst::Pipeline) {
     if let Err(e) = pipeline.set_state(gst::State::Null) {
         warn!("[gstreamer] Failed to stop pipeline: {}", e);
     }
+    let _ = pipeline.get_state(gst::ClockTime::from_mseconds(2000));
 }
 
 // Same as the pipeline in `PipeWireRecorder::new`, but for DMA-BUF: no videoconvert (it cannot
@@ -550,7 +570,9 @@ fn pack_rows(
 
 /// Whether a `VideoCropMeta` rectangle `(x, y, width, height)` lies inside a `w` x `h` frame.
 fn crop_fits((x, y, crop_w, crop_h): (u32, u32, u32, u32), w: usize, h: usize) -> bool {
-    x.checked_add(crop_w).map_or(false, |r| r as usize <= w)
+    crop_w > 0
+        && crop_h > 0
+        && x.checked_add(crop_w).map_or(false, |r| r as usize <= w)
         && y.checked_add(crop_h).map_or(false, |b| b as usize <= h)
 }
 
@@ -644,12 +666,29 @@ impl PipeWireRecorder {
     }
 }
 
+impl PipeWireRecorder {
+    fn pull_sample(&mut self, timeout_ms: u64) -> Result<Option<gst::Sample>, Box<dyn Error>> {
+        let timeout = gst::ClockTime::from_mseconds(timeout_ms);
+        let sample = self.appsink.try_pull_sample(timeout);
+        let Err(error) = check_pipeline_error(&self.pipeline) else {
+            return Ok(sample);
+        };
+        let Some(capturable) = self.dmabuf_fallback.take() else {
+            return Err(GStreamerError(error.to_string()).into());
+        };
+        warn!("[gstreamer] {error}, retrying with linear DMA-BUF");
+        stop_pipeline(&self.pipeline);
+        (self.pipeline, self.appsink) = build_dmabuf_pipeline(&capturable)
+            .map_err(|error| GStreamerError(error.to_string()))?;
+        let sample = self.appsink.try_pull_sample(timeout);
+        check_pipeline_error(&self.pipeline).map_err(|error| GStreamerError(error.to_string()))?;
+        Ok(sample)
+    }
+}
+
 impl Recorder for PipeWireRecorder {
     fn capture(&mut self, timeout_ms: u64) -> Result<PixelProvider<'_>, Box<dyn Error>> {
-        if let Some(sample) = self
-            .appsink
-            .try_pull_sample(gst::ClockTime::from_mseconds(timeout_ms))
-        {
+        if let Some(sample) = self.pull_sample(timeout_ms)? {
             if is_dmabuf_sample(&sample) {
                 return self.capture_dmabuf(sample);
             }
@@ -660,6 +699,9 @@ impl Recorder for PipeWireRecorder {
                 .ok_or("Failed to get structure")?;
             let w: i32 = cap.get_value("width")?.get_some()?;
             let h: i32 = cap.get_value("height")?.get_some()?;
+            if w <= 0 || h <= 0 {
+                return Ok(PixelProvider::NONE);
+            }
             let w = w as usize;
             let h = h as usize;
             self.pix_fmt = cap
@@ -700,6 +742,9 @@ impl Recorder for PipeWireRecorder {
                 // Copy region specified by crop into self.buffer_cropped
                 // TODO: Figure out if ffmpeg provides a zero copy alternative
                 if let Some((x_off, y_off, w_crop, h_crop)) = crop {
+                    if !crop_fits((x_off, y_off, w_crop, h_crop), w, h) {
+                        return Ok(PixelProvider::NONE);
+                    }
                     let x_off = x_off as usize;
                     let y_off = y_off as usize;
                     let w_crop = w_crop as usize;
@@ -853,6 +898,11 @@ fn streams_from_response(response: OrgFreedesktopPortalRequestResponse) -> Vec<P
                         .collect::<HashMap<String, &dyn RefArg>>();
                     let mut info = PwStreamInfo {
                         path,
+                        id: attributes
+                            .get("id")
+                            .and_then(|value| value.as_str())
+                            .filter(|id| !id.is_empty())
+                            .map(str::to_owned),
                         source_type: attributes
                             .get("source_type")
                             .map_or(Some(0), |v| v.as_u64())?,
@@ -956,10 +1006,9 @@ pub fn request_remote_desktop(
     );
 
     let mut is_support_restore_token = false;
-    if let Ok(version) = screencast_portal::version(&portal) {
-        if version >= 4 {
-            is_support_restore_token = true;
-        }
+    if is_server_running() {
+        is_support_restore_token = screencast_portal::version(&portal)
+            .map_or(false, |version| version >= 4);
     }
 
     // The following code may be improved.
@@ -1292,39 +1341,6 @@ pub fn get_capturables() -> Result<Vec<PipeWireCapturable>, Box<dyn Error>> {
         .collect())
 }
 
-// If `is_server_running()` is true, then `screencast_portal::start` is called.
-// Otherwise, `remote_desktop_portal::start` is called.
-//
-// If `is_server_running()` is true, `--service` process is running,
-// then we can use uinput as the input method.
-// Otherwise, we have to use remote_desktop_portal's input method.
-//
-// `screencast_portal` supports restore_token and persist_mode if the version is greater than or equal to 4.
-// `remote_desktop_portal` does not support restore_token and persist_mode.
-pub(crate) fn is_server_running() -> bool {
-    let v = IS_SERVER_RUNNING.load(Ordering::SeqCst);
-    if v > 0 {
-        return v == 1;
-    }
-
-    let app_name = config::APP_NAME.read().unwrap().clone().to_lowercase();
-    let output = match Command::new(CMD_SH.as_str())
-        .arg("-c")
-        .arg(&format!("ps aux | grep {}", app_name))
-        .output()
-    {
-        Ok(output) => output,
-        Err(_) => {
-            return false;
-        }
-    };
-
-    let output_str = String::from_utf8_lossy(&output.stdout);
-    let is_running = output_str.contains(&format!("{} --server", app_name));
-    IS_SERVER_RUNNING.store(if is_running { 1 } else { 2 }, Ordering::SeqCst);
-    is_running
-}
-
 // The logical size reported by portal may be different from the size reported by `get_displays()`.
 // So we need to use the workaround here.
 // 1. openSUSE, KDE Plasma
@@ -1484,7 +1500,7 @@ fn try_fill_positions(
         )?;
     }
 
-    save_positions_to_cache(displays, shared_displays);
+    save_positions_to_cache(displays, streams);
     Ok(())
 }
 
@@ -1498,10 +1514,6 @@ fn try_fill_positions_from_cache(
         return false;
     };
 
-    if cache.offsets.len() != shared_displays.len() {
-        return false;
-    }
-
     let display_key = PipewireDisplayOffsetCache::displays_to_key(displays);
     if cache.display_key != display_key {
         return false;
@@ -1512,34 +1524,57 @@ fn try_fill_positions_from_cache(
         return false;
     }
 
-    for (i, sd) in shared_displays.iter_mut().enumerate() {
-        if let crate::Display::WAYLAND(d) = sd {
-            let capturable = &mut d.0;
-            if let Some((x_off, y_off)) = cache.offsets.get(i) {
-                capturable.position = (*x_off, *y_off);
-                if let Some(pw_stream) = streams.get_mut(i) {
-                    pw_stream.position = (*x_off, *y_off);
-                }
-            }
+    if !restore_stream_offsets(&cache.offsets, streams) {
+        return false;
+    }
+    for (display, stream) in shared_displays.iter_mut().zip(streams) {
+        if let crate::Display::WAYLAND(display) = display {
+            display.0.position = stream.position;
         }
     }
     true
 }
 
-fn save_positions_to_cache(displays: &Arc<Displays>, shared_displays: &Vec<crate::Display>) {
+fn restore_stream_offsets(
+    offsets: &HashMap<String, (i32, i32)>,
+    streams: &mut [PwStreamInfo],
+) -> bool {
+    if offsets.len() != streams.len() {
+        return false;
+    }
+    let mut matched = HashSet::new();
+    let positions = streams
+        .iter()
+        .map(|stream| {
+            let id = stream.id.as_deref()?;
+            if !matched.insert(id) {
+                return None;
+            }
+            offsets.get(id).copied()
+        })
+        .collect::<Option<Vec<_>>>();
+    let Some(positions) = positions else {
+        return false;
+    };
+    for (stream, position) in streams.iter_mut().zip(positions) {
+        stream.position = position;
+    }
+    true
+}
+
+fn save_positions_to_cache(displays: &Arc<Displays>, streams: &[PwStreamInfo]) {
     let restore_token = config::LocalConfig::get_option(RESTORE_TOKEN_CONF_KEY);
     if restore_token.is_empty() {
         return;
     }
 
-    let mut offsets = Vec::new();
-    for sd in shared_displays.iter() {
-        if let crate::Display::WAYLAND(d) = sd {
-            let capturable = &d.0;
-            offsets.push((capturable.position.0, capturable.position.1));
-        }
+    let offsets = streams
+        .iter()
+        .filter_map(|stream| Some((stream.id.clone()?, stream.position)))
+        .collect::<HashMap<_, _>>();
+    if offsets.len() != streams.len() {
+        return;
     }
-
     let display_key = PipewireDisplayOffsetCache::displays_to_key(displays);
     let cache = PipewireDisplayOffsetCache {
         display_key,
@@ -1810,64 +1845,137 @@ fn fill_multi_matched_positions_cursor(
     Ok(())
 }
 
-fn sort_streams(
-    displays: &Arc<Displays>,
-    shared_displays: &mut Vec<crate::Display>,
+fn sort_streams<T>(
+    displays: &Displays,
+    shared_displays: &mut Vec<T>,
     streams: &mut Vec<PwStreamInfo>,
 ) {
-    if streams.is_empty() {
-        // unreachable
-        error!("No streams available to sort.");
+    if streams.len() != shared_displays.len() {
+        error!("Cannot sort PipeWire streams without their paired displays");
         return;
     }
 
-    // put the main display first, then the rest by the order of displays
-    let mut display_order: Vec<(i32, i32)> = Vec::new();
-    if let Some(d) = displays.displays.get(displays.primary) {
-        display_order.push((d.x, d.y));
-    }
-    for (i, d) in displays.displays.iter().enumerate() {
-        if i != displays.primary {
-            display_order.push((d.x, d.y));
-        }
-    }
-
-    let mut sorted_streams = Vec::new();
-    let mut sorted_shared_displays = Vec::new();
-    // Move matching items in order without cloning
-    for (x, y) in display_order.into_iter() {
-        for i in 0..streams.len() {
-            if streams[i].position.0 == x && streams[i].position.1 == y {
-                sorted_streams.push(streams.remove(i));
-                // shared_displays.len() must be equal to streams.len()
-                // But we still check the length to avoid panic
-                if shared_displays.len() > i {
-                    sorted_shared_displays.push(shared_displays.remove(i));
-                }
-                break;
-            }
-        }
-    }
-    // Keep a stream whose position names no display, e.g. a full-workspace stream at (0, 0) when
-    // no display sits there (#17027). A stream at an origin another stream already took is still
-    // dropped.
-    for (s, d) in streams.drain(..).zip(shared_displays.drain(..)) {
-        if !displays
+    let order = displays.displays.get(displays.primary).into_iter().chain(
+        displays
             .displays
             .iter()
-            .any(|wd| (wd.x, wd.y) == s.position)
-        {
-            sorted_streams.push(s);
-            sorted_shared_displays.push(d);
+            .enumerate()
+            .filter_map(|(i, display)| (i != displays.primary).then_some(display)),
+    );
+    let mut paired = streams.drain(..).zip(shared_displays.drain(..)).collect::<Vec<_>>();
+    let mut sorted = Vec::with_capacity(paired.len());
+    for display in order {
+        let at_origin = |stream: &PwStreamInfo| stream.position == (display.x, display.y);
+        let matching_monitor = paired
+            .iter()
+            .position(|(stream, _)| at_origin(stream) && stream.source_type == 1)
+            .or_else(|| paired.iter().position(|(stream, _)| at_origin(stream) && stream.source_type == 0));
+        if let Some(index) = matching_monitor {
+            sorted.push(paired.remove(index));
         }
     }
-    *streams = sorted_streams;
-    *shared_displays = sorted_shared_displays;
+    // A window or workspace may share a monitor's origin. The PipeWire node ID
+    // identifies a duplicate within this session.
+    let mut seen = HashSet::new();
+    sorted.extend(paired);
+    for (stream, display) in sorted {
+        if seen.insert(stream.path) {
+            streams.push(stream);
+            shared_displays.push(display);
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{drm_format_pix_fmt, pack_rows};
+    use super::*;
+    use hbb_common::platform::linux::WaylandDisplayInfo;
+
+    fn stream(path: u64, id: &str, position: (i32, i32), source_type: u64) -> PwStreamInfo {
+        PwStreamInfo {
+            path,
+            id: Some(id.to_owned()),
+            position,
+            source_type,
+            size: (1920, 1080),
+        }
+    }
+
+    #[test]
+    fn mixed_layout_keeps_a_workspace_sharing_a_monitor_origin() {
+        let monitor = |name: &str, x| WaylandDisplayInfo {
+            name: name.into(),
+            x,
+            y: 0,
+            width: 1920,
+            height: 1080,
+            logical_size: None,
+            refresh_rate: 60,
+            transform: 0,
+        };
+        let displays = Displays {
+            primary: 1,
+            displays: vec![monitor("left", 0), monitor("right", 1920)],
+        };
+        let workspace = stream(10, "workspace", (0, 0), 4);
+        let mut streams = vec![
+            workspace.clone(),
+            stream(11, "left", (0, 0), 1),
+            stream(12, "right", (1920, 0), 1),
+            workspace,
+        ];
+        let mut paired = vec!["workspace", "left", "right", "duplicate"];
+        sort_streams(&displays, &mut paired, &mut streams);
+        assert_eq!(paired, ["right", "left", "workspace"]);
+        assert_eq!(streams.iter().map(|stream| stream.path).collect::<Vec<_>>(), [12, 11, 10]);
+    }
+
+    #[test]
+    fn restoration_looks_up_positions_by_portal_id() {
+        let offsets = HashMap::from([("left".into(), (0, 0)), ("right".into(), (1920, 0))]);
+        let mut streams = [stream(20, "right", (0, 0), 1), stream(21, "left", (0, 0), 1)];
+        assert!(restore_stream_offsets(&offsets, &mut streams));
+        assert_eq!(streams[0].position, (1920, 0));
+        assert_eq!(streams[1].position, (0, 0));
+
+        streams[0].id = streams[1].id.clone();
+        assert!(!restore_stream_offsets(&offsets, &mut streams));
+        assert_eq!(streams[0].position, (1920, 0));
+    }
+
+    #[test]
+    fn pipeline_checks_for_errors_after_the_initial_state_wait() {
+        gst::init().unwrap();
+        let pipeline = gst::Pipeline::new(None);
+        pipeline.set_state(gst::State::Playing).unwrap();
+        let _ = pipeline.get_state(gst::ClockTime::from_mseconds(100));
+        assert!(check_pipeline_error(&pipeline).is_ok());
+        let error = gst::message::Error::new(gst::CoreError::Negotiation, "no common format");
+        pipeline.get_bus().unwrap().post(&error).unwrap();
+        let error = check_pipeline_error(&pipeline).unwrap_err();
+        assert!(error.to_string().contains("no common format"));
+        stop_pipeline(&pipeline);
+    }
+
+    #[test]
+    fn rejects_empty_crop_rectangles() {
+        assert!(!crop_fits((0, 0, 20, 0), 20, 20));
+        assert!(!crop_fits((0, 0, 0, 20), 20, 20));
+        assert!(crop_fits((0, 0, 20, 20), 20, 20));
+    }
+
+    #[test]
+    fn token_lookup_returns_while_portal_slot_is_held() {
+        let pending_picker = RDP_SESSION_INFO.lock().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let lookup = std::thread::spawn(move || {
+            let _ = tx.send(is_rdp_session_hold());
+        });
+        let result = rx.recv_timeout(Duration::from_secs(1));
+        drop(pending_picker);
+        lookup.join().unwrap();
+        assert_eq!(result, Ok(false));
+    }
 
     #[test]
     fn a_strided_dmabuf_frame_comes_out_as_packed_rows() {

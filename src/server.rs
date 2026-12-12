@@ -732,6 +732,8 @@ pub async fn start_server(is_server: bool, no_server: bool) {
         {
             log::info!("DISPLAY={:?}", std::env::var("DISPLAY"));
             log::info!("XAUTHORITY={:?}", std::env::var("XAUTHORITY"));
+            // Match the input backend before serving any portal request.
+            scrap::wayland::pipewire::set_use_screencast_portal(crate::is_server());
         }
         #[cfg(windows)]
         hbb_common::platform::windows::start_cpu_performance_monitor();

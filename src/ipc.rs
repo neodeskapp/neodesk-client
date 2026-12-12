@@ -1725,9 +1725,18 @@ async fn handle(data: Data, stream: &mut Connection, peer: &Peer) {
                     Some(v)
                 }
             } else if value == "clear" {
-                set_local_option(key.clone(), "".to_owned());
                 #[cfg(target_os = "linux")]
-                scrap::wayland::pipewire::close_session();
+                {
+                    let token_key = key.clone();
+                    allow_err!(
+                        hbb_common::tokio::task::spawn_blocking(move || {
+                            scrap::wayland::pipewire::close_session_and_clear_token(token_key);
+                        })
+                        .await
+                    );
+                }
+                #[cfg(not(target_os = "linux"))]
+                set_local_option(key.clone(), "".to_owned());
                 Some("".to_owned())
             } else {
                 None

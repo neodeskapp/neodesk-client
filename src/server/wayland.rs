@@ -431,14 +431,8 @@ fn init_displays() -> ResultType<()> {
         }
         log::debug!("Attempting to fix logical size with try_fix_logical_size()");
         try_fix_logical_size(&mut all);
-        *PIPEWIRE_INITIALIZED.write().unwrap() = true;
         let num = all.len();
         let primary = super::display_service::get_primary_2(&all);
-        let mut displays = super::display_service::update_sync_displays(&all);
-        for display in displays.iter_mut() {
-            display.cursor_embedded = is_cursor_embedded();
-        }
-
         let mut rects: Vec<((i32, i32), usize, usize)> = Vec::new();
         for d in &all {
             rects.push((d.origin(), d.width(), d.height()));
@@ -453,25 +447,35 @@ fn init_displays() -> ResultType<()> {
             num_cpus::get()
         );
 
-        // Create individual CapDisplayInfo for each display with its own capturer
-        for (idx, display) in all.into_iter().enumerate() {
-            let capturer =
-                Box::into_raw(Box::new(Capturer::new(display).with_context(|| {
-                    format!("Failed to create capturer for display {}", idx)
-                })?));
-            let capturer = CapturerPtr(capturer);
-
-            let cap_display_info = Box::into_raw(Box::new(CapDisplayInfo {
+        let capturers = all
+            .iter()
+            .enumerate()
+            .map(|(idx, display)| {
+                let Display::WAYLAND(display) = display else {
+                    bail!("Expected a Wayland display at index {idx}");
+                };
+                Capturer::new(Display::WAYLAND(display.clone()))
+                    .with_context(|| format!("Failed to create capturer for display {idx}"))
+            })
+            .collect::<ResultType<Vec<_>>>()?;
+        let mut displays = super::display_service::update_sync_displays(&all);
+        for display in &mut displays {
+            display.cursor_embedded = is_cursor_embedded();
+        }
+        let entries = capturers.into_iter().enumerate().map(|(idx, capturer)| {
+            let capturer = CapturerPtr(Box::into_raw(Box::new(capturer)));
+            let info = Box::new(CapDisplayInfo {
                 rects: rects.clone(),
                 displays: displays.clone(),
                 num,
                 primary,
                 current: idx,
                 capturer,
-            }));
-
-            lock.insert(idx, cap_display_info as u64);
-        }
+            });
+            (idx, Box::into_raw(info) as u64)
+        });
+        *lock = entries.collect();
+        *PIPEWIRE_INITIALIZED.write().unwrap() = true;
     }
     Ok(())
 }
@@ -499,17 +503,21 @@ pub(super) async fn get_displays_and_primary() -> ResultType<(Vec<DisplayInfo>, 
         }
     }
     check_init().await?;
-    // Keep one read guard so clear/reinitialization cannot split these across cache snapshots.
-    let cap_map = CAP_DISPLAY_INFO.read().unwrap();
-    if let Some(addr) = cap_map.values().next() {
-        let cap_display_info: *const CapDisplayInfo = *addr as _;
-        unsafe {
-            let cap_display_info = &*cap_display_info;
-            Ok((cap_display_info.displays.clone(), cap_display_info.primary))
+    hbb_common::tokio::task::spawn_blocking(|| {
+        // Keep one read guard so clear/reinitialization cannot split these across cache snapshots.
+        let cap_map = CAP_DISPLAY_INFO.read().unwrap();
+        if let Some(addr) = cap_map.values().next() {
+            let cap_display_info: *const CapDisplayInfo = *addr as _;
+            unsafe {
+                let cap_display_info = &*cap_display_info;
+                Ok((cap_display_info.displays.clone(), cap_display_info.primary))
+            }
+        } else {
+            bail!("Failed to get capturer display info");
         }
-    } else {
-        bail!("Failed to get capturer display info");
-    }
+    })
+    .await
+    .map_err(|err| anyhow::anyhow!("Wayland display info task failed: {err}"))?
 }
 
 pub fn clear() {
@@ -541,6 +549,40 @@ pub fn clear() {
 
     // Reset PipeWire initialization flag to allow recreation on next init
     *PIPEWIRE_INITIALIZED.write().unwrap() = false;
+}
+
+/// Serialize idle closes off the async worker. The picker holds the slot
+/// until the local user responds.
+pub(super) fn try_close_portal_session() {
+    use scrap::wayland::pipewire::{try_close_session, RDP_SESSION_INFO};
+
+    static CLOSER: Mutex<Option<std::thread::JoinHandle<()>>> = Mutex::new(None);
+    if matches!(RDP_SESSION_INFO.try_lock(), Ok(info) if info.is_none()) {
+        return;
+    }
+    let mut closer = CLOSER.lock().unwrap();
+    if matches!(&*closer, Some(close) if !close.is_finished()) {
+        return;
+    }
+    match std::thread::Builder::new()
+        .name("portal-session-close".into())
+        .spawn(|| {
+            try_close_session(|| {
+                // Check after taking the slot so a new session can reuse it
+                // while the close thread waits for the picker.
+                !AUTHED_CONNS.lock().unwrap().iter().any(|conn| {
+                    matches!(conn.conn_type, AuthConnType::Remote | AuthConnType::ViewCamera)
+                })
+            });
+        }) {
+        Ok(close) => *closer = Some(close),
+        Err(err) => hbb_common::throttled_log!(
+            std::time::Duration::from_secs(60),
+            error,
+            "Failed to spawn the portal session close: {}",
+            err
+        ),
+    }
 }
 
 /// Initialize the PipeWire/portal capture path from the plain (sync) video thread, so a DRM display
