@@ -1,5 +1,8 @@
 #[path = "ipc/auth.rs"]
 mod ipc_auth;
+#[cfg(windows)]
+#[path = "ipc/portable.rs"]
+pub(crate) mod portable;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "ipc/fs.rs"]
 mod ipc_fs;
@@ -970,6 +973,19 @@ fn bool_to_yn(value: bool) -> String {
 /// names of its own, so it never reaches an installed client's server,
 /// connection manager or service. The pipes of an installed client's
 /// service on Windows have protected names.
+/// The pipe `postfix` of the portable service's launcher, from its helper:
+/// named as the launcher names it, also when the launcher is a quick support
+/// process and the helper isn't (portable_service::QUICK_SUPPORT_ARG).
+#[cfg(windows)]
+pub(crate) fn launcher_ipc_path(postfix: &str, quick_support: bool) -> String {
+    let path = own_ipc_names(Config::ipc_path(postfix));
+    if quick_support {
+        crate::onboard::namespaced_ipc_path(&path)
+    } else {
+        path
+    }
+}
+
 pub(crate) fn ipc_path(postfix: &str) -> String {
     let path = own_ipc_names(Config::ipc_path(postfix));
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -1883,6 +1899,7 @@ where
 #[cfg(target_os = "windows")]
 pub(crate) async fn portable_service_ipc_handshake_as_server<T, F>(
     stream: &mut ConnectionTmpl<T>,
+    pending_launch: bool,
     mut validate_token: F,
 ) -> ResultType<()>
 where
@@ -1891,10 +1908,13 @@ where
     // fixed-length comparison; this handshake is part of the privilege boundary.
     F: FnMut(&str) -> bool,
 {
-    let authorized = match stream
-        .next_timeout(PORTABLE_SERVICE_IPC_HANDSHAKE_TIMEOUT_MS)
-        .await?
-    {
+    // A launching helper opens its shared memory after verifying this pipe.
+    let token_timeout_ms = if pending_launch {
+        crate::portable_service::PORTABLE_SERVICE_STARTUP_TIMEOUT.as_millis() as u64
+    } else {
+        PORTABLE_SERVICE_IPC_HANDSHAKE_TIMEOUT_MS
+    };
+    let authorized = match stream.next_timeout(token_timeout_ms).await? {
         Some(Data::DataPortableService(DataPortableService::AuthToken(token))) => {
             validate_token(&token)
         }
