@@ -282,8 +282,16 @@ pub fn core_main() -> Option<CoreMainAction> {
             log::error!("Failed to start portable service: {:?}", e);
         }
     }
+    // The portable app's own elevation, never a silent install's: that one
+    // elevates its script itself, waits for it within its limit and ends
+    // with its status, where this relaunch would end with 0 at once and drop
+    // the install (#1018)
     #[cfg(windows)]
-    if !crate::platform::is_installed() && (_is_elevate || _is_run_as_system) {
+    if crate::platform::windows::takes_portable_elevation(
+        crate::platform::is_installed(),
+        _is_elevate || _is_run_as_system,
+        args.first().map(String::as_str),
+    ) {
         crate::platform::elevate_or_run_as_system(click_setup, _is_elevate, _is_run_as_system);
         return None;
     }

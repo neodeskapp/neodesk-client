@@ -4452,7 +4452,7 @@ reg add {subkey} /f /v EstimatedSize /t REG_DWORD /d {size}
 
     let filter = kill_filter(&[path.as_str()], false);
     let restore_service_cmd = if is_service_running {
-        install_commands::start_service(&app_name)
+        install_commands::start_service_or_fail(&app_name)
     } else {
         "".to_owned()
     };
@@ -5530,6 +5530,12 @@ fn kill_filter(own: &[&str], kill_self: bool) -> String {
 /// How long a silent install's elevated script may run; the portable
 /// launcher waits a few minutes more (libs/portable).
 const ELEVATED_SILENT_INSTALL_LIMIT: Duration = Duration::from_secs(10 * 60);
+
+/// Whether core_main relaunches the portable app elevated or as SYSTEM
+/// ([`install_commands::takes_portable_elevation`]).
+pub fn takes_portable_elevation(installed: bool, elevate: bool, command: Option<&str>) -> bool {
+    install_commands::takes_portable_elevation(installed, elevate, command)
+}
 
 /// The exit status of `--silent-install` (core_main).
 pub fn silent_install_status(allowed: bool, installed: bool) -> i32 {

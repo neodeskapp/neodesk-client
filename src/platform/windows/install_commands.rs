@@ -51,27 +51,38 @@ pub fn delete_service(name: &str) -> String {
     format!("sc delete {}", quoted(name))
 }
 
-pub fn start_service(name: &str) -> String {
-    format!("sc start {}", quoted(name))
+/// Starts the service `name`; when it doesn't start and isn't running,
+/// the script fails at its end ([`replaced_check`]).
+pub fn start_service_or_fail(name: &str) -> String {
+    let name = quoted(name);
+    format!("sc start {name} || sc query {name} | findstr /C:\"RUNNING\" >nul || set \"{NOT_REPLACED}=1\"")
 }
 
 /// Creates the service `name` that runs `exe --service`, or points an
-/// existing one at `exe`, and starts it. Two lines instead of an
-/// `if (...) else (...)` block, which a `)` in the unquoted `exe` would end.
+/// existing one at `exe`, and starts it; when any of these fails the
+/// script fails at its end ([`replaced_check`]), so an install whose
+/// service is missing or doesn't run never reports success. One line per
+/// step instead of an `if (...) else (...)` block, which a `)` in the
+/// unquoted `exe` would end.
 pub fn create_service(name: &str, exe: &str) -> String {
     let display = quoted(&format!("{name} Service"));
+    let start = start_service_or_fail(name);
     let name = quoted(name);
     let exe = nested(exe);
     format!(
         "
-sc query {name} >nul 2>&1 && sc config {name} binpath= \"\\\"{exe}\\\" --service\" start= auto
-sc query {name} >nul 2>&1 || sc create {name} binpath= \"\\\"{exe}\\\" --service\" start= auto DisplayName= {display}
+set \"{FOUND}=\" & sc query {name} >nul 2>&1 && set \"{FOUND}=1\"
+if defined {FOUND} sc config {name} binpath= \"\\\"{exe}\\\" --service\" start= auto || set \"{NOT_REPLACED}=1\"
+if not defined {FOUND} sc create {name} binpath= \"\\\"{exe}\\\" --service\" start= auto DisplayName= {display} || set \"{NOT_REPLACED}=1\"
 sc failure {name} reset= 86400 actions= restart/5000/restart/10000/restart/30000
 sc failureflag {name} 1
-sc start {name}
+{start}
 "
     )
 }
+
+/// The variable [`create_service`] sets while the service exists.
+const FOUND: &str = "ND_SERVICE_FOUND";
 
 /// Runs `exe --import-config config_path` once as the service `name`, which
 /// copies the user's settings into the service's profile.
@@ -353,7 +364,9 @@ pub fn write_version(app_name: &str, version: &str) -> String {
     )
 }
 
-/// The variable the script sets when the program wasn't replaced.
+/// The variable the script sets when a step failed: the program wasn't
+/// replaced, its version couldn't be written, or the service couldn't be
+/// created or started.
 const NOT_REPLACED: &str = "ND_PROGRAM_NOT_REPLACED";
 
 /// [`write_version`] for an install or an update: only when the installed
@@ -409,6 +422,15 @@ pub fn wait_millis(limit: Option<std::time::Duration>) -> u32 {
         None => u32::MAX,
         Some(limit) => limit.as_millis().min(u128::from(u32::MAX - 1)) as u32,
     }
+}
+
+/// Whether `--elevate` or `--run-as-system` (`elevate`) relaunches the
+/// portable app elevated or as SYSTEM: only for an app not `installed`,
+/// and never for a silent install (`command` is the app's first argument),
+/// whose script elevates itself and whose caller waits for its status;
+/// the relaunch would end with 0 at once and drop the install (#1018).
+pub fn takes_portable_elevation(installed: bool, elevate: bool, command: Option<&str>) -> bool {
+    !installed && elevate && command != Some("--silent-install")
 }
 
 /// The exit status of `--silent-install`, which roll-out tools read: 0
@@ -927,7 +949,6 @@ mod tests {
             for (script, verb) in [
                 (stop_service(name), "stop"),
                 (delete_service(name), "delete"),
-                (start_service(name), "start"),
             ] {
                 let commands = script_commands(&script);
                 assert_eq!(
@@ -938,12 +959,21 @@ mod tests {
         }
     }
 
+    /// A command as it runs: without its `if [not] defined VAR` guard.
+    fn unguarded(args: &[String]) -> Vec<String> {
+        match args {
+            [i, d, _, rest @ ..] if i == "if" && d == "defined" => rest.to_vec(),
+            [i, n, d, _, rest @ ..] if i == "if" && n == "not" && d == "defined" => rest.to_vec(),
+            _ => args.to_vec(),
+        }
+    }
+
     #[test]
     fn the_service_is_created_under_the_whole_name() {
         for name in NAMES {
             let exe = exe_of(name);
-            let commands = script_commands(&create_service(name, &exe));
-            assert_only_programs(&commands, &["sc"]);
+            let commands: Vec<Vec<String>> = script_commands(&create_service(name, &exe)).iter().map(|c| unguarded(c)).collect();
+            assert_only_programs(&commands, &["sc", "set", "findstr"]);
             let binpath = format!("\"{exe}\" --service");
             let display = format!("{name} Service");
             let create = find(&commands, &["sc", "create"]);
@@ -975,6 +1005,63 @@ mod tests {
                 assert_eq!(find(&commands, &["sc", verb])[2], *name, "sc {verb}");
             }
         }
+    }
+
+    /// A service that can't be created, pointed at the new program or
+    /// started fails the script after a good copy, at its end like a
+    /// failed copy (#1018); one already running doesn't.
+    #[test]
+    fn a_service_that_cannot_be_set_up_fails_the_script() {
+        let lines: Vec<String> = create_service("NeoDesk Desktop", r"C:\Program Files (x86)\NeoDesk Desktop\neodesk.exe")
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .map(str::to_owned)
+            .collect();
+        let line = |start: &str| lines.iter().find(|l| l.starts_with(start)).unwrap_or_else(|| panic!("{start} in {lines:?}")).clone();
+        assert_eq!(line("set \"ND_SERVICE_FOUND=\""), "set \"ND_SERVICE_FOUND=\" & sc query \"NeoDesk Desktop\" >nul 2>&1 && set \"ND_SERVICE_FOUND=1\"");
+        for step in ["if defined ND_SERVICE_FOUND sc config ", "if not defined ND_SERVICE_FOUND sc create "] {
+            assert!(line(step).ends_with(" || set \"ND_PROGRAM_NOT_REPLACED=1\""), "{}", line(step));
+            // No ( ) block: the ) of "(x86)" stands outside cmd.exe's quotes
+            assert!(!line(step).contains("ND_SERVICE_FOUND ("), "{}", line(step));
+        }
+        let start = line("sc start ");
+        assert_eq!(start, start_service_or_fail("NeoDesk Desktop"));
+        assert_eq!(
+            start,
+            "sc start \"NeoDesk Desktop\" || sc query \"NeoDesk Desktop\" | findstr /C:\"RUNNING\" >nul || set \"ND_PROGRAM_NOT_REPLACED=1\""
+        );
+        // In the install script the service comes before the final check
+        let script = install_script(&InstallSteps {
+            uninstall_str: "",
+            path: r"C:\Program Files\NeoDesk Desktop",
+            remove_renamed: "",
+            copy_exe: "XCOPY",
+            extra_files: "",
+            subkey: "\"HKLM\\X\"",
+            display_icon: "icon",
+            app_name: "NeoDesk Desktop",
+            version: "1.6.1",
+            build_date: "",
+            version_major: "1",
+            version_minor: "6",
+            version_build: "1",
+            nested_exe: "neodesk.exe",
+            size: 1,
+            write_version: "",
+            mk_shortcut_commands: "",
+            uninstall_shortcut_commands: "",
+            tray_shortcuts: "",
+            shortcuts: "",
+            tmp_path: "%RUSTDESK_OUTPUT_DIR%",
+            dels: "",
+            marker_font: "",
+            import_config: "",
+            after_install: &create_service("NeoDesk Desktop", r"C:\Program Files\NeoDesk Desktop\neodesk.exe"),
+            install_remote_printer: "",
+            sleep: "",
+        });
+        let at = |part: &str| script.find(part).unwrap_or_else(|| panic!("{part} missing"));
+        assert!(at("sc start ") < at("if defined ND_PROGRAM_NOT_REPLACED exit /b 1"));
     }
 
     #[test]
@@ -1308,6 +1395,18 @@ mod tests {
         assert_eq!(wait_millis(None), 0xFFFF_FFFF, "INFINITE");
         assert_eq!(wait_millis(Some(Duration::from_secs(600))), 600_000);
         assert_eq!(wait_millis(Some(Duration::from_secs(60 * 60 * 24 * 365))), 0xFFFF_FFFE);
+    }
+
+    /// `--elevate --silent-install` on a computer without the app installs
+    /// it and ends with its status instead of relaunching the portable app
+    /// elevated, which ended with 0 and dropped the install (#1018).
+    #[test]
+    fn a_silent_install_never_takes_the_portable_elevation() {
+        assert!(takes_portable_elevation(false, true, None), "--elevate alone");
+        assert!(takes_portable_elevation(false, true, Some("--quick_support")));
+        assert!(!takes_portable_elevation(false, true, Some("--silent-install")));
+        assert!(!takes_portable_elevation(true, true, None), "installed");
+        assert!(!takes_portable_elevation(false, false, None), "no --elevate");
     }
 
     /// A silent install that installs nothing tells its caller so (#1018).
