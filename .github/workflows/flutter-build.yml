@@ -449,6 +449,14 @@ jobs:
         shell: bash
         run: bash .github/patches/apply_flutter_3.44_source_patches.sh
 
+      - name: Test caret placement with Flutter 3.44
+        if: matrix.job.arch == 'aarch64'
+        working-directory: flutter
+        shell: bash
+        run: |
+          flutter pub get
+          flutter test --no-pub test/dialog_text_field_focus_test.dart test/remote_id_autocomplete_test.dart
+
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
         with:
