@@ -359,8 +359,8 @@ const NOT_REPLACED: &str = "ND_PROGRAM_NOT_REPLACED";
 /// [`write_version`] for an install or an update: only when the installed
 /// program `installed_exe` is now the same file as the new one `new_exe`,
 /// so a copy that failed never names a version the computer doesn't run.
-/// Otherwise the script notes it and [`replaced_check`] ends it with a
-/// failure.
+/// Otherwise, and when the registry refuses the write, the script notes it
+/// and [`replaced_check`] ends it with a failure.
 pub fn write_version_if_replaced(app_name: &str, version: &str, new_exe: &str, installed_exe: &str) -> String {
     // The files are always compared, so a copy that failed fails the
     // script whatever the version looks like; only the registry write
@@ -374,7 +374,51 @@ pub fn write_version_if_replaced(app_name: &str, version: &str, new_exe: &str, i
     if write.is_empty() {
         return compare;
     }
-    format!("{compare}\nif not defined {NOT_REPLACED} {write}")
+    format!("{compare}\nif not defined {NOT_REPLACED} ({write} || set \"{NOT_REPLACED}=1\")")
+}
+
+/// The portable launcher that waits for this install, which the commands
+/// that end the app's processes spare: `said` is the process ID the
+/// launcher passed down, `parent` the process that started this one. It
+/// counts only when the two agree and the launcher isn't a program in the
+/// app's folders `own`, which the install must end to replace it (#1018).
+pub fn launcher_to_spare(
+    said: Option<&str>,
+    parent: Option<u32>,
+    exe_of: impl FnOnce(u32) -> Option<String>,
+    own: &[&str],
+) -> Option<u32> {
+    let pid: u32 = said?.trim().parse().ok().filter(|pid| *pid != 0)?;
+    if parent != Some(pid) {
+        return None;
+    }
+    let exe = exe_of(pid)?;
+    let norm = |path: &str| path.replace('/', "\\").trim_end_matches('\\').to_lowercase();
+    let exe = norm(&exe);
+    let (dir, _) = exe.rsplit_once('\\')?;
+    if own.iter().any(|own| !own.is_empty() && norm(own) == dir) {
+        return None;
+    }
+    Some(pid)
+}
+
+/// The milliseconds an elevated command is waited for: `limit`, or
+/// INFINITE without one. A limit never turns into INFINITE.
+pub fn wait_millis(limit: Option<std::time::Duration>) -> u32 {
+    match limit {
+        None => u32::MAX,
+        Some(limit) => limit.as_millis().min(u128::from(u32::MAX - 1)) as u32,
+    }
+}
+
+/// The exit status of `--silent-install`, which roll-out tools read: 0
+/// only when installing is allowed and the install succeeded (#1018).
+pub fn silent_install_status(allowed: bool, installed: bool) -> i32 {
+    if allowed && installed {
+        0
+    } else {
+        1
+    }
 }
 
 /// The script's last line: it fails when the program wasn't replaced, after
@@ -608,7 +652,7 @@ mod tests {
         );
         assert!(write.starts_with("set \"ND_PROGRAM_NOT_REPLACED=\" & fc /b "), "{write}");
         assert!(
-            write.contains(" >nul 2>&1 || set \"ND_PROGRAM_NOT_REPLACED=1\"\nif not defined ND_PROGRAM_NOT_REPLACED reg add \"HKEY_LOCAL_MACHINE\\SOFTWARE\\NeoDesk\\NeoDesk Desktop\" /f /reg:64 /v Version /t REG_SZ /d \"1.6.1\""),
+            write.contains(" >nul 2>&1 || set \"ND_PROGRAM_NOT_REPLACED=1\"\nif not defined ND_PROGRAM_NOT_REPLACED (reg add \"HKEY_LOCAL_MACHINE\\SOFTWARE\\NeoDesk\\NeoDesk Desktop\" /f /reg:64 /v Version /t REG_SZ /d \"1.6.1\" || set \"ND_PROGRAM_NOT_REPLACED=1\")"),
             "{write}"
         );
         let script = update_script(&UpdateSteps {
@@ -1203,9 +1247,74 @@ mod tests {
             assert!(line.contains("|| set \"ND_PROGRAM_NOT_REPLACED=1\""), "{version}: {line}");
             assert_eq!(line.contains("reg add"), valid_version(version), "{version}: {line}");
             if valid_version(version) {
-                assert!(line.contains("\nif not defined ND_PROGRAM_NOT_REPLACED reg add "), "{line}");
+                assert!(line.contains("\nif not defined ND_PROGRAM_NOT_REPLACED (reg add "), "{line}");
             }
             assert!(!line.contains("%TEMP%"), "{line}");
         }
+    }
+
+    /// A registry that refuses the version after a good copy fails the
+    /// script like a failed copy, after the service is started again
+    /// (#1018).
+    #[test]
+    fn a_refused_version_write_fails_the_script() {
+        let write = write_version_if_replaced("NeoDesk Desktop", "1.6.1", r"C:\Temp\nd\neodesk.exe", r"C:\Program Files\NeoDesk Desktop\neodesk.exe");
+        let (_, line) = write.split_once('\n').expect("the compare, then the write");
+        assert!(line.starts_with("if not defined ND_PROGRAM_NOT_REPLACED (reg add "), "{line}");
+        assert!(line.ends_with(" || set \"ND_PROGRAM_NOT_REPLACED=1\")"), "{line}");
+        let script = update_script(&UpdateSteps {
+            stop_service: "STOP",
+            kill_processes: "KILL",
+            reg_cmd: "REG",
+            copy_exe: "XCOPY",
+            rename_exe: "MOVE",
+            write_version: &write,
+            install_file: "FILE",
+            remove_meta_toml: "META",
+            marker_font: "FONT",
+            restore_service: "START",
+            uninstall_printer: "",
+            install_printer: "",
+            sleep: "",
+        });
+        let at = |part: &str| script.find(part).unwrap_or_else(|| panic!("{part} missing"));
+        assert!(at("|| set \"ND_PROGRAM_NOT_REPLACED=1\")") < at("START"));
+        assert!(at("START") < at("if defined ND_PROGRAM_NOT_REPLACED exit /b 1"));
+    }
+
+    /// The install spares only the launcher that started this process and
+    /// said so, and never a program in the app's own folder (#1018).
+    #[test]
+    fn the_install_spares_the_launcher_that_waits_for_it() {
+        let own = [r"C:\Program Files\NeoDesk Desktop"];
+        let launcher = |_| Some(r"C:\Users\me\Downloads\neodesk.exe".to_owned());
+        assert_eq!(launcher_to_spare(Some("4242"), Some(4242), launcher, &own), Some(4242));
+        assert_eq!(launcher_to_spare(Some(" 4242\r\n"), Some(4242), launcher, &own), Some(4242));
+        assert_eq!(launcher_to_spare(None, Some(4242), launcher, &own), None, "not started by a launcher");
+        assert_eq!(launcher_to_spare(Some("4242"), Some(77), launcher, &own), None, "inherited from a launcher further up");
+        assert_eq!(launcher_to_spare(Some("4242"), None, launcher, &own), None, "parent unknown");
+        assert_eq!(launcher_to_spare(Some("0"), Some(0), launcher, &own), None);
+        assert_eq!(launcher_to_spare(Some("x"), Some(4242), launcher, &own), None);
+        assert_eq!(launcher_to_spare(Some("4242"), Some(4242), |_| None, &own), None, "its program unknown");
+        let installed = |_| Some(r"c:/program files/neodesk desktop/neodesk.exe".to_owned());
+        assert_eq!(launcher_to_spare(Some("4242"), Some(4242), installed, &own), None, "an installed copy");
+    }
+
+    /// A silent install's elevated script is waited for within its limit,
+    /// the other elevated commands without one (#1018).
+    #[test]
+    fn an_elevated_command_is_waited_for_within_its_limit() {
+        use std::time::Duration;
+        assert_eq!(wait_millis(None), 0xFFFF_FFFF, "INFINITE");
+        assert_eq!(wait_millis(Some(Duration::from_secs(600))), 600_000);
+        assert_eq!(wait_millis(Some(Duration::from_secs(60 * 60 * 24 * 365))), 0xFFFF_FFFE);
+    }
+
+    /// A silent install that installs nothing tells its caller so (#1018).
+    #[test]
+    fn a_silent_install_that_installs_nothing_fails() {
+        assert_eq!(silent_install_status(true, true), 0);
+        assert_eq!(silent_install_status(true, false), 1);
+        assert_eq!(silent_install_status(false, false), 1, "installing switched off");
     }
 }

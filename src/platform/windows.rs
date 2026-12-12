@@ -2271,7 +2271,14 @@ copy /Y \"{tmp_path}\\{app_name} Tray.lnk\" \"%PROGRAMDATA%\\Microsoft\\Windows\
         sleep: if debug { "timeout 300" } else { "" },
     });
     install_progress::begin(&path, size);
-    run_cmds(cmds, debug, "install")?;
+    // A silent install's caller waits for its exit status: a script that
+    // hangs fails it instead of holding the caller
+    installer_handoff::run_cmds_within(
+        cmds,
+        debug,
+        "install",
+        silent.then_some(ELEVATED_SILENT_INSTALL_LIMIT),
+    )?;
     install_progress::script_done();
     announce_marker_font();
     run_after_run_cmds(silent);
@@ -3143,7 +3150,7 @@ pub fn run_uac(exe: &str, arg: &str) -> ResultType<bool> {
 pub fn check_super_user_permission() -> ResultType<bool> {
     let exe = std::env::current_exe()?;
     let arguments = format!("--unlock-settings {}", std::process::id());
-    Ok(installer_shell::run_elevated_and_wait(&exe, &arguments, false)? == 0)
+    Ok(installer_shell::run_elevated_and_wait(&exe, &arguments, false, None)? == 0)
 }
 
 pub fn elevate(arg: &str) -> ResultType<bool> {
@@ -5466,16 +5473,67 @@ fn other_apps_pids(own: &[&str]) -> Vec<u32> {
         .collect()
 }
 
+/// The process that started this one, from the process list.
+fn parent_pid() -> Option<u32> {
+    let me = get_current_pid();
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
+        if snapshot == WinHANDLE::default() {
+            return None;
+        }
+        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        let mut parent = None;
+        if Process32FirstW(snapshot, &mut entry).is_ok() {
+            loop {
+                if entry.th32ProcessID == me {
+                    parent = Some(entry.th32ParentProcessID);
+                    break;
+                }
+                if !Process32NextW(snapshot, &mut entry).is_ok() {
+                    break;
+                }
+            }
+        }
+        let _ = WinCloseHandle(snapshot);
+        parent
+    }
+}
+
+/// The portable launcher that started this process and waits for it, as
+/// [`install_commands::launcher_to_spare`] checks it.
+fn waiting_launcher(own: &[&str]) -> Option<u32> {
+    let said = std::env::var(crate::common::PORTABLE_LAUNCHER_PID_ENV_KEY).ok()?;
+    install_commands::launcher_to_spare(
+        Some(&said),
+        parent_pid(),
+        |pid| get_process_executable_path(pid).ok().map(|path| path.to_string_lossy().into_owned()),
+        own,
+    )
+}
+
 /// The taskkill filters for the commands that end this app's processes in
-/// the folders `own`: all but this process and those of
-/// [`other_apps_pids`].
+/// the folders `own`: all but this process, those of [`other_apps_pids`]
+/// and the portable launcher that waits for this one, which a roll-out
+/// tool reads the exit status of (#1018).
 fn kill_filter(own: &[&str], kill_self: bool) -> String {
     let own_pid = if kill_self {
         String::new()
     } else {
         format!(" /FI \"PID ne {}\"", get_current_pid())
     };
-    format!("{own_pid}{}", install_commands::spare_filter(&other_apps_pids(own)))
+    let mut spared = other_apps_pids(own);
+    spared.extend(waiting_launcher(own));
+    format!("{own_pid}{}", install_commands::spare_filter(&spared))
+}
+
+/// How long a silent install's elevated script may run; the portable
+/// launcher waits a few minutes more (libs/portable).
+const ELEVATED_SILENT_INSTALL_LIMIT: Duration = Duration::from_secs(10 * 60);
+
+/// The exit status of `--silent-install` (core_main).
+pub fn silent_install_status(allowed: bool, installed: bool) -> i32 {
+    install_commands::silent_install_status(allowed, installed)
 }
 
 pub fn is_msi_installed() -> std::io::Result<bool> {

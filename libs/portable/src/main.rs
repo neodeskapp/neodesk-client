@@ -22,6 +22,14 @@ const APP_PREFIX: &str = "rustdesk";
 #[cfg(windows)]
 const VERIFIED_UPDATE_FILE_PREFIX: &str = "neodesk-verified-";
 const APPNAME_RUNTIME_ENV_KEY: &str = "RUSTDESK_APPNAME";
+/// The launcher's process ID, for the app it starts: an install spares the
+/// launcher that waits for it when it ends the app's processes
+/// (PORTABLE_LAUNCHER_PID_ENV_KEY in src/common.rs).
+const LAUNCHER_PID_ENV_KEY: &str = "NEODESK_PORTABLE_LAUNCHER_PID";
+/// How long the launcher waits for a silent install before it tells its
+/// caller the install failed; the app gives its elevated install ten
+/// minutes (ELEVATED_SILENT_INSTALL_LIMIT in src/platform/windows.rs).
+const SILENT_INSTALL_LIMIT: std::time::Duration = std::time::Duration::from_secs(15 * 60);
 #[cfg(windows)]
 const SET_FOREGROUND_WINDOW_ENV_KEY: &str = "SET_FOREGROUND_WINDOW";
 
@@ -213,9 +221,8 @@ fn setup(
     Some(dir.join(&reader.exe))
 }
 
-fn execute(path: PathBuf, args: Vec<String>, _ui: bool) -> Option<std::process::Child> {
-    println!("executing {}", path.display());
-    // setup env
+/// The command that starts the unpacked app `path` with `args`.
+fn app_command(path: PathBuf, args: Vec<String>, _ui: bool) -> Command {
     let exe = std::env::current_exe().unwrap_or_default();
     let exe_name = exe.file_name().unwrap_or_default();
     // run executable
@@ -231,10 +238,16 @@ fn execute(path: PathBuf, args: Vec<String>, _ui: bool) -> Option<std::process::
     }
 
     cmd.env(APPNAME_RUNTIME_ENV_KEY, exe_name);
+    cmd.env(LAUNCHER_PID_ENV_KEY, std::process::id().to_string());
     cmd.stdin(Stdio::inherit())
         .stdout(Stdio::inherit())
         .stderr(Stdio::inherit());
-    let _child = cmd.spawn();
+    cmd
+}
+
+fn execute(path: PathBuf, args: Vec<String>, _ui: bool) -> Option<std::process::Child> {
+    println!("executing {}", path.display());
+    let _child = app_command(path, args, _ui).spawn();
 
     #[cfg(windows)]
     if _ui {
@@ -250,12 +263,65 @@ fn execute(path: PathBuf, args: Vec<String>, _ui: bool) -> Option<std::process::
     _child.ok()
 }
 
-/// The launcher's exit status for a silent install: the app's own, 1 when
-/// it didn't start, couldn't be waited for or ended without a status.
-fn exit_status_of(waited: Option<std::io::Result<std::process::ExitStatus>>) -> i32 {
-    match waited {
-        Some(Ok(status)) => status.code().unwrap_or(1),
-        _ => 1,
+/// Whether the app runs the command line `args` (without the program) as
+/// its silent install: its first argument is `--silent-install` once the
+/// app took out the switches it reads anywhere, and no `--noinstall` or
+/// connection switch sends the app elsewhere first (core_main in
+/// src/core_main.rs).
+fn is_silent_install(args: &[String]) -> bool {
+    const TAKEN_OUT: [&str; 4] = ["--elevate", "--run-as-system", "--quick_support", "--no-server"];
+    const ELSEWHERE: [&str; 8] = [
+        "--noinstall",
+        "--connect",
+        "--play",
+        "--file-transfer",
+        "--view-camera",
+        "--port-forward",
+        "--terminal",
+        "--rdp",
+    ];
+    let mut command = args.iter().filter(|arg| !TAKEN_OUT.contains(&arg.as_str()));
+    command.next().is_some_and(|first| first == "--silent-install")
+        && !args.iter().any(|arg| ELSEWHERE.contains(&arg.as_str()))
+}
+
+/// Waits for `child` until it ends or `limit` passes; past the limit the
+/// child keeps running and the wait ends with a timeout error.
+fn wait_within(
+    child: &mut std::process::Child,
+    limit: std::time::Duration,
+) -> std::io::Result<std::process::ExitStatus> {
+    let start = std::time::Instant::now();
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(status);
+        }
+        if start.elapsed() >= limit {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                format!("the install did not end within {} seconds", limit.as_secs()),
+            ));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
+/// The launcher's exit status for a silent install: the app's own; 1 when
+/// the launcher could not unpack it (`started` None), it didn't start, its
+/// status couldn't be read, or it didn't end within `limit`.
+fn silent_install_status(
+    started: Option<Option<std::process::Child>>,
+    limit: std::time::Duration,
+) -> i32 {
+    let Some(Some(mut child)) = started else {
+        return 1;
+    };
+    match wait_within(&mut child, limit) {
+        Ok(status) => status.code().unwrap_or(1),
+        Err(err) => {
+            eprintln!("{err}");
+            1
+        }
     }
 }
 
@@ -286,25 +352,27 @@ fn main() -> Result<(), String> {
 
     // A silent install's caller (a roll-out tool) reads the exit status:
     // the launcher waits for the app and passes its status on
-    let silent_install = args.contains(&"--silent-install".to_owned());
+    let silent_install = is_silent_install(&args);
     let mut ui = false;
     let reader = BinaryReader::new()?;
-    if let Some(exe) = setup(
+    let exe = setup(
         reader,
         None,
         click_setup || args.contains(&"--silent-install".to_owned()),
         &args,
         &mut ui,
-    ) {
+    );
+    if silent_install {
+        let started = exe.map(|exe| execute(exe, args, ui));
+        std::process::exit(silent_install_status(started, SILENT_INSTALL_LIMIT));
+    }
+    if let Some(exe) = exe {
         if click_setup {
             args = vec!["--install".to_owned()];
         } else if quick_support {
             args = vec!["--quick_support".to_owned()];
         }
         let _child = execute(exe, args, ui);
-        if silent_install {
-            std::process::exit(exit_status_of(_child.map(|mut child| child.wait())));
-        }
         // The loading window stays until the client shows its own.
         #[cfg(windows)]
         if let (true, Some(mut child)) = (ui, _child) {
@@ -454,26 +522,97 @@ mod meta_tests {
 
 #[cfg(test)]
 mod tests {
-    use super::exit_status_of;
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    fn exits_with(code: i32) -> std::process::Command {
+        let mut cmd = if cfg!(windows) {
+            let mut c = std::process::Command::new("cmd");
+            c.args(["/C", &format!("exit {code}")]);
+            c
+        } else {
+            let mut c = std::process::Command::new("sh");
+            c.args(["-c", &format!("exit {code}")]);
+            c
+        };
+        cmd.stdout(Stdio::null());
+        cmd
+    }
 
     /// A silent install's failure reaches the launcher's caller (#1018).
     #[test]
     fn a_silent_install_passes_the_apps_exit_status_on() {
         let run = |code: i32| {
-            let mut cmd = if cfg!(windows) {
-                let mut c = std::process::Command::new("cmd");
-                c.args(["/C", &format!("exit {code}")]);
-                c
-            } else {
-                let mut c = std::process::Command::new("sh");
-                c.args(["-c", &format!("exit {code}")]);
-                c
-            };
-            exit_status_of(Some(cmd.spawn().unwrap().wait()))
+            silent_install_status(Some(exits_with(code).spawn().ok()), Duration::from_secs(30))
         };
         assert_eq!(run(0), 0);
         assert_eq!(run(1), 1);
         assert_eq!(run(3), 3);
-        assert_eq!(exit_status_of(None), 1, "the app didn't start");
+        assert_eq!(silent_install_status(Some(None), Duration::from_secs(30)), 1, "the app didn't start");
+        assert_eq!(silent_install_status(None, Duration::from_secs(30)), 1, "no folder to unpack the app into");
+    }
+
+    /// A silent install that hangs fails within the launcher's limit instead
+    /// of holding the roll-out tool forever.
+    #[test]
+    fn a_silent_install_that_hangs_fails_at_the_limit() {
+        let mut sleeper = if cfg!(windows) {
+            let mut c = std::process::Command::new("ping");
+            c.args(["-n", "30", "127.0.0.1"]);
+            c
+        } else {
+            let mut c = std::process::Command::new("sleep");
+            c.arg("30");
+            c
+        };
+        sleeper.stdout(Stdio::null());
+        let child = sleeper.spawn().unwrap();
+        let pid = child.id();
+        let start = Instant::now();
+        assert_eq!(silent_install_status(Some(Some(child)), Duration::from_millis(300)), 1);
+        assert!(start.elapsed() < Duration::from_secs(5), "waited {:?}", start.elapsed());
+        #[cfg(unix)]
+        std::process::Command::new("kill").arg(pid.to_string()).status().ok();
+        #[cfg(windows)]
+        std::process::Command::new("taskkill").args(["/F", "/PID", &pid.to_string()]).status().ok();
+    }
+
+    /// The launcher waits only for the commands the app runs as its silent
+    /// install, so it never holds the service or a connection (#1018).
+    #[test]
+    fn the_launcher_waits_for_the_apps_silent_install_only() {
+        let args = |line: &str| line.split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+        for line in [
+            "--silent-install",
+            "--silent-install --debug",
+            "--elevate --silent-install",
+            "--no-server --quick_support --silent-install",
+        ] {
+            assert!(is_silent_install(&args(line)), "{line}");
+        }
+        for line in [
+            "",
+            "--service --silent-install",
+            "--install --silent-install",
+            "--silent-install --noinstall",
+            "--silent-install --connect 123456789",
+            "--silent-install --rdp",
+            "--silent-installer",
+        ] {
+            assert!(!is_silent_install(&args(line)), "{line}");
+        }
+    }
+
+    /// The app learns which process is the launcher, so an install it runs
+    /// spares the launcher that waits for it (#1018).
+    #[test]
+    fn the_app_hears_the_launchers_process_id() {
+        let cmd = app_command(PathBuf::from("neodesk.exe"), vec!["--silent-install".into()], false);
+        let pid = std::process::id().to_string();
+        assert!(
+            cmd.get_envs().any(|(key, value)| key == LAUNCHER_PID_ENV_KEY && value == Some(pid.as_ref())),
+            "{:?}",
+            cmd.get_envs().collect::<Vec<_>>()
+        );
     }
 }

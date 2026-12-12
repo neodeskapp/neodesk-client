@@ -379,13 +379,15 @@ pub fn core_main() -> Option<CoreMainAction> {
                 }
                 return None;
             } else if args[0] == "--silent-install" {
+                // Roll-out tools read the exit status of a silent install
                 if config::is_disable_installation() {
-                    return None;
+                    println!("Installing is switched off for this app");
+                    std::process::exit(platform::windows::silent_install_status(false, false));
                 }
                 let (printer_override, debug) = parse_silent_install_args(&args);
                 let options = platform::get_silent_install_options(printer_override);
                 let res = platform::install_me(options, "".to_owned(), true, debug);
-                let failed = res.is_err();
+                let status = platform::windows::silent_install_status(true, res.is_ok());
                 let text = match res {
                     Ok(_) => translate("Installation Successful!".to_string()),
                     Err(err) => {
@@ -400,9 +402,8 @@ pub fn core_main() -> Option<CoreMainAction> {
                     .duration(Duration::Short)
                     .show()
                     .ok();
-                // Roll-out tools read the exit status of a silent install
-                if failed {
-                    std::process::exit(1);
+                if status != 0 {
+                    std::process::exit(status);
                 }
                 return None;
             } else if args[0] == "--uninstall-cert" {
