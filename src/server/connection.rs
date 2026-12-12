@@ -1271,7 +1271,7 @@ impl Connection {
                     if matches!(received, Err(broadcast::error::RecvError::Closed)) {
                         hbbs_open = false;
                     }
-                    if let Some(why) = end_after_receive(received, id, conn.by_permanent_password(), permanent_password_refused()) {
+                    if let Some(why) = end_after_receive(received, id, admitted_by_permanent_password(id), permanent_password_refused()) {
                         let (text, reason) = end_texts(why);
                         conn.send_close_reason_no_retry(text).await;
                         conn.on_close(reason, true).await;
@@ -1567,71 +1567,21 @@ impl Connection {
         rx_from_cm: &mut mpsc::UnboundedReceiver<Data>,
         hbbs_rx: &mut hbb_common::tokio::sync::broadcast::Receiver<(Vec<i32>, crate::hbbs_http::sync::EndWhy)>,
     ) -> ResultType<()> {
-        let mut last_recv_time = Instant::now();
-        let mut hbbs_open = true;
-        // Only an authorized login forwards: a login refused after its
-        // target socket opened drops the socket here (#1040)
-        if let Some(mut forward) = socket_for_raw_mode(self.authorized, &mut self.port_forward_socket) {
-            log::info!("Running port forwarding loop");
-            self.stream.set_raw();
-            loop {
-                tokio::select! {
-                    Some(data) = rx_from_cm.recv() => {
-                        match data {
-                            ipc::Data::Close => {
-                                bail!("Close requested from connection manager");
-                            }
-                            // Same end as above: a tunnel must not outlive the window either.
-                            // Only the reason differs, and a port forward carries none - the
-                            // peer sees the tunnel drop and decides for itself.
-                            #[cfg(target_os = "linux")]
-                            ipc::Data::CmWindowClosed => {
-                                bail!("Connection manager window closed");
-                            }
-                            ipc::Data::CmErr(e) => {
-                                log::error!("Connection manager error: {e}");
-                                bail!("{e}");
-                            }
-                            _ => {}
-                        }
-                    }
-                    res = forward.next() => {
-                        if let Some(res) = res {
-                            last_recv_time = Instant::now();
-                            self.stream.send_bytes(res?.into()).await?;
-                        } else {
-                            bail!("Forward reset by the peer");
-                        }
-                    },
-                    res = self.stream.next() => {
-                        if let Some(res) = res {
-                            last_recv_time = Instant::now();
-                            timeout(SEND_TIMEOUT_OTHER, forward.send(res?)).await??;
-                        } else {
-                            bail!("Stream reset by the peer");
-                        }
-                    },
-                    _ = self.timer.tick() => {
-                        if last_recv_time.elapsed() >= H1 {
-                            bail!("Timeout");
-                        }
-                    }
-                    received = hbbs_rx.recv(), if hbbs_open => {
-                        if matches!(received, Err(broadcast::error::RecvError::Closed)) {
-                            hbbs_open = false;
-                        }
-                        if let Some(why) = end_after_receive(received, self.inner.id, self.by_permanent_password(), permanent_password_refused()) {
-                            // todo: check reconnect
-                            match why {
-                                crate::hbbs_http::sync::EndWhy::Server => bail!("Closed manually by the web console"),
-                                crate::hbbs_http::sync::EndWhy::UnattendedOff => bail!("{}", end_texts(why).1),
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        Ok(())
+        let id = self.inner.id;
+        run_tunnel(
+            Tunnel {
+                stream: &mut self.stream,
+                socket: &mut self.port_forward_socket,
+                timer: &mut self.timer,
+                authorized: self.authorized,
+                id,
+                admitted_by_permanent_password: admitted_by_permanent_password(id),
+            },
+            rx_from_cm,
+            hbbs_rx,
+            permanent_password_refused,
+        )
+        .await
     }
 
     async fn send_permission(&mut self, permission: Permission, enabled: bool) {
@@ -2302,11 +2252,6 @@ impl Connection {
                 bail!("{}", err);
             }
         }
-    }
-
-    /// Whether the permanent password let this session in.
-    fn by_permanent_password(&self) -> bool {
-        self.authorized && ends_when_unattended_off(self.conn_audit_primary_auth)
     }
 
     fn set_conn_audit_primary_auth(&mut self, method: ConnAuditPrimaryAuth) {
@@ -8418,6 +8363,95 @@ fn ends_when_unattended_off(primary: ConnAuditPrimaryAuth) -> bool {
     primary == ConnAuditPrimaryAuth::PermanentPassword
 }
 
+/// What a tunnel needs from its connection.
+struct Tunnel<'a> {
+    stream: &'a mut super::Stream,
+    socket: &'a mut Option<Framed<TcpStream, BytesCodec>>,
+    timer: &'a mut crate::RustDeskInterval,
+    authorized: bool,
+    id: i32,
+    /// The way in recorded when the session was admitted (#1040)
+    admitted_by_permanent_password: bool,
+}
+
+/// The hand-over of a TCP or RDP tunnel to raw forwarding and the
+/// forwarding itself: only an authorized login gets its target socket
+/// (a refused one's is dropped here), and the connection's own receiver of
+/// session ends goes on into raw mode. `refused_now` reads the server's
+/// decision after lost messages.
+async fn run_tunnel(
+    t: Tunnel<'_>,
+    rx_from_cm: &mut mpsc::UnboundedReceiver<Data>,
+    hbbs_rx: &mut broadcast::Receiver<(Vec<i32>, crate::hbbs_http::sync::EndWhy)>,
+    refused_now: impl Fn() -> bool,
+) -> ResultType<()> {
+    let mut last_recv_time = Instant::now();
+    let mut hbbs_open = true;
+    // Only an authorized login forwards: a login refused after its
+    // target socket opened drops the socket here (#1040)
+    if let Some(mut forward) = socket_for_raw_mode(t.authorized, t.socket) {
+        log::info!("Running port forwarding loop");
+        t.stream.set_raw();
+        loop {
+            tokio::select! {
+                Some(data) = rx_from_cm.recv() => {
+                    match data {
+                        ipc::Data::Close => {
+                            bail!("Close requested from connection manager");
+                        }
+                        // Same end as above: a tunnel must not outlive the window either.
+                        // Only the reason differs, and a port forward carries none - the
+                        // peer sees the tunnel drop and decides for itself.
+                        #[cfg(target_os = "linux")]
+                        ipc::Data::CmWindowClosed => {
+                            bail!("Connection manager window closed");
+                        }
+                        ipc::Data::CmErr(e) => {
+                            log::error!("Connection manager error: {e}");
+                            bail!("{e}");
+                        }
+                        _ => {}
+                    }
+                }
+                res = forward.next() => {
+                    if let Some(res) = res {
+                        last_recv_time = Instant::now();
+                        t.stream.send_bytes(res?.into()).await?;
+                    } else {
+                        bail!("Forward reset by the peer");
+                    }
+                },
+                res = t.stream.next() => {
+                    if let Some(res) = res {
+                        last_recv_time = Instant::now();
+                        timeout(SEND_TIMEOUT_OTHER, forward.send(res?)).await??;
+                    } else {
+                        bail!("Stream reset by the peer");
+                    }
+                },
+                _ = t.timer.tick() => {
+                    if last_recv_time.elapsed() >= H1 {
+                        bail!("Timeout");
+                    }
+                }
+                received = hbbs_rx.recv(), if hbbs_open => {
+                    if matches!(received, Err(broadcast::error::RecvError::Closed)) {
+                        hbbs_open = false;
+                    }
+                    if let Some(why) = end_after_receive(received, t.id, t.admitted_by_permanent_password, refused_now()) {
+                        // todo: check reconnect
+                        match why {
+                            crate::hbbs_http::sync::EndWhy::Server => bail!("Closed manually by the web console"),
+                            crate::hbbs_http::sync::EndWhy::UnattendedOff => bail!("{}", end_texts(why).1),
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The tunnel's target socket for raw forwarding: only for an authorized
 /// login; otherwise it is taken and dropped, which closes it.
 fn socket_for_raw_mode<S>(authorized: bool, socket: &mut Option<S>) -> Option<S> {
@@ -8446,6 +8480,17 @@ fn end_after_receive(
         }
         Err(broadcast::error::RecvError::Closed) => None,
     }
+}
+
+/// Whether the session `id` was admitted by the permanent password, as
+/// recorded when it was let in: the same record the heartbeat's sweep
+/// reads, so a later change of the session's way in (a late Accept) can't
+/// make it stay (#1040). False for a session not admitted (yet).
+fn admitted_by_permanent_password(id: i32) -> bool {
+    AUTHED_CONNS
+        .lock()
+        .map(|conns| conns.iter().any(|c| c.conn_id == id && c.by_permanent_password))
+        .unwrap_or(false)
 }
 
 /// The open sessions, each with whether the permanent password let it in.
@@ -8515,30 +8560,111 @@ mod test {
         assert_eq!(wrong_password_answer(false, true), crate::client::LOGIN_MSG_PASSWORD_WRONG);
     }
 
-    /// neodeskapp/neodesk#1040: a tunnel login refused after its target
-    /// socket opened never forwards: the hand-over to raw mode gives the
-    /// socket only to an authorized login and closes it otherwise.
+    /// A connection's client side and a tunnel target, over loopback: the
+    /// connection's stream, the target socket the login opened, the target
+    /// end and the client end.
+    async fn tunnel_ends() -> (super::Stream, Option<Framed<TcpStream, BytesCodec>>, TcpStream, TcpStream) {
+        let clients = hbb_common::tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let targets = hbb_common::tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = TcpStream::connect(clients.local_addr().unwrap()).await.unwrap();
+        let (served, addr) = clients.accept().await.unwrap();
+        let socket = TcpStream::connect(targets.local_addr().unwrap()).await.unwrap();
+        let (target, _) = targets.accept().await.unwrap();
+        let stream = super::Stream::Tcp(hbb_common::tcp::FramedStream::from(served, addr));
+        (stream, Some(Framed::new(socket, BytesCodec::new())), target, client)
+    }
+
+    /// neodeskapp/neodesk#1040: the real hand-over of a tunnel. A login the
+    /// second check refused never forwards: its target sees the close at
+    /// once. An authorized one forwards until the server's end reaches it
+    /// through the connection's own receiver.
     #[tokio::test]
-    async fn a_refused_tunnel_login_closes_its_target_socket() {
-        use hbb_common::tokio::io::AsyncReadExt;
-        let listener = hbb_common::tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        for authorized in [false, true] {
-            let stream = TcpStream::connect(addr).await.unwrap();
-            let (mut target, _) = listener.accept().await.unwrap();
-            let mut socket = Some(Framed::new(stream, BytesCodec::new()));
-            let raw = socket_for_raw_mode(authorized, &mut socket);
-            assert!(socket.is_none(), "the hand-over always takes the socket");
-            let mut buf = [0u8; 8];
-            let read = time::timeout(Duration::from_millis(500), target.read(&mut buf)).await;
-            if authorized {
-                assert!(raw.is_some());
-                assert!(read.is_err(), "an authorized tunnel stays open");
+    async fn a_tunnel_forwards_only_for_an_authorized_login_until_its_end() {
+        use crate::hbbs_http::sync::EndWhy;
+        use hbb_common::tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let (tx, mut rx) = broadcast::channel::<(Vec<i32>, EndWhy)>(16);
+        let (_cm_tx, mut cm_rx) = mpsc::unbounded_channel::<Data>();
+        let mut timer = crate::rustdesk_interval(time::interval(Duration::from_secs(30)));
+
+        // Refused: the hand-over drops the socket and forwards nothing
+        let (mut stream, mut socket, mut target, _client) = tunnel_ends().await;
+        let t = Tunnel { stream: &mut stream, socket: &mut socket, timer: &mut timer, authorized: false, id: 41, admitted_by_permanent_password: true };
+        time::timeout(Duration::from_secs(2), run_tunnel(t, &mut cm_rx, &mut rx, || true)).await.expect("no forwarding").unwrap();
+        assert!(socket.is_none());
+        let mut buf = [0u8; 16];
+        let read = time::timeout(Duration::from_millis(500), target.read(&mut buf)).await;
+        assert_eq!(read.expect("the target sees the close at once").unwrap(), 0);
+
+        // Authorized: bytes go through, then the server's end stops it
+        let (mut stream, mut socket, mut target, mut client) = tunnel_ends().await;
+        let forwarding = async {
+            let t = Tunnel { stream: &mut stream, socket: &mut socket, timer: &mut timer, authorized: true, id: 42, admitted_by_permanent_password: true };
+            run_tunnel(t, &mut cm_rx, &mut rx, || true).await
+        };
+        let driver = async {
+            client.write_all(b"ping").await.unwrap();
+            let mut got = [0u8; 4];
+            time::timeout(Duration::from_secs(2), target.read_exact(&mut got)).await.expect("forwarded").unwrap();
+            assert_eq!(&got, b"ping");
+            tx.send((vec![42], EndWhy::UnattendedOff)).unwrap();
+        };
+        let (ended, ()) = hbb_common::tokio::join!(time::timeout(Duration::from_secs(5), forwarding), driver);
+        let err = ended.expect("the end reached the tunnel").unwrap_err();
+        assert!(err.to_string().contains(crate::onboard::unattended_off::CLOSE_REASON), "{err}");
+    }
+
+    /// A tunnel that lost messages reads the decision for the way in
+    /// recorded at admission: the permanent password's ends, one admitted
+    /// another way goes on.
+    #[tokio::test]
+    async fn a_tunnel_behind_on_messages_ends_by_its_admission() {
+        use crate::hbbs_http::sync::EndWhy;
+        let mut timer = crate::rustdesk_interval(time::interval(Duration::from_secs(30)));
+        for admitted in [true, false] {
+            let (tx, mut rx) = broadcast::channel::<(Vec<i32>, EndWhy)>(2);
+            for other in [7, 8, 9] {
+                tx.send((vec![other], EndWhy::Server)).unwrap();
+            }
+            let (cm_tx, mut cm_rx) = mpsc::unbounded_channel::<Data>();
+            let (mut stream, mut socket, _target, _client) = tunnel_ends().await;
+            let t = Tunnel { stream: &mut stream, socket: &mut socket, timer: &mut timer, authorized: true, id: 43, admitted_by_permanent_password: admitted };
+            let run = time::timeout(Duration::from_secs(2), run_tunnel(t, &mut cm_rx, &mut rx, || true));
+            if admitted {
+                let err = run.await.expect("ended").unwrap_err();
+                assert!(err.to_string().contains(crate::onboard::unattended_off::CLOSE_REASON), "{err}");
             } else {
-                assert!(raw.is_none());
-                assert_eq!(read.expect("the target sees the close at once").unwrap(), 0, "closed");
+                // Still forwarding after the lost messages; the window's
+                // close ends it
+                let closer = async {
+                    time::sleep(Duration::from_millis(300)).await;
+                    cm_tx.send(Data::Close).unwrap();
+                };
+                let (ended, ()) = hbb_common::tokio::join!(run, closer);
+                let err = ended.expect("ended by the window").unwrap_err();
+                assert!(err.to_string().contains("connection manager"), "{err}");
             }
         }
+    }
+
+    /// The lag decision and the sweep read one record: the way in the
+    /// session was admitted by (AUTHED_CONNS), not the session's current
+    /// one, which a late Accept could change.
+    #[test]
+    fn the_way_in_is_the_one_recorded_at_admission() {
+        let id = i32::MAX - 1040;
+        assert!(!admitted_by_permanent_password(id), "not admitted");
+        AUTHED_CONNS.lock().unwrap().push(AuthedConn {
+            conn_id: id,
+            conn_type: AuthConnType::Remote,
+            session_key: SessionKey { peer_id: "900200002".into(), name: "test".into(), session_id: 1040 },
+            sender: mpsc::unbounded_channel().0,
+            printer: false,
+            by_permanent_password: true,
+        });
+        assert!(admitted_by_permanent_password(id));
+        assert!(sessions_by_permanent_password().contains(&(id, true)), "the sweep reads the same record");
+        AUTHED_CONNS.lock().unwrap().retain(|c| c.conn_id != id);
+        assert!(!admitted_by_permanent_password(id));
     }
 
     /// The tunnel keeps the connection's receiver of session ends: an end
