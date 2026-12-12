@@ -1,12 +1,13 @@
-//! When a root `--server` on Linux may open a root terminal.
+//! When a `--server` on Linux may open a terminal.
 //!
-//! A terminal runs as the server's own account. The service starts a root
-//! server for a root desktop and, as a fallback, for a login screen, so a
-//! root terminal is only right while that root desktop is the active local
-//! session of its seat. The service names the logind session it started the
-//! server for with [`LOGIND_SESSION_ARG`]; an empty session marks a login
-//! screen. `loginctl show-session` then tells whether that session is still
-//! an active local root desktop.
+//! A terminal runs as the server's own account. A server the service
+//! started for a login screen (as root or as the greeter's account, Wayland
+//! or X11) opens none: nobody is signed in there. The service marks it with
+//! an empty [`LOGIND_SESSION_ARG`]. A root server opens one only while the
+//! root desktop it was started for is the active local session of its seat:
+//! the service names that logind session with [`LOGIND_SESSION_ARG`], and
+//! `loginctl show-session` tells whether it is still an active local root
+//! desktop. A server of an ordinary account opens that account's terminal.
 //!
 //! Std only, so the tests run alone:
 //! `rustc --edition 2021 --test src/platform/linux/terminal_session.rs`.
@@ -19,6 +20,31 @@ pub(crate) const LOGIND_SESSION_ARG: &str = "--logind-session=";
 pub(crate) const SESSION_PROPERTIES: [&str; 8] = [
     "Id", "User", "Class", "State", "Remote", "Seat", "Type", "Display",
 ];
+
+/// What a server decides about a terminal before asking logind.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum TerminalRule<'a> {
+    Allow,
+    Refuse,
+    /// A root server: allowed only while this logind session (empty: the
+    /// caller's own) is an active local root desktop.
+    CheckRootDesktop(&'a str),
+}
+
+/// `arg`: the server's argument after `--server`; `euid`: its account.
+/// The login-screen mark decides before the account does.
+pub(crate) fn terminal_rule(arg: Option<&str>, euid: u32) -> TerminalRule<'_> {
+    if arg == Some(LOGIND_SESSION_ARG) {
+        return TerminalRule::Refuse;
+    }
+    if euid != 0 {
+        return TerminalRule::Allow;
+    }
+    match logind_selector(arg) {
+        Some(id) => TerminalRule::CheckRootDesktop(id),
+        None => TerminalRule::Refuse,
+    }
+}
 
 /// The logind session a root server checks, from its argument after
 /// `--server`: `None` for a login screen, which gets no root terminal, and
@@ -121,6 +147,20 @@ mod tests {
         assert_eq!(logind_selector(None), Some(""));
         assert_eq!(logind_selector(Some("--logind-session=7")), Some("7"));
         assert_eq!(logind_selector(Some("--other")), Some(""));
+    }
+
+    #[test]
+    fn a_login_screen_server_opens_no_terminal_whatever_its_account() {
+        for euid in [0, 120, 1000] {
+            assert_eq!(terminal_rule(Some(LOGIND_SESSION_ARG), euid), TerminalRule::Refuse, "{euid}");
+        }
+        assert_eq!(terminal_rule(None, 1000), TerminalRule::Allow);
+        assert_eq!(terminal_rule(Some("--other"), 1000), TerminalRule::Allow);
+        assert_eq!(terminal_rule(None, 0), TerminalRule::CheckRootDesktop(""));
+        assert_eq!(
+            terminal_rule(Some("--logind-session=7"), 0),
+            TerminalRule::CheckRootDesktop("7")
+        );
     }
 
     #[test]
