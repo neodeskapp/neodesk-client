@@ -2197,60 +2197,54 @@ copy /Y \"{tmp_path}\\{app_name} Tray.lnk\" \"%PROGRAMDATA%\\Microsoft\\Windows\
     // Remember to check if `update_me` need to be changed if changing the `cmds`.
     // No need to merge the existing dup code, because the code in these two functions are too critical.
     // New code should be written in a common function.
-    let cmds = format!(
-        "
-{uninstall_str}
-chcp 65001
-md \"{path}\"
-{remove_renamed}
-{copy_exe}
-{extra_files}
-reg add {subkey} /f
-reg add {subkey} /f /v DisplayIcon /t REG_SZ /d \"{display_icon}\"
-reg add {subkey} /f /v DisplayName /t REG_SZ /d \"{app_name}\"
-reg add {subkey} /f /v DisplayVersion /t REG_SZ /d \"{version}\"
-reg add {subkey} /f /v Version /t REG_SZ /d \"{version}\"
-reg add {subkey} /f /v BuildDate /t REG_SZ /d \"{build_date}\"
-reg add {subkey} /f /v InstallLocation /t REG_SZ /d \"{path}\"
-reg add {subkey} /f /v Publisher /t REG_SZ /d \"{app_name}\"
-reg add {subkey} /f /v VersionMajor /t REG_DWORD /d {version_major}
-reg add {subkey} /f /v VersionMinor /t REG_DWORD /d {version_minor}
-reg add {subkey} /f /v VersionBuild /t REG_DWORD /d {version_build}
-reg add {subkey} /f /v UninstallString /t REG_SZ /d \"\\\"{nested_exe}\\\" --uninstall\"
-reg add {subkey} /f /v EstimatedSize /t REG_DWORD /d {size}
-reg add {subkey} /f /v WindowsInstaller /t REG_DWORD /d 0
-{write_version}
-{mk_shortcut_commands}
-{uninstall_shortcut_commands}
-{tray_shortcuts}
-{shortcuts}
-copy /Y \"{tmp_path}\\Uninstall {app_name}.lnk\" \"{path}\\\"
-{dels}
-{marker_font}
-{import_config}
-{after_install}
-{install_remote_printer}
-{sleep}
-    ",
-        subkey = install_commands::quoted(&subkey),
-        write_version = install_commands::write_version(&crate::get_app_name(), &reported_version()),
-        display_icon = shortcut_icon_location.as_deref().unwrap_or(exe.as_str()),
-        nested_exe = escape_nested_cmd_ampersands(&exe),
-        version = crate::VERSION.replace("-", "."),
-        build_date = crate::BUILD_DATE,
-        after_install = get_after_install(
-            &exe,
-            Some(reg_value_start_menu_shortcuts),
-            Some(reg_value_desktop_shortcuts),
-            Some(reg_value_printer)
-        ),
-        sleep = if debug { "timeout 300" } else { "" },
-        dels = if debug { "" } else { &dels },
-        copy_exe = copy_exe_cmd(&src_exe, &exe, &path)?,
-        marker_font = add_marker_font_commands(),
-        import_config = get_import_config(&exe),
-        remove_renamed = remove_renamed_install_commands(&path),
+    let subkey_quoted = install_commands::quoted(&subkey);
+    // The one key every install keeps its version in (#1018), written only
+    // when the installed program is the new one: a copy that failed (the
+    // old program still locked, a failed fresh install) names no version
+    let write_version =
+        install_commands::write_version_if_replaced(&app_name, &reported_version(), &src_exe, &exe);
+    let display_icon = shortcut_icon_location.as_deref().unwrap_or(exe.as_str()).to_owned();
+    let nested_exe = escape_nested_cmd_ampersands(&exe);
+    let version = crate::VERSION.replace("-", ".");
+    let after_install = get_after_install(
+        &exe,
+        Some(reg_value_start_menu_shortcuts),
+        Some(reg_value_desktop_shortcuts),
+        Some(reg_value_printer),
     );
+    let copy_exe = copy_exe_cmd(&src_exe, &exe, &path)?;
+    let marker_font = add_marker_font_commands();
+    let import_config = get_import_config(&exe);
+    let remove_renamed = remove_renamed_install_commands(&path);
+    let cmds = install_commands::install_script(&install_commands::InstallSteps {
+        uninstall_str: &uninstall_str,
+        path: &path,
+        remove_renamed: &remove_renamed,
+        copy_exe: &copy_exe,
+        extra_files: &extra_files,
+        subkey: &subkey_quoted,
+        display_icon: &display_icon,
+        app_name: &app_name,
+        version: &version,
+        build_date: crate::BUILD_DATE,
+        version_major,
+        version_minor,
+        version_build,
+        nested_exe: &nested_exe,
+        size,
+        write_version: &write_version,
+        mk_shortcut_commands: &mk_shortcut_commands,
+        uninstall_shortcut_commands: &uninstall_shortcut_commands,
+        tray_shortcuts: &tray_shortcuts,
+        shortcuts: &shortcuts,
+        tmp_path: &tmp_path,
+        dels: if debug { "" } else { &dels },
+        marker_font: &marker_font,
+        import_config: &import_config,
+        after_install: &after_install,
+        install_remote_printer: &install_remote_printer,
+        sleep: if debug { "timeout 300" } else { "" },
+    });
     install_progress::begin(&path, size);
     run_cmds(cmds, debug, "install")?;
     install_progress::script_done();
@@ -4251,6 +4245,14 @@ pub fn update_me(debug: bool) -> ResultType<()> {
     let app_name = crate::get_app_name();
     let src_exe = std::env::current_exe()?.to_string_lossy().to_string();
     let (subkey, path, _, exe) = get_install_info();
+    // The paths stand in the elevated script: refuse what cmd.exe would
+    // change there before anything is stopped or copied, as the exe
+    // installer does
+    for value in [&src_exe, &exe, &path] {
+        if !install_commands::safe_in_script(value) {
+            bail!("Update path {value:?} contains characters unsafe for cmd.exe");
+        }
+    }
     let is_installed = std::fs::metadata(&exe).is_ok();
     if !is_installed {
         // The app is installed under its name before the rename: the update
