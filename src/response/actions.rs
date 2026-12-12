@@ -275,8 +275,9 @@ pub fn can_message() -> bool {
     false
 }
 
-/// The text above the message: who sent it.
-pub fn sender_line(it_name: &str) -> String {
+/// The window's title: who sent the message, the person's IT with its
+/// name ("From your IT (Fernhill)").
+pub fn window_title(it_name: &str) -> String {
     if it_name.is_empty() {
         crate::lang::translate("nd-response-from-it".to_owned())
     } else {
@@ -284,10 +285,10 @@ pub fn sender_line(it_name: &str) -> String {
     }
 }
 
-/// What the window shows in its body: the sender line, then the text as
-/// it came, plain.
-pub fn message_body(it_name: &str, text: &str) -> String {
-    format!("{}\n\n{}", sender_line(it_name), text)
+/// What the window shows in its body: the message's title, then its text,
+/// as they came, plain.
+pub fn message_body(title: &str, text: &str) -> String {
+    format!("{title}\n\n{text}")
 }
 
 /// The result of a window: the person pressed OK, or the time ran out.
@@ -334,8 +335,8 @@ fn show_platform(args: &MessageArgs, it_name: &str, shown: impl FnOnce()) -> Pre
     let session = crate::platform::windows::get_current_session_id(true);
     let wide = |s: &str| -> Vec<u16> { s.encode_utf16().collect() };
     // Windows draws the box's text as it is: no markup, no links
-    let title = wide(&args.title);
-    let body = wide(&message_body(it_name, &args.text.replace('\n', "\r\n")));
+    let title = wide(&window_title(it_name));
+    let body = wide(&message_body(&args.title, &args.text).replace('\n', "\r\n"));
     shown();
     let mut response = 0u32;
     let ok = unsafe {
@@ -453,15 +454,18 @@ mod tests {
         assert_eq!(lock_result(1, 0).outcome, "failed");
     }
 
+    /// The window says once who sends it, in its title; the body is the
+    /// message itself, its title above its text, as they came.
     #[test]
-    fn the_body_puts_the_sender_above_the_text_as_it_came() {
+    fn the_title_names_the_sender_and_the_body_is_the_message() {
         let text = "Visit https://example.com <b>now</b>\nsecond line";
-        let body = message_body("Example Ltd", text);
-        let (sender, rest) = body.split_once("\n\n").unwrap();
-        assert_eq!(rest, text);
-        assert!(sender.contains("Example Ltd"));
-        assert!(!sender.contains("{}"));
-        assert!(!message_body("", "x").contains("()"));
+        let body = message_body("Restart tonight", text);
+        assert_eq!(body, format!("Restart tonight\n\n{text}"));
+        let title = window_title("Example Ltd");
+        assert!(title.contains("Example Ltd"), "{title}");
+        assert!(!title.contains("{}"), "{title}");
+        assert!(!body.contains("Example Ltd"));
+        assert!(!window_title("").contains("()"));
     }
 
     #[cfg(target_os = "linux")]

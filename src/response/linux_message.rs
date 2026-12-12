@@ -12,7 +12,7 @@
 //! Built for the 64-bit targets the client ships (x86_64 and aarch64),
 //! whose system calls it makes directly.
 
-use super::actions::{message_body, Pressed};
+use super::actions::{message_body, window_title, Pressed};
 use super::desktop_message::{self as dm, Session, Tool};
 use super::wire::MessageArgs;
 use nix::libc;
@@ -210,9 +210,10 @@ fn find_desk(loginctl: &Path, systemctl: &Path, deadline: Instant) -> Result<Des
         return Err(Pressed::NoUser);
     };
     let home = account.dir.to_string_lossy().into_owned();
+    // A regular file only: root follows no link out of the runtime folder
     let gdm = || {
         let path = dm::gdm_xauthority(session.uid);
-        Path::new(&path).is_file().then_some(path)
+        std::fs::symlink_metadata(&path).map_or(false, |m| m.file_type().is_file()).then_some(path)
     };
     match dm::session_env(&session, &all, unresolved, &manager, &home, &runtime.to_string_lossy(), gdm) {
         Ok(env) => Ok(Desk { env, as_user: me.is_root().then(|| (session.uid, account.gid.as_raw())) }),
@@ -238,15 +239,17 @@ pub fn show(args: &MessageArgs, it_name: &str, shown: impl FnOnce()) -> Pressed 
         Ok(desk) => desk,
         Err(pressed) => return pressed,
     };
-    let body = message_body(it_name, &args.text);
-    launch_any(&tools, args, &body, &desk.env, desk.as_user, shown)
+    let title = window_title(it_name);
+    let body = message_body(&args.title, &args.text);
+    launch_any(&tools, args.wait_seconds, &title, &body, &desk.env, desk.as_user, shown)
 }
 
 /// Runs the first tool of `tools` that starts; one that can't be run
 /// (no permission, gone) gives way to the next.
 fn launch_any(
     tools: &[(Tool, PathBuf)],
-    args: &MessageArgs,
+    wait_seconds: u64,
+    title: &str,
     body: &str,
     env: &[(&'static str, String)],
     as_user: Option<(u32, u32)>,
@@ -256,9 +259,9 @@ fn launch_any(
     let mut last = Pressed::Failed("Neither zenity nor kdialog is installed.".to_owned());
     for (tool, path) in tools {
         // zenity ends itself at the limit; a few seconds more for it to do so
-        let limit = Duration::from_secs(args.wait_seconds)
+        let limit = Duration::from_secs(wait_seconds)
             + if *tool == Tool::Zenity { Duration::from_secs(5) } else { Duration::ZERO };
-        let tool_args = dm::args(*tool, &args.title, body, args.wait_seconds);
+        let tool_args = dm::args(*tool, title, body, wait_seconds);
         match launch(*tool, path, &tool_args, env, as_user, limit, &mut shown) {
             Launched::NotStarted(err) if matches!(err.kind(), std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::NotFound) => {
                 last = Pressed::Failed(format!("{} did not start: {err}", tool.program()));
@@ -502,6 +505,29 @@ mod tests {
         std::env::remove_var("ND_DIALOG_TEST_SERVICE_ONLY");
     }
 
+    /// The dialog reads its text in a UTF-8 locale, so a message with
+    /// umlauts or another script shows instead of ending zenity before its
+    /// window, and the text reaches it byte for byte (#977).
+    #[test]
+    fn the_dialog_reads_its_text_in_utf8() {
+        // Like zenity in the C locale: no window unless the locale is UTF-8
+        let (dir, path) = fake_tool("zenity", "[ \"$(locale charmap)\" = UTF-8 ] || exit 3; exit 0");
+        let title = "Von deiner IT (Größe & Co)";
+        let text = "Ein Gerät benötigt einen Neustart.\n\nПерезагрузка в 18:00. 再起動します。";
+        let session = dm::parse_session("2", "User=1000\nName=anna\nType=x11\nClass=user\nState=active\n");
+        for manager in ["DISPLAY=:1\n", "DISPLAY=:1\nLANG=C\n", "DISPLAY=:1\nLANG=C.UTF-8\n"] {
+            let mut env = dm::session_env(&session, &[session.clone()], false, &dm::parse_manager_env(manager), "/home/anna", "/run/user/1000", || None).unwrap();
+            env.push(("OUT", dir.to_string_lossy().into_owned()));
+            let args = dm::args(Tool::Zenity, title, text, 30);
+            let pressed = ended(launch(Tool::Zenity, &path, &args, &env, None, Duration::from_secs(20), &mut Some(|| {})));
+            assert_eq!(pressed_name(&pressed), "ok", "{manager:?}: {:?}", std::fs::read_to_string(dir.join("env")));
+            let seen = std::fs::read(dir.join("args")).unwrap();
+            let want: Vec<u8> = args.iter().flat_map(|a| a.bytes().chain(std::iter::once(b'\n'))).collect();
+            assert_eq!(seen, want, "{manager:?}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// The dialog inherits no descriptor of the service above stderr, also
     /// one opened without close-on-exec (#977).
     #[test]
@@ -569,9 +595,8 @@ mod tests {
         std::fs::write(&zenity, "#!/bin/sh\nexit 0\n").unwrap();
         std::fs::set_permissions(&zenity, std::fs::Permissions::from_mode(0o644)).unwrap();
         let env = vec![("PATH", dm::TOOL_PATH.to_owned()), ("OUT", dir.to_string_lossy().into_owned())];
-        let message = MessageArgs { title: "T".into(), text: "x".into(), wait_seconds: 5 };
         let mut shown = 0;
-        let pressed = launch_any(&[(Tool::Zenity, zenity), (Tool::Kdialog, kdialog)], &message, "x", &env, None, || shown += 1);
+        let pressed = launch_any(&[(Tool::Zenity, zenity), (Tool::Kdialog, kdialog)], 5, "T", "x", &env, None, || shown += 1);
         assert_eq!(pressed_name(&pressed), "ok");
         assert_eq!(shown, 1);
         assert!(std::fs::read_to_string(dir.join("args")).unwrap().contains("--msgbox="), "kdialog ran");

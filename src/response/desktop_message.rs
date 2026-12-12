@@ -15,9 +15,10 @@
 //!   there, logind's X11 Display of the session; with neither, no window.
 //!   Another graphical session of the same account, or one logind didn't
 //!   describe, could own those values, so then no window either.
-//! - The tool's environment holds those values and the account's names,
-//!   nothing of the service's and nothing read from the person's
-//!   processes.
+//! - The tool's environment holds those values, the account's names and
+//!   the session's own UTF-8 locale from the manager (C.UTF-8 when it
+//!   names none: zenity reads its text in the locale's encoding), nothing
+//!   of the service's and nothing read from the person's processes.
 //! - The tool is one executable file from the system's program folders,
 //!   never found through PATH; the same file decides the capability and
 //!   runs.
@@ -247,6 +248,25 @@ pub struct ManagerEnv {
     pub xauthority: Option<String>,
     pub dbus: Option<String>,
     pub runtime: Option<String>,
+    /// LANG and LC_* values that name a UTF-8 locale
+    pub locale: Vec<(&'static str, String)>,
+}
+
+/// The locale variables the tool takes from the user manager.
+const LOCALE_KEYS: &[&str] = &[
+    "LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE", "LC_MESSAGES", "LC_NUMERIC", "LC_TIME", "LC_COLLATE",
+    "LC_MONETARY", "LC_PAPER", "LC_NAME", "LC_ADDRESS", "LC_TELEPHONE", "LC_MEASUREMENT", "LC_IDENTIFICATION",
+];
+
+/// The locale the tool gets when the session names no UTF-8 one: zenity
+/// reads its title and text in the locale's encoding, and in the C locale
+/// a non-ASCII character ends it before the window shows.
+pub const FALLBACK_LOCALE: &str = "C.UTF-8";
+
+/// Whether the locale `value` (de_DE.UTF-8, C.utf8) has UTF-8 encoding.
+pub fn is_utf8_locale(value: &str) -> bool {
+    let lower = value.to_ascii_lowercase();
+    lower.contains(".utf-8") || lower.contains(".utf8")
 }
 
 /// The values of `systemctl --user show-environment`. A value systemd
@@ -257,6 +277,13 @@ pub fn parse_manager_env(text: &str) -> ManagerEnv {
     for line in text.lines() {
         let Some((key, value)) = line.split_once('=') else { continue };
         if value.is_empty() || value.starts_with("$'") || value.chars().any(char::is_control) {
+            continue;
+        }
+        if let Some(key) = LOCALE_KEYS.iter().find(|k| **k == key) {
+            // LANGUAGE is a list of languages, no encoding
+            if *key == "LANGUAGE" || is_utf8_locale(value) {
+                env.locale.push((key, value.to_owned()));
+            }
             continue;
         }
         let slot = match key {
@@ -313,6 +340,11 @@ pub fn session_env(
         ("DBUS_SESSION_BUS_ADDRESS", manager.dbus.clone().unwrap_or_else(|| format!("unix:path={runtime}/bus"))),
         ("XDG_SESSION_TYPE", session.kind.clone()),
     ];
+    // The session's own UTF-8 locale, else C.UTF-8
+    if !manager.locale.iter().any(|(k, _)| *k == "LANG") {
+        env.push(("LANG", FALLBACK_LOCALE.to_owned()));
+    }
+    env.extend(manager.locale.iter().cloned());
     if let Some(wayland) = wayland {
         env.push(("WAYLAND_DISPLAY", wayland));
     }
@@ -442,6 +474,7 @@ mod tests {
                 xauthority: Some("/home/tester/.Xauthority".into()),
                 dbus: Some("unix:path=/run/user/1001/bus".into()),
                 runtime: Some("/run/user/1001".into()),
+                locale: vec![("LANG", "en_US.UTF-8".into())],
             }
         );
         let quoted = manager("DISPLAY=$':0\\nX'\nWAYLAND_DISPLAY=wayland-0\nXAUTHORITY=\n");
@@ -478,6 +511,7 @@ mod tests {
                 ("XDG_RUNTIME_DIR", "/run/user/1000".to_owned()),
                 ("DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/user/1000/bus".to_owned()),
                 ("XDG_SESSION_TYPE", "x11".to_owned()),
+                ("LANG", "C.UTF-8".to_owned()),
                 ("DISPLAY", ":0".to_owned()),
                 ("XAUTHORITY", "/home/anna/.Xauthority".to_owned()),
             ])
@@ -528,5 +562,31 @@ mod tests {
         ben.user = "ben".into();
         let ssh = sample("9", "User=1000\nName=anna\nType=tty\nClass=user\nState=active\nRemote=yes\n");
         assert_eq!(env(&wayland, &[wayland.clone(), ben, ssh], false, &with_socket), Ok(()));
+    }
+
+    /// The tool reads its text in the session's own UTF-8 locale, else in
+    /// C.UTF-8, never in the C locale, where zenity ends at the first
+    /// non-ASCII character before the window shows.
+    #[test]
+    fn the_tool_gets_a_utf8_locale() {
+        let x11 = sample("2", "User=1000\nName=anna\nSeat=seat0\nType=x11\nClass=user\nState=active\n");
+        let env = |text: &str| session_env(&x11, &[x11.clone()], false, &manager(text), "/home/anna", "/run/user/1000", || None).unwrap();
+        let get = |env: &[(&'static str, String)], key: &str| env.iter().find(|(k, _)| *k == key).map(|(_, v)| v.clone());
+        // The session's German locale, with its own LC_TIME and language list
+        let de = env("DISPLAY=:0\nLANG=de_DE.UTF-8\nLC_TIME=de_DE.utf8\nLANGUAGE=de:en\n");
+        assert_eq!(get(&de, "LANG").as_deref(), Some("de_DE.UTF-8"));
+        assert_eq!(get(&de, "LC_TIME").as_deref(), Some("de_DE.utf8"));
+        assert_eq!(get(&de, "LANGUAGE").as_deref(), Some("de:en"));
+        assert_eq!(de.iter().filter(|(k, _)| *k == "LANG").count(), 1);
+        // None named, or one without UTF-8: C.UTF-8, and no LC_* that
+        // would override it with another encoding
+        for text in ["DISPLAY=:0\n", "DISPLAY=:0\nLANG=C\n", "DISPLAY=:0\nLANG=de_DE.ISO-8859-1\nLC_CTYPE=POSIX\nLC_ALL=C\n"] {
+            let env = env(text);
+            assert_eq!(get(&env, "LANG").as_deref(), Some(FALLBACK_LOCALE), "{text}");
+            assert!(!env.iter().any(|(k, _)| k.starts_with("LC_")), "{text}: {env:?}");
+        }
+        // LC_ALL naming UTF-8 goes through as it is
+        assert_eq!(get(&env("DISPLAY=:0\nLC_ALL=en_GB.UTF-8\n"), "LC_ALL").as_deref(), Some("en_GB.UTF-8"));
+        assert!(is_utf8_locale("C.UTF-8") && is_utf8_locale("ja_JP.utf8") && !is_utf8_locale("POSIX") && !is_utf8_locale("en_US"));
     }
 }
