@@ -1608,5 +1608,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "Von deiner IT isoliert ({}): Dieser Computer erreicht nur die Server, die deine IT erlaubt."),
         ("nd-response-isolated-until", "Die Isolation endet am {}."),
         ("sessions_blocked", "Von deiner IT gesperrt"),
+        ("Remote terminal access requires an active desktop session", "Für den Fernzugriff aufs Terminal muss eine Desktop-Sitzung aktiv sein"),
+        ("Enable Unicode input", "Unicode-Eingabe aktivieren"),
+        ("unicode-input-tip", "Unicode-Text von Werkzeugen wie KeePassXC Auto-Type erfassen. Dafür brauchst du Eingabequelle 1."),
     ].iter().cloned().collect();
 }
