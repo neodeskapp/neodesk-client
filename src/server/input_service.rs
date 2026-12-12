@@ -803,7 +803,12 @@ pub fn handle_mouse(
     {
         // having GUI (--server has tray, it is GUI too), run main GUI thread, otherwise crash
         let evt = evt.clone();
-        QUEUE.exec_async(move || handle_mouse_(&evt, conn, username, argb, simulate, show_cursor));
+        // A click counts once the main thread has made it
+        let guard = is_button_event(&evt).then(RemoteInputGuard::new);
+        QUEUE.exec_async(move || {
+            handle_mouse_(&evt, conn, username, argb, simulate, show_cursor);
+            drop(guard);
+        });
         return;
     }
     #[cfg(windows)]
@@ -1499,7 +1504,12 @@ pub fn handle_key(evt: &KeyEvent) {
 pub fn handle_key(evt: &KeyEvent) {
     // having GUI, run main GUI thread, otherwise crash
     let evt = evt.clone();
-    QUEUE.exec_async(move || handle_key_(&evt));
+    // A key counts once the main thread has typed it
+    let guard = RemoteInputGuard::new();
+    QUEUE.exec_async(move || {
+        handle_key_(&evt);
+        drop(guard);
+    });
     // Key sleep is required for macOS.
     // If we don't sleep, the key press/release events may not take effect.
     //
@@ -2018,6 +2028,42 @@ fn release_keys(en: &mut Enigo, to_release: &Vec<Key>) {
     for key in to_release {
         en.key_up(key.clone());
     }
+}
+
+/// Remote keys and clicks being typed right now (on macOS until the main
+/// thread has typed them). With the keys the remote side holds down, the
+/// connection manager's click check fails meanwhile (`remote_input_active`).
+static REMOTE_INPUT_BUSY: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Held while a remote key or click is typed; see [`remote_input_active`].
+pub struct RemoteInputGuard(());
+
+impl RemoteInputGuard {
+    pub fn new() -> Self {
+        REMOTE_INPUT_BUSY.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Self(())
+    }
+}
+
+impl Drop for RemoteInputGuard {
+    fn drop(&mut self) {
+        // Typed: counted as a click from this moment too
+        super::connection::CLICK_TIME.store(get_time(), std::sync::atomic::Ordering::SeqCst);
+        REMOTE_INPUT_BUSY.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// Whether remote input is being typed now or the remote side holds a key
+/// down: then no click on the connection manager counts as the local
+/// person's.
+pub fn remote_input_active() -> bool {
+    REMOTE_INPUT_BUSY.load(std::sync::atomic::Ordering::SeqCst) > 0
+        || !KEYS_DOWN.lock().unwrap().is_empty()
+}
+
+/// A mouse event that presses or releases a button.
+pub fn is_button_event(evt: &MouseEvent) -> bool {
+    matches!(evt.mask & MOUSE_TYPE_MASK, MOUSE_TYPE_DOWN | MOUSE_TYPE_UP)
 }
 
 fn record_pressed_key(record_key: KeysDown, down: bool) {

@@ -258,6 +258,27 @@ lazy_static::lazy_static! {
     static ref WALLPAPER_REMOVER: Arc<Mutex<Option<WallPaperRemover>>> = Default::default();
 }
 pub static CLICK_TIME: AtomicI64 = AtomicI64::new(0);
+
+/// The click time the connection manager's check compares a local click
+/// with (checkClickTime): now while remote input is being typed or the
+/// remote side holds a key down, so no click counts as the local person's.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn remote_click_time() -> i64 {
+    click_time_answer(
+        CLICK_TIME.load(Ordering::SeqCst),
+        get_time(),
+        remote_input_active(),
+    )
+}
+
+#[cfg_attr(any(target_os = "android", target_os = "ios"), allow(dead_code))]
+fn click_time_answer(click_time: i64, now: i64, remote_input: bool) -> i64 {
+    if remote_input {
+        now.max(click_time)
+    } else {
+        click_time
+    }
+}
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub static MOUSE_MOVE_TIME: AtomicI64 = AtomicI64::new(0);
 
@@ -1484,6 +1505,13 @@ impl Connection {
             match receiver.recv_timeout(std::time::Duration::from_millis(500)) {
                 Ok(v) => match v {
                     MessageInput::Mouse(mouse_input) => {
+                        // A click that waited in this queue still counts as a click
+                        // for the connection manager (checkClickTime), when it is
+                        // made and after
+                        let _typing = is_button_event(&mouse_input.msg).then(|| {
+                            CLICK_TIME.store(get_time(), Ordering::SeqCst);
+                            RemoteInputGuard::new()
+                        });
                         handle_mouse(
                             &mouse_input.msg,
                             mouse_input.conn_id,
@@ -1503,6 +1531,8 @@ impl Connection {
                         // that waited in this queue still counts as a click for the
                         // connection manager (checkClickTime)
                         CLICK_TIME.store(get_time(), Ordering::SeqCst);
+                        // ...and again once typed, also after a long text
+                        let _typing = RemoteInputGuard::new();
                         handle_key(&msg);
                         if press {
                             msg.down = false;
@@ -7559,7 +7589,7 @@ async fn start_ipc(
                     Ok(Some(data)) => {
                         match data {
                             ipc::Data::ClickTime(_)=> {
-                                let ct = CLICK_TIME.load(Ordering::SeqCst);
+                                let ct = remote_click_time();
                                 let data = ipc::Data::ClickTime(ct);
                                 stream.send(&data).await?;
                             }
@@ -8531,6 +8561,27 @@ mod test {
         assert!(admit_unauthorized(3_003_000, flooder).is_none());
         assert!(held.iter().all(|u| !u.is_evicted()));
         assert!(taken.iter().all(|u| !u.is_evicted()));
+    }
+
+    /// No local click counts while remote input is being typed or a remote
+    /// key is held down, and one that was typed counts from when it was typed.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[test]
+    fn remote_input_in_progress_blocks_the_click_check() {
+        assert_eq!(click_time_answer(100, 5_000, false), 100);
+        assert_eq!(click_time_answer(100, 5_000, true), 5_000);
+        assert_eq!(click_time_answer(9_000, 5_000, true), 9_000);
+
+        let before = get_time();
+        let typing = RemoteInputGuard::new();
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let during = remote_click_time();
+        assert!(during >= before + 200, "a click counted while remote input was being typed");
+        drop(typing);
+        assert!(
+            CLICK_TIME.load(Ordering::SeqCst) >= before + 200,
+            "remote input counted only from when it arrived"
+        );
     }
 
     async fn stalled_incoming() -> (Stream, Stream, SocketAddr) {

@@ -139,6 +139,15 @@ class ChatModel with ChangeNotifier {
         bool isShiftPressed = event.isKeyPressed(LogicalKeyboardKey.shiftLeft);
         bool isEnterPressed = event.isKeyPressed(LogicalKeyboardKey.enter);
 
+        // Only Enter's first key down sends: a held Enter repeats on this
+        // computer by itself, and a remote side that holds it down would
+        // send without its repeats ever counting as remote input
+        if (isEnterPressed &&
+            !isShiftPressed &&
+            (event is! RawKeyDownEvent || event.repeat)) {
+          return KeyEventResult.handled;
+        }
+
         // don't send empty messages
         if (isEnterPressed && isEnterPressed && textController.text.isEmpty) {
           return KeyEventResult.handled;

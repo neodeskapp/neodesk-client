@@ -4,7 +4,24 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart' show translate;
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
 
+import 'package:flutter_hbb/models/platform_model.dart' show bind;
+
 import 'onboarding_service.dart';
+
+/// Runs [callback] only when the click was the local person's: a remote
+/// key or click that reached this computer within 120 ms, or one still
+/// being typed or held down, makes it count as remote input (the same
+/// check as Allow in the connection window, checkClickTime).
+Future<void> checkRemoteClickTime(void Function() callback) async {
+  final clicked = DateTime.now().millisecondsSinceEpoch;
+  await Future.delayed(const Duration(milliseconds: 120));
+  final remote = await remoteClickTime();
+  if (clicked - remote > 120) callback();
+}
+
+/// Where [checkRemoteClickTime] reads the server's click time; tests set
+/// their own.
+Future<double> Function() remoteClickTime = () => bind.mainGetRemoteClickTime();
 import 'session_feedback.dart';
 
 /// The quick support window (480 x 720): connecting, consent, waiting,
