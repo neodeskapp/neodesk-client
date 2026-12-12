@@ -373,15 +373,20 @@ fn peer_cred_from_fd(fd: RawFd) -> Option<libc::ucred> {
 
 /// The installed program now at the path of `exe`, which Linux names
 /// `<path> (deleted)` once a package update replaced the file: only when
-/// root alone can write that path (unix_peer::only_root_writes).
+/// root alone can write that path (unix_peer::only_root_writes). The path
+/// is checked as the program ran from it, so it must not pass through a
+/// link: the kernel names a program by its real path, and a link in a
+/// folder of the person's could point anywhere.
 #[cfg(target_os = "linux")]
 fn replaced_installed_program(exe: &Path) -> Option<PathBuf> {
     use std::os::unix::fs::MetadataExt;
-    let path = exe.to_str().and_then(super::unix_peer::replaced_program_path)?;
-    let path = fs::canonicalize(path).ok()?;
+    let path = PathBuf::from(exe.to_str().and_then(super::unix_peer::replaced_program_path)?);
+    if fs::canonicalize(&path).ok()? != path {
+        return None;
+    }
     let chain = path
         .ancestors()
-        .map(|p| fs::metadata(p).ok().map(|m| (m.uid(), m.mode())))
+        .map(|p| fs::symlink_metadata(p).ok().map(|m| (m.uid(), m.mode())))
         .collect::<Option<Vec<_>>>()?;
     super::unix_peer::only_root_writes(&chain).then_some(path)
 }
@@ -1257,6 +1262,25 @@ mod tests {
             let deleted = format!("{} (deleted)", own.display());
             assert_eq!(replaced_installed_program(std::path::Path::new(&deleted)), None);
             std::fs::remove_file(&own).ok();
+
+            // A link at the replaced path, or in a folder above it, that
+            // points at an installed program stands for nothing
+            let dir = std::env::temp_dir().join(format!("nd-replaced-links-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let link = dir.join("neodesk");
+            std::os::unix::fs::symlink(installed, &link).unwrap();
+            let folder = dir.join("bin");
+            std::os::unix::fs::symlink(installed.parent().unwrap(), &folder).unwrap();
+            for gone in [link.clone(), folder.join("env")] {
+                let gone = format!("{} (deleted)", gone.display());
+                assert_eq!(replaced_installed_program(std::path::Path::new(&gone)), None, "{gone}");
+            }
+            // The same for a program whose name ends in " (deleted)" while
+            // its file is still there
+            let named = dir.join("neodesk (deleted)");
+            std::fs::write(&named, b"").unwrap();
+            assert_eq!(replaced_installed_program(&named), None);
+            std::fs::remove_dir_all(&dir).ok();
         }
     }
 
