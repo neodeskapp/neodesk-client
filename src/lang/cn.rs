@@ -1604,5 +1604,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "已被你的 IT 部门（{}）隔离：这台电脑只能访问 IT 部门允许的服务器。"),
         ("nd-response-isolated-until", "隔离将于 {} 结束。"),
         ("sessions_blocked", "已被你的 IT 部门阻止"),
+        ("Remote terminal access requires an active desktop session", "访问远程终端需要一个活动的桌面会话"),
     ].iter().cloned().collect();
 }

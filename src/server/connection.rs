@@ -5172,7 +5172,7 @@ impl Connection {
         true
     }
 
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(target_os = "macos")]
     fn fill_terminal_user_token(
         &mut self,
         _username: &str,
@@ -5180,6 +5180,25 @@ impl Connection {
     ) -> Option<&'static str> {
         self.terminal_user_token = Some(TerminalUserToken::SelfUser);
         None
+    }
+
+    /// A terminal runs as this server's account. A root server opens one
+    /// only while the root desktop it serves is the active local session
+    /// (platform/linux/terminal.rs). NeoDesk Headless runs its terminals as
+    /// the shell account its own policy allows (headless.rs).
+    #[cfg(target_os = "linux")]
+    async fn fill_terminal_user_token(&mut self) -> Option<&'static str> {
+        let allowed = if crate::headless::ENABLED {
+            Ok(true)
+        } else {
+            crate::platform::linux::terminal::is_allowed().await
+        };
+        let error = super::terminal_desktop::session_check_error(&allowed);
+        if let Err(err) = &allowed {
+            log::warn!("Could not verify the root terminal's desktop session: {err:#}");
+        }
+        self.terminal_user_token = error.is_none().then_some(TerminalUserToken::SelfUser);
+        error
     }
 
     // Try to fill user token for terminal connection.
@@ -5396,7 +5415,12 @@ impl Connection {
                 };
                 self.fill_terminal_user_token(&username, &password)
             }
-            #[cfg(not(target_os = "windows"))]
+            #[cfg(target_os = "linux")]
+            {
+                let _ = (&username, &password);
+                self.fill_terminal_user_token().await
+            }
+            #[cfg(target_os = "macos")]
             {
                 self.fill_terminal_user_token(&username, &password)
             }
