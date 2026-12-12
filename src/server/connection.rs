@@ -258,6 +258,27 @@ lazy_static::lazy_static! {
     static ref WALLPAPER_REMOVER: Arc<Mutex<Option<WallPaperRemover>>> = Default::default();
 }
 pub static CLICK_TIME: AtomicI64 = AtomicI64::new(0);
+
+/// The click time the connection manager's check compares a local click
+/// with (checkClickTime): now while remote input is being typed, so no
+/// click counts as the local person's.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn remote_click_time() -> i64 {
+    click_time_answer(
+        CLICK_TIME.load(Ordering::SeqCst),
+        get_time(),
+        remote_input_active(),
+    )
+}
+
+#[cfg_attr(any(target_os = "android", target_os = "ios"), allow(dead_code))]
+fn click_time_answer(click_time: i64, now: i64, remote_input: bool) -> i64 {
+    if remote_input {
+        now.max(click_time)
+    } else {
+        click_time
+    }
+}
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub static MOUSE_MOVE_TIME: AtomicI64 = AtomicI64::new(0);
 
@@ -867,7 +888,9 @@ impl Connection {
         );
 
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
-        std::thread::spawn(move || Self::handle_input(_rx_input, tx_cloned));
+        let input_conn_id = conn.inner.id();
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        std::thread::spawn(move || Self::handle_input(_rx_input, tx_cloned, input_conn_id));
         let mut second_timer = crate::rustdesk_interval(time::interval(Duration::from_secs(1)));
 
         #[cfg(feature = "unix-file-copy-paste")]
@@ -996,32 +1019,25 @@ impl Connection {
                                 conn.send_to_cm(ipc::Data::SwitchPermission { name, enabled: false });
                                 continue;
                             }
+                            // A pending session only records keyboard, clipboard and file; the
+                            // clipboard services start once it is approved (try_sub_monitor_services).
+                            let effect = super::permission_switch::switch_effect(
+                                &name,
+                                conn.authorized,
+                                conn.is_remote(),
+                            );
+                            if effect == super::permission_switch::SwitchEffect::Ignore {
+                                continue;
+                            }
                             log::info!("Change permission {} -> {}", name, enabled);
                             if &name == "keyboard" {
                                 conn.keyboard = enabled;
                                 conn.send_permission(Permission::Keyboard, enabled).await;
-                                if let Some(s) = conn.server.upgrade() {
-                                    s.write().unwrap().subscribe(
-                                        super::clipboard_service::NAME,
-                                        conn.inner.clone(), conn.can_sub_clipboard_service());
-                                    #[cfg(feature = "unix-file-copy-paste")]
-                                    s.write().unwrap().subscribe(
-                                        super::clipboard_service::FILE_NAME,
-                                        conn.inner.clone(),
-                                        conn.can_sub_file_clipboard_service(),
-                                    );
-                                    s.write().unwrap().subscribe(
-                                        NAME_CURSOR,
-                                        conn.inner.clone(), enabled || conn.show_remote_cursor);
-                                }
+                                conn.apply_switch_subscriptions(&name, effect);
                             } else if &name == "clipboard" {
                                 conn.clipboard = enabled;
                                 conn.send_permission(Permission::Clipboard, enabled).await;
-                                if let Some(s) = conn.server.upgrade() {
-                                    s.write().unwrap().subscribe(
-                                        super::clipboard_service::NAME,
-                                        conn.inner.clone(), conn.can_sub_clipboard_service());
-                                }
+                                conn.apply_switch_subscriptions(&name, effect);
                             } else if &name == "audio" {
                                 conn.audio = enabled;
                                 conn.send_permission(Permission::Audio, enabled).await;
@@ -1047,14 +1063,7 @@ impl Connection {
                                 if !enabled {
                                     conn.try_empty_file_clipboard();
                                 }
-                                #[cfg(feature = "unix-file-copy-paste")]
-                                if let Some(s) = conn.server.upgrade() {
-                                    s.write().unwrap().subscribe(
-                                        super::clipboard_service::FILE_NAME,
-                                        conn.inner.clone(),
-                                        conn.can_sub_file_clipboard_service(),
-                                    );
-                                }
+                                conn.apply_switch_subscriptions(&name, effect);
                             } else if &name == "restart" {
                                 conn.restart = enabled;
                                 conn.send_permission(Permission::Restart, enabled).await;
@@ -1111,9 +1120,14 @@ impl Connection {
                         }
                         #[cfg(target_os = "windows")]
                         ipc::Data::ClipboardFile(clip) => {
-                            if !conn.is_remote() {
+                            // Only an approved remote desktop session gets it
+                            let Some(clip) = super::permission_switch::clipboard_file_for_peer(
+                                conn.authorized,
+                                conn.is_remote(),
+                                clip,
+                            ) else {
                                 continue;
-                            }
+                            };
                             match clip {
                                 clipboard::ClipboardFile::Files { files } => {
                                     let files = files.into_iter().map(|(f, s)| {
@@ -1478,8 +1492,9 @@ impl Connection {
     }
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    fn handle_input(receiver: std_mpsc::Receiver<MessageInput>, tx: Sender) {
+    fn handle_input(receiver: std_mpsc::Receiver<MessageInput>, tx: Sender, conn_id: i32) {
         let mut block_input_mode = false;
+        set_input_conn(conn_id);
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         {
             rdev::set_mouse_extra_info(enigo::ENIGO_INPUT_EXTRA_VALUE);
@@ -1491,6 +1506,13 @@ impl Connection {
             match receiver.recv_timeout(std::time::Duration::from_millis(500)) {
                 Ok(v) => match v {
                     MessageInput::Mouse(mouse_input) => {
+                        // A click that waited in this queue still counts as a click
+                        // for the connection manager (checkClickTime), when it is
+                        // made and after
+                        let _typing = is_button_event(&mouse_input.msg).then(|| {
+                            CLICK_TIME.store(get_time(), Ordering::SeqCst);
+                            RemoteInputGuard::new()
+                        });
                         handle_mouse(
                             &mouse_input.msg,
                             mouse_input.conn_id,
@@ -1506,6 +1528,12 @@ impl Connection {
                         if press {
                             msg.down = true;
                         }
+                        // Counted when it is typed, not only when it arrived: a key
+                        // that waited in this queue still counts as a click for the
+                        // connection manager (checkClickTime)
+                        CLICK_TIME.store(get_time(), Ordering::SeqCst);
+                        // ...and again once typed, also after a long text
+                        let _typing = RemoteInputGuard::new();
                         handle_key(&msg);
                         if press {
                             msg.down = false;
@@ -1550,6 +1578,8 @@ impl Connection {
                 }
             }
         }
+        // The connection is gone: a key it held down stays pressed no longer
+        release_conn_keys(conn_id);
         #[cfg(target_os = "linux")]
         clear_remapped_keycode();
         log::debug!("Input thread exited");
@@ -2848,6 +2878,34 @@ impl Connection {
             && self.port_forward_socket.is_none()
             && !self.view_camera
             && !self.terminal
+    }
+
+    /// Starts or stops the services a permission switch controls, as
+    /// permission_switch.rs says: none while the session waits for approval.
+    fn apply_switch_subscriptions(&self, name: &str, effect: super::permission_switch::SwitchEffect) {
+        use super::permission_switch::{switch_subscriptions, Service, Wanted};
+        let wanted = Wanted {
+            clipboard: self.can_sub_clipboard_service(),
+            #[cfg(feature = "unix-file-copy-paste")]
+            file_clipboard: self.can_sub_file_clipboard_service(),
+            #[cfg(not(feature = "unix-file-copy-paste"))]
+            file_clipboard: false,
+            cursor: self.keyboard || self.show_remote_cursor,
+        };
+        let Some(s) = self.server.upgrade() else {
+            return;
+        };
+        for (service, on) in switch_subscriptions(name, effect, wanted) {
+            let service_name = match service {
+                Service::Clipboard => super::clipboard_service::NAME,
+                #[cfg(feature = "unix-file-copy-paste")]
+                Service::FileClipboard => super::clipboard_service::FILE_NAME,
+                #[cfg(not(feature = "unix-file-copy-paste"))]
+                Service::FileClipboard => continue,
+                Service::Cursor => NAME_CURSOR,
+            };
+            s.write().unwrap().subscribe(service_name, self.inner.clone(), on);
+        }
     }
 
     fn try_sub_monitor_services(&mut self) {
@@ -7618,7 +7676,7 @@ async fn start_ipc(
                     Ok(Some(data)) => {
                         match data {
                             ipc::Data::ClickTime(_)=> {
-                                let ct = CLICK_TIME.load(Ordering::SeqCst);
+                                let ct = remote_click_time();
                                 let data = ipc::Data::ClickTime(ct);
                                 stream.send(&data).await?;
                             }
@@ -8752,6 +8810,54 @@ mod test {
         assert!(admit_unauthorized(3_003_000, flooder).is_none());
         assert!(held.iter().all(|u| !u.is_evicted()));
         assert!(taken.iter().all(|u| !u.is_evicted()));
+    }
+
+    // The click tests share the click time and the typing count.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    static CLICK_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// No local click counts while remote input is being typed, and one
+    /// that was typed counts from when it was typed.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[test]
+    fn remote_input_in_progress_blocks_the_click_check() {
+        let _serial = CLICK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(click_time_answer(100, 5_000, false), 100);
+        assert_eq!(click_time_answer(100, 5_000, true), 5_000);
+        assert_eq!(click_time_answer(9_000, 5_000, true), 9_000);
+
+        let before = get_time();
+        let typing = RemoteInputGuard::new();
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let during = remote_click_time();
+        assert!(during >= before + 200, "a click counted while remote input was being typed");
+        drop(typing);
+        assert!(
+            CLICK_TIME.load(Ordering::SeqCst) >= before + 200,
+            "remote input counted only from when it arrived"
+        );
+    }
+
+    /// A key a session holds down, or left held when it dropped, doesn't
+    /// keep the person at the computer from Disconnect, Decline or Allow: a
+    /// local click 120 ms after the last remote input counts
+    /// (checkClickTime).
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[test]
+    fn a_held_remote_key_leaves_a_local_click_counting() {
+        let _serial = CLICK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        set_input_conn(9_101);
+        hold_key_for_test(0x7f11);
+        CLICK_TIME.store(get_time() - 10_000, Ordering::SeqCst);
+        let local_click = get_time();
+        assert!(
+            local_click - remote_click_time() > 120,
+            "a held remote key kept a local click from counting"
+        );
+        // The session drops with the key still down: nothing of it is left
+        assert_eq!(forget_conn_keys_for_test(9_101), 1);
+        set_input_conn(0);
+        assert!(get_time() - remote_click_time() > 120);
     }
 
     async fn stalled_incoming() -> (Stream, Stream, SocketAddr) {
