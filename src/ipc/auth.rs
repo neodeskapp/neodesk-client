@@ -376,6 +376,17 @@ fn peer_cred_from_fd(fd: RawFd) -> Option<libc::ucred> {
 fn current_exe_canonical_path() -> ResultType<PathBuf> {
     let current = std::env::current_exe()
         .map_err(|err| anyhow::anyhow!("Failed to resolve current executable path: {}", err))?;
+    // A package update replaced this program's file while it runs: compare
+    // peers with the installed program now at its path
+    #[cfg(target_os = "linux")]
+    if let Some(path) = current
+        .to_str()
+        .and_then(super::unix_peer::replaced_program_path)
+    {
+        if let Ok(path) = fs::canonicalize(path) {
+            return Ok(path);
+        }
+    }
     fs::canonicalize(&current).map_err(|err| {
         anyhow::anyhow!(
             "Failed to canonicalize current executable path '{}': {}",
@@ -754,8 +765,44 @@ pub(crate) fn authorize_service_scoped_ipc_connection(stream: &Connection, postf
     true
 }
 
+/// The main IPC listener's check of a peer at accept (ipc/unix_peer.rs).
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) fn authorize_unix_main_ipc_connection(stream: &Connection) -> bool {
+    let peer_uid = stream.peer_uid();
+    let peer_pid = stream.peer_pid();
+    let server_uid = unsafe { libc::geteuid() };
+    let admitted = super::unix_peer::main_listener_admits(
+        peer_uid,
+        server_uid,
+        crate::platform::is_installed(),
+        || ensure_peer_executable_matches_current_by_pid_opt(peer_pid, "").is_ok(),
+    );
+    if !admitted {
+        static LOG_THROTTLE: OnceLock<Mutex<UnauthorizedIpcLogThrottle>> = OnceLock::new();
+        throttled_unauthorized_ipc_log(&LOG_THROTTLE, |suppressed| {
+            log::warn!(
+                "Rejected main IPC connection: peer_uid={peer_uid:?}, server_uid={server_uid}, peer_pid={peer_pid:?} (suppressed {suppressed} similar events)"
+            );
+        });
+    }
+    admitted
+}
+
+/// Whether the process answering on the main socket of the account `uid`
+/// is that account's server process. On macOS it has to be the installed
+/// app, since root's caller can be the service binary.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) fn is_user_main_server(peer_uid: Option<u32>, peer_pid: Option<u32>, uid: u32) -> bool {
+    #[cfg(target_os = "macos")]
+    return authorize_user_server_process(peer_uid, peer_pid, uid);
+    #[cfg(target_os = "linux")]
+    super::unix_peer::is_user_main_server(peer_uid, uid, || {
+        ensure_peer_executable_matches_current_by_pid_opt(peer_pid, "").is_ok()
+    })
+}
+
 #[cfg(target_os = "macos")]
-pub(crate) fn authorize_user_server_process(
+fn authorize_user_server_process(
     peer_uid: Option<u32>,
     peer_pid: Option<u32>,
     expected_uid: u32,
