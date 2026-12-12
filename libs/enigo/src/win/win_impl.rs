@@ -75,6 +75,17 @@ fn keybd_event(flags: u32, vk: u16, mut scan: u16) -> DWORD {
         }
     }
 
+    let mut inputs = [keyboard_input(flags, vk, scan, mapped)];
+    unsafe {
+        SendInput(
+            inputs.len() as UINT,
+            inputs.as_mut_ptr(),
+            size_of::<INPUT>() as c_int,
+        )
+    }
+}
+
+fn keyboard_input(flags: u32, vk: u16, scan: u16, mapped: bool) -> INPUT {
     // Some applications distinguish navigation keys from the numpad by the extended flag.
     let flags = keyboard_flags(flags, vk, scan, mapped);
     let mut union: INPUT_u = unsafe { std::mem::zeroed() };
@@ -87,16 +98,23 @@ fn keybd_event(flags: u32, vk: u16, mut scan: u16) -> DWORD {
             dwExtraInfo: ENIGO_INPUT_EXTRA_VALUE,
         };
     }
-    let mut inputs = [INPUT {
+    INPUT {
         type_: INPUT_KEYBOARD,
         u: union,
-    }; 1];
-    unsafe {
-        SendInput(
-            inputs.len() as UINT,
-            inputs.as_mut_ptr(),
-            size_of::<INPUT>() as c_int,
-        )
+    }
+}
+
+#[cfg(test)]
+mod keyboard_input_tests {
+    use super::*;
+
+    #[test]
+    fn send_input_marks_navigation_but_leaves_the_numpad_and_text_alone() {
+        let flags = |input: INPUT| unsafe { input.u.ki().dwFlags };
+        assert_eq!(flags(keyboard_input(0, EVK_HOME, 0x47, true)), KEYEVENTF_EXTENDEDKEY);
+        assert_eq!(flags(keyboard_input(0, EVK_NUMPAD7, 0x47, true)), 0);
+        assert_eq!(flags(keyboard_input(0, EVK_HOME, 0xe047, false)), KEYEVENTF_EXTENDEDKEY);
+        assert_eq!(flags(keyboard_input(KEYEVENTF_UNICODE, 0, 0xe047, false)), KEYEVENTF_UNICODE);
     }
 }
 

@@ -1608,6 +1608,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-until", "Die Isolation endet am {}."),
         ("sessions_blocked", "Von deiner IT gesperrt"),
         ("Enable Unicode input", "Unicode-Eingabe aktivieren"),
-        ("unicode-input-tip", "Unicode-Text erfassen, der von Werkzeugen wie KeePassXC Auto-Type gesendet wird. Erfordert Eingabequelle 1."),
+        ("unicode-input-tip", "Unicode-Text von Werkzeugen wie KeePassXC Auto-Type erfassen. Dafür brauchst du Eingabequelle 1."),
     ].iter().cloned().collect();
 }

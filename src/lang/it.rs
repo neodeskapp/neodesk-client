@@ -1604,7 +1604,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "Isolato dal tuo reparto IT ({}): questo computer può raggiungere solo i server consentiti dal tuo reparto IT."),
         ("nd-response-isolated-until", "L'isolamento termina il {}."),
         ("sessions_blocked", "Bloccato dal tuo reparto IT"),
-        ("Enable Unicode input", ""),
-        ("unicode-input-tip", ""),
+        ("Enable Unicode input", "Abilita input Unicode"),
+        ("unicode-input-tip", "Acquisisci il testo Unicode inviato da strumenti come KeePassXC Auto-Type. Richiede la sorgente di input 1."),
     ].iter().cloned().collect();
 }
