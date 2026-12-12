@@ -1,4 +1,7 @@
-use super::{PrivacyMode, PrivacyModeState, INVALID_PRIVACY_MODE_CONN_ID, NO_PHYSICAL_DISPLAYS};
+use super::{
+    PreparedMonitor, PrivacyMode, PrivacyModeState, INVALID_PRIVACY_MODE_CONN_ID,
+    NO_PHYSICAL_DISPLAYS,
+};
 use crate::{platform::windows::reg_display_settings, virtual_display_manager};
 use hbb_common::{
     allow_err, bail, config::Config, log, tokio::sync::mpsc::UnboundedSender, ResultType,
@@ -153,19 +156,18 @@ pub struct PrivacyModeImpl {
     /// A display the preparation plugged in for the next activation. It
     /// joins `virtual_displays_added` only once a `TurnOnGuard` cleans up
     /// after a failed activation; until then `PreparedDisplay` does.
-    prepared_display: Option<u32>,
+    prepared_display: Option<PreparedMonitor>,
 }
 
-/// A prepared display that no activation took over yet: unplugged when it
-/// goes out of scope still holding one.
-struct PreparedDisplay(Option<u32>);
+/// A prepared display that no activation took over yet: given back when it
+/// goes out of scope still holding one. It runs under privacy mode's lock,
+/// so it only gives the display back; a drain after the lock unplugs it.
+struct PreparedDisplay(Option<PreparedMonitor>);
 
 impl Drop for PreparedDisplay {
     fn drop(&mut self) {
-        // On a thread of its own: the unplug can wait long for the driver,
-        // and this runs while privacy mode's lock is held
-        if let Some(index) = self.0.take() {
-            super::release_prepared_display(index);
+        if let Some(display) = self.0.take() {
+            super::give_back_display(display);
         }
     }
 }
@@ -569,20 +571,20 @@ impl PrivacyModeImpl {
 }
 
 impl PrivacyMode for PrivacyModeImpl {
-    fn adopt_virtual_display(&mut self, index: u32) -> bool {
+    fn adopt_virtual_display(&mut self, display: &PreparedMonitor) -> bool {
         // On: it may already show on this display, and its turn-off unplugs
         // every display it added
         if self.conn_id == INVALID_PRIVACY_MODE_CONN_ID {
             return false;
         }
-        self.virtual_displays_added.push(index);
+        self.virtual_displays_added.push(display.index);
         true
     }
 
-    fn add_prepared_virtual_display(&mut self, index: u32) -> ResultType<()> {
+    fn add_prepared_virtual_display(&mut self, display: PreparedMonitor) -> ResultType<()> {
         // Preparation created this monitor before ensure_virtual_display could record it.
-        // turn_on_privacy hands it to its guard, or unplugs it when it stops earlier.
-        if let Some(earlier) = self.prepared_display.replace(index) {
+        // turn_on_privacy hands it to its guard, or gives it back when it stops earlier.
+        if let Some(earlier) = self.prepared_display.replace(display) {
             drop(PreparedDisplay(Some(earlier)));
         }
         Ok(())
@@ -601,7 +603,7 @@ impl PrivacyMode for PrivacyModeImpl {
     }
 
     fn turn_on_privacy(&mut self, conn_id: i32) -> ResultType<bool> {
-        // Unplugged on every return before the guard below takes it over
+        // Given back on every return before the guard below takes it over
         let mut prepared = PreparedDisplay(self.prepared_display.take());
         if !virtual_display_manager::is_virtual_display_supported() {
             bail!("idd_not_support_under_win10_2004_tip");
@@ -623,8 +625,8 @@ impl PrivacyMode for PrivacyModeImpl {
             succeeded: false,
         };
         // The guard's clean-up of a failed activation unplugs it from here
-        if let Some(index) = prepared.0.take() {
-            guard.virtual_displays_added.push(index);
+        if let Some(display) = prepared.0.take() {
+            guard.virtual_displays_added.push(display.index);
         }
 
         guard.ensure_virtual_display(is_async_mode)?;
@@ -779,11 +781,16 @@ mod tests {
     /// into the displays its turn-off unplugs; while off it doesn't.
     #[test]
     fn only_a_mode_that_is_on_takes_a_prepared_display() {
+        let display = PreparedMonitor {
+            index: 3,
+            name: r"\\.\DISPLAY3".to_owned(),
+            serial: 1,
+        };
         let mut mode = PrivacyModeImpl::new(PRIVACY_MODE_IMPL);
-        assert!(!mode.adopt_virtual_display(3));
+        assert!(!mode.adopt_virtual_display(&display));
         assert!(mode.virtual_displays_added.is_empty());
         mode.conn_id = 11;
-        assert!(mode.adopt_virtual_display(3));
+        assert!(mode.adopt_virtual_display(&display));
         assert_eq!(mode.virtual_displays_added, vec![3]);
         // Dropped without the driver: off and nothing to unplug
         mode.conn_id = INVALID_PRIVACY_MODE_CONN_ID;

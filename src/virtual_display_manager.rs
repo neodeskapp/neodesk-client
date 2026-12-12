@@ -384,6 +384,7 @@ pub mod rustdesk_idd {
 pub mod amyuni_idd {
     use super::windows;
     use crate::platform::{reg_display_settings, win_device};
+    use crate::privacy_mode::preparation::{unplug_decision, PendingReleases, PreparedMonitor, Unplug};
     use hbb_common::{bail, lazy_static, log, tokio::time::Instant, ResultType};
     use std::{
         ptr::null_mut,
@@ -537,6 +538,8 @@ pub mod amyuni_idd {
     pub fn reset_all() -> ResultType<()> {
         let _ = crate::privacy_mode::turn_off_privacy(0, None);
         let _ = plug_out_monitor(super::IDD_PLUG_OUT_ALL_INDEX, true, false);
+        // Every Amyuni monitor is gone, a prepared one too
+        forget_prepared();
         *LAST_PLUG_IN_HEADLESS_TIME.lock().unwrap() = None;
         Ok(())
     }
@@ -550,6 +553,9 @@ pub mod amyuni_idd {
         let cmd = [cmd, 0x00, 0x00, 0x00];
         let now = Instant::now();
         let c1 = get_monitor_count();
+        if add {
+            forget_prepared_if_gone();
+        }
         unsafe {
             win_device::device_io_control(&INTERFACE_GUID, PLUG_MONITOR_IO_CONTROL_CDOE, &cmd, 0)?;
         }
@@ -560,6 +566,10 @@ pub mod amyuni_idd {
                 }
                 std::thread::sleep(Duration::from_millis(30));
             }
+        }
+        if !add {
+            // Whichever monitor the driver took, the prepared one may be it
+            forget_prepared_if_gone();
         }
         // No need to consider concurrency here.
         if add {
@@ -821,20 +831,71 @@ pub mod amyuni_idd {
         Ok(())
     }
 
-    /// Serializes preparing a privacy monitor and unplugging one nobody took.
+    /// Serializes preparing a privacy monitor and unplugging given-back ones.
     static PREPARATION_LOCK: Mutex<()> = Mutex::new(());
+    /// The serial and device name of the last preparation's monitor while
+    /// it is attached, and the next serial.
+    static PREPARED: Mutex<Option<(u64, String)>> = Mutex::new(None);
+    static NEXT_SERIAL: atomic::AtomicU64 = atomic::AtomicU64::new(1);
 
-    /// Unplugs the monitor a privacy preparation plugged in when nobody took
-    /// it (the session gave up, or privacy mode didn't turn on with it).
-    pub fn release_prepared_privacy_monitor() -> ResultType<()> {
-        let _preparation = PREPARATION_LOCK
-            .lock()
-            .map_err(|error| hbb_common::anyhow::anyhow!("{error}"))?;
-        cleanup_prepared_monitor()
+    fn prepared_serial() -> Option<u64> {
+        PREPARED.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|(serial, _)| *serial)
     }
 
-    pub fn prepare_privacy_monitor(cancelled: impl Fn() -> bool) -> ResultType<Option<u32>> {
+    fn forget_prepared() {
+        *PREPARED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    /// Forgets the prepared monitor once it is no longer attached, so a
+    /// later monitor that gets its name never counts as it.
+    fn forget_prepared_if_gone() {
+        let mut prepared = PREPARED.lock().unwrap_or_else(|e| e.into_inner());
+        if prepared.as_ref().is_some_and(|(_, name)| !is_my_display(name)) {
+            *prepared = None;
+        }
+    }
+
+    /// Unplugs one given-back monitor, by its identity: only while it is
+    /// the one active Amyuni display and not the only output. Call with
+    /// PREPARATION_LOCK held.
+    fn unplug_prepared_locked(monitor: &PreparedMonitor) -> Unplug {
+        let amyuni = windows::get_device_names(Some(super::AMYUNI_IDD_DEVICE_STRING));
+        let outputs = windows::get_device_names(None).len();
+        match unplug_decision(monitor, prepared_serial(), &amyuni, outputs) {
+            Unplug::Done => {}
+            other => return other,
+        }
+        if let Err(error) = plug_monitor_(false, Some(PRIVACY_MONITOR_TIMEOUT)) {
+            log::warn!("Failed to unplug the display prepared for privacy mode: {error}");
+            return Unplug::Later;
+        }
+        if is_my_display(&monitor.name) {
+            log::warn!("The display prepared for privacy mode is still attached");
+            return Unplug::Later;
+        }
+        forget_prepared();
+        Unplug::Done
+    }
+
+    /// Unplugs the given-back monitors that can go now and keeps the rest.
+    /// While a preparation runs it does nothing: that one can take up to
+    /// half a minute on a first install, and drains before it plugs in.
+    pub fn drain_prepared_monitors(pending: &PendingReleases) {
+        let _preparation = match PREPARATION_LOCK.try_lock() {
+            Ok(preparation) => preparation,
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => return,
+        };
+        pending.drain(unplug_prepared_locked);
+    }
+
+    pub fn prepare_privacy_monitor(
+        cancelled: impl Fn() -> bool,
+        pending: &PendingReleases,
+    ) -> ResultType<Option<PreparedMonitor>> {
         let _preparation = lock_privacy_preparation(&PREPARATION_LOCK, &cancelled)?;
+        // A display given back earlier goes before a new one is plugged in
+        pending.drain(unplug_prepared_locked);
         if cancelled() {
             bail!("Privacy mode preparation cancelled.");
         }
@@ -869,16 +930,22 @@ pub mod amyuni_idd {
             cleanup_prepared_monitor()?;
             bail!("Privacy mode preparation cancelled.");
         }
-        if get_monitor_count() == 0 {
-            if let Err(error) = cleanup_prepared_monitor() {
-                bail!(
-                    "No active virtual displays; preparation cleanup failed: {}",
-                    error
-                );
-            }
-            bail!("No active virtual displays after privacy mode preparation.");
-        }
-        Ok(Some(PRIVACY_MONITOR_INDEX))
+        let active = windows::get_device_names(Some(super::AMYUNI_IDD_DEVICE_STRING));
+        let [name] = active.as_slice() else {
+            let cleanup = cleanup_prepared_monitor();
+            bail!(
+                "Expected one active virtual display after privacy mode preparation, found {}; cleanup: {:?}",
+                active.len(),
+                cleanup
+            );
+        };
+        let serial = NEXT_SERIAL.fetch_add(1, atomic::Ordering::SeqCst);
+        *PREPARED.lock().unwrap_or_else(|e| e.into_inner()) = Some((serial, name.clone()));
+        Ok(Some(PreparedMonitor {
+            index: PRIVACY_MONITOR_INDEX,
+            name: name.clone(),
+            serial,
+        }))
     }
 
     // `index` the display index to plug out. -1 means plug out all.
@@ -987,6 +1054,15 @@ pub mod amyuni_idd {
         use super::*;
         use std::sync::mpsc::{channel, RecvTimeoutError};
 
+        /// A device name compared with a shorter name that ends inside one
+        /// of its characters is no match, not a panic.
+        #[test]
+        fn a_name_that_ends_inside_a_character_is_no_match() {
+            assert!(!windows::is_device_name("\u{e4}\0", "a"));
+            assert!(windows::is_device_name("\\\\.\\DISPLAY2\0\0", "\\\\.\\DISPLAY2"));
+            assert!(!windows::is_device_name("\\\\.\\DISPLAY21\0", "\\\\.\\DISPLAY2"));
+        }
+
         #[test]
         fn restart_unplugs_only_the_recorded_amyuni_display() {
             let saved = r"\\.\DISPLAY2";
@@ -1072,7 +1148,8 @@ mod windows {
         } else if name.len() > device_name.len() {
             false
         } else {
-            &device_name[..name.len()] == name && device_name.as_bytes()[name.len() as usize] == 0
+            device_name.as_bytes().starts_with(name.as_bytes())
+                && device_name.as_bytes()[name.len()] == 0
         }
     }
 
@@ -1117,7 +1194,7 @@ mod windows {
                 String::from_utf16(&dd.DeviceString),
             ) {
                 if let Some(s) = device_string {
-                    if ds.len() >= s.len() && &ds[..s.len()] == s {
+                    if ds.starts_with(s) {
                         device_names.push(device_name);
                     }
                 } else {

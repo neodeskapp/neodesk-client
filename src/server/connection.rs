@@ -6453,7 +6453,7 @@ impl Connection {
     fn poll_privacy_preparation(
         &mut self,
         impl_key: &str,
-    ) -> ResultType<std::task::Poll<Option<u32>>> {
+    ) -> ResultType<std::task::Poll<Option<privacy_mode::preparation::PreparedMonitor>>> {
         use hbb_common::tokio::sync::oneshot::error::TryRecvError;
         use std::task::Poll;
         if matches!(&self.privacy_preparation, Some((key, _)) if key != impl_key) {
@@ -6513,8 +6513,8 @@ impl Connection {
 
         let msg_out = if !privacy_mode::is_privacy_mode_supported() {
             #[cfg(windows)]
-            if let Some(index) = prepared_display {
-                privacy_mode::give_back_prepared_display(index);
+            if let Some(display) = prepared_display {
+                privacy_mode::give_back_prepared_display(display);
             }
             crate::common::make_privacy_mode_msg_with_details(
                 back_notification::PrivacyModeState::PrvNotSupported,
@@ -6578,12 +6578,9 @@ impl Connection {
                 }
                 Some(Err(e)) => {
                     log::error!("Failed to turn on privacy mode. {}", e);
-                    if privacy_mode::is_in_privacy_mode() {
-                        let _ = Self::turn_off_privacy_to_msg(
-                            privacy_mode::INVALID_PRIVACY_MODE_CONN_ID,
-                            String::new(),
-                        );
-                    }
+                    // Only this session's own attempt: a request that found
+                    // privacy mode occupied leaves the holder's on
+                    let _ = privacy_mode::turn_off_after_failed_turn_on(self.inner.id);
                     crate::common::make_privacy_mode_msg_with_details(
                         back_notification::PrivacyModeState::PrvOnFailed,
                         e.to_string(),
@@ -8456,6 +8453,8 @@ mod raii {
                 display_service::restore_resolutions();
                 #[cfg(windows)]
                 let _ = virtual_display_manager::reset_all();
+                #[cfg(windows)]
+                crate::privacy_mode::drain_pending_displays();
                 #[cfg(target_os = "linux")]
                 scrap::wayland::pipewire::try_close_session();
             }
