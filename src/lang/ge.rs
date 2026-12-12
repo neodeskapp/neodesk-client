@@ -1604,5 +1604,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "იზოლირებულია თქვენი IT განყოფილების ({}) მიერ: ეს კომპიუტერი მხოლოდ იმ სერვერებს უკავშირდება, რომლებსაც IT განყოფილება უშვებს."),
         ("nd-response-isolated-until", "იზოლაცია დასრულდება {}."),
         ("sessions_blocked", "დაბლოკილია თქვენი IT განყოფილების მიერ"),
+        ("Keyboard mode", "კლავიატურის რეჟიმი"),
     ].iter().cloned().collect();
 }

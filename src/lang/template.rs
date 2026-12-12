@@ -1598,5 +1598,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", ""),
         ("nd-response-isolated-until", ""),
         ("sessions_blocked", ""),
+        ("Keyboard mode", ""),
     ].iter().cloned().collect();
 }

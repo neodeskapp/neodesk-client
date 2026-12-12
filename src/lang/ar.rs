@@ -1604,5 +1604,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "عزل قسم تقنية المعلومات لديك ({}) هذا الكمبيوتر: لا يمكنه الوصول إلا إلى الخوادم التي يسمح بها."),
         ("nd-response-isolated-until", "ينتهي العزل في {}."),
         ("sessions_blocked", "حظره قسم تقنية المعلومات لديك"),
+        ("Keyboard mode", "وضع لوحة المفاتيح"),
     ].iter().cloned().collect();
 }

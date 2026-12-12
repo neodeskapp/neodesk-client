@@ -1379,32 +1379,21 @@ class FfiModel with ChangeNotifier {
   }
 
   checkDesktopKeyboardMode() async {
-    if (isInputSourceFlutter) {
-      // Local side, flutter keyboard input source
-      // Currently only map mode is supported, legacy mode is used for compatibility.
-      for (final mode in [kKeyMapMode, kKeyLegacyMode]) {
-        if (bind.sessionIsKeyboardModeSupported(
-            sessionId: sessionId, mode: mode)) {
-          await bind.sessionSetKeyboardMode(sessionId: sessionId, value: mode);
-          break;
-        }
-      }
-    } else {
-      final curMode = await bind.sessionGetKeyboardMode(sessionId: sessionId);
-      if (curMode != null) {
-        if (bind.sessionIsKeyboardModeSupported(
-            sessionId: sessionId, mode: curMode)) {
-          return;
-        }
-      }
-
-      // If current keyboard mode is not supported, change to another one.
-      for (final mode in [kKeyMapMode, kKeyTranslateMode, kKeyLegacyMode]) {
-        if (bind.sessionIsKeyboardModeSupported(
-            sessionId: sessionId, mode: mode)) {
-          bind.sessionSetKeyboardMode(sessionId: sessionId, value: mode);
-          break;
-        }
+    // Flutter input on the native desktop and on Wayland uses Map or Legacy.
+    final flutterModesOnly = isInputSourceFlutter && (!isWeb || pi.isWayland);
+    final modes = flutterModesOnly
+        ? [kKeyMapMode, kKeyLegacyMode]
+        : [kKeyMapMode, kKeyTranslateMode, kKeyLegacyMode];
+    final current = await bind.sessionGetKeyboardMode(sessionId: sessionId);
+    if (current != null &&
+        modes.contains(current) &&
+        bind.sessionIsKeyboardModeSupported(sessionId: sessionId, mode: current)) {
+      return;
+    }
+    for (final mode in modes) {
+      if (bind.sessionIsKeyboardModeSupported(sessionId: sessionId, mode: mode)) {
+        await bind.sessionSetKeyboardMode(sessionId: sessionId, value: mode);
+        return;
       }
     }
   }

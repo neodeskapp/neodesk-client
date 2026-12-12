@@ -1604,5 +1604,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "IT-tukesi ({}) on eristänyt tämän tietokoneen: se voi muodostaa yhteyden vain IT-tukesi sallimiin palvelimiin."),
         ("nd-response-isolated-until", "Eristys päättyy {}."),
         ("sessions_blocked", "IT-tukesi on estänyt yhteyden"),
+        ("Keyboard mode", "Näppäimistötila"),
     ].iter().cloned().collect();
 }

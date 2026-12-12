@@ -1604,5 +1604,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "Izolējusi jūsu IT nodaļa ({}): šis dators var piekļūt tikai serveriem, ko atļauj jūsu IT nodaļa."),
         ("nd-response-isolated-until", "Izolācija beigsies {}."),
         ("sessions_blocked", "Bloķējusi jūsu IT nodaļa"),
+        ("Keyboard mode", "Tastatūras režīms"),
     ].iter().cloned().collect();
 }

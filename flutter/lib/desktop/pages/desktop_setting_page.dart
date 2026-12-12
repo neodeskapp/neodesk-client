@@ -1611,6 +1611,19 @@ class _NetworkState extends State<_Network> with AutomaticKeepAliveClientMixin {
   }
 }
 
+bool supportsKeyboardModeDefault(String inputSources) {
+  try {
+    final sources = jsonDecode(inputSources);
+    return sources is List &&
+        sources.any((source) =>
+            source is List &&
+            source.isNotEmpty &&
+            source.first == 'Input source 1');
+  } on FormatException {
+    return false;
+  }
+}
+
 class _Display extends StatefulWidget {
   const _Display({Key? key}) : super(key: key);
 
@@ -1627,8 +1640,34 @@ class _DisplayState extends State<_Display> {
       imageQuality(context),
       codec(context),
       if (isDesktop) trackpadSpeed(context),
+      if (isWeb
+          ? isWebDesktop
+          : supportsKeyboardModeDefault(bind.mainSupportedInputSource()))
+        keyboardMode(),
       other(context),
     ]);
+  }
+
+  Widget keyboardMode() {
+    final fixed = isOptionFixed(kOptionKeyboardMode);
+    return SettingsRow(
+      label: translate('Keyboard mode'),
+      control: NdSelect<String>(
+        options: [
+          NdOption(kKeyMapMode, translate('Map mode')),
+          NdOption(kKeyTranslateMode, translate('Translate mode')),
+          NdOption(kKeyLegacyMode, translate('Legacy mode')),
+        ],
+        value: bind.mainGetUserDefaultOption(key: kOptionKeyboardMode),
+        onChanged: fixed
+            ? null
+            : (mode) async {
+                await bind.mainSetUserDefaultOption(
+                    key: kOptionKeyboardMode, value: mode);
+                if (mounted) setState(() {});
+              },
+      ),
+    );
   }
 
   Widget viewStyle(BuildContext context) {
