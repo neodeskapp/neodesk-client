@@ -535,29 +535,17 @@ fn get_capturer(
 
 fn run(vs: VideoService) -> ResultType<()> {
     let mut _raii = Raii::new(vs.idx, vs.sp.name());
-    // Wayland only support one video capturer for now. It is ok to call ensure_inited() here.
-    //
-    // ensure_inited() is needed because clear() may be called.
-    // to-do: wayland ensure_inited should pass current display index.
-    // But for now, we do not support multi-screen capture on wayland.
-    #[cfg(target_os = "linux")]
-    super::wayland::ensure_inited()?;
     #[cfg(target_os = "linux")]
     let _wayland_call_on_ret = {
-        // Increment active display count when starting
-        let _display_count = super::wayland::increment_active_display_count();
-
+        // Register before initialising or borrowing a recorder.
+        super::wayland::register_active_display();
         SimpleCallOnReturn {
             b: true,
-            f: Box::new(|| {
-                // Decrement active display count and only clear if this was the last display
-                let remaining_count = super::wayland::decrement_active_display_count();
-                if remaining_count == 0 {
-                    super::wayland::clear();
-                }
-            }),
+            f: Box::new(super::wayland::release_active_display),
         }
     };
+    #[cfg(target_os = "linux")]
+    super::wayland::ensure_inited()?;
 
     #[cfg(windows)]
     let last_portable_service_running = crate::portable_service::client::running();

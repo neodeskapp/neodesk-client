@@ -149,3 +149,31 @@ impl Drop for KcpStream {
         }
     }
 }
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    async fn connected_pair() -> (Arc<UdpSocket>, Arc<UdpSocket>) {
+        let a = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let b = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        a.connect(b.local_addr().unwrap()).await.unwrap();
+        b.connect(a.local_addr().unwrap()).await.unwrap();
+        (Arc::new(a), Arc::new(b))
+    }
+
+    /// A KCP connection over loopback: (the connecting side, the accepting
+    /// side), each with the guard that keeps its endpoint running.
+    pub(crate) async fn establish() -> ((KcpStream, Stream), (KcpStream, Stream)) {
+        let (a, b) = connected_pair().await;
+        let (accept_res, connect_res) = tokio::join!(
+            KcpStream::accept(b, Duration::from_secs(5), None),
+            KcpStream::connect(a, Duration::from_secs(5))
+        );
+        (
+            connect_res.expect("connect over loopback"),
+            accept_res.expect("accept over loopback"),
+        )
+    }
+}

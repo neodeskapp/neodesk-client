@@ -49,6 +49,23 @@ class _SentRead {
 }
 
 void main() {
+  test('Windows drives remain visible in every sort order', () {
+    for (final sort in SortBy.values) {
+      for (final ascending in [true, false]) {
+        final directory = FileDirectory()
+          ..entries = ['C:', 'D:']
+              .map((name) => Entry()
+                ..name = name
+                ..entryType = 3)
+              .toList();
+        directory.changeSortStyle(sort, ascending: ascending);
+        expect(directory.entries.map((entry) => entry.name),
+            unorderedEquals(['C:', 'D:']),
+            reason: '$sort, ascending: $ascending');
+      }
+    }
+  });
+
   test('a fast remote response is matched after registration', () async {
     late final FileFetcher fileFetcher;
     fileFetcher = FileFetcher(
