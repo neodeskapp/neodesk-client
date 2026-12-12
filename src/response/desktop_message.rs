@@ -54,15 +54,17 @@ impl Tool {
 /// device then lists no message capability). `executable` says whether a
 /// path is an executable file.
 pub fn find_tool(dirs: &[&Path], executable: impl Fn(&Path) -> bool) -> Option<(Tool, PathBuf)> {
-    for tool in [Tool::Zenity, Tool::Kdialog] {
-        for dir in dirs {
-            let path = dir.join(tool.program());
-            if executable(&path) {
-                return Some((tool, path));
-            }
-        }
-    }
-    None
+    find_tools(dirs, executable).into_iter().next()
+}
+
+/// Every tool found, in the order they are tried: zenity's file, then
+/// kdialog's, each from the first folder of `dirs` that has one. A tool
+/// that can't start after all gives way to the next.
+pub fn find_tools(dirs: &[&Path], executable: impl Fn(&Path) -> bool) -> Vec<(Tool, PathBuf)> {
+    [Tool::Zenity, Tool::Kdialog]
+        .into_iter()
+        .filter_map(|tool| dirs.iter().map(|dir| dir.join(tool.program())).find(|p| executable(p)).map(|p| (tool, p)))
+        .collect()
 }
 
 /// The arguments after the program that show `body` under `title` until
@@ -195,20 +197,46 @@ pub fn choose_session(sessions: &[Session]) -> Option<&Session> {
     }
 }
 
-/// The Wayland socket in the person's runtime folder: the lowest
-/// `wayland-<n>` of `names` (lock files left out).
-pub fn wayland_socket(names: &[String]) -> Option<String> {
-    names
-        .iter()
-        .filter_map(|n| {
-            let num = n.strip_prefix("wayland-")?;
-            if num.is_empty() || !num.bytes().all(|b| b.is_ascii_digit()) {
-                return None;
-            }
-            Some((num.parse::<u32>().ok()?, n.clone()))
-        })
-        .min()
-        .map(|(_, n)| n)
+/// Why no window opens in the chosen session.
+#[derive(Debug, PartialEq, Eq)]
+pub enum NoDisplay {
+    /// Another graphical session of the same account shares the runtime
+    /// folder, or it holds several live Wayland sockets: no telling which
+    /// screen is the chosen session's.
+    Ambiguous,
+    /// The Wayland session has no live socket in its runtime folder.
+    NoSocket,
+}
+
+/// The Wayland socket of `session` (None for an X11 session, which has
+/// its display from logind): the one live `wayland-<n>` socket of the
+/// account's runtime folder (`live`, already checked to be sockets that
+/// answer), and only while no other graphical session of the account
+/// (`all`) shares that folder.
+pub fn wayland_for(session: &Session, all: &[Session], live: &[String]) -> Result<Option<String>, NoDisplay> {
+    if session.kind != "wayland" {
+        return Ok(None);
+    }
+    let others = all.iter().any(|s| {
+        s.id != session.id
+            && s.uid == session.uid
+            && matches!(s.kind.as_str(), "x11" | "wayland")
+            && s.state != "closing"
+    });
+    if others {
+        return Err(NoDisplay::Ambiguous);
+    }
+    let sockets: Vec<&String> = live.iter().filter(|n| is_wayland_name(n)).collect();
+    match sockets.as_slice() {
+        [one] => Ok(Some((*one).clone())),
+        [] => Err(NoDisplay::NoSocket),
+        _ => Err(NoDisplay::Ambiguous),
+    }
+}
+
+/// `wayland-<n>`, not its lock file.
+pub fn is_wayland_name(name: &str) -> bool {
+    name.strip_prefix("wayland-").map_or(false, |n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// The tool's whole environment for `session`: built from the session and
@@ -265,6 +293,10 @@ mod tests {
         assert_eq!(find_tool(&dirs, has(&["/usr/bin/kdialog"])), Some((Tool::Kdialog, "/usr/bin/kdialog".into())));
         assert_eq!(find_tool(&dirs, has(&["/home/me/bin/zenity"])), None);
         assert_eq!(find_tool(&dirs, |_| false), None);
+        assert_eq!(
+            find_tools(&dirs, has(&["/bin/zenity", "/usr/bin/kdialog"])),
+            vec![(Tool::Zenity, "/bin/zenity".into()), (Tool::Kdialog, "/usr/bin/kdialog".into())]
+        );
     }
 
     /// The text is never markup: a link or a tag in it shows as typed; a
@@ -360,9 +392,40 @@ mod tests {
         let env = session_env(&wayland, "/home/anna", Some("wayland-0"), None);
         assert!(env.contains(&("WAYLAND_DISPLAY", "wayland-0".to_owned())));
         assert!(!env.iter().any(|(k, _)| *k == "DISPLAY" || *k == "XAUTHORITY"));
-        let names: Vec<String> = ["wayland-1", "wayland-0.lock", "wayland-0", "bus", "wayland-x"].iter().map(|s| s.to_string()).collect();
-        assert_eq!(wayland_socket(&names), Some("wayland-0".to_owned()));
-        assert_eq!(wayland_socket(&["bus".to_owned()]), None);
+        assert!(is_wayland_name("wayland-0") && is_wayland_name("wayland-12"));
+        assert!(!is_wayland_name("wayland-0.lock") && !is_wayland_name("wayland-") && !is_wayland_name("bus"));
         assert_eq!(xauth_candidates(1000, "/home/anna/"), vec!["/run/user/1000/gdm/Xauthority", "/home/anna/.Xauthority"]);
+    }
+
+    /// The Wayland socket is the chosen session's or none: two graphical
+    /// sessions of one account (two seats) share the runtime folder, so
+    /// the window opens in neither; a stale file or a dead socket left
+    /// beside the live one doesn't count (#977).
+    #[test]
+    fn the_wayland_socket_is_the_sessions_or_none() {
+        let seat0 = sample("2", "User=1000\nName=anna\nSeat=seat0\nType=wayland\nClass=user\nState=active\n");
+        let seat1 = sample("7", "User=1000\nName=anna\nSeat=seat1\nType=wayland\nClass=user\nState=active\n");
+        let x11 = sample("4", "User=1000\nName=anna\nSeat=seat0\nType=x11\nClass=user\nState=active\nDisplay=:1\n");
+        let live = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        // One session, one live socket: it
+        assert_eq!(wayland_for(&seat0, &[seat0.clone()], &live(&["wayland-1"])), Ok(Some("wayland-1".to_owned())));
+        // The caller left out the stale wayland-0 (not a socket, or nobody
+        // answers): the live wayland-1 is found, not the lowest name
+        assert_eq!(wayland_for(&seat0, &[seat0.clone()], &live(&["wayland-1", "wayland-1.lock"])), Ok(Some("wayland-1".to_owned())));
+        // Two seats of one account: the seat0 session is chosen, but its
+        // socket can't be told from the other's
+        assert_eq!(choose_session(&[seat0.clone(), seat1.clone()]).map(|s| s.id.as_str()), Some("2"));
+        assert_eq!(wayland_for(&seat0, &[seat0.clone(), seat1.clone()], &live(&["wayland-0", "wayland-1"])), Err(NoDisplay::Ambiguous));
+        assert_eq!(wayland_for(&seat0, &[seat0.clone(), seat1.clone()], &live(&["wayland-0"])), Err(NoDisplay::Ambiguous));
+        // Two live sockets in one session's folder: no guess either
+        assert_eq!(wayland_for(&seat0, &[seat0.clone()], &live(&["wayland-0", "wayland-1"])), Err(NoDisplay::Ambiguous));
+        assert_eq!(wayland_for(&seat0, &[seat0.clone()], &live(&[])), Err(NoDisplay::NoSocket));
+        // An X11 session has its display from logind
+        assert_eq!(wayland_for(&x11, &[x11.clone(), seat1.clone()], &live(&["wayland-0"])), Ok(None));
+        // Another person's session doesn't make it ambiguous
+        let mut ben = seat1.clone();
+        ben.uid = 1001;
+        ben.user = "ben".into();
+        assert_eq!(wayland_for(&seat0, &[seat0.clone(), ben], &live(&["wayland-0"])), Ok(Some("wayland-0".to_owned())));
     }
 }
