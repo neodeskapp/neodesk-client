@@ -8634,7 +8634,7 @@ mod test {
         };
         let (ended, ()) = hbb_common::tokio::join!(time::timeout(Duration::from_secs(5), forwarding), driver);
         let err = ended.expect("the end reached the tunnel").unwrap_err();
-        assert!(err.to_string().contains(crate::onboard::unattended_off::CLOSE_REASON), "{err}");
+        assert!(err.to_string().contains(end_texts(EndWhy::UnattendedOff).1), "{err}");
     }
 
     /// A tunnel that lost messages reads the decision for the way in
@@ -8655,7 +8655,7 @@ mod test {
             let run = time::timeout(Duration::from_secs(2), run_tunnel(t, &mut cm_rx, &mut rx, || true));
             if admitted {
                 let err = run.await.expect("ended").unwrap_err();
-                assert!(err.to_string().contains(crate::onboard::unattended_off::CLOSE_REASON), "{err}");
+                assert!(err.to_string().contains(end_texts(EndWhy::UnattendedOff).1), "{err}");
             } else {
                 // Still forwarding after the lost messages; the window's
                 // close ends it
