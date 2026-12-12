@@ -1460,10 +1460,17 @@ mod tests {
     use hbb_common::protobuf::Message as _;
     use std::sync::Mutex;
 
+    // The key's confirmation and the device's standing are in the one
+    // config of the test process: the tests that answer RegisterPk take
+    // turns, or one's OK confirms the key the other's NOT_SUPPORT just took
+    // back.
+    static REGISTER_PK: Mutex<()> = Mutex::new(());
+
     /// NOT_SUPPORT is the answer of a NeoDesk server that keeps another key
     /// for this ID (3.6.0-rc.4, signal/handler.go, processRegisterPk).
     #[tokio::test]
     async fn a_refused_key_no_longer_counts_as_confirmed() {
+        let _turn = REGISTER_PK.lock().unwrap_or_else(|e| e.into_inner());
         use hbb_common::{
             config::Config,
             rendezvous_proto::{register_pk_response, rendezvous_message, RegisterPkResponse},
@@ -1512,6 +1519,7 @@ mod tests {
     /// next restart.
     #[tokio::test]
     async fn an_approved_computer_is_online_after_waiting_for_approval() {
+        let _turn = REGISTER_PK.lock().unwrap_or_else(|e| e.into_inner());
         use hbb_common::{
             config::{self, Config},
             rendezvous_proto::{register_pk_response, rendezvous_message, RegisterPkResponse},
