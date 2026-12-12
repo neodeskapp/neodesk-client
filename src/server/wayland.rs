@@ -1,5 +1,5 @@
 use super::*;
-use hbb_common::{allow_err, anyhow, platform::linux::DISTRO};
+use hbb_common::{anyhow, platform::linux::DISTRO};
 use scrap::{
     is_cursor_embedded, set_map_err,
     wayland::pipewire::{fill_displays, try_fix_logical_size},
@@ -257,7 +257,8 @@ pub(super) fn is_inited() -> Option<Message> {
         if super::drm_capturer::is_available_cached() {
             return None;
         }
-        if CAP_DISPLAY_INFO.read().unwrap().is_empty() {
+        // An active picker holds the write lock until the user responds.
+        if !matches!(CAP_DISPLAY_INFO.try_read(), Ok(map) if !map.is_empty()) {
             let mut msg_out = Message::new();
             let res = MessageBox {
                 msgtype: "nook-nocancel-hasclose".to_owned(),
@@ -274,9 +275,29 @@ pub(super) fn is_inited() -> Option<Message> {
     }
 }
 
+// A restored portal normally starts without a picker. If the portal prompts anyway,
+// send the usual hint after allowing the capture time to start.
+const SELECT_SCREEN_MSG_DELAY_MS: u64 = 3_000;
+
+pub(super) fn is_inited_msg_delay_ms() -> u64 {
+    if crate::is_server() && scrap::wayland::pipewire::has_restore_token() {
+        SELECT_SCREEN_MSG_DELAY_MS
+    } else {
+        0
+    }
+}
+
 pub(super) async fn check_init() -> ResultType<()> {
     if !is_x11() {
-        if CAP_DISPLAY_INFO.read().unwrap().is_empty() {
+        let empty = match CAP_DISPLAY_INFO.try_read().map(|map| map.is_empty()).ok() {
+            Some(empty) => empty,
+            None => hbb_common::tokio::task::spawn_blocking(|| {
+                CAP_DISPLAY_INFO.read().unwrap().is_empty()
+            })
+            .await
+            .map_err(|err| anyhow::anyhow!("Wayland display state task failed: {err}"))?,
+        };
+        if empty {
             if crate::input_service::wayland_use_uinput() {
                 // The cached layout may predate compositor changes made while no session
                 // was active, https://github.com/rustdesk/rustdesk/issues/15601
@@ -383,65 +404,73 @@ pub(super) async fn check_init() -> ResultType<()> {
                 }
             }
 
-            let mut lock = CAP_DISPLAY_INFO.write().unwrap();
-            if lock.is_empty() {
-                // Check if PipeWire is already initialized to prevent duplicate recorder creation
-                if *PIPEWIRE_INITIALIZED.read().unwrap() {
-                    log::warn!("wayland_diag: Preventing duplicate PipeWire initialization");
-                    return Ok(());
-                }
+            // The portal can wait for a picker response while holding the write lock.
+            hbb_common::tokio::task::spawn_blocking(init_displays)
+                .await
+                .map_err(|err| anyhow::anyhow!("Wayland display init task failed: {err}"))??;
+        }
+    }
+    Ok(())
+}
 
-                let mut all = Display::all()?;
-                log::debug!("Initializing displays with fill_displays()");
-                {
-                    let temp_mouse_move_handle = input_service::TemporaryMouseMoveHandle::new();
-                    let move_mouse_to = |x, y| temp_mouse_move_handle.move_mouse_to(x, y);
-                    fill_displays(move_mouse_to, crate::get_cursor_pos, &mut all)?;
-                }
-                log::debug!("Attempting to fix logical size with try_fix_logical_size()");
-                try_fix_logical_size(&mut all);
-                *PIPEWIRE_INITIALIZED.write().unwrap() = true;
-                let num = all.len();
-                let primary = super::display_service::get_primary_2(&all);
-                let mut displays = super::display_service::update_sync_displays(&all);
-                for display in displays.iter_mut() {
-                    display.cursor_embedded = is_cursor_embedded();
-                }
+fn init_displays() -> ResultType<()> {
+    let mut lock = CAP_DISPLAY_INFO.write().unwrap();
+    if lock.is_empty() {
+        // Check if PipeWire is already initialized to prevent duplicate recorder creation
+        if *PIPEWIRE_INITIALIZED.read().unwrap() {
+            log::warn!("wayland_diag: Preventing duplicate PipeWire initialization");
+            return Ok(());
+        }
 
-                let mut rects: Vec<((i32, i32), usize, usize)> = Vec::new();
-                for d in &all {
-                    rects.push((d.origin(), d.width(), d.height()));
-                }
+        let mut all = Display::all()?;
+        log::debug!("Initializing displays with fill_displays()");
+        {
+            let temp_mouse_move_handle = input_service::TemporaryMouseMoveHandle::new();
+            let move_mouse_to = |x, y| temp_mouse_move_handle.move_mouse_to(x, y);
+            fill_displays(move_mouse_to, crate::get_cursor_pos, &mut all)?;
+        }
+        log::debug!("Attempting to fix logical size with try_fix_logical_size()");
+        try_fix_logical_size(&mut all);
+        *PIPEWIRE_INITIALIZED.write().unwrap() = true;
+        let num = all.len();
+        let primary = super::display_service::get_primary_2(&all);
+        let mut displays = super::display_service::update_sync_displays(&all);
+        for display in displays.iter_mut() {
+            display.cursor_embedded = is_cursor_embedded();
+        }
 
-                log::debug!(
-                    "#displays={}, primary={}, rects: {:?}, cpus={}/{}",
-                    num,
-                    primary,
-                    rects,
-                    num_cpus::get_physical(),
-                    num_cpus::get()
-                );
+        let mut rects: Vec<((i32, i32), usize, usize)> = Vec::new();
+        for d in &all {
+            rects.push((d.origin(), d.width(), d.height()));
+        }
 
-                // Create individual CapDisplayInfo for each display with its own capturer
-                for (idx, display) in all.into_iter().enumerate() {
-                    let capturer =
-                        Box::into_raw(Box::new(Capturer::new(display).with_context(|| {
-                            format!("Failed to create capturer for display {}", idx)
-                        })?));
-                    let capturer = CapturerPtr(capturer);
+        log::debug!(
+            "#displays={}, primary={}, rects: {:?}, cpus={}/{}",
+            num,
+            primary,
+            rects,
+            num_cpus::get_physical(),
+            num_cpus::get()
+        );
 
-                    let cap_display_info = Box::into_raw(Box::new(CapDisplayInfo {
-                        rects: rects.clone(),
-                        displays: displays.clone(),
-                        num,
-                        primary,
-                        current: idx,
-                        capturer,
-                    }));
+        // Create individual CapDisplayInfo for each display with its own capturer
+        for (idx, display) in all.into_iter().enumerate() {
+            let capturer =
+                Box::into_raw(Box::new(Capturer::new(display).with_context(|| {
+                    format!("Failed to create capturer for display {}", idx)
+                })?));
+            let capturer = CapturerPtr(capturer);
 
-                    lock.insert(idx, cap_display_info as u64);
-                }
-            }
+            let cap_display_info = Box::into_raw(Box::new(CapDisplayInfo {
+                rects: rects.clone(),
+                displays: displays.clone(),
+                num,
+                primary,
+                current: idx,
+                capturer,
+            }));
+
+            lock.insert(idx, cap_display_info as u64);
         }
     }
     Ok(())

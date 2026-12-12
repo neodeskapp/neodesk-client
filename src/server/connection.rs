@@ -2700,13 +2700,21 @@ impl Connection {
             self.last_supported_encoding = Some(supported_encoding.clone());
             log::info!("peer info supported_encoding: {:?}", supported_encoding);
             pi.encoding = Some(supported_encoding).into();
-            if let Some(msg_out) = super::display_service::is_inited_msg() {
-                self.send(msg_out).await;
-            }
-
             try_activate_screen();
 
-            match super::display_service::update_get_sync_displays_on_login().await {
+            #[cfg(target_os = "linux")]
+            let displays_on_login = match super::display_service::is_inited_msg() {
+                Some(msg_out) => {
+                    super::display_service::update_get_sync_displays_on_login_with_msg(
+                        self.send(msg_out),
+                    )
+                    .await
+                }
+                None => super::display_service::update_get_sync_displays_on_login().await,
+            };
+            #[cfg(not(target_os = "linux"))]
+            let displays_on_login = super::display_service::update_get_sync_displays_on_login().await;
+            match displays_on_login {
                 Err(err) => {
                     res.set_error(format!("{}", err));
                 }

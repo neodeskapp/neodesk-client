@@ -23,7 +23,7 @@ use gstreamer_app::AppSink;
 use lazy_static::lazy_static;
 use serde::{Deserialize, Serialize};
 
-use hbb_common::{bail, config, platform::linux::CMD_SH, serde_json, tokio, ResultType};
+use hbb_common::{bail, config, platform::linux::CMD_SH, serde_json, ResultType};
 
 use super::capturable::PixelProvider;
 use super::capturable::{Capturable, Recorder};
@@ -261,7 +261,12 @@ pub struct PipeWireRecorder {
     width: usize,
     height: usize,
     saved_raw_data: Vec<u8>, // for faster compare and copy
+    dmabuf_frame: Vec<u8>,
 }
+
+// A DRM format without a modifier suffix denotes linear memory. Restrict capture to
+// packed 32-bit formats that can be copied directly for the encoder.
+const DMABUF_CAPS: &str = "video/x-raw(memory:DMABuf),format=DMA_DRM,drm-format={XR24,XB24}";
 
 impl PipeWireRecorder {
     pub fn new(capturable: PipeWireCapturable) -> ResultType<Self> {
@@ -306,39 +311,19 @@ impl PipeWireRecorder {
         ));
         appsink.set_caps(Some(&caps));
 
-        // [Workaround]
-        // Crash may occur if there are multiple pipelines started at the same time.
-        // `pipeline.get_state()` can significantly reduce the probability of crashes,
-        // but cannot completely resolve this issue.
-        // Adding a short sleep period can also reduce the probability of crashes.
-        debug!(
-            "[gstreamer] Setting pipeline {} to PLAYING state...",
-            capturable.fd.as_raw_fd()
-        );
-        pipeline.set_state(gst::State::Playing)?;
-
-        // If `is_server_running()` is false, it means using remote_desktop_portal,
-        // which does not use multiple streams, so no need to wait for state change.
-        if is_server_running() {
-            // Wait for the state change to actually complete before proceeding.
-            // The 2000ms timeout for pipeline state change was chosen based on empirical testing.
-            let state_change = pipeline.get_state(gst::ClockTime::from_mseconds(2000));
-            match state_change {
-                (Ok(_), gst::State::Playing, _) => {
-                    debug!(
-                        "[gstreamer] Pipeline {} state confirmed as PLAYING.",
-                        capturable.fd.as_raw_fd()
-                    );
-                }
-                (result, state, pending) => {
-                    warn!(
-                    "[gstreamer] Pipeline {} state change incomplete: result={:?}, state={:?}, pending={:?}",
-                    capturable.fd.as_raw_fd(), result, state, pending
+        let (pipeline, appsink) = match play_pipeline(&pipeline, &capturable) {
+            Ok(()) => (pipeline, appsink),
+            Err(e) => {
+                warn!(
+                    "[gstreamer] System-memory pipeline {} failed ({}), retrying with linear DMA-BUF",
+                    capturable.fd.as_raw_fd(),
+                    e
                 );
-                }
+                // Release the PipeWire stream before connecting to the node again.
+                stop_pipeline(&pipeline);
+                build_dmabuf_pipeline(&capturable)?
             }
-            std::thread::sleep(std::time::Duration::from_millis(150));
-        }
+        };
 
         Ok(Self {
             pipeline,
@@ -350,7 +335,312 @@ impl PipeWireRecorder {
             buffer_cropped: vec![],
             is_cropped: false,
             saved_raw_data: Vec::new(),
+            dmabuf_frame: Vec::new(),
         })
+    }
+}
+
+fn play_pipeline(
+    pipeline: &gst::Pipeline,
+    capturable: &PipeWireCapturable,
+) -> Result<(), gst::StateChangeError> {
+    let fd = capturable.fd.as_raw_fd();
+    debug!("[gstreamer] Setting pipeline {} to PLAYING state...", fd);
+    pipeline.set_state(gst::State::Playing)?;
+    if is_server_running() {
+        // Waiting before opening another stream avoids a PipeWire race. An error
+        // during asynchronous negotiation also needs to trigger the fallback.
+        let (result, state, pending) = pipeline.get_state(gst::ClockTime::from_mseconds(2000));
+        result?;
+        if state != gst::State::Playing {
+            warn!(
+                "[gstreamer] Pipeline {} state change incomplete: state={:?}, pending={:?}",
+                fd, state, pending
+            );
+        }
+        std::thread::sleep(Duration::from_millis(150));
+    }
+    Ok(())
+}
+
+fn stop_pipeline(pipeline: &gst::Pipeline) {
+    if let Err(e) = pipeline.set_state(gst::State::Null) {
+        warn!("[gstreamer] Failed to stop pipeline: {}", e);
+    }
+}
+
+// Same as the pipeline in `PipeWireRecorder::new`, but for DMA-BUF: no videoconvert (it cannot
+// import DMA-BUF) and no always-copy (it copies only the PipeWire chunk, whose size is a
+// placeholder for DMA-BUF, 1 byte on niri; the frame is read through the fd instead).
+fn build_dmabuf_pipeline(capturable: &PipeWireCapturable) -> ResultType<(gst::Pipeline, AppSink)> {
+    let pipeline = gst::Pipeline::new(None);
+    // Clock waits on stale capture timestamps can exhaust the compositor's buffers.
+    pipeline.use_clock(None::<&gst::Clock>);
+
+    let src = gst::ElementFactory::make("pipewiresrc", None)?;
+    src.set_property("fd", &capturable.fd.as_raw_fd())?;
+    src.set_property("path", &format!("{}", capturable.path))?;
+    src.set_property("keepalive_time", &1_000.as_raw_fd())?;
+
+    let sink = gst::ElementFactory::make("appsink", None)?;
+    sink.set_property("drop", &true)?;
+    sink.set_property("max-buffers", &1u32)?;
+
+    pipeline.add_many(&[&src, &sink])?;
+    src.link(&sink)?;
+
+    let appsink = sink
+        .dynamic_cast::<AppSink>()
+        .map_err(|_| GStreamerError("Sink element is expected to be an appsink!".into()))?;
+    let caps = DMABUF_CAPS
+        .parse::<gst::Caps>()
+        .map_err(|_| GStreamerError("Invalid DMA-BUF caps".into()))?;
+    appsink.set_caps(Some(&caps));
+
+    if let Err(e) = play_pipeline(&pipeline, capturable) {
+        stop_pipeline(&pipeline);
+        return Err(e.into());
+    }
+    Ok((pipeline, appsink))
+}
+
+// libgstallocators is part of gst-plugins-base, which pipewiresrc and gstreamer-video need anyway.
+#[link(name = "gstallocators-1.0")]
+extern "C" {
+    fn gst_is_dmabuf_memory(mem: *mut std::ffi::c_void) -> std::os::raw::c_int;
+    fn gst_dmabuf_memory_get_fd(mem: *mut std::ffi::c_void) -> std::os::raw::c_int;
+}
+
+/// Copy a linear BGRx/RGBx DMA-BUF frame into `out` as packed rows of `w * 4` bytes.
+/// A normal map of such a buffer covers only the PipeWire chunk size, so read through the fd.
+/// Returns `Ok(false)`, with `out` unchanged, for a frame that does not fit its dmabuf.
+fn read_linear_dmabuf(
+    buf: &gst::Buffer,
+    w: usize,
+    h: usize,
+    out: &mut Vec<u8>,
+) -> Result<bool, Box<dyn Error>> {
+    use hbb_common::libc;
+    #[repr(C)]
+    struct DmaBufSync {
+        flags: u64,
+    }
+    // _IOW('b', 0, struct dma_buf_sync)
+    const DMA_BUF_IOCTL_SYNC: u64 = 0x4008_6200;
+    const DMA_BUF_SYNC_READ: u64 = 1;
+    const DMA_BUF_SYNC_END: u64 = 4;
+
+    if buf.n_memory() != 1 {
+        return Err(GStreamerError(format!("DMA-BUF with {} memories", buf.n_memory())).into());
+    }
+    let mem = buf.peek_memory(0);
+    let mem_ptr = unsafe { mem.as_ptr() } as *mut std::ffi::c_void;
+    if unsafe { gst_is_dmabuf_memory(mem_ptr) } == 0 {
+        return Err(GStreamerError("Buffer memory is not DMA-BUF".into()).into());
+    }
+    let fd = unsafe { gst_dmabuf_memory_get_fd(mem_ptr) };
+    if fd < 0 {
+        return Err(GStreamerError("DMA-BUF memory has no fd".into()).into());
+    }
+    let Some(row_len) = w.checked_mul(4) else {
+        return Ok(false);
+    };
+    let (stride, plane_offset) = match buf.get_meta::<gstreamer_video::VideoMeta>() {
+        Some(m) => match m.get_stride().first().zip(m.get_offset().first()) {
+            Some((&stride, &offset)) if stride > 0 => (stride as usize, offset),
+            _ => return Ok(false),
+        },
+        None => (row_len, 0),
+    };
+    let Some(start) = mem.get_offset().checked_add(plane_offset) else {
+        return Ok(false);
+    };
+    // Map only what the dmabuf holds, so a bad stride or offset is an error, not a SIGBUS.
+    let size = unsafe { libc::lseek(fd, 0, libc::SEEK_END) };
+    if size < 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    if size == 0 || size as u64 > isize::MAX as u64 {
+        return Ok(false);
+    }
+    let len = size as usize;
+    let map = unsafe {
+        libc::mmap(
+            std::ptr::null_mut(),
+            len,
+            libc::PROT_READ,
+            libc::MAP_SHARED,
+            fd,
+            0,
+        )
+    };
+    if map == libc::MAP_FAILED {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    // Sync makes the CPU view coherent with the GPU around the read.
+    // The kernel asks callers to restart it on EINTR / EAGAIN.
+    let sync = |flags: u64| -> Result<(), Box<dyn Error>> {
+        let mut arg = DmaBufSync { flags };
+        loop {
+            if unsafe { libc::ioctl(fd, DMA_BUF_IOCTL_SYNC as _, &mut arg) } == 0 {
+                return Ok(());
+            }
+            let err = std::io::Error::last_os_error();
+            if !matches!(err.raw_os_error(), Some(libc::EINTR) | Some(libc::EAGAIN)) {
+                return Err(err.into());
+            }
+        }
+    };
+    let copied = sync(DMA_BUF_SYNC_READ).and_then(|_| {
+        let src = unsafe { std::slice::from_raw_parts(map as *const u8, len) };
+        let packed = pack_rows(src, start, stride, row_len, h, out);
+        if !packed {
+            // Caps can carry a new size while the buffer is still from the old allocation,
+            // like the system-memory size mismatch (pipewire#985): drop the frame.
+            trace!(
+                "DMA-BUF frame of {}x{} at offset {} and stride {} does not fit {} bytes, dropping it!",
+                w,
+                h,
+                start,
+                stride,
+                len
+            );
+        }
+        sync(DMA_BUF_SYNC_READ | DMA_BUF_SYNC_END).map(|_| packed)
+    });
+    if unsafe { libc::munmap(map, len) } != 0 {
+        let err = std::io::Error::last_os_error();
+        // Runs once per frame, so a persistent failure must not write a line per frame.
+        hbb_common::throttled_log!(
+            Duration::from_secs(60),
+            warn,
+            "[gstreamer] Failed to unmap DMA-BUF frame: {}",
+            err
+        );
+    }
+    copied
+}
+
+/// Copy `h` rows of `row_len` bytes that start `stride` bytes apart at `start` into `out`.
+/// Returns false, with `out` unchanged, when the rows do not fit in `src`.
+fn pack_rows(
+    src: &[u8],
+    start: usize,
+    stride: usize,
+    row_len: usize,
+    h: usize,
+    out: &mut Vec<u8>,
+) -> bool {
+    // Checked: stride and offset come from the compositor, and a wrapped sum would pass the guard.
+    let end = stride
+        .checked_mul(h.saturating_sub(1))
+        .and_then(|n| n.checked_add(start))
+        .and_then(|n| n.checked_add(row_len));
+    if h == 0 || row_len == 0 || stride < row_len || end.map_or(true, |end| end > src.len()) {
+        return false;
+    }
+    out.clear();
+    out.reserve(row_len * h);
+    for y in 0..h {
+        let row = start + y * stride;
+        out.extend_from_slice(&src[row..row + row_len]);
+    }
+    true
+}
+
+/// Whether a `VideoCropMeta` rectangle `(x, y, width, height)` lies inside a `w` x `h` frame.
+fn crop_fits((x, y, crop_w, crop_h): (u32, u32, u32, u32), w: usize, h: usize) -> bool {
+    x.checked_add(crop_w).map_or(false, |r| r as usize <= w)
+        && y.checked_add(crop_h).map_or(false, |b| b as usize <= h)
+}
+
+/// GStreamer pixel format for a DRM fourcc name with the same byte order.
+fn drm_format_pix_fmt(drm_format: Option<&str>) -> Option<&'static str> {
+    match drm_format {
+        Some("XR24") => Some("BGRx"),
+        Some("XB24") => Some("RGBx"),
+        _ => None,
+    }
+}
+
+fn is_dmabuf_sample(sample: &gst::Sample) -> bool {
+    sample
+        .get_caps()
+        .and_then(|caps| caps.get_features(0))
+        .map_or(false, |f| f.contains("memory:DMABuf"))
+}
+
+impl PipeWireRecorder {
+    // Same steps as `capture` for system memory, with the frame read through the dmabuf fd.
+    fn capture_dmabuf(&mut self, sample: gst::Sample) -> Result<PixelProvider<'_>, Box<dyn Error>> {
+        let cap = sample
+            .get_caps()
+            .ok_or("Failed get caps")?
+            .get_structure(0)
+            .ok_or("Failed to get structure")?;
+        let w: i32 = cap.get_value("width")?.get_some()?;
+        let h: i32 = cap.get_value("height")?.get_some()?;
+        if w <= 0 || h <= 0 {
+            return Ok(PixelProvider::NONE);
+        }
+        let w = w as usize;
+        let h = h as usize;
+        let drm_format = cap.get::<&str>("drm-format")?;
+        let pix_fmt = drm_format_pix_fmt(drm_format).ok_or_else(|| {
+            GStreamerError(format!("Unsupported DMA-BUF format {:?}", drm_format))
+        })?;
+
+        let buf = sample
+            .get_buffer_owned()
+            .ok_or_else(|| GStreamerError("Failed to get owned buffer.".into()))?;
+        let mut crop = buf
+            .get_meta::<gstreamer_video::VideoCropMeta>()
+            .map(|m| m.get_rect());
+        // only crop if necessary
+        if Some((0, 0, w as u32, h as u32)) == crop {
+            crop = None;
+        }
+        // The compositor sets the crop; one left from an old allocation must not slice past the frame.
+        if let Some(c) = crop.filter(|&c| !crop_fits(c, w, h)) {
+            trace!(
+                "DMA-BUF crop {:?} does not fit {}x{}, dropping it!",
+                c,
+                w,
+                h
+            );
+            return Ok(PixelProvider::NONE);
+        }
+        if !read_linear_dmabuf(&buf, w, h, &mut self.dmabuf_frame)? {
+            return Ok(PixelProvider::NONE);
+        }
+        if let Err(..) = crate::would_block_if_equal(&mut self.saved_raw_data, &self.dmabuf_frame) {
+            return Ok(PixelProvider::NONE);
+        }
+        let (width, height, data) = if let Some((x_off, y_off, w_crop, h_crop)) = crop {
+            let x_off = x_off as usize;
+            let y_off = y_off as usize;
+            let w_crop = w_crop as usize;
+            let h_crop = h_crop as usize;
+            self.buffer_cropped.clear();
+            // BGRx is 4 bytes per pixel
+            self.buffer_cropped.reserve(w_crop * h_crop * 4);
+            for y in y_off..(y_off + h_crop) {
+                let i = 4 * (w * y + x_off);
+                self.buffer_cropped
+                    .extend(&self.dmabuf_frame[i..i + 4 * w_crop]);
+            }
+            (w_crop, h_crop, self.buffer_cropped.as_slice())
+        } else {
+            (w, h, self.dmabuf_frame.as_slice())
+        };
+        match pix_fmt {
+            "BGRx" => Ok(PixelProvider::BGR0(width, height, data)),
+            "RGBx" => Ok(PixelProvider::RGB0(width, height, data)),
+            _ => Err(Box::new(GStreamerError(format!(
+                "Unreachable! Unknown pix_fmt, {}",
+                pix_fmt
+            )))),
+        }
     }
 }
 
@@ -360,6 +650,9 @@ impl Recorder for PipeWireRecorder {
             .appsink
             .try_pull_sample(gst::ClockTime::from_mseconds(timeout_ms))
         {
+            if is_dmabuf_sample(&sample) {
+                return self.capture_dmabuf(sample);
+            }
             let cap = sample
                 .get_caps()
                 .ok_or("Failed get caps")?
@@ -614,6 +907,10 @@ static mut INIT: bool = false;
 const RESTORE_TOKEN: &str = "restore_token";
 const RESTORE_TOKEN_CONF_KEY: &str = "wayland-restore-token";
 const PIPEWIRE_DISPLAY_OFFSET_CONF_KEY: &str = "wayland-pipewire-display-offset";
+
+pub fn has_restore_token() -> bool {
+    !config::LocalConfig::get_option(RESTORE_TOKEN_CONF_KEY).is_empty()
+}
 
 pub fn get_available_cursor_modes() -> Result<u32, dbus::Error> {
     let conn = SyncConnection::new_session()?;
@@ -1551,6 +1848,52 @@ fn sort_streams(
             }
         }
     }
+    // Keep a stream whose position names no display, e.g. a full-workspace stream at (0, 0) when
+    // no display sits there (#17027). A stream at an origin another stream already took is still
+    // dropped.
+    for (s, d) in streams.drain(..).zip(shared_displays.drain(..)) {
+        if !displays
+            .displays
+            .iter()
+            .any(|wd| (wd.x, wd.y) == s.position)
+        {
+            sorted_streams.push(s);
+            sorted_shared_displays.push(d);
+        }
+    }
     *streams = sorted_streams;
     *shared_displays = sorted_shared_displays;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{drm_format_pix_fmt, pack_rows};
+
+    #[test]
+    fn a_strided_dmabuf_frame_comes_out_as_packed_rows() {
+        // 2x2 BGRx frame at offset 3 with stride 12: 4 bytes of padding after each row.
+        let mut src = vec![0xEE; 3 + 12 * 2];
+        src[3..11].copy_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
+        src[15..23].copy_from_slice(&[9, 10, 11, 12, 13, 14, 15, 16]);
+        let mut out = Vec::new();
+        assert!(pack_rows(&src, 3, 12, 8, 2, &mut out));
+        assert_eq!(out, (1..=16).collect::<Vec<u8>>());
+    }
+
+    #[test]
+    fn a_dmabuf_too_small_for_its_stride_is_dropped() {
+        let mut out = Vec::new();
+        assert!(pack_rows(&[1; 20], 0, 12, 8, 2, &mut out));
+        let frame = out.clone();
+        assert!(!pack_rows(&[2; 19], 0, 12, 8, 2, &mut out));
+        // A dropped frame leaves the last good one in place.
+        assert_eq!(out, frame);
+    }
+
+    #[test]
+    fn niri_drm_formats_map_to_encoder_pixel_formats() {
+        assert_eq!(drm_format_pix_fmt(Some("XR24")), Some("BGRx"));
+        assert_eq!(drm_format_pix_fmt(Some("XB24")), Some("RGBx"));
+        assert_eq!(drm_format_pix_fmt(Some("NV12")), None);
+    }
 }
