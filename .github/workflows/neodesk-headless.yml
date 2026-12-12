@@ -434,6 +434,20 @@ jobs:
           Write-Output "ID: $id"
           if ($id -notmatch '^\d{6,}$') { Show-Logs; throw 'the service did not answer --get-id' }
           $data = Join-Path $env:ProgramData 'NeoDesk Headless'
+          # The installed version in one registry value, 64-bit view (#1018)
+          function Get-InstalledVersion {
+            $hklm = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
+            try {
+              $key = $hklm.OpenSubKey('SOFTWARE\NeoDesk\NeoDesk Headless')
+              if ($key) { try { return $key.GetValue('Version') } finally { $key.Dispose() } }
+              return $null
+            } finally { $hklm.Dispose() }
+          }
+          $version = (Invoke-Bounded $exe @('--version') 30).Out.Trim()
+          $until = (Get-Date).AddSeconds(30)
+          while ((Get-InstalledVersion) -ne $version -and (Get-Date) -lt $until) { Start-Sleep -Seconds 2 }
+          Write-Output "installed version: $(Get-InstalledVersion), --version: $version"
+          if (-not $version -or (Get-InstalledVersion) -ne $version) { throw "the service did not write its version $version to HKLM\SOFTWARE\NeoDesk\NeoDesk Headless" }
           function Get-Id {
             $until = (Get-Date).AddSeconds(60)
             while ((Get-Date) -lt $until) {
@@ -444,19 +458,23 @@ jobs:
             Show-Logs
             throw 'the service did not answer --get-id'
           }
-          function Invoke-Script([string[]]$more) {
-            $r = Invoke-Bounded 'powershell.exe' (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$script`"") + $more) 120
+          function Invoke-Script([string[]]$more, [string]$shell = 'powershell.exe') {
+            $r = Invoke-Bounded $shell (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$script`"") + $more) 120
             Write-Output $r.Out
             if ($r.Code -ne 0) { Show-Logs; throw "install.ps1 $more exit code $($r.Code)" }
           }
           # -KeepData keeps the ID for a reinstall
           Invoke-Script @('-Uninstall', '-KeepData')
           if (-not (Test-Path $data)) { throw "-KeepData removed $data" }
+          if ($null -ne (Get-InstalledVersion)) { throw 'the installed version is still in the registry after -Uninstall' }
           Invoke-Script @()
           $again = Get-Id
           if ($again -ne $id) { throw "the reinstall after -KeepData has the ID $again, not $id" }
-          # A plain -Uninstall removes the program and the data with the ID
-          Invoke-Script @('-Uninstall')
+          if ((Get-InstalledVersion) -ne $version) { throw 'the reinstall did not write its version' }
+          # A plain -Uninstall removes the program and the data with the ID;
+          # from a 32-bit PowerShell it still removes the 64-bit version value
+          Invoke-Script @('-Uninstall') (Join-Path $env:WINDIR 'SysWOW64\WindowsPowerShell\v1.0\powershell.exe')
+          if ($null -ne (Get-InstalledVersion)) { throw 'the installed version is still in the registry after -Uninstall from a 32-bit PowerShell' }
           if (Get-Service -Name 'NeoDesk Headless' -ErrorAction SilentlyContinue) { throw 'the service is still there' }
           if (Test-Path $exe) { throw 'the program is still there' }
           if (Test-Path $data) { throw "$data is still there after -Uninstall" }
