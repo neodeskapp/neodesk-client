@@ -123,7 +123,7 @@ impl Drop for SimpleCallOnReturn {
 
 // Libsodium selects its implementations during initialization. Do this before
 // any thread uses keys or verifies a signed client profile.
-pub(crate) fn init_sodium() {
+pub fn init_sodium() {
     if hbb_common::sodiumoxide::init().is_err() {
         log::error!("Failed to initialize libsodium");
     }
