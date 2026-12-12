@@ -10,7 +10,7 @@ import 'session_feedback.dart';
 
 /// Runs [callback] only when the click was the local person's: a remote
 /// key or click that reached this computer within 120 ms, or one still
-/// being typed or held down, makes it count as remote input (the same
+/// being typed, makes it count as remote input (the same
 /// check as Allow in the connection window, checkClickTime).
 Future<void> checkRemoteClickTime(void Function() callback) async {
   final clicked = DateTime.now().millisecondsSinceEpoch;

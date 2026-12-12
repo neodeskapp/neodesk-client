@@ -484,7 +484,7 @@ fn run_window_focus(sp: EmptyExtraFieldService, state: &mut StateWindowFocus) ->
     Ok(())
 }
 
-#[derive(Copy, Clone, PartialEq, Eq, Hash)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 enum KeysDown {
     RdevKey(RawKey),
     EnigoKey(u64),
@@ -494,7 +494,9 @@ lazy_static::lazy_static! {
     static ref ENIGO: Arc<Mutex<Enigo>> = {
         Arc::new(Mutex::new(Enigo::new()))
     };
-    static ref KEYS_DOWN: Arc<Mutex<HashMap<KeysDown, Instant>>> = Default::default();
+    // Each key a remote session holds down: since when, and which
+    // connection pressed it (0 for none)
+    static ref KEYS_DOWN: Arc<Mutex<HashMap<KeysDown, (Instant, i32)>>> = Default::default();
     static ref LATEST_PEER_INPUT_CURSOR: Arc<Mutex<Input>> = Default::default();
     static ref LATEST_SYS_CURSOR_POS: Arc<Mutex<(Option<Instant>, (i32, i32))>> = Arc::new(Mutex::new((None, (INVALID_CURSOR_POS, INVALID_CURSOR_POS))));
     // Track connections that are currently using relative mouse movement.
@@ -929,7 +931,7 @@ fn fix_key_down_timeout(force: bool) {
     let cloned = (*key_down).clone();
     drop(key_down);
 
-    for (record_key, time) in cloned.into_iter() {
+    for (record_key, (time, _)) in cloned.into_iter() {
         if force || time.elapsed().as_millis() >= 360_000 {
             record_pressed_key(record_key, false);
             release_record_key(record_key);
@@ -1506,8 +1508,9 @@ pub fn handle_key(evt: &KeyEvent) {
     let evt = evt.clone();
     // A key counts once the main thread has typed it
     let guard = RemoteInputGuard::new();
+    let conn = input_conn();
     QUEUE.exec_async(move || {
-        handle_key_(&evt);
+        with_input_conn(conn, || handle_key_(&evt));
         drop(guard);
     });
     // Key sleep is required for macOS.
@@ -2031,8 +2034,8 @@ fn release_keys(en: &mut Enigo, to_release: &Vec<Key>) {
 }
 
 /// Remote keys and clicks being typed right now (on macOS until the main
-/// thread has typed them). With the keys the remote side holds down, the
-/// connection manager's click check fails meanwhile (`remote_input_active`).
+/// thread has typed them). The connection manager's click check fails
+/// meanwhile (`remote_input_active`).
 static REMOTE_INPUT_BUSY: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// Held while a remote key or click is typed; see [`remote_input_active`].
@@ -2053,12 +2056,58 @@ impl Drop for RemoteInputGuard {
     }
 }
 
-/// Whether remote input is being typed now or the remote side holds a key
-/// down: then no click on the connection manager counts as the local
-/// person's.
+/// Whether remote input is being typed now: then no click on the
+/// connection manager counts as the local person's. A key the remote side
+/// merely holds down doesn't count, so a session that dropped or holds a key
+/// on purpose can't keep the person from Disconnect, Decline or Allow.
 pub fn remote_input_active() -> bool {
     REMOTE_INPUT_BUSY.load(std::sync::atomic::Ordering::SeqCst) > 0
-        || !KEYS_DOWN.lock().unwrap().is_empty()
+}
+
+thread_local! {
+    /// The connection whose input this thread types now (0 for none).
+    static INPUT_CONN: std::cell::Cell<i32> = std::cell::Cell::new(0);
+}
+
+/// Keys pressed on this thread from now on belong to connection `conn`
+/// (each connection has its own input thread).
+pub fn set_input_conn(conn: i32) {
+    INPUT_CONN.with(|c| c.set(conn));
+}
+
+fn input_conn() -> i32 {
+    INPUT_CONN.with(|c| c.get())
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn with_input_conn<R>(conn: i32, f: impl FnOnce() -> R) -> R {
+    let before = input_conn();
+    set_input_conn(conn);
+    let r = f();
+    set_input_conn(before);
+    r
+}
+
+/// Takes the keys connection `conn` still holds down out of the record.
+fn take_conn_keys(conn: i32) -> Vec<KeysDown> {
+    let mut key_down = KEYS_DOWN.lock().unwrap();
+    let keys: Vec<KeysDown> = key_down
+        .iter()
+        .filter(|(_, (_, owner))| *owner == conn)
+        .map(|(key, _)| *key)
+        .collect();
+    for key in &keys {
+        key_down.remove(key);
+    }
+    keys
+}
+
+/// Releases the keys a closed connection left held down, instead of
+/// leaving them pressed until the six-minute timeout.
+pub fn release_conn_keys(conn: i32) {
+    for key in take_conn_keys(conn) {
+        release_record_key(key);
+    }
 }
 
 /// A mouse event that presses or releases a button.
@@ -2069,7 +2118,7 @@ pub fn is_button_event(evt: &MouseEvent) -> bool {
 fn record_pressed_key(record_key: KeysDown, down: bool) {
     let mut key_down = KEYS_DOWN.lock().unwrap();
     if down {
-        key_down.insert(record_key, Instant::now());
+        key_down.insert(record_key, (Instant::now(), input_conn()));
     } else {
         key_down.remove(&record_key);
     }
@@ -2785,5 +2834,36 @@ mod mouse_modifier_tests {
         ] {
             assert!(mouse_modifier_key(key.value()).is_none(), "{key:?}");
         }
+    }
+}
+
+/// Records a key held down by this thread's connection, as typing it would.
+#[cfg(test)]
+pub(crate) fn hold_key_for_test(code: u64) {
+    record_pressed_key(KeysDown::EnigoKey(code), true);
+}
+
+/// What release_conn_keys would release, without typing anything.
+#[cfg(test)]
+pub(crate) fn forget_conn_keys_for_test(conn: i32) -> usize {
+    take_conn_keys(conn).len()
+}
+
+#[cfg(test)]
+mod held_key_tests {
+    use super::*;
+
+    /// A closed connection's held keys leave the record, and only its own.
+    #[test]
+    fn a_closed_connections_keys_leave_the_record() {
+        let mine = KeysDown::EnigoKey(0x7f01);
+        let other = KeysDown::EnigoKey(0x7f02);
+        with_input_conn(9_001, || record_pressed_key(mine, true));
+        with_input_conn(9_002, || record_pressed_key(other, true));
+        assert_eq!(take_conn_keys(9_001), vec![mine]);
+        let left = KEYS_DOWN.lock().unwrap().clone();
+        assert!(!left.contains_key(&mine));
+        assert_eq!(left.get(&other).map(|(_, conn)| *conn), Some(9_002));
+        assert_eq!(take_conn_keys(9_002), vec![other]);
     }
 }

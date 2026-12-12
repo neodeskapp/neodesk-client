@@ -1188,7 +1188,7 @@ async fn handle(data: Data, stream: &mut Connection, peer: &Peer) {
             allow_err!(stream.send(&Data::SystemInfo(Some(info))).await);
         }
         Data::ClickTime(_) => {
-            // Now while remote input is typed or a remote key is held down
+            // Now while remote input is being typed
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             let t = crate::server::remote_click_time();
             #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -2903,7 +2903,7 @@ pub async fn test_rendezvous_server() -> ResultType<()> {
 
 /// The server's click time for a check of a local click in a window of
 /// this app (the quick support Allow): when a remote key or click last
-/// reached this computer, or now while one is typed or held down.
+/// reached this computer, or now while one is typed.
 #[tokio::main(flavor = "current_thread")]
 pub async fn get_remote_click_time() -> ResultType<i64> {
     let mut c = connect(1000, "").await?;
