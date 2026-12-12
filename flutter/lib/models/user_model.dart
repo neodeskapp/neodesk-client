@@ -17,6 +17,8 @@ import 'platform_model.dart';
 
 bool refreshingUser = false;
 
+typedef LoginOptions = ({bool password, List<dynamic> providers});
+
 class UserModel {
   final RxString userName = ''.obs;
   final RxString displayName = ''.obs;
@@ -289,11 +291,10 @@ class UserModel {
   }
 
   /// Throws on network failures, non-success responses, and invalid response
-  /// data. Returns an empty list when no API server is configured or a
-  /// successful response contains no third-party login options.
-  static Future<List<dynamic>> queryOidcLoginOptions() async {
+  /// data. Without an API server, only the password form is available.
+  static Future<LoginOptions> queryLoginOptions() async {
     final url = await bind.mainGetApiServer();
-    if (url.trim().isEmpty) return [];
+    if (url.trim().isEmpty) return (password: true, providers: const []);
     final resp = await http.get(Uri.parse('$url/api/login-options'));
     const successStatusCodeStart = 200;
     const successStatusCodeEnd = 300;
@@ -306,14 +307,17 @@ class UserModel {
     for (final item in jsonDecode(resp.body)) {
       ops.add(item as String);
     }
+    final password = ops.contains('');
     for (final item in ops) {
       if (item.startsWith('common-oidc/')) {
-        return jsonDecode(item.substring('common-oidc/'.length));
+        final providers = jsonDecode(item.substring('common-oidc/'.length));
+        return (password: password, providers: providers as List<dynamic>);
       }
     }
-    return ops
+    final providers = ops
         .where((item) => item.startsWith('oidc/'))
         .map((item) => {'name': item.substring('oidc/'.length)})
         .toList();
+    return (password: password, providers: providers);
   }
 }
