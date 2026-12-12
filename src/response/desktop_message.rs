@@ -1,15 +1,37 @@
 //! The message window of the response action `response.message` on a
 //! Linux desktop (neodeskapp/neodesk#977): the desktop's own dialog tool
-//! shows it in the signed-in person's session, zenity (GNOME and most
-//! others) or else kdialog (KDE). Windows uses the system's message box
-//! from the service (actions.rs).
+//! shows it in the session of the person at the screen, zenity (GNOME and
+//! most others) or else kdialog (KDE). Windows uses the system's message
+//! box from the service (actions.rs).
 //!
-//! The text is shown as it came: zenity gets `--no-markup`, kdialog the
-//! text with its HTML characters written as entities, so nothing in it
-//! turns into markup or a link.
+//! - The session is the one logind reports as an active graphical user
+//!   session (class user, state active, type x11 or wayland, not remote),
+//!   the seat0 one when there are several. A greeter, a text console or
+//!   nobody signed in is no session for the window.
+//! - The tool's environment is built from scratch from that session: no
+//!   variable of the service and none read from the person's processes,
+//!   which could name another display or bus.
+//! - The tool is one executable file from the system's program folders,
+//!   never found through PATH; the same file decides the capability and
+//!   runs.
+//! - The text is shown as it came: zenity gets `--no-markup`, kdialog the
+//!   text with its HTML characters and backslashes written as entities.
+//!   Title and text go as `--option=value`, so a title starting with "-"
+//!   is never read as one of the tool's own options.
 //!
 //! This file uses nothing but std, so its tests also run on their own:
 //! `rustc --edition 2021 --test src/response/desktop_message.rs`.
+
+use std::path::{Path, PathBuf};
+
+/// The folders the dialog tool is taken from, in this order.
+pub const TOOL_DIRS: &[&str] = &["/usr/bin", "/bin", "/usr/local/bin"];
+
+/// Where loginctl is taken from, the first that exists.
+pub const LOGINCTL: &[&str] = &["/usr/bin/loginctl", "/bin/loginctl"];
+
+/// The PATH the tool runs with.
+pub const TOOL_PATH: &str = "/usr/bin:/bin";
 
 /// A dialog tool.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,10 +49,20 @@ impl Tool {
     }
 }
 
-/// The tool to use: zenity when `installed` says it is there, else
-/// kdialog, else none (the device then lists no message capability).
-pub fn pick(installed: impl Fn(&str) -> bool) -> Option<Tool> {
-    [Tool::Zenity, Tool::Kdialog].into_iter().find(|t| installed(t.program()))
+/// The tool to use and its file: zenity from the first folder of `dirs`
+/// that has an executable one, else kdialog the same way, else none (the
+/// device then lists no message capability). `executable` says whether a
+/// path is an executable file.
+pub fn find_tool(dirs: &[&Path], executable: impl Fn(&Path) -> bool) -> Option<(Tool, PathBuf)> {
+    for tool in [Tool::Zenity, Tool::Kdialog] {
+        for dir in dirs {
+            let path = dir.join(tool.program());
+            if executable(&path) {
+                return Some((tool, path));
+            }
+        }
+    }
+    None
 }
 
 /// The arguments after the program that show `body` under `title` until
@@ -47,15 +79,13 @@ pub fn args(tool: Tool, title: &str, body: &str, wait_seconds: u64) -> Vec<Strin
         ],
         // kdialog has no time limit: the caller ends it after wait_seconds
         Tool::Kdialog => vec![
-            "--title".to_owned(),
-            title.to_owned(),
-            "--msgbox".to_owned(),
-            format!("<qt>{}</qt>", entities(body).replace('\n', "<br>")),
+            format!("--title={title}"),
+            format!("--msgbox=<qt>{}</qt>", entities(body).replace('\n', "<br>")),
         ],
     }
 }
 
-/// `text` with `& < > " '` as HTML entities.
+/// `text` with `& < > " ' \` as HTML entities.
 fn entities(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
@@ -65,6 +95,7 @@ fn entities(text: &str) -> String {
             '>' => out.push_str("&gt;"),
             '"' => out.push_str("&quot;"),
             '\'' => out.push_str("&#39;"),
+            '\\' => out.push_str("&#92;"),
             c => out.push(c),
         }
     }
@@ -94,19 +125,130 @@ pub fn closed(tool: Tool, code: Option<i32>, ended_at_limit: bool) -> Closed {
     }
 }
 
-/// The variables of the person's graphical session the tool needs, from
-/// what the service found (empty values left out).
-pub fn session_env(uid: &str, display: &str, xauth: &str, wayland: &str, dbus: &str) -> Vec<(&'static str, String)> {
-    [
-        ("DISPLAY", display.to_owned()),
-        ("XAUTHORITY", xauth.to_owned()),
-        ("WAYLAND_DISPLAY", wayland.to_owned()),
-        ("DBUS_SESSION_BUS_ADDRESS", dbus.to_owned()),
-        ("XDG_RUNTIME_DIR", if uid.is_empty() { String::new() } else { format!("/run/user/{uid}") }),
-    ]
-    .into_iter()
-    .filter(|(_, v)| !v.is_empty())
-    .collect()
+/// A logind session as `loginctl show-session <id>` describes it.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Session {
+    pub id: String,
+    pub uid: u32,
+    pub user: String,
+    pub class: String,
+    pub state: String,
+    pub kind: String,
+    pub remote: bool,
+    pub seat: String,
+    /// The X11 display logind knows ("" for Wayland)
+    pub display: String,
+}
+
+/// The session IDs of `loginctl list-sessions --no-legend`.
+pub fn session_ids(list: &str) -> Vec<String> {
+    list.lines()
+        .filter_map(|line| line.split_whitespace().next())
+        .filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric()))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The session `id` from the `key=value` lines of `loginctl show-session`.
+pub fn parse_session(id: &str, text: &str) -> Session {
+    let mut s = Session { id: id.to_owned(), ..Default::default() };
+    for line in text.lines() {
+        let Some((key, value)) = line.split_once('=') else { continue };
+        let value = value.trim();
+        match key.trim() {
+            "User" => s.uid = value.parse().unwrap_or(0),
+            "Name" => s.user = value.to_owned(),
+            "Class" => s.class = value.to_owned(),
+            "State" => s.state = value.to_owned(),
+            "Type" => s.kind = value.to_owned(),
+            "Remote" => s.remote = value == "yes",
+            "Seat" => s.seat = value.to_owned(),
+            "Display" => s.display = value.to_owned(),
+            _ => {}
+        }
+    }
+    s
+}
+
+/// The session the window opens in: the active graphical session of a
+/// signed-in person on this computer's screen; the seat0 one when there
+/// are several, none when that doesn't decide. Root's session and a
+/// greeter's never count.
+pub fn choose_session(sessions: &[Session]) -> Option<&Session> {
+    let fit: Vec<&Session> = sessions
+        .iter()
+        .filter(|s| {
+            s.class == "user"
+                && s.state == "active"
+                && matches!(s.kind.as_str(), "x11" | "wayland")
+                && !s.remote
+                && s.uid != 0
+                && !s.user.is_empty()
+        })
+        .collect();
+    match fit.as_slice() {
+        [one] => Some(one),
+        _ => {
+            let seat0: Vec<&Session> = fit.iter().copied().filter(|s| s.seat == "seat0").collect();
+            if seat0.len() == 1 { Some(seat0[0]) } else { None }
+        }
+    }
+}
+
+/// The Wayland socket in the person's runtime folder: the lowest
+/// `wayland-<n>` of `names` (lock files left out).
+pub fn wayland_socket(names: &[String]) -> Option<String> {
+    names
+        .iter()
+        .filter_map(|n| {
+            let num = n.strip_prefix("wayland-")?;
+            if num.is_empty() || !num.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            Some((num.parse::<u32>().ok()?, n.clone()))
+        })
+        .min()
+        .map(|(_, n)| n)
+}
+
+/// The tool's whole environment for `session`: built from the session and
+/// the person's account, nothing taken from the service or from other
+/// processes. `home` is the person's home folder, `wayland` the socket
+/// found in the runtime folder, `xauth` the X authority file found.
+pub fn session_env(session: &Session, home: &str, wayland: Option<&str>, xauth: Option<&str>) -> Vec<(&'static str, String)> {
+    let runtime = format!("/run/user/{}", session.uid);
+    let mut env = vec![
+        ("PATH", TOOL_PATH.to_owned()),
+        ("HOME", home.to_owned()),
+        ("USER", session.user.clone()),
+        ("LOGNAME", session.user.clone()),
+        ("XDG_RUNTIME_DIR", runtime.clone()),
+        ("DBUS_SESSION_BUS_ADDRESS", format!("unix:path={runtime}/bus")),
+        ("XDG_SESSION_TYPE", session.kind.clone()),
+    ];
+    if session.kind == "wayland" {
+        if let Some(socket) = wayland {
+            env.push(("WAYLAND_DISPLAY", socket.to_owned()));
+        }
+    }
+    if !session.display.is_empty() {
+        env.push(("DISPLAY", session.display.clone()));
+        if let Some(xauth) = xauth {
+            env.push(("XAUTHORITY", xauth.to_owned()));
+        }
+    }
+    env.retain(|(_, v)| !v.is_empty());
+    env
+}
+
+/// Where the session's X authority file may be, in order: GDM's in the
+/// runtime folder, then the home folder's.
+pub fn xauth_candidates(uid: u32, home: &str) -> Vec<String> {
+    let mut out = vec![format!("/run/user/{uid}/gdm/Xauthority")];
+    if !home.is_empty() {
+        out.push(format!("{}/.Xauthority", home.trim_end_matches('/')));
+    }
+    out
 }
 
 #[cfg(test)]
@@ -114,27 +256,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn zenity_first_then_kdialog_then_none() {
-        assert_eq!(pick(|_| true), Some(Tool::Zenity));
-        assert_eq!(pick(|p| p == "kdialog"), Some(Tool::Kdialog));
-        assert_eq!(pick(|_| false), None);
+    fn zenity_first_then_kdialog_from_the_system_folders_only() {
+        let dirs = [Path::new("/usr/bin"), Path::new("/bin")];
+        let has = |files: &'static [&'static str]| move |p: &Path| files.iter().any(|f| Path::new(f) == p);
+        assert_eq!(find_tool(&dirs, has(&["/usr/bin/zenity", "/usr/bin/kdialog"])), Some((Tool::Zenity, "/usr/bin/zenity".into())));
+        assert_eq!(find_tool(&dirs, has(&["/bin/zenity"])), Some((Tool::Zenity, "/bin/zenity".into())));
+        // A zenity that isn't executable doesn't hide kdialog
+        assert_eq!(find_tool(&dirs, has(&["/usr/bin/kdialog"])), Some((Tool::Kdialog, "/usr/bin/kdialog".into())));
+        assert_eq!(find_tool(&dirs, has(&["/home/me/bin/zenity"])), None);
+        assert_eq!(find_tool(&dirs, |_| false), None);
     }
 
-    /// The text is never markup: a link or a tag in it shows as typed.
+    /// The text is never markup: a link or a tag in it shows as typed; a
+    /// title starting with "-" stays the title.
     #[test]
     fn the_text_shows_as_it_came() {
-        let body = "From your IT\n\nSee <b>this</b> & <a href='x'>that</a>";
-        let z = args(Tool::Zenity, "Update", body, 60);
+        let body = "From your IT\n\nSee <b>this</b> & <a href='x'>that</a> in C:\\new";
+        let z = args(Tool::Zenity, "-platform", body, 60);
         assert!(z.contains(&"--no-markup".to_owned()));
         assert!(z.contains(&format!("--text={body}")));
         assert!(z.contains(&"--timeout=60".to_owned()));
-        assert!(z.contains(&"--title=Update".to_owned()));
-        let k = args(Tool::Kdialog, "Update", body, 60);
-        assert_eq!(&k[..3], ["--title", "Update", "--msgbox"]);
+        assert!(z.contains(&"--title=-platform".to_owned()));
+        let k = args(Tool::Kdialog, "-platform", body, 60);
         assert_eq!(
-            k[3],
-            "<qt>From your IT<br><br>See &lt;b&gt;this&lt;/b&gt; &amp; &lt;a href=&#39;x&#39;&gt;that&lt;/a&gt;</qt>"
+            k,
+            vec![
+                "--title=-platform".to_owned(),
+                "--msgbox=<qt>From your IT<br><br>See &lt;b&gt;this&lt;/b&gt; &amp; &lt;a href=&#39;x&#39;&gt;that&lt;/a&gt; in C:&#92;new</qt>".to_owned()
+            ]
         );
+        for a in z.iter().chain(k.iter()) {
+            assert!(a.starts_with("--"), "{a}");
+        }
     }
 
     #[test]
@@ -147,16 +300,69 @@ mod tests {
         assert!(matches!(closed(Tool::Zenity, None, false), Closed::Failed(_)));
     }
 
+    fn sample(id: &str, text: &str) -> Session {
+        parse_session(id, text)
+    }
+
+    /// From logind's own answers: a greeter, a text console, two sessions
+    /// of one person, nobody signed in.
     #[test]
-    fn the_session_env_leaves_out_what_is_unknown() {
+    fn the_window_goes_to_the_active_graphical_session_of_a_person() {
+        let list = "     2   1000 anna seat0 tty2\n    c1    127 sddm seat0 tty1\n     5   1000 anna      pts/0\n\n";
+        assert_eq!(session_ids(list), vec!["2", "c1", "5"]);
+        let greeter = sample("c1", "Id=c1\nUser=127\nName=sddm\nSeat=seat0\nType=x11\nClass=greeter\nState=active\nRemote=no\nDisplay=:0\n");
+        let anna_x11 = sample("2", "Id=2\nUser=1000\nName=anna\nSeat=seat0\nType=x11\nClass=user\nState=active\nRemote=no\nDisplay=:1\n");
+        let anna_ssh = sample("5", "Id=5\nUser=1000\nName=anna\nType=tty\nClass=user\nState=active\nRemote=yes\nRemoteHost=10.0.0.5\n");
+        let anna_away = sample("3", "Id=3\nUser=1000\nName=anna\nSeat=seat0\nType=wayland\nClass=user\nState=online\nRemote=no\n");
+        assert_eq!(anna_x11.uid, 1000);
+        assert_eq!(anna_x11.display, ":1");
+        // Only the greeter: nobody is signed in
+        assert_eq!(choose_session(&[greeter.clone()]), None);
+        assert_eq!(choose_session(&[]), None);
+        // The person's active desktop, not the greeter, the ssh login or the
+        // session that isn't in front
+        let all = [greeter.clone(), anna_ssh.clone(), anna_away.clone(), anna_x11.clone()];
+        assert_eq!(choose_session(&all).map(|s| s.id.as_str()), Some("2"));
+        // Two active graphical sessions: the seat0 one
+        let mut other_seat = anna_x11.clone();
+        other_seat.id = "7".into();
+        other_seat.seat = "seat1".into();
+        other_seat.display = ":2".into();
+        assert_eq!(choose_session(&[other_seat.clone(), anna_x11.clone()]).map(|s| s.id.as_str()), Some("2"));
+        let mut no_seat0 = anna_x11.clone();
+        no_seat0.seat = "seat2".into();
+        assert_eq!(choose_session(&[other_seat, no_seat0]), None, "two sessions and no seat0 decides nothing");
+        // Root's session doesn't count
+        let mut root = anna_x11.clone();
+        root.uid = 0;
+        root.user = "root".into();
+        assert_eq!(choose_session(&[root]), None);
+    }
+
+    #[test]
+    fn the_environment_comes_from_the_session_only() {
+        let x11 = sample("2", "User=1000\nName=anna\nType=x11\nClass=user\nState=active\nDisplay=:1\n");
         assert_eq!(
-            session_env("1000", ":0", "/run/user/1000/gdm/Xauthority", "", ""),
+            session_env(&x11, "/home/anna", Some("wayland-0"), Some("/run/user/1000/gdm/Xauthority")),
             vec![
-                ("DISPLAY", ":0".to_owned()),
+                ("PATH", TOOL_PATH.to_owned()),
+                ("HOME", "/home/anna".to_owned()),
+                ("USER", "anna".to_owned()),
+                ("LOGNAME", "anna".to_owned()),
+                ("XDG_RUNTIME_DIR", "/run/user/1000".to_owned()),
+                ("DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/user/1000/bus".to_owned()),
+                ("XDG_SESSION_TYPE", "x11".to_owned()),
+                ("DISPLAY", ":1".to_owned()),
                 ("XAUTHORITY", "/run/user/1000/gdm/Xauthority".to_owned()),
-                ("XDG_RUNTIME_DIR", "/run/user/1000".to_owned())
             ]
         );
-        assert!(session_env("", "", "", "", "").is_empty());
+        let wayland = sample("3", "User=1000\nName=anna\nType=wayland\nClass=user\nState=active\n");
+        let env = session_env(&wayland, "/home/anna", Some("wayland-0"), None);
+        assert!(env.contains(&("WAYLAND_DISPLAY", "wayland-0".to_owned())));
+        assert!(!env.iter().any(|(k, _)| *k == "DISPLAY" || *k == "XAUTHORITY"));
+        let names: Vec<String> = ["wayland-1", "wayland-0.lock", "wayland-0", "bus", "wayland-x"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(wayland_socket(&names), Some("wayland-0".to_owned()));
+        assert_eq!(wayland_socket(&["bus".to_owned()]), None);
+        assert_eq!(xauth_candidates(1000, "/home/anna/"), vec!["/run/user/1000/gdm/Xauthority", "/home/anna/.Xauthority"]);
     }
 }

@@ -275,18 +275,19 @@ pub fn can_message() -> bool {
     false
 }
 
-/// The dialog tool of this Linux desktop, found on the PATH or in the
-/// system's program folders.
+/// The dialog tool of this Linux desktop: one executable file from the
+/// system's program folders, never found through PATH.
 #[cfg(target_os = "linux")]
-fn linux_message_tool() -> Option<super::desktop_message::Tool> {
-    let path = std::env::var("PATH").unwrap_or_default();
-    let dirs: Vec<std::path::PathBuf> = path
-        .split(':')
-        .filter(|d| !d.is_empty())
-        .chain(["/usr/bin", "/bin", "/usr/local/bin"])
-        .map(std::path::PathBuf::from)
-        .collect();
-    super::desktop_message::pick(|program| dirs.iter().any(|d| d.join(program).is_file()))
+fn linux_message_tool() -> Option<(super::desktop_message::Tool, std::path::PathBuf)> {
+    let dirs: Vec<&std::path::Path> = super::desktop_message::TOOL_DIRS.iter().map(std::path::Path::new).collect();
+    super::desktop_message::find_tool(&dirs, is_executable)
+}
+
+/// Whether `path` is a file someone may run.
+#[cfg(target_os = "linux")]
+fn is_executable(path: &std::path::Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).map_or(false, |m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
 
 /// The text above the message: who sent it.
@@ -379,57 +380,94 @@ fn show_platform(args: &MessageArgs, it_name: &str, shown: impl FnOnce()) -> Pre
     }
 }
 
+/// The active graphical session of the person at the screen, from logind
+/// (loginctl from its system path, with an empty environment).
+#[cfg(target_os = "linux")]
+fn active_session() -> Option<super::desktop_message::Session> {
+    use super::desktop_message as dm;
+    let loginctl = dm::LOGINCTL.iter().find(|p| is_executable(std::path::Path::new(p)))?;
+    let run = |args: &[&str]| -> Option<String> {
+        let out = std::process::Command::new(loginctl).args(args).env_clear().output().ok()?;
+        out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    };
+    let sessions: Vec<dm::Session> = dm::session_ids(&run(&["list-sessions", "--no-legend"])?)
+        .iter()
+        .filter_map(|id| Some(dm::parse_session(id, &run(&["show-session", id])?)))
+        .collect();
+    dm::choose_session(&sessions).cloned()
+}
+
 /// Shows the window with zenity or kdialog in the session of the person
-/// signed in at the screen: as that person, with that session's display,
-/// also when the server process runs as root.
+/// signed in at the screen: as that person, with an environment built
+/// from that session alone, also when the server process runs as root.
 #[cfg(target_os = "linux")]
 fn show_platform(args: &MessageArgs, it_name: &str, shown: impl FnOnce()) -> Pressed {
-    use super::desktop_message::{self as dm, Closed, Tool};
-    use std::os::unix::process::CommandExt;
-    use std::process::{Command, Stdio};
-    let Some(tool) = linux_message_tool() else {
+    use super::desktop_message as dm;
+    let Some((tool, path)) = linux_message_tool() else {
         return Pressed::Failed("Neither zenity nor kdialog is installed.".to_owned());
     };
-    let mut desktop = crate::platform::linux::Desktop::default();
-    desktop.refresh();
-    if desktop.uid.is_empty()
-        || desktop.username.is_empty()
-        || desktop.is_login_wayland()
-        || (desktop.display.is_empty() && desktop.wl_display.is_empty())
-    {
+    let Some(session) = active_session() else {
         return Pressed::NoUser;
-    }
+    };
+    let account = match nix::unistd::User::from_uid(nix::unistd::Uid::from_raw(session.uid)) {
+        Ok(Some(user)) => user,
+        _ => return Pressed::Failed(format!("The account of {} was not found.", session.user)),
+    };
+    let home = account.dir.to_string_lossy().into_owned();
+    let runtime = std::path::PathBuf::from(format!("/run/user/{}", session.uid));
+    let names: Vec<String> = std::fs::read_dir(&runtime)
+        .map(|dir| dir.filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().into_owned())).collect())
+        .unwrap_or_default();
+    let wayland = dm::wayland_socket(&names);
+    let xauth = dm::xauth_candidates(session.uid, &home).into_iter().find(|p| std::path::Path::new(p).is_file());
+    let env = dm::session_env(&session, &home, wayland.as_deref(), xauth.as_deref());
+    let me = nix::unistd::geteuid();
+    let as_user = if me.is_root() {
+        Some((session.uid, account.gid.as_raw()))
+    } else if me.as_raw() == session.uid {
+        None
+    } else {
+        return Pressed::Failed("Another person is signed in at the screen.".to_owned());
+    };
     let body = message_body(it_name, &args.text);
-    let mut cmd = Command::new(tool.program());
-    cmd.args(dm::args(tool, &args.title, &body, args.wait_seconds))
-        .envs(dm::session_env(&desktop.uid, &desktop.display, &desktop.xauth, &desktop.wl_display, &desktop.dbus))
+    // zenity ends itself at the limit; a few seconds more for it to do so
+    let limit = Duration::from_secs(args.wait_seconds)
+        + if tool == dm::Tool::Zenity { Duration::from_secs(5) } else { Duration::ZERO };
+    launch(tool, &path, &dm::args(tool, &args.title, &body, args.wait_seconds), &env, as_user, limit, shown)
+}
+
+/// Runs the dialog tool `path` with `tool_args` and only the variables
+/// `env`, as `as_user` (uid, gid) when given, and waits for it at most
+/// `limit`; a tool still open then is ended and reaped.
+#[cfg(target_os = "linux")]
+fn launch(
+    tool: super::desktop_message::Tool,
+    path: &std::path::Path,
+    tool_args: &[String],
+    env: &[(&'static str, String)],
+    as_user: Option<(u32, u32)>,
+    limit: Duration,
+    shown: impl FnOnce(),
+) -> Pressed {
+    use super::desktop_message::{self as dm, Closed};
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+    let mut cmd = Command::new(path);
+    cmd.args(tool_args)
+        .env_clear()
+        .envs(env.iter().map(|(k, v)| (*k, v.as_str())))
+        .current_dir("/")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    let me = nix::unistd::geteuid();
-    if me.is_root() {
-        let Ok(uid) = desktop.uid.parse::<u32>() else {
-            return Pressed::NoUser;
-        };
-        let gid = match nix::unistd::User::from_uid(nix::unistd::Uid::from_raw(uid)) {
-            Ok(Some(user)) => user.gid.as_raw(),
-            _ => return Pressed::Failed(format!("The account of {} was not found.", desktop.username)),
-        };
+    if let Some((uid, gid)) = as_user {
         cmd.uid(uid).gid(gid);
-        if !desktop.home.is_empty() {
-            cmd.env("HOME", &desktop.home);
-        }
-    } else if me.as_raw().to_string() != desktop.uid {
-        return Pressed::Failed("Another person is signed in at the screen.".to_owned());
     }
     let mut child = match cmd.spawn() {
         Ok(child) => child,
         Err(err) => return Pressed::Failed(format!("{} did not start: {err}", tool.program())),
     };
     shown();
-    // zenity ends itself at the limit; a few seconds more for it to do so
-    let limit = Duration::from_secs(args.wait_seconds)
-        + if tool == Tool::Zenity { Duration::from_secs(5) } else { Duration::ZERO };
     let start = Instant::now();
     let ended = loop {
         match child.try_wait() {
@@ -439,7 +477,7 @@ fn show_platform(args: &MessageArgs, it_name: &str, shown: impl FnOnce()) -> Pre
                 let _ = child.wait();
                 break dm::closed(tool, None, true);
             }
-            Ok(None) => std::thread::sleep(Duration::from_millis(200)),
+            Ok(None) => std::thread::sleep(Duration::from_millis(100)),
             Err(err) => break Closed::Failed(format!("{}: {err}", tool.program())),
         }
     };
@@ -466,6 +504,87 @@ pub fn message_data(shown_at: &str, confirmed_at: Option<&str>) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A fake dialog program in a folder of its own: it writes its
+    /// arguments, its environment and its pid, then runs `then`.
+    #[cfg(target_os = "linux")]
+    fn fake_tool(name: &str, then: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("nd-dialog-{}-{name}-{}", std::process::id(), then.len()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(name);
+        std::fs::write(
+            &path,
+            format!("#!/bin/sh\necho $$ > \"$OUT/pid\"\nprintf '%s\\n' \"$@\" > \"$OUT/args\"\nenv > \"$OUT/env\"\n{then}\n"),
+        )
+        .unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        (dir, path)
+    }
+
+    /// neodeskapp/neodesk#977: the real launch path with a fake dialog:
+    /// only the session's variables, the title as one argument, OK, the
+    /// tool's own time limit, the app's time limit with the tool ended and
+    /// reaped.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_dialog_runs_with_only_the_session_environment_and_ends_as_it_says() {
+        use super::super::desktop_message::{self as dm, Tool};
+        std::env::set_var("ND_DIALOG_TEST_SERVICE_ONLY", "proxy-secret");
+        let session = dm::parse_session("2", "User=1000\nName=anna\nType=x11\nClass=user\nState=active\nDisplay=:1\n");
+        for (code, want) in [("exit 0", "ok"), ("exit 5", "timeout"), ("exit 1", "failed")] {
+            let (dir, path) = fake_tool("zenity", code);
+            let mut env = dm::session_env(&session, "/home/anna", None, None);
+            env.push(("OUT", dir.to_string_lossy().into_owned()));
+            let args = dm::args(Tool::Zenity, "-platform", "From your IT\n\nHello", 30);
+            let mut shown = false;
+            let pressed = launch(Tool::Zenity, &path, &args, &env, None, Duration::from_secs(20), || shown = true);
+            assert!(shown);
+            let got = match pressed {
+                Pressed::Ok => "ok",
+                Pressed::TimedOut => "timeout",
+                Pressed::Failed(_) => "failed",
+                Pressed::NoUser => "no user",
+            };
+            assert_eq!(got, want, "{code}");
+            let seen_env = std::fs::read_to_string(dir.join("env")).unwrap();
+            assert!(!seen_env.contains("ND_DIALOG_TEST_SERVICE_ONLY"), "{seen_env}");
+            assert!(seen_env.lines().any(|l| l == format!("PATH={}", dm::TOOL_PATH)), "{seen_env}");
+            assert!(seen_env.lines().any(|l| l == "DISPLAY=:1"), "{seen_env}");
+            let seen_args = std::fs::read_to_string(dir.join("args")).unwrap();
+            assert!(seen_args.lines().any(|l| l == "--title=-platform"), "{seen_args}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        // kdialog has no time limit of its own: the app ends it and reaps it
+        let (dir, path) = fake_tool("kdialog", "exec sleep 30");
+        let env = vec![("PATH", dm::TOOL_PATH.to_owned()), ("OUT", dir.to_string_lossy().into_owned())];
+        let started = Instant::now();
+        let pressed = launch(Tool::Kdialog, &path, &dm::args(Tool::Kdialog, "T", "x", 1), &env, None, Duration::from_millis(500), || {});
+        assert!(matches!(pressed, Pressed::TimedOut));
+        assert!(started.elapsed() < Duration::from_secs(10));
+        let pid = std::fs::read_to_string(dir.join("pid")).unwrap();
+        assert!(!std::path::Path::new(&format!("/proc/{}", pid.trim())).exists(), "the tool is ended and reaped");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::env::remove_var("ND_DIALOG_TEST_SERVICE_ONLY");
+    }
+
+    /// The tool is the executable file in the folders: a zenity that can't
+    /// run doesn't hide kdialog.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn only_an_executable_tool_counts() {
+        use std::os::unix::fs::PermissionsExt;
+        use super::super::desktop_message::{find_tool, Tool};
+        let (dir, kdialog) = fake_tool("kdialog", "exit 0");
+        let zenity = dir.join("zenity");
+        std::fs::write(&zenity, "not a program").unwrap();
+        std::fs::set_permissions(&zenity, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(find_tool(&[dir.as_path()], is_executable), Some((Tool::Kdialog, kdialog)));
+        std::fs::set_permissions(&zenity, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(find_tool(&[dir.as_path()], is_executable), Some((Tool::Zenity, zenity)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
     use std::cell::RefCell;
     use std::collections::BTreeMap;
 
