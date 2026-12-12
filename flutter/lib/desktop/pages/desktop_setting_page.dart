@@ -289,7 +289,7 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
             title: tr('nd-set-advanced'),
             lead: tr('nd-set-advanced-lead'),
             children: [
-              if (!bind.isIncomingOnly()) const _Display(),
+              if (!bind.isIncomingOnly()) const DesktopDisplaySettings(),
               const _General(part: _GeneralPart.toolbar),
               const _General(part: _GeneralPart.thisComputer),
               const _General(part: _GeneralPart.network),
@@ -1611,7 +1611,7 @@ class _NetworkState extends State<_Network> with AutomaticKeepAliveClientMixin {
   }
 }
 
-bool supportsKeyboardModeDefault(String inputSources) {
+bool _supportsKeyboardModeDefault(String inputSources) {
   try {
     final sources = jsonDecode(inputSources);
     return sources is List &&
@@ -1624,14 +1624,14 @@ bool supportsKeyboardModeDefault(String inputSources) {
   }
 }
 
-class _Display extends StatefulWidget {
-  const _Display({Key? key}) : super(key: key);
+class DesktopDisplaySettings extends StatefulWidget {
+  const DesktopDisplaySettings({Key? key}) : super(key: key);
 
   @override
-  State<_Display> createState() => _DisplayState();
+  State<DesktopDisplaySettings> createState() => _DisplayState();
 }
 
-class _DisplayState extends State<_Display> {
+class _DisplayState extends State<DesktopDisplaySettings> {
   @override
   Widget build(BuildContext context) {
     return _Card(title: 'nd-sec-new-sessions-you-start', children: [
@@ -1642,7 +1642,7 @@ class _DisplayState extends State<_Display> {
       if (isDesktop) trackpadSpeed(context),
       if (isWeb
           ? isWebDesktop
-          : supportsKeyboardModeDefault(bind.mainSupportedInputSource()))
+          : _supportsKeyboardModeDefault(bind.mainSupportedInputSource()))
         keyboardMode(),
       other(context),
     ]);

@@ -2675,8 +2675,7 @@ class _KeyboardMenu extends StatelessWidget {
 
   keyboardMode() {
     return futureBuilder(future: () async {
-      return await bind.sessionGetKeyboardMode(sessionId: ffi.sessionId) ??
-          kKeyLegacyMode;
+      return ffi.ffiModel.resolveDesktopKeyboardMode();
     }(), hasData: (data) {
       final groupValue = data as String;
       List<InputModeMenu> modes = [
@@ -2783,7 +2782,6 @@ class _KeyboardMenu extends StatelessWidget {
                   await stateGlobal.setInputSource(ffi.sessionId, v);
                   // Release native input; see the macOS trade-offs in RemotePage.
                   if (isMacOS) ffi.inputModel.enterOrLeave(false);
-                  await ffi.ffiModel.checkDesktopKeyboardMode();
                   await ffi.inputModel.updateKeyboardMode();
                 }
               }

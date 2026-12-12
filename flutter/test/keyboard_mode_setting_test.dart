@@ -1,3 +1,5 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_hbb/common/theme/nd_theme.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_setting_page.dart';
@@ -9,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 class _KeyboardBinding extends Fake implements RustdeskImpl {
   final writtenModes = <String>[];
   String? savedMode = kKeyLegacyMode;
+  String supportedSources = "";
   String inputSource = 'Input source 2';
 
   @override
@@ -18,6 +21,19 @@ class _KeyboardBinding extends Fake implements RustdeskImpl {
 
   @override
   String mainGetInputSource({dynamic hint}) => inputSource;
+
+  @override
+  String mainSupportedInputSource({dynamic hint}) => supportedSources;
+
+  @override
+  String mainGetUserDefaultOption({required String key, dynamic hint}) =>
+      key == kOptionKeyboardMode ? kKeyMapMode : '';
+
+  @override
+  String mainSupportedHwdecodings({dynamic hint}) => '{}';
+
+  @override
+  bool mainIsOptionFixed({required String key, dynamic hint}) => false;
 
   @override
   String mainGetLocalOption({required String key, dynamic hint}) => '';
@@ -42,7 +58,7 @@ class _KeyboardBinding extends Fake implements RustdeskImpl {
   @override
   bool sessionIsKeyboardModeSupported(
           {required SessionID sessionId, required String mode, dynamic hint}) =>
-      mode == kKeyMapMode || mode == kKeyLegacyMode || mode == 'auto';
+      [kKeyMapMode, kKeyLegacyMode, kKeyTranslateMode, 'auto'].contains(mode);
 
   @override
   Future<void> sessionSetKeyboardMode(
@@ -50,36 +66,52 @@ class _KeyboardBinding extends Fake implements RustdeskImpl {
       required String value,
       dynamic hint}) async {
     writtenModes.add(value);
+    savedMode = value;
   }
 }
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  test('keyboard defaults are offered when Input Source 1 is available', () {
-    const source1 = '["Input source 1","input_source_1_tip"]';
-    const source2 = '["Input source 2","input_source_2_tip"]';
-
-    expect(supportsKeyboardModeDefault('[$source1,$source2]'), isTrue);
-    expect(supportsKeyboardModeDefault('[$source1]'), isTrue);
-    expect(supportsKeyboardModeDefault('[$source2]'), isFalse);
-    expect(supportsKeyboardModeDefault(''), isFalse);
-    expect(supportsKeyboardModeDefault('[[],null]'), isFalse);
-  });
-
-  test(
-      'Input Source 2 preserves a supported peer mode and replaces an unsupported mode',
-      () async {
-    isTest = true;
+  testWidgets('Display settings show keyboard mode only with Input Source 1',
+      (tester) async {
     final binding = _KeyboardBinding();
     platformFFI.setBindingForTesting(binding);
+    final theme = NdTheme.theme(Brightness.light, desktop: true);
+    Future<void> mount(String sourceList) async {
+      binding.supportedSources = sourceList;
+      await tester.pumpWidget(MaterialApp(
+        key: ValueKey(sourceList),
+        theme: theme,
+        home: const Scaffold(
+          body: SingleChildScrollView(child: DesktopDisplaySettings()),
+        ),
+      ));
+      await tester.pumpAndSettle();
+    }
+
+    await mount('[["Input source 1","input_source_1_tip"],'
+        '["Input source 2","input_source_2_tip"]]');
+    expect(find.text('Keyboard mode'), findsOneWidget);
+    await mount('[["Input source 2","input_source_2_tip"]]');
+    expect(find.text('Keyboard mode'), findsNothing);
+  });
+
+  test('returning to Input Source 1 restores the saved mode', () async {
+    isTest = true;
+    final binding = _KeyboardBinding()..savedMode = kKeyTranslateMode;
+    platformFFI.setBindingForTesting(binding);
+    stateGlobal.getInputSource(force: true);
     await initGlobalFFI();
 
-    await gFFI.ffiModel.checkDesktopKeyboardMode();
-    expect(binding.writtenModes, isEmpty);
+    await gFFI.inputModel.updateKeyboardMode();
+    expect(gFFI.inputModel.keyboardMode, kKeyMapMode);
+    expect(binding.savedMode, kKeyTranslateMode);
 
-    binding.savedMode = kKeyTranslateMode;
-    await gFFI.ffiModel.checkDesktopKeyboardMode();
-    expect(binding.writtenModes, [kKeyMapMode]);
+    binding.inputSource = 'Input source 1';
+    stateGlobal.getInputSource(force: true);
+    await gFFI.inputModel.updateKeyboardMode();
+    expect(gFFI.inputModel.keyboardMode, kKeyTranslateMode);
+    expect(binding.writtenModes, isEmpty);
   });
 
   test('Input Source 1 keeps an existing automatic mode', () async {
@@ -91,7 +123,8 @@ void main() {
     stateGlobal.getInputSource(force: true);
     await initGlobalFFI();
 
-    await gFFI.ffiModel.checkDesktopKeyboardMode();
+    await gFFI.inputModel.updateKeyboardMode();
+    expect(gFFI.inputModel.keyboardMode, 'auto');
     expect(binding.writtenModes, isEmpty);
   });
 }
