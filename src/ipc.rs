@@ -1228,7 +1228,9 @@ async fn handle(data: Data, stream: &mut Connection, peer: &Peer) {
                 #[cfg(not(target_os = "android"))]
                 crate::server::input_service::fix_key_down_timeout_at_exit();
                 if is_server() {
+                    // Its turn-off also drains the displays given back
                     let _ = privacy_mode::turn_off_privacy(0, Some(PrivacyModeState::OffByPeer));
+                    privacy_mode::drain_pending_displays();
                 }
                 #[cfg(any(target_os = "macos", target_os = "linux"))]
                 if crate::is_main() {
