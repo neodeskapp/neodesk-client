@@ -184,6 +184,52 @@ pub fn add_install_option(ext: &str, option: &str, value: &str) -> String {
     )
 }
 
+pub const FIREWALL_RULES_VALUE: &str = "FIREWALLRULES";
+
+pub fn firewall_rules_enabled(
+    args: impl Iterator<Item = String>,
+    saved: impl FnOnce() -> Option<String>,
+) -> Result<bool, &'static str> {
+    let value = args
+        .filter_map(|arg| {
+            let (key, value) = arg.split_once('=')?;
+            key.eq_ignore_ascii_case(FIREWALL_RULES_VALUE)
+                .then(|| value.to_owned())
+        })
+        .last();
+    match value.as_deref() {
+        Some("0") => Ok(false),
+        Some("1") => Ok(true),
+        Some(_) => Err("FIREWALLRULES must be 0 or 1"),
+        None => Ok(saved().as_deref() != Some("0")),
+    }
+}
+
+pub fn install_firewall_rules(app_name: &str, exe: &str, enabled: bool) -> String {
+    let key = quoted(&version_key(app_name));
+    let rule = quoted(&format!("{app_name} Service"));
+    let value = u8::from(enabled);
+    let mut commands = format!(
+        "if not defined {NOT_REPLACED} (reg add {key} /f /reg:64 /v {FIREWALL_RULES_VALUE} /t REG_SZ /d {value} || set \"{NOT_REPLACED}=1\")"
+    );
+    if enabled {
+        for direction in ["out", "in"] {
+            commands.push_str(&format!(
+                "\nif not defined {NOT_REPLACED} netsh advfirewall firewall add rule name={rule} dir={direction} action=allow program={exe} enable=yes",
+                exe = quoted(exe),
+            ));
+        }
+    }
+    commands
+}
+
+pub fn remove_firewall_rules(app_name: &str) -> String {
+    let rule = quoted(&format!("{app_name} Service"));
+    format!(
+        "netsh advfirewall firewall show rule name={rule} | findstr /L /C:{rule} >nul\nif not errorlevel 1 netsh advfirewall firewall delete rule name={rule}"
+    )
+}
+
 pub fn delete_app_classes(ext: &str) -> String {
     format!(
         "reg delete {} /f\nreg delete {} /f",
@@ -626,6 +672,31 @@ pub fn version_needs_writing(found: Option<&str>, version: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_silent_reinstall_keeps_the_saved_firewall_choice() {
+        let resolve = |args: &[&str], saved: Option<&str>| {
+            firewall_rules_enabled(args.iter().map(|arg| (*arg).to_owned()), || {
+                saved.map(str::to_owned)
+            })
+        };
+        assert_eq!(resolve(&["--silent-install"], None), Ok(true));
+        assert_eq!(resolve(&["--silent-install"], Some("0")), Ok(false));
+        assert_eq!(resolve(&["firewallrules=0"], Some("1")), Ok(false));
+        assert_eq!(resolve(&["FIREWALLRULES=1"], Some("0")), Ok(true));
+        assert!(resolve(&["FIREWALLRULES=maybe"], Some("0")).is_err());
+    }
+
+    #[test]
+    fn the_install_script_saves_an_opt_out_and_adds_no_firewall_rule() {
+        let exe = exe_of("NeoDesk Companion");
+        let skipped = install_firewall_rules("NeoDesk Companion", &exe, false);
+        assert!(skipped.contains(r#""HKEY_LOCAL_MACHINE\SOFTWARE\NeoDesk\NeoDesk Companion" /f /reg:64 /v FIREWALLRULES /t REG_SZ /d 0"#));
+        assert!(!skipped.contains("firewall add rule"));
+        let enabled = install_firewall_rules("NeoDesk Companion", &exe, true);
+        assert_eq!(enabled.matches("firewall add rule").count(), 2);
+        assert!(enabled.contains("/v FIREWALLRULES /t REG_SZ /d 1"));
+    }
 
     /// neodeskapp/neodesk#1018: one fixed key per app, written and removed
     /// in the 64-bit view, which the Wazuh agent's configuration check reads.

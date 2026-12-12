@@ -1841,11 +1841,26 @@ pub fn remove_meta_toml_cmd(is_msi: bool, path: &str) -> String {
     }
 }
 
+fn saved_firewall_rules(app_name: &str) -> ResultType<Option<String>> {
+    let value = RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey_with_flags(
+            install_commands::version_subkey(app_name),
+            KEY_READ | KEY_WOW64_64KEY,
+        )
+        .and_then(|key| key.get_value(install_commands::FIREWALL_RULES_VALUE));
+    match value {
+        Ok(value) => Ok(Some(value)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(anyhow!("Can't read the saved Windows firewall option: {error}")),
+    }
+}
+
 fn get_after_install(
     exe: &str,
     reg_value_start_menu_shortcuts: Option<String>,
     reg_value_desktop_shortcuts: Option<String>,
     reg_value_printer: Option<String>,
+    firewall_rules: bool,
 ) -> String {
     let app_name = crate::get_app_name();
     let ext = app_name.to_lowercase();
@@ -1876,12 +1891,12 @@ fn get_after_install(
     {reg_printer}
     {uri_scheme}
     {legacy_uri_scheme}
-    netsh advfirewall firewall add rule name=\"{app_name} Service\" dir=out action=allow program=\"{exe}\" enable=yes
-    netsh advfirewall firewall add rule name=\"{app_name} Service\" dir=in action=allow program=\"{exe}\" enable=yes
+    {firewall}
     {create_service}
     reg add HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\System /f /v SoftwareSASGeneration /t REG_DWORD /d 1
     ",
         app_classes = install_commands::add_app_classes(&ext, exe),
+        firewall = install_commands::install_firewall_rules(&app_name, exe, firewall_rules),
         create_service = get_create_service(&exe),
         // Desktop keeps neodesk:// next to the Companion (neodesk#812)
         uri_scheme = app_links::install_commands(&nested_exe, exe),
@@ -2097,6 +2112,16 @@ fn install_me_with(
         version_build = versions[2];
     }
     let app_name = crate::get_app_name();
+    // The reinstall removes the previous registry key before copying the app.
+    let stored_firewall_rules = saved_firewall_rules(&app_name)?;
+    let firewall_rules = install_commands::firewall_rules_enabled(
+        std::env::args_os()
+            .skip(1)
+            .filter(|_| silent)
+            .filter_map(|arg| arg.into_string().ok()),
+        || stored_firewall_rules,
+    )
+    .map_err(|error| anyhow!(error))?;
 
     let current_exe = std::env::current_exe()?;
     let cur_exe = current_exe
@@ -2232,6 +2257,7 @@ copy /Y \"{tmp_path}\\{app_name} Tray.lnk\" \"%PROGRAMDATA%\\Microsoft\\Windows\
         Some(reg_value_start_menu_shortcuts),
         Some(reg_value_desktop_shortcuts),
         Some(reg_value_printer),
+        firewall_rules,
     );
     let copy_exe = copy_exe_cmd(&src_exe, &exe, &path)?;
     let marker_font = add_marker_font_commands();
@@ -2357,8 +2383,9 @@ fn renamed_install_options(old: &str) -> String {
 
 pub fn run_after_install() -> ResultType<()> {
     let (_, _, _, exe) = get_install_info();
+    let firewall_rules = saved_firewall_rules(&crate::get_app_name())?.as_deref() != Some("0");
     run_cmds(
-        get_after_install(&exe, None, None, None),
+        get_after_install(&exe, None, None, None, firewall_rules),
         true,
         "after_install",
     )
@@ -2391,13 +2418,14 @@ fn get_before_uninstall(kill_self: bool) -> String {
     {delete_app_classes}
     {uri_scheme}
     {delete_legacy_uri_scheme}
-    netsh advfirewall firewall delete rule name=\"{app_name} Service\"
+    {remove_firewall}
     ",
         stop_service = install_commands::stop_service(&app_name),
         delete_service = install_commands::delete_service(&app_name),
         broker_exe = WIN_TOPMOST_INJECTED_PROCESS_EXE,
         kill_processes = install_commands::kill_processes(&crate::get_exe_name(), &filter),
         delete_app_classes = install_commands::delete_app_classes(&ext),
+        remove_firewall = install_commands::remove_firewall_rules(&app_name),
         // neodesk:// goes to the other NeoDesk app if one stays (neodesk#812)
         uri_scheme = app_links::uninstall_commands(&installed_exe),
     )
