@@ -404,7 +404,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("wayland_experiment_tip", "O suporte ao Wayland está em estágio experimental, use o X11 se precisar de acesso autônomo."),
         ("Right click to select tabs", "Clique com o botão direito para selecionar as guias"),
         ("Skipped", "Ignorado"),
-        ("Add to address book", "Adicionar ao livro de endereços"),
+        ("Add to address book", "Adicionar à lista de endereços"),
         ("Group", "Grupo"),
         ("Search", "Buscar"),
         ("Closed manually by web console", "Fechado manualmente pelo console da web"),
