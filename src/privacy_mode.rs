@@ -77,6 +77,13 @@ pub trait PrivacyMode: Sync + Send {
         );
     }
 
+    /// Takes a display prepared for another activation into the displays
+    /// this privacy mode unplugs when it turns off, when it may be showing
+    /// on that display already. False when it doesn't take it.
+    fn adopt_virtual_display(&mut self, _index: u32) -> bool {
+        false
+    }
+
     #[inline]
     fn check_on_conn_id(&self, conn_id: i32) -> ResultType<bool> {
         let pre_conn_id = self.pre_conn_id();
@@ -346,61 +353,112 @@ fn turn_on_privacy_sync(
     conn_id: i32,
     #[cfg(windows)] prepared_display: Option<u32>,
 ) -> Option<ResultType<bool>> {
+    #[cfg(not(windows))]
+    let prepared_display = None;
+    #[cfg(windows)]
+    let release: fn(u32) = release_prepared_display;
+    #[cfg(not(windows))]
+    let release: fn(u32) = |_| {};
     // Check if privacy mode is already on or occupied by another one
     let mut privacy_mode_lock = PRIVACY_MODE.lock().unwrap();
-
     // Check or switch privacy mode implementation
     let impl_key = get_supported_impl(impl_key);
+    let creator = PRIVACY_MODE_CREATOR
+        .lock()
+        .unwrap()
+        .get(&(&impl_key as &str))
+        .copied();
+    turn_on_locked(
+        &mut privacy_mode_lock,
+        &impl_key,
+        creator,
+        conn_id,
+        prepared_display,
+        release,
+    )
+}
 
+/// A prepared display that an activation doesn't hand to the
+/// implementation it turns on: the privacy mode that is on takes it when
+/// it may already show on it, else `release` unplugs it.
+fn give_back_prepared(
+    privacy_mode: &mut Option<Box<dyn PrivacyMode>>,
+    prepared_display: Option<u32>,
+    release: fn(u32),
+) {
+    if let Some(index) = prepared_display {
+        if !privacy_mode
+            .as_mut()
+            .map_or(false, |m| m.adopt_virtual_display(index))
+        {
+            release(index);
+        }
+    }
+}
+
+/// A display prepared for an activation the connection then doesn't ask
+/// for (privacy mode unsupported here).
+#[cfg(windows)]
+pub fn give_back_prepared_display(index: u32) {
+    give_back_prepared(
+        &mut PRIVACY_MODE.lock().unwrap(),
+        Some(index),
+        release_prepared_display,
+    );
+}
+
+/// [`turn_on_privacy_sync`] with the lock taken. A prepared display goes
+/// to the implementation it turns on (which unplugs it when it doesn't
+/// turn on), or through [`give_back_prepared`] on every return before.
+fn turn_on_locked(
+    privacy_mode_lock: &mut Option<Box<dyn PrivacyMode>>,
+    impl_key: &str,
+    creator: Option<PrivacyModeCreator>,
+    conn_id: i32,
+    prepared_display: Option<u32>,
+    release: fn(u32),
+) -> Option<ResultType<bool>> {
     let mut cur_impl_key = "".to_string();
     if let Some(privacy_mode) = privacy_mode_lock.as_ref() {
         cur_impl_key = privacy_mode.get_impl_key().to_string();
-        let check_on_conn_id = privacy_mode.check_on_conn_id(conn_id);
-        match check_on_conn_id.as_ref() {
-            Ok(true) => {
-                if cur_impl_key == impl_key {
-                    // Same peer, same implementation.
-                    return Some(Ok(true));
-                } else {
-                    // Same peer, switch to new implementation.
-                }
-            }
-            Err(_) => return Some(check_on_conn_id),
-            _ => {}
+        let done = match privacy_mode.check_on_conn_id(conn_id) {
+            // Same peer, same implementation.
+            Ok(true) if cur_impl_key == impl_key => Some(Ok(true)),
+            // Same peer, switch to new implementation, or not on.
+            Ok(_) => None,
+            // Occupied by another peer.
+            Err(error) => Some(Err(error)),
+        };
+        if let Some(done) = done {
+            give_back_prepared(privacy_mode_lock, prepared_display, release);
+            return Some(done);
         }
     }
 
     if cur_impl_key != impl_key {
-        if let Some(creator) = PRIVACY_MODE_CREATOR
-            .lock()
-            .unwrap()
-            .get(&(&impl_key as &str))
-        {
+        if let Some(creator) = creator {
             if let Some(privacy_mode) = privacy_mode_lock.as_mut() {
                 privacy_mode.clear();
             }
 
-            *privacy_mode_lock = Some(creator(&impl_key));
+            *privacy_mode_lock = Some(creator(impl_key));
         } else {
+            give_back_prepared(privacy_mode_lock, prepared_display, release);
             return Some(Err(anyhow!("Unsupported privacy mode: {}", impl_key)));
         }
     }
 
-    #[cfg(windows)]
-    let Some(privacy_mode) = privacy_mode_lock.as_mut() else {
-        if let Some(index) = prepared_display {
-            release_prepared_display(index);
-        }
+    if privacy_mode_lock.is_none() {
+        give_back_prepared(privacy_mode_lock, prepared_display, release);
         return None;
-    };
-    #[cfg(not(windows))]
+    }
     let privacy_mode = privacy_mode_lock.as_mut()?;
     // The implementation owns a prepared display from here: it unplugs it
     // when it doesn't turn privacy mode on
     #[cfg(windows)]
     if let Some(index) = prepared_display {
         if let Err(error) = privacy_mode.add_prepared_virtual_display(index) {
-            release_prepared_display(index);
+            release(index);
             return Some(Err(error));
         }
     }
@@ -548,4 +606,100 @@ pub fn is_in_privacy_mode() -> bool {
         .as_ref()
         .map(|pm| pm.pre_conn_id() != INVALID_PRIVACY_MODE_CONN_ID)
         .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod prepared_display_tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    static RELEASED: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+
+    fn release(index: u32) {
+        RELEASED.lock().unwrap().push(index);
+    }
+
+    fn released(index: u32) -> bool {
+        RELEASED.lock().unwrap().contains(&index)
+    }
+
+    /// A privacy mode that is on for `conn`, and takes prepared displays
+    /// when `adopts` (as the virtual display mode does while on).
+    struct Fake {
+        key: &'static str,
+        conn: i32,
+        adopts: bool,
+        adopted: Arc<Mutex<Vec<u32>>>,
+    }
+
+    impl PrivacyMode for Fake {
+        fn is_async_privacy_mode(&self) -> bool {
+            false
+        }
+        fn init(&self) -> ResultType<()> {
+            Ok(())
+        }
+        fn clear(&mut self) {}
+        fn turn_on_privacy(&mut self, conn_id: i32) -> ResultType<bool> {
+            self.conn = conn_id;
+            Ok(true)
+        }
+        fn turn_off_privacy(&mut self, _: i32, _: Option<PrivacyModeState>) -> ResultType<()> {
+            Ok(())
+        }
+        fn pre_conn_id(&self) -> i32 {
+            self.conn
+        }
+        fn get_impl_key(&self) -> &str {
+            self.key
+        }
+        fn adopt_virtual_display(&mut self, index: u32) -> bool {
+            if self.adopts {
+                self.adopted.lock().unwrap().push(index);
+            }
+            self.adopts
+        }
+    }
+
+    fn on(key: &'static str, conn: i32, adopts: bool) -> (Option<Box<dyn PrivacyMode>>, Arc<Mutex<Vec<u32>>>) {
+        let adopted = Arc::new(Mutex::new(Vec::new()));
+        let mode = Fake { key, conn, adopts, adopted: adopted.clone() };
+        (Some(Box::new(mode)), adopted)
+    }
+
+    /// No return before the implementation takes the prepared display
+    /// leaves it plugged in: it is unplugged, or the privacy mode that is
+    /// on and may show on it takes it.
+    #[test]
+    fn every_early_return_gives_the_prepared_display_back() {
+        // Occupied by another connection's privacy mode
+        let (mut lock, _) = on("other", 5, false);
+        let res = turn_on_locked(&mut lock, "a", None, 6, Some(9_101), release);
+        assert_eq!(res.unwrap().unwrap_err().to_string(), OCCUPIED);
+        assert!(released(9_101), "occupied: the display stayed plugged in");
+
+        // Occupied by the virtual display mode, which may show on it
+        let (mut lock, adopted) = on("virtual", 5, true);
+        let res = turn_on_locked(&mut lock, "a", None, 6, Some(9_102), release);
+        assert!(res.unwrap().is_err());
+        assert_eq!(*adopted.lock().unwrap(), vec![9_102]);
+        assert!(!released(9_102), "unplugged a display privacy mode may show on");
+
+        // Already on for this connection with this implementation
+        let (mut lock, _) = on("a", 7, false);
+        let res = turn_on_locked(&mut lock, "a", None, 7, Some(9_103), release);
+        assert!(res.unwrap().unwrap());
+        assert!(released(9_103), "already on: the display stayed plugged in");
+
+        // An implementation this build doesn't have
+        let (mut lock, _) = on("a", INVALID_PRIVACY_MODE_CONN_ID, false);
+        let res = turn_on_locked(&mut lock, "b", None, 7, Some(9_104), release);
+        assert!(res.unwrap().is_err());
+        assert!(released(9_104), "unsupported: the display stayed plugged in");
+
+        // No privacy mode at all
+        let mut lock = None;
+        assert!(turn_on_locked(&mut lock, "", None, 7, Some(9_105), release).is_none());
+        assert!(released(9_105), "no privacy mode: the display stayed plugged in");
+    }
 }

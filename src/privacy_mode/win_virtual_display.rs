@@ -162,10 +162,10 @@ struct PreparedDisplay(Option<u32>);
 
 impl Drop for PreparedDisplay {
     fn drop(&mut self) {
-        if self.0.take().is_some() {
-            if let Err(error) = virtual_display_manager::amyuni_idd::release_prepared_privacy_monitor() {
-                log::error!("Failed to unplug the display prepared for privacy mode: {error}");
-            }
+        // On a thread of its own: the unplug can wait long for the driver,
+        // and this runs while privacy mode's lock is held
+        if let Some(index) = self.0.take() {
+            super::release_prepared_display(index);
         }
     }
 }
@@ -569,6 +569,16 @@ impl PrivacyModeImpl {
 }
 
 impl PrivacyMode for PrivacyModeImpl {
+    fn adopt_virtual_display(&mut self, index: u32) -> bool {
+        // On: it may already show on this display, and its turn-off unplugs
+        // every display it added
+        if self.conn_id == INVALID_PRIVACY_MODE_CONN_ID {
+            return false;
+        }
+        self.virtual_displays_added.push(index);
+        true
+    }
+
     fn add_prepared_virtual_display(&mut self, index: u32) -> ResultType<()> {
         // Preparation created this monitor before ensure_virtual_display could record it.
         // turn_on_privacy hands it to its guard, or unplugs it when it stops earlier.
@@ -764,6 +774,21 @@ pub fn restore_reg_connectivity(plug_out_monitors: bool, force: bool) {
 mod tests {
     use super::*;
     use hbb_common::tokio::sync::mpsc::{error::TryRecvError, unbounded_channel};
+
+    /// While on, the mode takes a display prepared for another activation
+    /// into the displays its turn-off unplugs; while off it doesn't.
+    #[test]
+    fn only_a_mode_that_is_on_takes_a_prepared_display() {
+        let mut mode = PrivacyModeImpl::new(PRIVACY_MODE_IMPL);
+        assert!(!mode.adopt_virtual_display(3));
+        assert!(mode.virtual_displays_added.is_empty());
+        mode.conn_id = 11;
+        assert!(mode.adopt_virtual_display(3));
+        assert_eq!(mode.virtual_displays_added, vec![3]);
+        // Dropped without the driver: off and nothing to unplug
+        mode.conn_id = INVALID_PRIVACY_MODE_CONN_ID;
+        mode.virtual_displays_added.clear();
+    }
 
     #[test]
     fn display_name_ends_at_the_first_nul() {

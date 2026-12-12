@@ -6512,6 +6512,10 @@ impl Connection {
         };
 
         let msg_out = if !privacy_mode::is_privacy_mode_supported() {
+            #[cfg(windows)]
+            if let Some(index) = prepared_display {
+                privacy_mode::give_back_prepared_display(index);
+            }
             crate::common::make_privacy_mode_msg_with_details(
                 back_notification::PrivacyModeState::PrvNotSupported,
                 "Unsupported. 1 Multi-screen is not supported. 2 Please confirm the license is activated.".to_string(),
