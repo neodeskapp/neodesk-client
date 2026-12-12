@@ -1386,7 +1386,7 @@ class FfiModel with ChangeNotifier {
         : [kKeyMapMode, kKeyTranslateMode, kKeyLegacyMode];
     final current = await bind.sessionGetKeyboardMode(sessionId: sessionId);
     if (current != null &&
-        modes.contains(current) &&
+        (!flutterModesOnly || modes.contains(current)) &&
         bind.sessionIsKeyboardModeSupported(sessionId: sessionId, mode: current)) {
       return;
     }

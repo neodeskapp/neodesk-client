@@ -3,11 +3,13 @@ import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_setting_page.dart';
 import 'package:flutter_hbb/generated_bridge.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
+import 'package:flutter_hbb/models/state_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-class _Source2Binding extends Fake implements RustdeskImpl {
+class _KeyboardBinding extends Fake implements RustdeskImpl {
   final writtenModes = <String>[];
   String? savedMode = kKeyLegacyMode;
+  String inputSource = 'Input source 2';
 
   @override
   String translate(
@@ -15,7 +17,7 @@ class _Source2Binding extends Fake implements RustdeskImpl {
       name;
 
   @override
-  String mainGetInputSource({dynamic hint}) => 'Input source 2';
+  String mainGetInputSource({dynamic hint}) => inputSource;
 
   @override
   String mainGetLocalOption({required String key, dynamic hint}) => '';
@@ -40,7 +42,7 @@ class _Source2Binding extends Fake implements RustdeskImpl {
   @override
   bool sessionIsKeyboardModeSupported(
           {required SessionID sessionId, required String mode, dynamic hint}) =>
-      mode == kKeyMapMode || mode == kKeyLegacyMode;
+      mode == kKeyMapMode || mode == kKeyLegacyMode || mode == 'auto';
 
   @override
   Future<void> sessionSetKeyboardMode(
@@ -68,7 +70,7 @@ void main() {
       'Input Source 2 preserves a supported peer mode and replaces an unsupported mode',
       () async {
     isTest = true;
-    final binding = _Source2Binding();
+    final binding = _KeyboardBinding();
     platformFFI.setBindingForTesting(binding);
     await initGlobalFFI();
 
@@ -78,5 +80,18 @@ void main() {
     binding.savedMode = kKeyTranslateMode;
     await gFFI.ffiModel.checkDesktopKeyboardMode();
     expect(binding.writtenModes, [kKeyMapMode]);
+  });
+
+  test('Input Source 1 keeps an existing automatic mode', () async {
+    isTest = true;
+    final binding = _KeyboardBinding()
+      ..inputSource = 'Input source 1'
+      ..savedMode = 'auto';
+    platformFFI.setBindingForTesting(binding);
+    stateGlobal.getInputSource(force: true);
+    await initGlobalFFI();
+
+    await gFFI.ffiModel.checkDesktopKeyboardMode();
+    expect(binding.writtenModes, isEmpty);
   });
 }
