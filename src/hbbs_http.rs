@@ -22,6 +22,7 @@ pub mod resource_policy;
 pub mod seal_sequence;
 pub mod sealed_calls;
 pub mod sync;
+pub(crate) use http_client::create_https_client_without_redirects;
 pub use http_client::{
     create_http_client_async, create_http_client_async_with_url,
     create_http_client_async_with_url_strict, create_http_client_with_url,
