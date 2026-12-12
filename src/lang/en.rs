@@ -1256,5 +1256,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "Isolated by your IT ({}): this computer can reach only the servers your IT allows."),
         ("nd-response-isolated-until", "The isolation ends on {}."),
         ("sessions_blocked", "Blocked by your IT"),
+        ("Session ended: unattended access to this computer is not allowed any more.", "This session ended: the IT of this computer switched unattended access off. Connect again with the one-time password, or wait for the person at the computer to accept."),
     ].iter().cloned().collect();
 }

@@ -1589,6 +1589,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-done-lead", "{} vám môže na tomto počítači pomôcť, keď to budete potrebovať. V tomto okne im môžete napísať alebo nahlásiť problém."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "Organizácia tohto počítača vyžaduje, aby človek pri počítači povolil každú reláciu. Pripojte sa bez hesla a počkajte, kým ju prijme."),
         ("This computer takes no permanent password: its IT switched unattended access off. Use the one-time password, or connect without a password and wait for the person at the computer to accept.", "Tento počítač neprijíma trvalé heslo: jeho IT vyplo bezobslužný prístup. Použite jednorazové heslo alebo sa pripojte bez hesla a počkajte, kým to osoba pri počítači prijme."),
+        ("Session ended: unattended access to this computer is not allowed any more.", "Táto relácia sa skončila: IT tohto počítača vyplo bezobslužný prístup. Pripojte sa znova s jednorazovým heslom alebo počkajte, kým to osoba pri počítači prijme."),
         ("nd-restart-notice-back", "{} je znova online."),
         ("nd-restart-mail-no-address", "E-mail nedostanete, pretože váš účet nemá e-mailovú adresu."),
         ("nd-restart-mail-off", "E-mail nedostanete, pretože server neposiela e-maily."),
@@ -1604,5 +1605,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "Izolované vaším IT oddelením ({}): tento počítač sa môže pripojiť len k serverom, ktoré vaše IT oddelenie povoľuje."),
         ("nd-response-isolated-until", "Izolácia skončí {}."),
         ("sessions_blocked", "Zablokované vaším IT oddelením"),
+        ("Remote terminal access requires an active desktop session", "Vzdialený prístup k terminálu vyžaduje aktívnu reláciu pracovnej plochy"),
     ].iter().cloned().collect();
 }

@@ -559,17 +559,42 @@ static SERVICE_STOP_REQUESTED: std::sync::atomic::AtomicBool =
 /// How long the service waits before it tries again to make its pipe.
 const SERVICE_PIPE_RETRY: Duration = Duration::from_secs(10);
 
-/// Whether the client's service is registered with Windows, running or not.
-pub fn is_self_service_installed() -> bool {
+/// Whether Windows confirms that this client's service is missing.
+pub fn is_self_service_missing() -> bool {
     use windows_service::{
         service::ServiceAccess,
         service_manager::{ServiceManager, ServiceManagerAccess},
     };
-    ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)
+    let registration = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)
         .and_then(|manager| {
             manager.open_service(crate::get_app_name(), ServiceAccess::QUERY_STATUS)
         })
-        .is_ok()
+        .map(|_| ());
+    service_registration_is_missing(registration)
+}
+
+fn service_registration_is_missing(registration: Result<(), windows_service::Error>) -> bool {
+    matches!(
+        registration,
+        Err(windows_service::Error::Winapi(error))
+            if error.raw_os_error() == Some(windows::Win32::Foundation::ERROR_SERVICE_DOES_NOT_EXIST.0 as i32)
+    )
+}
+
+#[cfg(test)]
+mod service_registration_tests {
+    use super::*;
+    use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_SERVICE_DOES_NOT_EXIST};
+
+    #[test]
+    fn only_a_missing_registration_allows_service_installation() {
+        let query_error = |code| Err(windows_service::Error::Winapi(
+            std::io::Error::from_raw_os_error(code),
+        ));
+        assert!(!service_registration_is_missing(Ok(())));
+        assert!(!service_registration_is_missing(query_error(ERROR_ACCESS_DENIED.0 as i32)));
+        assert!(service_registration_is_missing(query_error(ERROR_SERVICE_DOES_NOT_EXIST.0 as i32)));
+    }
 }
 
 /// Starts the client's registered service with this process's rights.
@@ -749,6 +774,7 @@ async fn run_service(_arguments: Vec<OsString>) -> ResultType<()> {
 
     crate::device_audit::start(true);
     crate::device_audit::service_started();
+    note_installed_version();
     let served = serve().await;
     if let Err(err) = &served {
         log::error!("The service stops: {err}");
@@ -2196,58 +2222,54 @@ copy /Y \"{tmp_path}\\{app_name} Tray.lnk\" \"%PROGRAMDATA%\\Microsoft\\Windows\
     // Remember to check if `update_me` need to be changed if changing the `cmds`.
     // No need to merge the existing dup code, because the code in these two functions are too critical.
     // New code should be written in a common function.
-    let cmds = format!(
-        "
-{uninstall_str}
-chcp 65001
-md \"{path}\"
-{remove_renamed}
-{copy_exe}
-{extra_files}
-reg add {subkey} /f
-reg add {subkey} /f /v DisplayIcon /t REG_SZ /d \"{display_icon}\"
-reg add {subkey} /f /v DisplayName /t REG_SZ /d \"{app_name}\"
-reg add {subkey} /f /v DisplayVersion /t REG_SZ /d \"{version}\"
-reg add {subkey} /f /v Version /t REG_SZ /d \"{version}\"
-reg add {subkey} /f /v BuildDate /t REG_SZ /d \"{build_date}\"
-reg add {subkey} /f /v InstallLocation /t REG_SZ /d \"{path}\"
-reg add {subkey} /f /v Publisher /t REG_SZ /d \"{app_name}\"
-reg add {subkey} /f /v VersionMajor /t REG_DWORD /d {version_major}
-reg add {subkey} /f /v VersionMinor /t REG_DWORD /d {version_minor}
-reg add {subkey} /f /v VersionBuild /t REG_DWORD /d {version_build}
-reg add {subkey} /f /v UninstallString /t REG_SZ /d \"\\\"{nested_exe}\\\" --uninstall\"
-reg add {subkey} /f /v EstimatedSize /t REG_DWORD /d {size}
-reg add {subkey} /f /v WindowsInstaller /t REG_DWORD /d 0
-{mk_shortcut_commands}
-{uninstall_shortcut_commands}
-{tray_shortcuts}
-{shortcuts}
-copy /Y \"{tmp_path}\\Uninstall {app_name}.lnk\" \"{path}\\\"
-{dels}
-{marker_font}
-{import_config}
-{after_install}
-{install_remote_printer}
-{sleep}
-    ",
-        subkey = install_commands::quoted(&subkey),
-        display_icon = shortcut_icon_location.as_deref().unwrap_or(exe.as_str()),
-        nested_exe = escape_nested_cmd_ampersands(&exe),
-        version = crate::VERSION.replace("-", "."),
-        build_date = crate::BUILD_DATE,
-        after_install = get_after_install(
-            &exe,
-            Some(reg_value_start_menu_shortcuts),
-            Some(reg_value_desktop_shortcuts),
-            Some(reg_value_printer)
-        ),
-        sleep = if debug { "timeout 300" } else { "" },
-        dels = if debug { "" } else { &dels },
-        copy_exe = copy_exe_cmd(&src_exe, &exe, &path)?,
-        marker_font = add_marker_font_commands(),
-        import_config = get_import_config(&exe),
-        remove_renamed = remove_renamed_install_commands(&path),
+    let subkey_quoted = install_commands::quoted(&subkey);
+    // The one key every install keeps its version in (#1018), written only
+    // when the installed program is the new one: a copy that failed (the
+    // old program still locked, a failed fresh install) names no version
+    let write_version =
+        install_commands::write_version_if_replaced(&app_name, &reported_version(), &src_exe, &exe);
+    let display_icon = shortcut_icon_location.as_deref().unwrap_or(exe.as_str()).to_owned();
+    let nested_exe = escape_nested_cmd_ampersands(&exe);
+    let version = crate::VERSION.replace("-", ".");
+    let after_install = get_after_install(
+        &exe,
+        Some(reg_value_start_menu_shortcuts),
+        Some(reg_value_desktop_shortcuts),
+        Some(reg_value_printer),
     );
+    let copy_exe = copy_exe_cmd(&src_exe, &exe, &path)?;
+    let marker_font = add_marker_font_commands();
+    let import_config = get_import_config(&exe);
+    let remove_renamed = remove_renamed_install_commands(&path);
+    let cmds = install_commands::install_script(&install_commands::InstallSteps {
+        uninstall_str: &uninstall_str,
+        path: &path,
+        remove_renamed: &remove_renamed,
+        copy_exe: &copy_exe,
+        extra_files: &extra_files,
+        subkey: &subkey_quoted,
+        display_icon: &display_icon,
+        app_name: &app_name,
+        version: &version,
+        build_date: crate::BUILD_DATE,
+        version_major,
+        version_minor,
+        version_build,
+        nested_exe: &nested_exe,
+        size,
+        write_version: &write_version,
+        mk_shortcut_commands: &mk_shortcut_commands,
+        uninstall_shortcut_commands: &uninstall_shortcut_commands,
+        tray_shortcuts: &tray_shortcuts,
+        shortcuts: &shortcuts,
+        tmp_path: &tmp_path,
+        dels: if debug { "" } else { &dels },
+        marker_font: &marker_font,
+        import_config: &import_config,
+        after_install: &after_install,
+        install_remote_printer: &install_remote_printer,
+        sleep: if debug { "timeout 300" } else { "" },
+    });
     install_progress::begin(&path, size);
     run_cmds(cmds, debug, "install")?;
     install_progress::script_done();
@@ -2512,6 +2534,43 @@ fn register_user_uri_scheme(hcu: &RegKey, scheme: &str, command: &str) {
 /// The `uninstall_printer` parameter determines whether the command to uninstall the remote printer
 /// is included in the generated uninstall script. If `uninstall_printer` is `false`, the printer
 /// related command is omitted from the script.
+/// The version this install reports to its server: the Companion's own
+/// version for a Companion build, the app's otherwise.
+fn reported_version() -> String {
+    use crate::updater::companion::{running_version, Kind};
+    for kind in [Kind::Generic, Kind::Embedded] {
+        let version = running_version(kind);
+        if !version.is_empty() {
+            return version;
+        }
+    }
+    crate::VERSION.to_owned()
+}
+
+/// Writes the installed app's version to its fixed key
+/// (install_commands::version_subkey, #1018) when the key holds another one
+/// or none: the MSI and NeoDesk Headless have only the service to write
+/// it, and it follows an update the service starts after.
+fn note_installed_version() {
+    let version = reported_version();
+    let subkey = install_commands::version_subkey(&crate::get_app_name());
+    let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+    let found: Option<String> = hklm
+        .open_subkey_with_flags(&subkey, KEY_READ | KEY_WOW64_64KEY)
+        .and_then(|key| key.get_value(install_commands::VERSION_VALUE))
+        .ok();
+    if !install_commands::version_needs_writing(found.as_deref(), &version) {
+        return;
+    }
+    let written = hklm
+        .create_subkey_with_flags(&subkey, KEY_WRITE | KEY_WOW64_64KEY)
+        .and_then(|(key, _)| key.set_value(install_commands::VERSION_VALUE, &version));
+    match written {
+        Ok(()) => log::info!("The installed version {version} is in HKLM\\{subkey}"),
+        Err(err) => log::warn!("Can't write the installed version to HKLM\\{subkey}: {err}"),
+    }
+}
+
 fn get_uninstall(kill_self: bool, uninstall_printer: bool) -> ResultType<String> {
     let (subkey, path, start_menu, installed_exe) = get_install_info();
     let installer_state = get_windows_installer_state(&subkey)?;
@@ -2540,6 +2599,7 @@ fn get_uninstall(kill_self: bool, uninstall_printer: bool) -> ResultType<String>
     {uninstall_printer_cmd}
     {uninstall_cert_cmd}
     reg delete {subkey} /f
+    {remove_version}
     {remove_marker_font}
     {uninstall_amyuni_idd}
     if exist \"{path}\" rd /s /q \"{path}\"
@@ -2550,6 +2610,7 @@ fn get_uninstall(kill_self: bool, uninstall_printer: bool) -> ResultType<String>
         before_uninstall=get_before_uninstall(kill_self),
         subkey = install_commands::quoted(&subkey),
         uninstall_amyuni_idd=get_uninstall_amyuni_idd(),
+        remove_version = install_commands::remove_version(&crate::get_app_name()),
         // The other NeoDesk app keeps showing the console it is installed
         remove_marker_font = if app_links::keeps_marker_font(&installed_exe) {
             String::new()
@@ -4144,21 +4205,24 @@ pub fn install_service() -> bool {
             return true;
         }
     }
+    let Some(_installing) = crate::platform::InstallingService::try_new() else {
+        return true;
+    };
     log::info!("Installing service...");
-    let _installing = crate::platform::InstallingService::new();
     let (_, path, _, exe) = get_install_info();
+    let previous_stop_service = Config::get_option("stop-service");
     Config::set_option("stop-service".into(), "".into());
     let cmds = match get_install_service_commands(&path, &exe) {
         Ok(cmds) => cmds,
         Err(err) => {
-            Config::set_option("stop-service".into(), "Y".into());
+            Config::set_option("stop-service".into(), previous_stop_service);
             log::error!("Failed to prepare service installation: {err}");
             return true;
         }
     };
     crate::ipc::EXIT_RECV_CLOSE.store(false, Ordering::Relaxed);
     if let Err(err) = run_cmds(cmds, false, "install") {
-        Config::set_option("stop-service".into(), "Y".into());
+        Config::set_option("stop-service".into(), previous_stop_service);
         crate::ipc::EXIT_RECV_CLOSE.store(true, Ordering::Relaxed);
         log::debug!("{err}");
         return true;
@@ -4209,6 +4273,14 @@ pub fn update_me(debug: bool) -> ResultType<()> {
     let app_name = crate::get_app_name();
     let src_exe = std::env::current_exe()?.to_string_lossy().to_string();
     let (subkey, path, _, exe) = get_install_info();
+    // The paths stand in the elevated script: refuse what cmd.exe would
+    // change there before anything is stopped or copied, as the exe
+    // installer does
+    for value in [&src_exe, &exe, &path] {
+        if !install_commands::safe_in_script(value) {
+            bail!("Update path {value:?} contains characters unsafe for cmd.exe");
+        }
+    }
     let is_installed = std::fs::metadata(&exe).is_ok();
     if !is_installed {
         // The app is installed under its name before the rename: the update
@@ -4345,6 +4417,10 @@ reg add {subkey} /f /v EstimatedSize /t REG_DWORD /d {size}
         };
         format!("{}{}", reg_cmd_main, reg_cmd_msi)
     };
+    // The one key every install keeps its version in (#1018), written once
+    // the program was replaced
+    let write_version =
+        install_commands::write_version_if_replaced(&crate::get_app_name(), &reported_version(), &src_exe, &exe);
 
     // An install of a Companion build from before neodeskapp/neodesk#805
     // (`--silent-install` of an embedded build) has no install-time file:
@@ -4398,35 +4474,32 @@ reg add {subkey} /f /v EstimatedSize /t REG_DWORD /d {size}
     // while I cannot find them by `tasklist` or the methods above.
     // There's should be 4 processes running: service, server, tray and main window.
     // But only 2 processes are shown in the tasklist.
-    let cmds = format!(
-        "
-chcp 65001
-{stop_service}
-{kill_processes}
-{reg_cmd}
-{copy_exe}
-{rename_exe}
-{install_file_cmd}
-{remove_meta_toml}
-{marker_font}
-{restore_service_cmd}
-{uninstall_printer_cmd}
-{install_printer_cmd}
-{sleep}
-    ",
-        stop_service = install_commands::stop_service(&app_name),
-        kill_processes = install_commands::kill_processes(&crate::get_exe_name(), &filter),
-        copy_exe = copy_exe_cmd(&src_exe, &exe, &path)?,
-        rename_exe = rename_exe_cmd(&src_exe, &path)?,
-        remove_meta_toml = remove_meta_toml_cmd(is_msi.unwrap_or(true), &path),
-        // An MSI install has the font from its own package.
-        marker_font = if is_msi.unwrap_or(true) {
-            String::new()
-        } else {
-            add_marker_font_commands()
-        },
-        sleep = if debug { "timeout 300" } else { "" },
-    );
+    let stop_service = install_commands::stop_service(&app_name);
+    let kill_processes = install_commands::kill_processes(&crate::get_exe_name(), &filter);
+    let copy_exe = copy_exe_cmd(&src_exe, &exe, &path)?;
+    let rename_exe = rename_exe_cmd(&src_exe, &path)?;
+    let remove_meta_toml = remove_meta_toml_cmd(is_msi.unwrap_or(true), &path);
+    // An MSI install has the font from its own package.
+    let marker_font = if is_msi.unwrap_or(true) {
+        String::new()
+    } else {
+        add_marker_font_commands()
+    };
+    let cmds = install_commands::update_script(&install_commands::UpdateSteps {
+        stop_service: &stop_service,
+        kill_processes: &kill_processes,
+        reg_cmd: &reg_cmd,
+        copy_exe: &copy_exe,
+        rename_exe: &rename_exe,
+        write_version: &write_version,
+        install_file: &install_file_cmd,
+        remove_meta_toml: &remove_meta_toml,
+        marker_font: &marker_font,
+        restore_service: &restore_service_cmd,
+        uninstall_printer: &uninstall_printer_cmd,
+        install_printer: &install_printer_cmd,
+        sleep: if debug { "timeout 300" } else { "" },
+    });
 
     let _restore_session_guard = crate::common::SimpleCallOnReturn {
         b: true,
