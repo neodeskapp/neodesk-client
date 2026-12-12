@@ -170,6 +170,39 @@ impl Drop for UnauthorizedID {
     }
 }
 
+/// Reads and drops what the peer still sends until it closes its side, at
+/// most `timeout` (server/close_wait.rs says when and how long).
+async fn wait_for_peer_close(stream: &mut super::Stream, timeout: Duration) {
+    let _ = time::timeout(timeout, async {
+        while let Some(Ok(_)) = stream.next().await {}
+    })
+    .await;
+}
+
+/// The connection's transport. It leaves the connection when the
+/// connection is done, so the session's resources are released before the
+/// wait for the peer to close (`wait_for_peer_close`).
+struct StreamSlot(Option<super::Stream>);
+
+impl StreamSlot {
+    fn take(&mut self) -> Option<super::Stream> {
+        self.0.take()
+    }
+}
+
+impl std::ops::Deref for StreamSlot {
+    type Target = super::Stream;
+    fn deref(&self) -> &super::Stream {
+        self.0.as_ref().expect("the connection's stream is only taken at its end")
+    }
+}
+
+impl std::ops::DerefMut for StreamSlot {
+    fn deref_mut(&mut self) -> &mut super::Stream {
+        self.0.as_mut().expect("the connection's stream is only taken at its end")
+    }
+}
+
 /// Resolves when the connection holding `unauthorized` is evicted; never once it has
 /// authorized and given its place back.
 async fn unauthorized_evicted(unauthorized: &Option<UnauthorizedID>) {
@@ -380,7 +413,7 @@ impl TerminalUserToken {
 pub struct Connection {
     inner: ConnInner,
     display_idx: usize,
-    stream: super::Stream,
+    stream: StreamSlot,
     server: super::ServerPtrWeak,
     hash: Hash,
     read_jobs: Vec<fs::TransferJob>,
@@ -395,6 +428,11 @@ pub struct Connection {
     authorized: bool,
     // The place among the unauthorized connections; given back at authorization.
     unauthorized_id: Option<UnauthorizedID>,
+    /// The last message before closing went out: a close reason or a login
+    /// error that ends the session (server/close_wait.rs)
+    sent_final_message: bool,
+    /// The person or the connection manager ended the session
+    manual_disconnect: bool,
     require_2fa: Option<totp_rs::TOTP>,
     awaiting_2fa: bool,
     keyboard: bool,
@@ -658,6 +696,7 @@ impl Connection {
             controlled_context,
             relay_uuid,
             audit_via,
+            is_kcp,
         } = meta;
         #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
         let _ = relay_uuid;
@@ -700,7 +739,7 @@ impl Connection {
             // Defer display enumeration until login succeeds. Monitor login replaces this
             // with the primary index returned with the refreshed display snapshot.
             display_idx: 0,
-            stream,
+            stream: StreamSlot(Some(stream)),
             server,
             hash,
             read_jobs: Vec::new(),
@@ -714,6 +753,8 @@ impl Connection {
             tx_to_cm,
             authorized: false,
             unauthorized_id: Some(unauthorized),
+            sent_final_message: false,
+            manual_disconnect: false,
             keyboard: Self::permission(keys::OPTION_ENABLE_KEYBOARD, &control_permissions),
             clipboard: Self::permission(keys::OPTION_ENABLE_CLIPBOARD, &control_permissions),
             audio: Self::permission(keys::OPTION_ENABLE_AUDIO, &control_permissions),
@@ -930,6 +971,7 @@ impl Connection {
                         ipc::Data::Close => {
                             conn.chat_unanswered = false; // seen
                             conn.file_transferred = false; //seen
+                            conn.manual_disconnect = true;
                             conn.send_close_reason_no_retry("").await;
                             conn.on_close("connection manager", true).await;
                             break;
@@ -1268,6 +1310,7 @@ impl Connection {
                 }
                 Ok(conns) = hbbs_rx.recv() => {
                     if conns.contains(&id) {
+                        conn.manual_disconnect = true;
                         conn.send_close_reason_no_retry("Closed manually by web console").await;
                         conn.on_close("web console", true).await;
                         break;
@@ -1306,6 +1349,7 @@ impl Connection {
                         Some(message::Union::Misc(m)) => {
                             match &m.union {
                                 Some(misc::Union::StopService(_)) => {
+                                    conn.manual_disconnect = true;
                                     conn.send_close_reason_no_retry("").await;
                                     conn.on_close("stop service", false).await;
                                     break;
@@ -1468,6 +1512,26 @@ impl Connection {
         }
         conn.on_close("End", true).await;
         log::info!("#{} connection loop exited", id);
+        // The last message has to reach the peer before the transport goes:
+        // release the session first, then wait for the peer to close
+        let close_timeout = super::close_wait::peer_close_timeout(
+            conn.sent_final_message,
+            is_kcp,
+            conn.manual_disconnect,
+            conn.authorized,
+        );
+        // A declined pending session keeps its admission place while it waits
+        let unauthorized = conn.unauthorized_id.take();
+        let stream = conn.stream.take();
+        drop(conn);
+        drop(_raii_control_permissions_id);
+        drop(_raii_id);
+        if let (Some(timeout), Some(mut stream)) = (close_timeout, stream) {
+            tokio::select! {
+                _ = wait_for_peer_close(&mut stream, timeout) => {}
+                _ = unauthorized_evicted(&unauthorized) => {}
+            }
+        }
     }
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -1632,7 +1696,7 @@ impl Connection {
 
     async fn check_privacy_mode_on(&mut self) -> bool {
         if privacy_mode::is_in_privacy_mode() {
-            self.send_login_error("Someone turns on privacy mode, exit")
+            self.send_login_error_before_close("Someone turns on privacy mode, exit")
                 .await;
             false
         } else {
@@ -1700,7 +1764,7 @@ impl Connection {
             return true;
         }
         self.update_failure(failure, false, FAILURE_IDX_ID_WHITELIST);
-        self.send_login_error("Your ID is blocked by the peer")
+        self.send_login_error_before_close("Your ID is blocked by the peer")
             .await;
         self.post_alarm_audit(
             AlarmAuditType::IdWhitelist,
@@ -3179,6 +3243,25 @@ impl Connection {
         self.send(msg_out).await;
     }
 
+    /// A login error that ends the session: the connection waits for it to
+    /// reach the peer before it drops the transport.
+    async fn send_login_error_before_close<T: std::string::ToString>(&mut self, err: T) {
+        self.nd_audit_login_error(&err.to_string());
+        let mut msg_out = Message::new();
+        let mut res = LoginResponse::new();
+        res.set_error(err.to_string());
+        msg_out.set_login_response(res);
+        self.send_before_close(msg_out).await;
+    }
+
+    /// The last message before the connection closes.
+    async fn send_before_close(&mut self, msg: Message) {
+        match self.stream.send(&msg).await {
+            Ok(()) => self.sent_final_message = true,
+            Err(err) => log::debug!("Failed to send the last message before closing: {err}"),
+        }
+    }
+
     #[inline]
     pub fn send_block_input_error(
         s: &Sender,
@@ -3639,7 +3722,7 @@ impl Connection {
                     Self::login_scope_kind(&self.lr),
                     Self::login_scope_kind(lr),
                 );
-                self.send_login_error("Connection not allowed").await;
+                self.send_login_error_before_close("Connection not allowed").await;
                 false
             }
             Some(_) => true,
@@ -3858,7 +3941,7 @@ impl Connection {
 
             if !crate::common::is_direct_ip_access(&lr.username) && lr.username != Config::get_id()
             {
-                self.send_login_error(crate::client::LOGIN_MSG_OFFLINE)
+                self.send_login_error_before_close(crate::client::LOGIN_MSG_OFFLINE)
                     .await;
                 return false;
             }
@@ -4190,7 +4273,8 @@ impl Connection {
                                 log::warn!(
                                     "Rejected switch sides response for non-remote-desktop session; closing connection"
                                 );
-                                self.send_login_error("Connection not allowed").await;
+                                self.send_login_error_before_close("Connection not allowed")
+                                    .await;
                                 return false;
                             }
                             self.reset_session_scope_for_login();
@@ -6429,7 +6513,7 @@ impl Connection {
         }
         let mut msg_out = Message::new();
         msg_out.set_misc(misc);
-        self.send(msg_out).await;
+        self.send_before_close(msg_out).await;
         raii::AuthedConnID::check_remove_session(self.inner.id(), self.session_key());
     }
 
@@ -8527,6 +8611,59 @@ mod test {
         assert!(admit_unauthorized(3_003_000, flooder).is_none());
         assert!(held.iter().all(|u| !u.is_evicted()));
         assert!(taken.iter().all(|u| !u.is_evicted()));
+    }
+
+    /// The controller keeps uploading while the controlled side sends file
+    /// data and then the close reason: with the wait the reason arrives
+    /// instead of a reset.
+    #[tokio::test]
+    async fn tcp_upload_receives_manual_disconnect_reason() {
+        use hbb_common::{bytes::Bytes, futures::stream};
+
+        let reason = "Closed manually by the peer";
+        let block = fs::new_block(FileTransferBlock {
+            data: vec![0; 128 * 1024].into(),
+            ..Default::default()
+        });
+        let upload_block = Bytes::from(block.write_to_bytes().unwrap());
+        for _ in 0..4 {
+            let (mut controlled, mut controller, _) = stalled_incoming().await;
+            let block = &block;
+            let host = async move {
+                controlled.next().await.unwrap().unwrap();
+                controlled.send(block).await.unwrap();
+                let close = misc_msg(|m| m.set_close_reason(reason.into()));
+                controlled.send(&close).await.unwrap();
+                let timeout = super::super::close_wait::peer_close_timeout(true, false, true, true)
+                    .expect("a manual disconnect waits");
+                wait_for_peer_close(&mut controlled, timeout).await;
+            };
+            let upload_block = upload_block.clone();
+            let client = async move {
+                let Stream::Tcp(tcp) = &mut controller else {
+                    unreachable!("expected loopback TCP");
+                };
+                let (writer, mut reader) = (&mut tcp.0).split();
+                let upload = stream::repeat(upload_block).map(Ok).forward(writer);
+                let receive = async {
+                    reader.next().await.unwrap().unwrap();
+                    let frame = reader
+                        .next()
+                        .await
+                        .expect("EOF before CloseReason")
+                        .unwrap();
+                    let message = Message::parse_from_bytes(&frame).unwrap();
+                    assert_eq!(message.misc().close_reason(), reason);
+                };
+                tokio::select! {
+                    result = upload => panic!("upload ended before CloseReason: {result:?}"),
+                    () = receive => {}
+                }
+            };
+            hbb_common::timeout(5_000, async { tokio::join!(host, client) })
+                .await
+                .unwrap();
+        }
     }
 
     async fn stalled_incoming() -> (Stream, Stream, SocketAddr) {

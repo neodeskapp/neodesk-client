@@ -74,6 +74,7 @@ pub mod input_service {
 mod connection;
 mod idle_tracker;
 mod login_failure_check;
+mod close_wait;
 #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
 pub(crate) mod nd_signin;
 #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
@@ -101,6 +102,9 @@ pub struct ConnectionMeta {
     /// The servers the connection came through, for the device audit
     /// file; None for one straight to the device's own port
     pub audit_via: Option<hbb_common::audit::Via>,
+    /// The connection came over KCP (rendezvous_mediator.rs): its last
+    /// message needs a moment before the transport goes (server/close_wait.rs)
+    pub is_kcp: bool,
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
