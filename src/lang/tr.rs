@@ -1589,6 +1589,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-done-lead", "{} gerektiğinde bu bilgisayarda size yardımcı olabilir. Bu pencerede onlara yazabilir veya bir sorun bildirebilirsiniz."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "Bu bilgisayarın kuruluşu, bilgisayarın başındaki kişinin her oturuma izin vermesini gerektiriyor. Parola olmadan bağlanın ve kişinin kabul etmesini bekleyin."),
         ("This computer takes no permanent password: its IT switched unattended access off. Use the one-time password, or connect without a password and wait for the person at the computer to accept.", "Bu bilgisayar kalıcı parola kabul etmiyor: BT ekibi gözetimsiz erişimi kapattı. Tek kullanımlık parolayı kullanın veya parolasız bağlanıp bilgisayarın başındaki kişinin kabul etmesini bekleyin."),
+        ("Session ended: unattended access to this computer is not allowed any more.", "Bu oturum sona erdi: bu bilgisayarın BT ekibi gözetimsiz erişimi kapattı. Tek kullanımlık parolayla yeniden bağlanın veya bilgisayarın başındaki kişinin kabul etmesini bekleyin."),
         ("nd-restart-notice-back", "{} yeniden çevrimiçi."),
         ("nd-restart-mail-no-address", "E-posta almayacaksınız çünkü hesabınızda e-posta adresi yok."),
         ("nd-restart-mail-off", "E-posta almayacaksınız çünkü sunucu e-posta göndermiyor."),

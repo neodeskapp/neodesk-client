@@ -2022,6 +2022,27 @@ pub fn note_unattended_access(field: Option<&serde_json::Value>) {
         );
         Config::set_option(unattended_off::OPTION.to_owned(), next.to_owned());
     }
+    end_permanent_password_sessions(next);
+}
+
+/// Ends the open sessions the permanent password let in when the kept
+/// decision `stored` refuses it (#1040). Each answer that says "off" looks
+/// again, so a login that got past the refusal while the answer came in
+/// ends with the next one.
+fn end_permanent_password_sessions(stored: &str) {
+    let ids = unattended_off::sessions_to_end(
+        stored,
+        crate::headless::ENABLED,
+        &crate::server::sessions_by_permanent_password(),
+    );
+    if ids.is_empty() {
+        return;
+    }
+    log::info!(
+        "The server switched unattended access off: ending {} session(s) the permanent password let in ({ids:?})",
+        ids.len()
+    );
+    crate::hbbs_http::sync::end_sessions(ids, crate::hbbs_http::sync::EndWhy::UnattendedOff);
 }
 
 /// What the caller hears when ask_always refuses its password.
