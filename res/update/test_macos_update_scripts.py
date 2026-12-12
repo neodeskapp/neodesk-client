@@ -31,8 +31,11 @@ APP_NAME = "NeoDesk Desktop"
 BUNDLE_ID = "sk.neode.neodesk.desktop"
 
 
-def render_script(script, arguments, result="sh"):
+def render_script(script, arguments, result="sh", macos_version=None):
     script = script.replace("ND_DMG_TOOLS", DMG_TOOLS).replace("RustDesk", APP_NAME)
+    if macos_version is not None:
+        # Choose the disk tool without requiring a runner for each OS version.
+        script = script.replace("/usr/bin/sw_vers -productVersion", f"echo {macos_version}")
     if result == "sh":
         script = re.sub(r"do shell script sh with prompt .*", "return sh", script)
     else:
@@ -52,6 +55,22 @@ def write_bundle_id(app, bundle_id):
 
 
 class MacosUpdateScriptTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "darwin", "requires macOS AppleScript")
+    def test_both_transactions_choose_the_disk_tool_for_the_running_macos(self):
+        digest = "0" * 64
+        transactions = (
+            (MANUAL_SCRIPT, [APP_NAME, "0", "update.dmg", "test", "1", digest, BUNDLE_ID]),
+            (DAEMON_SCRIPT, ["test", "0", "update.dmg", digest]),
+        )
+        for script, args in transactions:
+            modern = render_script(script, args, macos_version="27.0")
+            self.assertIn("/usr/sbin/diskutil image attach --readOnly", modern)
+            self.assertIn("/usr/sbin/diskutil eject force", modern)
+            legacy = render_script(script, args, macos_version="15.0")
+            self.assertIn("/usr/bin/hdiutil attach -readonly", legacy)
+            self.assertIn("/usr/bin/hdiutil detach", legacy)
+            self.assertNotIn("/usr/sbin/diskutil", legacy)
+
     @unittest.skipUnless(sys.platform == "darwin", "requires macOS AppleScript")
     def test_daemon_update_rejects_stale_ipc_sockets(self):
         with tempfile.TemporaryDirectory(dir="/tmp") as directory:
