@@ -292,24 +292,26 @@ fn is_executable(path: &std::path::Path) -> bool {
     std::fs::metadata(path).map_or(false, |m| m.is_file() && m.permissions().mode() & 0o001 != 0)
 }
 
-/// Runs `cmd` with its output read, at most `deadline`; a program still
-/// running then is ended and reaped, and None comes back.
+/// Runs `cmd` with its output read, until `deadline`: a program still
+/// running then is ended and reaped, and a reader still waiting then (a
+/// program that left a descendant holding its output) is given up; None
+/// comes back in both cases.
 #[cfg(target_os = "linux")]
-fn output_within(mut cmd: std::process::Command, deadline: Duration) -> Option<std::process::Output> {
+fn output_until(mut cmd: std::process::Command, deadline: Instant) -> Option<std::process::Output> {
     use std::io::Read;
     use std::process::Stdio;
     let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     let mut stdout = child.stdout.take()?;
-    let reader = std::thread::spawn(move || {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
         let mut out = Vec::new();
         let _ = stdout.read_to_end(&mut out);
-        out
+        let _ = tx.send(out);
     });
-    let start = Instant::now();
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
-            Ok(None) if start.elapsed() < deadline => std::thread::sleep(Duration::from_millis(20)),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -317,7 +319,7 @@ fn output_within(mut cmd: std::process::Command, deadline: Duration) -> Option<s
             }
         }
     };
-    let stdout = reader.join().ok()?;
+    let stdout = rx.recv_timeout(deadline.saturating_duration_since(Instant::now())).ok()?;
     Some(std::process::Output { status, stdout, stderr: Vec::new() })
 }
 
@@ -411,29 +413,52 @@ fn show_platform(args: &MessageArgs, it_name: &str, shown: impl FnOnce()) -> Pre
     }
 }
 
-/// The longest one loginctl call may take: a stalled one must not hold the
-/// message worker.
+/// How long the whole session lookup may take: a stalled loginctl must not
+/// hold the message worker.
 #[cfg(target_os = "linux")]
-const LOGINCTL_DEADLINE: Duration = Duration::from_secs(5);
+const DISCOVERY_DEADLINE: Duration = Duration::from_secs(5);
 
-/// The sessions logind knows, and the one the window opens in (loginctl
-/// from its system path, with an empty environment and a deadline).
+/// What logind says: the session the window opens in, every session it
+/// described, and whether it failed to describe one it listed.
 #[cfg(target_os = "linux")]
-fn logind_sessions() -> Option<(super::desktop_message::Session, Vec<super::desktop_message::Session>)> {
+struct Discovered {
+    chosen: super::desktop_message::Session,
+    all: Vec<super::desktop_message::Session>,
+    unresolved: bool,
+}
+
+/// The sessions logind knows (loginctl from its system path, with an
+/// empty environment, no pager and one deadline for all its calls).
+#[cfg(target_os = "linux")]
+fn logind_sessions() -> Option<Discovered> {
+    let loginctl = super::desktop_message::LOGINCTL.iter().find(|p| std::path::Path::new(p).is_file())?;
+    discover_sessions(std::path::Path::new(loginctl), Instant::now() + DISCOVERY_DEADLINE)
+}
+
+#[cfg(target_os = "linux")]
+fn discover_sessions(loginctl: &std::path::Path, deadline: Instant) -> Option<Discovered> {
     use super::desktop_message as dm;
-    let loginctl = dm::LOGINCTL.iter().find(|p| std::path::Path::new(p).is_file())?;
     let run = |args: &[&str]| -> Option<String> {
+        if Instant::now() >= deadline {
+            return None;
+        }
         let mut cmd = std::process::Command::new(loginctl);
-        cmd.args(args).env_clear();
-        let out = output_within(cmd, LOGINCTL_DEADLINE)?;
+        cmd.arg("--no-pager").args(args).env_clear();
+        let out = output_until(cmd, deadline)?;
         out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
     };
-    let sessions: Vec<dm::Session> = dm::session_ids(&run(&["list-sessions", "--no-legend"])?)
-        .iter()
-        .filter_map(|id| Some(dm::parse_session(id, &run(&["show-session", id])?)))
-        .collect();
-    let chosen = dm::choose_session(&sessions)?.clone();
-    Some((chosen, sessions))
+    let ids = dm::session_ids(&run(&["list-sessions", "--no-legend"])?);
+    let mut all = Vec::new();
+    let mut unresolved = false;
+    for id in &ids {
+        match run(&["show-session", id]) {
+            Some(text) => all.push(dm::parse_session(id, &text)),
+            None if Instant::now() >= deadline => return None,
+            None => unresolved = true,
+        }
+    }
+    let chosen = dm::choose_session(&all)?.clone();
+    Some(Discovered { chosen, all, unresolved })
 }
 
 /// The person's runtime folder, when it is a real folder of that account
@@ -446,26 +471,70 @@ fn runtime_dir(uid: u32) -> Option<std::path::PathBuf> {
     (meta.file_type().is_dir() && meta.uid() == uid).then_some(dir)
 }
 
-/// The `wayland-<n>` sockets in `dir` that are sockets and answer.
+/// What a connect to a socket says without waiting: it answers, nobody
+/// listens, or it can't tell (its queue is full).
 #[cfg(target_os = "linux")]
-fn live_wayland_sockets(dir: &std::path::Path) -> Vec<String> {
+#[derive(Debug, PartialEq, Eq)]
+enum Probe {
+    Live,
+    Dead,
+    Unknown,
+}
+
+/// Connects to the Unix socket `path` without blocking and closes again.
+#[cfg(target_os = "linux")]
+fn probe_socket(path: &std::path::Path) -> Probe {
+    use nix::libc;
+    use std::os::unix::ffi::OsStrExt;
+    let bytes = path.as_os_str().as_bytes();
+    let mut addr: libc::sockaddr_un = unsafe { std::mem::zeroed() };
+    if bytes.len() >= addr.sun_path.len() {
+        return Probe::Unknown;
+    }
+    addr.sun_family = libc::AF_UNIX as libc::sa_family_t;
+    for (dst, src) in addr.sun_path.iter_mut().zip(bytes) {
+        *dst = *src as libc::c_char;
+    }
+    unsafe {
+        let fd = libc::socket(libc::AF_UNIX, libc::SOCK_STREAM | libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC, 0);
+        if fd < 0 {
+            return Probe::Unknown;
+        }
+        let len = std::mem::size_of::<libc::sockaddr_un>() as libc::socklen_t;
+        let rc = libc::connect(fd, &addr as *const libc::sockaddr_un as *const libc::sockaddr, len);
+        let err = if rc == 0 { 0 } else { *libc::__errno_location() };
+        libc::close(fd);
+        match err {
+            0 => Probe::Live,
+            libc::ECONNREFUSED | libc::ENOENT => Probe::Dead,
+            _ => Probe::Unknown,
+        }
+    }
+}
+
+/// The `wayland-<n>` sockets in `dir` that are sockets and answer; Err when
+/// one can't be told live or dead.
+#[cfg(target_os = "linux")]
+fn live_wayland_sockets(dir: &std::path::Path) -> Result<Vec<String>, super::desktop_message::NoDisplay> {
     use std::os::unix::fs::FileTypeExt;
     let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
-    let mut live: Vec<String> = entries
-        .filter_map(|e| e.ok())
-        .filter_map(|e| {
-            let name = e.file_name().to_string_lossy().into_owned();
-            let is_socket = std::fs::symlink_metadata(e.path()).map_or(false, |m| m.file_type().is_socket());
-            (super::desktop_message::is_wayland_name(&name)
-                && is_socket
-                && std::os::unix::net::UnixStream::connect(e.path()).is_ok())
-            .then_some(name)
-        })
-        .collect();
+    let mut live = Vec::new();
+    for e in entries.filter_map(|e| e.ok()) {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let is_socket = std::fs::symlink_metadata(e.path()).map_or(false, |m| m.file_type().is_socket());
+        if !super::desktop_message::is_wayland_name(&name) || !is_socket {
+            continue;
+        }
+        match probe_socket(&e.path()) {
+            Probe::Live => live.push(name),
+            Probe::Dead => {}
+            Probe::Unknown => return Err(super::desktop_message::NoDisplay::Ambiguous),
+        }
+    }
     live.sort();
-    live
+    Ok(live)
 }
 
 /// Shows the window with zenity or kdialog in the session of the person
@@ -478,7 +547,7 @@ fn show_platform(args: &MessageArgs, it_name: &str, shown: impl FnOnce()) -> Pre
     if tools.is_empty() {
         return Pressed::Failed("Neither zenity nor kdialog is installed.".to_owned());
     }
-    let Some((session, sessions)) = logind_sessions() else {
+    let Some(Discovered { chosen: session, all: sessions, unresolved }) = logind_sessions() else {
         return Pressed::NoUser;
     };
     let account = match nix::unistd::User::from_uid(nix::unistd::Uid::from_raw(session.uid)) {
@@ -489,7 +558,7 @@ fn show_platform(args: &MessageArgs, it_name: &str, shown: impl FnOnce()) -> Pre
     let Some(runtime) = runtime_dir(session.uid) else {
         return Pressed::Failed(format!("The runtime folder of {} is missing or not theirs.", session.user));
     };
-    let wayland = match dm::wayland_for(&session, &sessions, &live_wayland_sockets(&runtime)) {
+    let wayland = match dm::wayland_for(&session, &sessions, unresolved, || live_wayland_sockets(&runtime)) {
         Ok(socket) => socket,
         Err(why) => {
             hbb_common::log::info!("response: no message window, the session's display is unclear ({why:?})");
@@ -574,11 +643,16 @@ fn launch(
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     if let Some((uid, gid)) = as_user {
+        // Raw system calls only: the child of a fork may run nothing that
+        // isn't async-signal-safe, and libc's wrappers make no such promise
         let drop = move || -> std::io::Result<()> {
-            let err = |e: nix::errno::Errno| std::io::Error::from_raw_os_error(e as i32);
-            nix::unistd::setgroups(&[]).map_err(err)?;
-            nix::unistd::setgid(nix::unistd::Gid::from_raw(gid)).map_err(err)?;
-            nix::unistd::setuid(nix::unistd::Uid::from_raw(uid)).map_err(err)?;
+            use nix::libc;
+            let call = |rc: libc::c_long| if rc == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) };
+            unsafe {
+                call(libc::syscall(libc::SYS_setgroups, 0 as libc::size_t, std::ptr::null::<libc::gid_t>()))?;
+                call(libc::syscall(libc::SYS_setgid, gid as libc::gid_t))?;
+                call(libc::syscall(libc::SYS_setuid, uid as libc::uid_t))?;
+            }
             Ok(())
         };
         // Runs in the child before exec; any error ends the child before
@@ -642,11 +716,25 @@ mod tests {
         let path = dir.join(name);
         std::fs::write(
             &path,
-            format!("#!/bin/sh\necho $$ > \"$OUT/pid\"\nprintf '%s\\n' \"$@\" > \"$OUT/args\"\nenv > \"$OUT/env\"\n{then}\n"),
+            format!("#!/bin/sh\n[ \"$1\" = --nd-settle ] && exit 0\necho $$ > \"$OUT/pid\"\nprintf '%s\\n' \"$@\" > \"$OUT/args\"\nenv > \"$OUT/env\"\n{then}\n"),
         )
         .unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        settle(&path);
         (dir, path)
+    }
+
+    /// A fork in another test's thread can hold a script just written open
+    /// for writing a moment longer ("Text file busy"): run it once until
+    /// that's over, so the test's own start never meets it.
+    #[cfg(target_os = "linux")]
+    fn settle(path: &std::path::Path) {
+        for _ in 0..200 {
+            match std::process::Command::new(path).arg("--nd-settle").status() {
+                Err(err) if err.raw_os_error() == Some(26) => std::thread::sleep(Duration::from_millis(5)),
+                _ => break,
+            }
+        }
     }
 
     #[cfg(target_os = "linux")]
@@ -770,8 +858,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// A stalled loginctl ends at its deadline and is reaped; a quick one
-    /// gives its output.
+    /// A stalled loginctl ends at the deadline and is reaped; a program
+    /// that left a descendant holding its output is given up at the
+    /// deadline too; a quick one gives its output.
     #[cfg(target_os = "linux")]
     #[test]
     fn a_stalled_session_lookup_ends_at_its_deadline() {
@@ -779,15 +868,55 @@ mod tests {
         let mut cmd = std::process::Command::new(&slow);
         cmd.env_clear().env("OUT", &dir);
         let started = Instant::now();
-        assert!(output_within(cmd, Duration::from_millis(300)).is_none());
+        assert!(output_until(cmd, Instant::now() + Duration::from_millis(300)).is_none());
         assert!(started.elapsed() < Duration::from_secs(5));
         let pid = std::fs::read_to_string(dir.join("pid")).unwrap();
         assert!(!std::path::Path::new(&format!("/proc/{}", pid.trim())).exists(), "ended and reaped");
+        // The program exits at once, a descendant keeps its output open
+        let mut cmd = std::process::Command::new("/bin/sh");
+        cmd.args(["-c", "sleep 30 & echo partial"]).env_clear();
+        let started = Instant::now();
+        assert!(output_until(cmd, Instant::now() + Duration::from_millis(500)).is_none());
+        assert!(started.elapsed() < Duration::from_secs(5), "the read is bounded by the deadline");
         let mut cmd = std::process::Command::new("/bin/sh");
         cmd.args(["-c", "echo 2 1000 anna seat0"]).env_clear();
-        assert_eq!(String::from_utf8_lossy(&output_within(cmd, Duration::from_secs(5)).unwrap().stdout).trim(), "2 1000 anna seat0");
+        let out = output_until(cmd, Instant::now() + Duration::from_secs(5)).unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "2 1000 anna seat0");
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    /// The whole lookup has one deadline, however many sessions are slow;
+    /// loginctl gets --no-pager; a session it can't describe is noted.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_session_lookup_has_one_deadline() {
+        let (dir, loginctl) = fake_tool(
+            "loginctl",
+            r#"case "$*" in *list-sessions*) printf '2 1000 anna seat0\n3 1000 anna seat0\n4 1000 anna seat0\n';; *show-session\ 3*) exit 1;; *show-session\ 4*) printf 'User=1000\nName=anna\nSeat=seat0\nType=tty\nClass=user\nState=online\n';; *show-session*) sleep "${DELAY:-0}"; printf 'Id=2\nUser=1000\nName=anna\nSeat=seat0\nType=x11\nClass=user\nState=active\nDisplay=:1\n';; esac"#,
+        );
+        // loginctl runs with an empty environment: wrappers give the fake
+        // its folder and its delay
+        let wrapper = |name: &str, delay: u32| {
+            use std::os::unix::fs::PermissionsExt;
+            let path = dir.join(name);
+            let script = format!("#!/bin/sh\nOUT=\"{}\" DELAY={delay} exec \"{}\" \"$@\"\n", dir.display(), loginctl.display());
+            std::fs::write(&path, script).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            settle(&path);
+            path
+        };
+        // Each description takes 2 s; the lookup gives up at 1 s in all
+        let started = Instant::now();
+        assert!(discover_sessions(&wrapper("slow", 2), Instant::now() + Duration::from_secs(1)).is_none());
+        assert!(started.elapsed() < Duration::from_millis(2500), "{:?}", started.elapsed());
+        // Quick: two described, one (3) not
+        let found = discover_sessions(&wrapper("quick", 0), Instant::now() + Duration::from_secs(5)).expect("sessions");
+        assert_eq!(found.chosen.display, ":1");
+        assert!(found.unresolved, "session 3 wasn't described");
+        assert_eq!(std::fs::read_to_string(dir.join("args")).unwrap().lines().next(), Some("--no-pager"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
 
     /// Only a runtime folder of the person's own counts, never a symlink.
     #[cfg(target_os = "linux")]
@@ -803,18 +932,45 @@ mod tests {
     }
 
     /// A socket counts only when it answers; a regular file or a dead
-    /// socket named wayland-0 doesn't.
+    /// socket named wayland-0 doesn't; a socket whose queue is full can't
+    /// be told, which refuses at once instead of waiting.
     #[cfg(target_os = "linux")]
     #[test]
     fn only_a_live_wayland_socket_counts() {
+        use std::os::unix::io::AsRawFd;
         let dir = std::env::temp_dir().join(format!("nd-runtime-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("wayland-0"), "stale").unwrap();
         let live = std::os::unix::net::UnixListener::bind(dir.join("wayland-1")).unwrap();
-        drop(std::os::unix::net::UnixListener::bind(dir.join("wayland-2")).unwrap());
+        // A dead socket: bound, never listening (a listener dropped here
+        // could live on a moment in another test's forked child)
+        unsafe {
+            use nix::libc;
+            use std::os::unix::ffi::OsStrExt;
+            let fd = libc::socket(libc::AF_UNIX, libc::SOCK_STREAM | libc::SOCK_CLOEXEC, 0);
+            let mut addr: libc::sockaddr_un = std::mem::zeroed();
+            addr.sun_family = libc::AF_UNIX as libc::sa_family_t;
+            for (d, b) in addr.sun_path.iter_mut().zip(dir.join("wayland-2").as_os_str().as_bytes()) {
+                *d = *b as libc::c_char;
+            }
+            let len = std::mem::size_of::<libc::sockaddr_un>() as libc::socklen_t;
+            assert_eq!(libc::bind(fd, &addr as *const libc::sockaddr_un as *const libc::sockaddr, len), 0);
+            libc::close(fd);
+        }
         std::fs::write(dir.join("wayland-1.lock"), "").unwrap();
-        assert_eq!(live_wayland_sockets(&dir), vec!["wayland-1".to_owned()]);
+        assert_eq!(live_wayland_sockets(&dir), Ok(vec!["wayland-1".to_owned()]));
+        // Nobody accepts and each probe's connection stays queued: the
+        // queue fills and the next connect can't tell
+        unsafe { nix::libc::listen(live.as_raw_fd(), 0) };
+        let started = Instant::now();
+        let mut probes = 0;
+        while probe_socket(&dir.join("wayland-1")) == Probe::Live && probes < 64 {
+            probes += 1;
+        }
+        assert_eq!(probe_socket(&dir.join("wayland-1")), Probe::Unknown);
+        assert_eq!(live_wayland_sockets(&dir), Err(super::super::desktop_message::NoDisplay::Ambiguous));
+        assert!(started.elapsed() < Duration::from_secs(5), "no connect waited");
         drop(live);
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -210,22 +210,31 @@ pub enum NoDisplay {
 
 /// The Wayland socket of `session` (None for an X11 session, which has
 /// its display from logind): the one live `wayland-<n>` socket of the
-/// account's runtime folder (`live`, already checked to be sockets that
-/// answer), and only while no other graphical session of the account
-/// (`all`) shares that folder.
-pub fn wayland_for(session: &Session, all: &[Session], live: &[String]) -> Result<Option<String>, NoDisplay> {
+/// account's runtime folder, and only while it can be the chosen
+/// session's alone. `all` are the sessions logind described, `unresolved`
+/// says whether logind failed to describe one it listed. `probe` lists the
+/// folder's live sockets; it runs only for a Wayland session, and its
+/// error (a socket that can't be told live or dead) refuses as well.
+///
+/// Ambiguous, so no window: another graphical session of the account,
+/// also one that is closing (its compositor may still listen); a session
+/// logind didn't describe (it may be one); several live sockets.
+pub fn wayland_for(
+    session: &Session,
+    all: &[Session],
+    unresolved: bool,
+    probe: impl FnOnce() -> Result<Vec<String>, NoDisplay>,
+) -> Result<Option<String>, NoDisplay> {
     if session.kind != "wayland" {
         return Ok(None);
     }
-    let others = all.iter().any(|s| {
-        s.id != session.id
-            && s.uid == session.uid
-            && matches!(s.kind.as_str(), "x11" | "wayland")
-            && s.state != "closing"
-    });
-    if others {
+    let others = all
+        .iter()
+        .any(|s| s.id != session.id && s.uid == session.uid && matches!(s.kind.as_str(), "x11" | "wayland"));
+    if others || unresolved {
         return Err(NoDisplay::Ambiguous);
     }
+    let live = probe()?;
     let sockets: Vec<&String> = live.iter().filter(|n| is_wayland_name(n)).collect();
     match sockets.as_slice() {
         [one] => Ok(Some((*one).clone())),
@@ -406,26 +415,40 @@ mod tests {
         let seat0 = sample("2", "User=1000\nName=anna\nSeat=seat0\nType=wayland\nClass=user\nState=active\n");
         let seat1 = sample("7", "User=1000\nName=anna\nSeat=seat1\nType=wayland\nClass=user\nState=active\n");
         let x11 = sample("4", "User=1000\nName=anna\nSeat=seat0\nType=x11\nClass=user\nState=active\nDisplay=:1\n");
-        let live = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
-        // One session, one live socket: it
-        assert_eq!(wayland_for(&seat0, &[seat0.clone()], &live(&["wayland-1"])), Ok(Some("wayland-1".to_owned())));
-        // The caller left out the stale wayland-0 (not a socket, or nobody
-        // answers): the live wayland-1 is found, not the lowest name
-        assert_eq!(wayland_for(&seat0, &[seat0.clone()], &live(&["wayland-1", "wayland-1.lock"])), Ok(Some("wayland-1".to_owned())));
+        let live = |names: &[&str]| {
+            let names: Vec<String> = names.iter().map(|n| n.to_string()).collect();
+            move || -> Result<Vec<String>, NoDisplay> { Ok(names) }
+        };
+        let one = [seat0.clone()];
+        // One session, one live socket: it (the caller's probe left out a
+        // stale file and a dead socket)
+        assert_eq!(wayland_for(&seat0, &one, false, live(&["wayland-1"])), Ok(Some("wayland-1".to_owned())));
+        assert_eq!(wayland_for(&seat0, &one, false, live(&["wayland-1", "wayland-1.lock"])), Ok(Some("wayland-1".to_owned())));
         // Two seats of one account: the seat0 session is chosen, but its
         // socket can't be told from the other's
-        assert_eq!(choose_session(&[seat0.clone(), seat1.clone()]).map(|s| s.id.as_str()), Some("2"));
-        assert_eq!(wayland_for(&seat0, &[seat0.clone(), seat1.clone()], &live(&["wayland-0", "wayland-1"])), Err(NoDisplay::Ambiguous));
-        assert_eq!(wayland_for(&seat0, &[seat0.clone(), seat1.clone()], &live(&["wayland-0"])), Err(NoDisplay::Ambiguous));
+        let two = [seat0.clone(), seat1.clone()];
+        assert_eq!(choose_session(&two).map(|s| s.id.as_str()), Some("2"));
+        assert_eq!(wayland_for(&seat0, &two, false, live(&["wayland-0", "wayland-1"])), Err(NoDisplay::Ambiguous));
+        assert_eq!(wayland_for(&seat0, &two, false, live(&["wayland-0"])), Err(NoDisplay::Ambiguous));
+        // A closing session of the account still counts: its compositor
+        // may still listen
+        let mut closing = seat1.clone();
+        closing.state = "closing".into();
+        assert_eq!(wayland_for(&seat0, &[seat0.clone(), closing], false, live(&["wayland-0"])), Err(NoDisplay::Ambiguous));
+        // A session logind listed but didn't describe may be one too
+        assert_eq!(wayland_for(&seat0, &one, true, live(&["wayland-0"])), Err(NoDisplay::Ambiguous));
         // Two live sockets in one session's folder: no guess either
-        assert_eq!(wayland_for(&seat0, &[seat0.clone()], &live(&["wayland-0", "wayland-1"])), Err(NoDisplay::Ambiguous));
-        assert_eq!(wayland_for(&seat0, &[seat0.clone()], &live(&[])), Err(NoDisplay::NoSocket));
-        // An X11 session has its display from logind
-        assert_eq!(wayland_for(&x11, &[x11.clone(), seat1.clone()], &live(&["wayland-0"])), Ok(None));
+        assert_eq!(wayland_for(&seat0, &one, false, live(&["wayland-0", "wayland-1"])), Err(NoDisplay::Ambiguous));
+        assert_eq!(wayland_for(&seat0, &one, false, live(&[])), Err(NoDisplay::NoSocket));
+        // A socket the probe couldn't tell (a full queue) refuses
+        assert_eq!(wayland_for(&seat0, &one, false, || Err(NoDisplay::Ambiguous)), Err(NoDisplay::Ambiguous));
+        // An X11 session has its display from logind: no probe at all,
+        // whatever else there is
+        assert_eq!(wayland_for(&x11, &[x11.clone(), seat1.clone()], true, || -> Result<Vec<String>, NoDisplay> { panic!("probed") }), Ok(None));
         // Another person's session doesn't make it ambiguous
         let mut ben = seat1.clone();
         ben.uid = 1001;
         ben.user = "ben".into();
-        assert_eq!(wayland_for(&seat0, &[seat0.clone(), ben], &live(&["wayland-0"])), Ok(Some("wayland-0".to_owned())));
+        assert_eq!(wayland_for(&seat0, &[seat0.clone(), ben], false, live(&["wayland-0"])), Ok(Some("wayland-0".to_owned())));
     }
 }
