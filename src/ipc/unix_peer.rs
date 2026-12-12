@@ -62,6 +62,19 @@ pub(crate) fn replaced_program_path(exe: &str) -> Option<&str> {
     exe.strip_suffix(" (deleted)").filter(|path| path.starts_with('/'))
 }
 
+/// Whether a replaced program's path may stand for the running program:
+/// only root can write the file and every folder above it (`(owner,
+/// mode)` of each, the file first). An installed package's path is like
+/// that; a copy in a folder of the person's is not.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn only_root_writes(chain: &[(u32, u32)]) -> bool {
+    const GROUP_OR_OTHERS_WRITE: u32 = 0o022;
+    !chain.is_empty()
+        && chain
+            .iter()
+            .all(|(owner, mode)| *owner == 0 && mode & GROUP_OR_OTHERS_WRITE == 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,6 +139,18 @@ mod tests {
         assert!(!is_user_main_server(Some(OTHER), PERSON, || true));
         assert!(!is_user_main_server(None, PERSON, || true));
         assert!(is_user_main_server(Some(0), 0, || true));
+    }
+
+    #[test]
+    fn only_a_path_only_root_writes_stands_for_a_replaced_program() {
+        assert!(only_root_writes(&[(0, 0o100755), (0, 0o40755), (0, 0o40755)]));
+        // The person's own file or folder
+        assert!(!only_root_writes(&[(1000, 0o100755), (0, 0o40755)]));
+        assert!(!only_root_writes(&[(0, 0o100755), (1000, 0o40755)]));
+        // Writable by a group or by everyone, as /tmp is
+        assert!(!only_root_writes(&[(0, 0o100775), (0, 0o40755)]));
+        assert!(!only_root_writes(&[(0, 0o100755), (0, 0o41777)]));
+        assert!(!only_root_writes(&[]));
     }
 
     #[test]
