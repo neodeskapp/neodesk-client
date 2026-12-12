@@ -23,8 +23,8 @@
 		</StandardDirectory>
 
 		<CustomAction Id="RemoveRuntimeGeneratedFiles.SetParam" Return="check" Property="RemoveRuntimeGeneratedFiles" Value="[INSTALLFOLDER_INNER]" />
-		<CustomAction Id="AddFirewallRules.SetParam" Return="check" Property="AddFirewallRules" Value="1[INSTALLFOLDER_INNER]$(var.Executable)" />
-		<CustomAction Id="RemoveFirewallRules.SetParam" Return="check" Property="RemoveFirewallRules" Value="0[INSTALLFOLDER_INNER]$(var.Executable)" />
+		<CustomAction Id="AddFirewallRules.SetParam" Return="check" Property="AddFirewallRules" Value="1$(var.Product)|[INSTALLFOLDER_INNER]$(var.Executable)" />
+		<CustomAction Id="RemoveFirewallRules.SetParam" Return="check" Property="RemoveFirewallRules" Value="0$(var.Product)|[INSTALLFOLDER_INNER]$(var.Executable)" />
 		<CustomAction Id="CreateStartService.SetParam" Return="check" Property="CreateStartService" Value="$(var.Product);&quot;[INSTALLFOLDER_INNER]$(var.Executable)&quot; --service" />
 		<CustomAction Id="TryStopDeleteService.SetParam" Return="check" Property="TryStopDeleteService" Value="$(var.Product)" />
 		<CustomAction Id="TryStopDeleteLegacyService.SetParam" Return="check" Property="TryStopDeleteLegacyService" Value="$(var.LegacyProduct)" />
@@ -129,8 +129,8 @@
 
 			<!--Workaround of "fire:FirewallException". If Outbound="Yes" or Outbound="true", the following error occurs.-->
 			<!--ExecFirewallExceptions: Error 0x80070057: failed to add app to the authorized apps list-->
-			<Custom Action="AddFirewallRules" Before="InstallFinalize" Condition="NOT (Installed AND REMOVE AND NOT UPGRADINGPRODUCTCODE)"/>
-			<Custom Action="AddFirewallRules.SetParam" Before="AddFirewallRules" Condition="NOT (Installed AND REMOVE AND NOT UPGRADINGPRODUCTCODE)"/>
+			<Custom Action="AddFirewallRules" Before="InstallFinalize" Condition="FIREWALLRULES = &quot;1&quot; AND NOT (REMOVE = &quot;ALL&quot; OR UPGRADINGPRODUCTCODE)"/>
+			<Custom Action="AddFirewallRules.SetParam" Before="AddFirewallRules" Condition="FIREWALLRULES = &quot;1&quot; AND NOT (REMOVE = &quot;ALL&quot; OR UPGRADINGPRODUCTCODE)"/>
 
 			<Custom Action="AddRegSoftwareSASGeneration" Before="InstallFinalize" Condition="NOT (Installed AND REMOVE AND NOT UPGRADINGPRODUCTCODE) AND (NOT CC_CONNECTION_TYPE=&quot;outgoing&quot;)"/>
 

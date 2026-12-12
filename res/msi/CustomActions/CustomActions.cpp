@@ -495,13 +495,10 @@ UINT __stdcall AddFirewallRules(
     HRESULT hr = S_OK;
     DWORD er = ERROR_SUCCESS;
 
-    int nResult = 0;
-    LPWSTR exeFile = NULL;
-    LPWSTR exeName = NULL;
-    WCHAR exeNameNoExt[500] = { 0, };
+    LPWSTR data = NULL;
+    LPWSTR separator = NULL;
     LPWSTR pwz = NULL;
     LPWSTR pwzData = NULL;
-    size_t szNameLen = 0;
 
     hr = WcaInitialize(hInstall, "AddFirewallRules");
     ExitOnFailure(hr, "Failed to initialize");
@@ -510,29 +507,17 @@ UINT __stdcall AddFirewallRules(
     ExitOnFailure(hr, "failed to get CustomActionData");
 
     pwz = pwzData;
-    hr = WcaReadStringFromCaData(&pwz, &exeFile);
+    hr = WcaReadStringFromCaData(&pwz, &data);
     ExitOnFailure(hr, "failed to read database key from custom action data: %ls", pwz);
-    WcaLog(LOGMSG_STANDARD, "Try add firewall exceptions for file : %ls", exeFile);
-
-    exeName = PathFindFileNameW(exeFile + 1);
-    hr = StringCchPrintfW(exeNameNoExt, 500, exeName);
-    ExitOnFailure(hr, "Failed to copy exe name: %ls", exeName);
-    szNameLen = wcslen(exeNameNoExt);
-    if (szNameLen >= 4 && wcscmp(exeNameNoExt + szNameLen - 4, L".exe") == 0) {
-        exeNameNoExt[szNameLen - 4] = L'\0';
-    }
-
-    //if (exeFile[0] == L'1') {
-    //    AddFirewallRuleCmdline(exeNameNoExt, exeFile, L"in");
-    //    AddFirewallRuleCmdline(exeNameNoExt, exeFile, L"out");
-    //}
-    //else {
-    //    RemoveFirewallRuleCmdline(exeNameNoExt);
-    //}
-
-    AddFirewallRule(exeFile[0] == L'1', exeNameNoExt, exeFile + 1);
+    // Both apps install neodesk.exe. The product name keeps their rules separate.
+    separator = (data && data[0]) ? wcschr(data + 1, L'|') : NULL;
+    hr = (separator && separator > data + 1 && separator[1]) ? S_OK : E_INVALIDARG;
+    ExitOnFailure(hr, "Invalid firewall rule custom action data");
+    *separator = L'\0';
+    AddFirewallRule(data[0] == L'1', data + 1, separator + 1);
 
 LExit:
+    ReleaseStr(data);
     if (pwzData) {
         ReleaseStr(pwzData);
     }

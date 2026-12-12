@@ -109,8 +109,6 @@ HRESULT    RemoveFirewallRule(
     HRESULT hr = S_OK;
     INetFwRules* pNetFwRules = NULL;
 
-    WCHAR pwszTemp[STRING_BUFFER_SIZE] = L"";
-
     BSTR RuleName = NULL;
 
     RuleName = MakeRuleName(exeName);
@@ -127,14 +125,19 @@ HRESULT    RemoveFirewallRule(
         goto Cleanup;
     }
 
-    // We need to "Remove()" twice, because both "in" and "out" rules are added?
-    // There's no remarks for this case https://learn.microsoft.com/en-us/windows/win32/api/netfw/nf-netfw-inetfwrules-remove
-    hr = pNetFwRules->Remove(RuleName);
-    hr = pNetFwRules->Remove(RuleName);
-    if (FAILED(hr)) {
-        WcaLog(LOGMSG_STANDARD, "Failed to remove firewall rule \"%ls\" : 0x%08lx\n", exeName, hr);
-    }
-    else {
+    // Both directions use the same name. An opted-out install has neither rule.
+    for (int i = 0; i < 2; ++i)
+    {
+        INetFwRule* rule = NULL;
+        if (FAILED(pNetFwRules->Item(RuleName, &rule)) || rule == NULL) {
+            break;
+        }
+        rule->Release();
+        hr = pNetFwRules->Remove(RuleName);
+        if (FAILED(hr)) {
+            WcaLog(LOGMSG_STANDARD, "Failed to remove firewall rule \"%ls\" : 0x%08lx\n", exeName, hr);
+            break;
+        }
         WcaLog(LOGMSG_STANDARD, "Firewall rule \"%ls\" is removed\n", exeName);
     }
 
