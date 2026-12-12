@@ -967,6 +967,19 @@ fn bool_to_yn(value: bool) -> String {
 /// names of its own, so it never reaches an installed client's server,
 /// connection manager or service. The pipes of an installed client's
 /// service on Windows have protected names.
+/// The pipe `postfix` of the portable service's launcher, from its helper:
+/// named as the launcher names it, also when the launcher is a quick support
+/// process and the helper isn't (portable_service::QUICK_SUPPORT_ARG).
+#[cfg(windows)]
+pub(crate) fn launcher_ipc_path(postfix: &str, quick_support: bool) -> String {
+    let path = own_ipc_names(Config::ipc_path(postfix));
+    if quick_support {
+        crate::onboard::namespaced_ipc_path(&path)
+    } else {
+        path
+    }
+}
+
 pub(crate) fn ipc_path(postfix: &str) -> String {
     let path = own_ipc_names(Config::ipc_path(postfix));
     #[cfg(not(any(target_os = "android", target_os = "ios")))]

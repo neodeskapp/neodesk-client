@@ -3129,7 +3129,11 @@ pub fn elevate_or_run_as_system(is_setup: bool, is_elevate: bool, is_run_as_syst
         std::process::exit(1);
     }
     if let Some(shmem_name) = shmem_name_from_args {
-        let shmem_arg = crate::portable_service::portable_service_shmem_arg(&shmem_name);
+        // The quick support mark goes along: neither step can tell it again
+        let shmem_arg = crate::portable_service::portable_service_launch_args(
+            &shmem_name,
+            crate::portable_service::quick_support_launcher_from_args(),
+        );
         arg_elevate.push(' ');
         arg_elevate.push_str(&shmem_arg);
         arg_run_as_system.push(' ');

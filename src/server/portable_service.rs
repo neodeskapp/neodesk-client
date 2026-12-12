@@ -96,6 +96,29 @@ pub fn portable_service_shmem_arg(name: &str) -> String {
     format!("{SHMEM_ARG_PREFIX}{name}")
 }
 
+/// Tells the helper that its launcher is a quick support process, whose
+/// pipes carry names of their own. The helper can't tell by itself: it
+/// runs elevated and as SYSTEM, without the environment that told the
+/// launcher, so it would look for the launcher under the wrong name.
+pub const QUICK_SUPPORT_ARG: &str = "--portable-service-quick-support";
+
+/// Whether this helper's launcher is a quick support process.
+pub fn quick_support_launcher_from_args() -> bool {
+    std::env::args().any(|arg| arg == QUICK_SUPPORT_ARG)
+}
+
+/// What the helper gets after `--portable-service`, `--elevate` or
+/// `--run-as-system`: its shared memory and, for a quick support launcher,
+/// [`QUICK_SUPPORT_ARG`].
+pub fn portable_service_launch_args(name: &str, quick_support: bool) -> String {
+    let shmem = portable_service_shmem_arg(name);
+    if quick_support {
+        format!("{shmem} {QUICK_SUPPORT_ARG}")
+    } else {
+        shmem
+    }
+}
+
 #[inline]
 fn is_valid_portable_service_ipc_token(token: &str) -> bool {
     token.len() == IPC_TOKEN_LEN
@@ -633,7 +656,9 @@ pub mod server {
         let postfix = IPC_SUFFIX;
 
         // NeoDesk names the pipe per app (Companion) and per quick support process
-        match connect_to_main(&ipc::ipc_path(postfix), shmem_name).await {
+        // The launcher's pipe, by the namespace the launcher passed on
+        let path = ipc::launcher_ipc_path(postfix, quick_support_launcher_from_args());
+        match connect_to_main(&path, shmem_name).await {
             Ok((mut stream, shmem)) => {
                 if authenticated.send(shmem).is_err() {
                     log::error!("Portable service stopped during IPC startup");
@@ -964,7 +989,10 @@ pub mod client {
             set_runtime_ipc_token(ipc_token.clone());
             let portable_service_arg = format!(
                 "--portable-service {}",
-                crate::portable_service::portable_service_shmem_arg(&shmem_name)
+                crate::portable_service::portable_service_launch_args(
+                    &shmem_name,
+                    crate::onboard::is_quick_support()
+                )
             );
             match para {
                 StartPara::Direct => {
@@ -1465,6 +1493,21 @@ mod tests {
     use super::{is_valid_capture_frame_length, ADDR_CAPTURE_FRAME};
     // The test macro names `tokio`, which this crate has only through hbb_common
     use hbb_common::tokio;
+
+    /// A quick support launcher tells its helper, which can't tell by
+    /// itself; the helper then looks for the launcher's pipe by the
+    /// launcher's names.
+    #[test]
+    fn a_quick_support_launcher_names_its_pipe_for_the_helper() {
+        use super::{portable_service_launch_args, QUICK_SUPPORT_ARG};
+        let plain = portable_service_launch_args("_portable_service_1_2_3", false);
+        assert!(!plain.contains(QUICK_SUPPORT_ARG), "{plain}");
+        let quick = portable_service_launch_args("_portable_service_1_2_3", true);
+        assert!(quick.ends_with(QUICK_SUPPORT_ARG), "{quick}");
+        let launcher = super::ipc::launcher_ipc_path("_portable_service", true);
+        assert!(launcher.contains("-qs"), "{launcher}");
+        assert!(!super::ipc::launcher_ipc_path("_portable_service", false).contains("-qs"));
+    }
 
     /// The old folder is removed only when it is a plain folder, never
     /// through a link or junction in its place.
