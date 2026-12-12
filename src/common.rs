@@ -54,6 +54,9 @@ pub type NotifyMessageBox = fn(String, String, String, String) -> dyn Future<Out
 
 // the executable name of the portable version
 pub const PORTABLE_APPNAME_RUNTIME_ENV_KEY: &str = "RUSTDESK_APPNAME";
+// the portable launcher's process ID, for the app it starts (libs/portable)
+#[cfg(windows)]
+pub const PORTABLE_LAUNCHER_PID_ENV_KEY: &str = "NEODESK_PORTABLE_LAUNCHER_PID";
 
 pub const PLATFORM_WINDOWS: &str = "Windows";
 pub const PLATFORM_LINUX: &str = "Linux";
