@@ -30,6 +30,11 @@
 //!   password only: the permanent password is never compared, so no answer
 //!   tells a right one from a wrong one.
 //! - NeoDesk Headless takes no decision ([`permanent_refused_for`]).
+//! - A sealed answer that leaves the decision off ends the sessions that
+//!   are open by the permanent password ([`sessions_to_end`], #1040): the
+//!   caller hears [`ENDED_TEXT`], the device audit file says a rule ended
+//!   them. Sessions let in by the one-time password or by the person's
+//!   Allow stay.
 //!
 //! This file uses nothing but std, so its tests also run on their own:
 //! `rustc --edition 2021 --test src/onboard/unattended_off.rs`.
@@ -41,6 +46,15 @@ pub const OPTION: &str = "nd-unattended-access";
 /// What `--password` adds when the server's decision refuses the
 /// permanent password.
 pub const CLI_NOTE: &str = "Note: the IT of this computer switched unattended access off in NeoDesk, so the permanent password lets nobody in until it is switched on again. On a computer that no longer uses a NeoDesk server, an administrator clears that with --clear-unattended-access.";
+
+/// What the caller of a session the permanent password let in hears when
+/// the server's decision ends it (a language key, readable as it is for a
+/// caller whose app doesn't know it).
+pub const ENDED_TEXT: &str = "Session ended: unattended access to this computer is not allowed any more.";
+
+/// The reason such a session closes with, in the log and for the device
+/// audit file's end reason.
+pub const CLOSE_REASON: &str = "unattended access off";
 
 /// The field of the sealed heartbeat answer.
 pub const FIELD: &str = "unattended_access";
@@ -108,6 +122,20 @@ pub fn refused_at_authorization(by_permanent_password: bool, refused: bool) -> b
     by_permanent_password && refused
 }
 
+/// The sessions to end when a sealed answer leaves the kept decision
+/// `stored`: every open one the permanent password let in (`sessions` is
+/// each session's ID and whether the permanent password let it in), when
+/// the decision refuses it. None on NeoDesk Headless.
+pub fn sessions_to_end(stored: &str, headless: bool, sessions: &[(i32, bool)]) -> Vec<i32> {
+    if !permanent_refused_for(stored, headless) {
+        return Vec::new();
+    }
+    let mut ids: Vec<i32> = sessions.iter().filter(|(_, by_permanent)| *by_permanent).map(|(id, _)| *id).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -169,5 +197,90 @@ mod tests {
         assert!(!refused_at_authorization(true, false));
         assert!(!refused_at_authorization(false, true), "the one-time password or Allow");
         assert!(!refused_at_authorization(false, false));
+    }
+
+    /// neodeskapp/neodesk#1040: "off" ends the sessions the permanent
+    /// password let in and leaves the attended ones.
+    #[test]
+    fn off_ends_only_the_sessions_the_permanent_password_let_in() {
+        let open = [(4, true), (7, false), (9, true), (4, true)];
+        assert_eq!(sessions_to_end("off", false, &open), vec![4, 9]);
+        assert_eq!(sessions_to_end("x", false, &open), vec![4, 9], "a value that doesn't read is off");
+        assert_eq!(sessions_to_end("on", false, &open), Vec::<i32>::new());
+        assert_eq!(sessions_to_end("", false, &open), Vec::<i32>::new(), "no decision");
+        assert_eq!(sessions_to_end("off", true, &open), Vec::<i32>::new(), "NeoDesk Headless");
+        assert_eq!(sessions_to_end("off", false, &[(3, false)]), Vec::<i32>::new(), "only attended ones");
+        // A stock RustDesk or older NeoDesk caller shows a close reason as a
+        // connection error and retries it unless it says "not allowed" or
+        // "manually" (client.rs check_if_retry, the same in RustDesk)
+        assert!(ENDED_TEXT.to_lowercase().contains("not allowed"), "{ENDED_TEXT}");
+    }
+
+    /// The steps of a login by the permanent password and of a heartbeat
+    /// that switches unattended access off, in every order they can run
+    /// (#1040): the login checks the decision, registers as a session,
+    /// then checks again; the heartbeat stores the decision, then ends the
+    /// registered sessions the permanent password let in. Whatever the
+    /// order, the login never stays in.
+    #[test]
+    fn a_login_racing_the_heartbeat_never_stays_in() {
+        #[derive(Clone, Copy, PartialEq)]
+        enum Step {
+            Check,
+            Register,
+            Recheck,
+            Store,
+            Sweep,
+        }
+        fn orders(login: &[Step], beat: &[Step]) -> Vec<Vec<Step>> {
+            if login.is_empty() || beat.is_empty() {
+                return vec![[login, beat].concat()];
+            }
+            let mut out = Vec::new();
+            for mut rest in orders(&login[1..], beat) {
+                rest.insert(0, login[0]);
+                out.push(rest);
+            }
+            for mut rest in orders(login, &beat[1..]) {
+                rest.insert(0, beat[0]);
+                out.push(rest);
+            }
+            out
+        }
+        let run = |order: &[Step], with_recheck: bool| -> bool {
+            let mut stored = "on";
+            let mut registered = false;
+            let mut refused = false;
+            let mut ended = false;
+            for step in order {
+                match step {
+                    Step::Check if !refused => refused = refused_at_authorization(true, permanent_refused(stored)),
+                    Step::Register if !refused => registered = true,
+                    Step::Recheck if with_recheck && !refused => {
+                        if refused_at_authorization(true, permanent_refused(stored)) {
+                            refused = true;
+                            registered = false;
+                        }
+                    }
+                    Step::Store => stored = stored_after(Field::Text("off")).unwrap(),
+                    Step::Sweep => {
+                        let open = if registered { vec![(7, true)] } else { vec![] };
+                        if sessions_to_end(stored, false, &open).contains(&7) {
+                            ended = true;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            registered && !refused && !ended
+        };
+        let all = orders(&[Step::Check, Step::Register, Step::Recheck], &[Step::Store, Step::Sweep]);
+        assert_eq!(all.len(), 10);
+        for order in &all {
+            assert!(!run(order, true), "a login stayed in");
+        }
+        // Without the second check, the decision stored between the check
+        // and the registration, swept before it, lets the login stay
+        assert!(all.iter().any(|order| run(order, false)));
     }
 }
