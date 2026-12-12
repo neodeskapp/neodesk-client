@@ -28,6 +28,9 @@ pub mod macos;
 
 #[cfg(windows)]
 mod win_virtual_display;
+// The registry value privacy mode may restore; std only, its tests run on every system
+#[cfg(any(windows, test))]
+pub(crate) mod reg_recovery_target;
 #[cfg(windows)]
 pub use win_virtual_display::restore_reg_connectivity;
 

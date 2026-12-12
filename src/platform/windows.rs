@@ -5114,12 +5114,13 @@ pub fn try_set_window_foreground(window: HWND) {
 }
 
 pub mod reg_display_settings {
-    use hbb_common::ResultType;
+    use crate::privacy_mode::reg_recovery_target::{
+        connectivity_subkey, REG_CONNECTIVITY_PATH, REG_GRAPHICS_DRIVERS_PATH,
+    };
+    use hbb_common::{anyhow::anyhow, ResultType};
     use serde_derive::{Deserialize, Serialize};
     use std::collections::HashMap;
     use winreg::{enums::*, RegValue};
-    const REG_GRAPHICS_DRIVERS_PATH: &str = "SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers";
-    const REG_CONNECTIVITY_PATH: &str = "Connectivity";
 
     #[derive(Serialize, Deserialize, Debug)]
     pub struct RegRecovery {
@@ -5156,7 +5157,7 @@ pub mod reg_display_settings {
     ) -> Option<RegRecovery> {
         for (subkey, map_item2) in map2 {
             if let Some(map_item1) = map1.get(&subkey) {
-                let key = "Recent";
+                let key = crate::privacy_mode::reg_recovery_target::RECENT;
                 if let Some(value1) = map_item1.get(key) {
                     if let Some(value2) = map_item2.get(key) {
                         if value1 != value2 {
@@ -5178,6 +5179,9 @@ pub mod reg_display_settings {
     }
 
     pub fn restore_reg_connectivity(reg_recovery: RegRecovery, force: bool) -> ResultType<()> {
+        // The record comes from the options: only a monitor set's display
+        // connectivity, checked before anything beneath HKLM is opened
+        connectivity_subkey(&reg_recovery.path, &reg_recovery.key).map_err(|why| anyhow!(why))?;
         let hklm = winreg::RegKey::predef(HKEY_LOCAL_MACHINE);
         let reg_item = hklm.open_subkey_with_flags(&reg_recovery.path, KEY_READ | KEY_WRITE)?;
         if !force {
