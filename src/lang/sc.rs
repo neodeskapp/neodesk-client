@@ -1589,6 +1589,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-done-lead", "{} ti podet agiudare in custu elaboradore cando nde tenes bisòngiu. In custa ventana lis podes iscrìere o sinnalare unu problema."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "S'organizatzione de custu elaboradore pedit chi sa persone a s'elaboradore permitat cada sessione. Connete·ti sena crae e iseta chi l'atzetet."),
         ("This computer takes no permanent password: its IT switched unattended access off. Use the one-time password, or connect without a password and wait for the person at the computer to accept.", "Custu elaboradore non atzetat crae permanente: s'IT suo at istudadu s'atzessu sena controllu. Imprea sa crae de unu solu impreu, o connete·ti sena crae e iseta chi sa persone a s'elaboradore atzetet."),
+        ("Session ended: unattended access to this computer is not allowed any more.", "Custa sessione est acabada: s'IT de custu elaboradore at istudadu s'atzessu sena controllu. Torra a ti connètere cun sa crae de unu solu impreu, o iseta chi sa persone a s'elaboradore atzetet."),
         ("nd-restart-notice-back", "{} est torra in lìnia."),
         ("nd-restart-mail-no-address", "No as a retzire nissuna e-mail, ca su contu tuo no at un'indiritzu de posta eletrònica."),
         ("nd-restart-mail-off", "No as a retzire nissuna e-mail, ca su serbidore no imbiat e-mails."),
@@ -1604,5 +1605,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "Isoladu dae su servìtziu IT tuo ({}): custu elaboradore podet lòmpere isceti a sos serbidores chi permitit su servìtziu IT tuo."),
         ("nd-response-isolated-until", "S'isolamentu acabbat su {}."),
         ("sessions_blocked", "Blocadu dae su servìtziu IT tuo"),
+        ("Remote terminal access requires an active desktop session", "Pro acèdere a su terminale dae tesu serbit una sessione de iscrivania ativa"),
     ].iter().cloned().collect();
 }
