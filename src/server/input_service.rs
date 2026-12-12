@@ -1198,7 +1198,7 @@ pub fn handle_mouse_simulation_(evt: &MouseEvent, conn: i32) {
         #[cfg(target_os = "macos")]
         en.reset_flag();
         for ref ck in evt.modifiers.iter() {
-            if let Some(key) = KEY_MAP.get(&ck.value()) {
+            if let Some(key) = mouse_modifier_key(ck.value()) {
                 #[cfg(target_os = "macos")]
                 en.add_flag(key);
                 #[cfg(not(target_os = "macos"))]
@@ -1424,6 +1424,13 @@ fn handle_scale(scale: i32) {
             en.mouse_scroll_y(scale);
         }
     }
+}
+
+/// The key a mouse event's modifier presses: only modifier keys, so a mouse
+/// event can't press Enter, Space or any other key, also not one that would
+/// activate a control of the connection manager.
+fn mouse_modifier_key(modifier: i32) -> Option<&'static Key> {
+    MODIFIER_MAP.get(&modifier)
 }
 
 pub fn is_enter(evt: &KeyEvent) -> bool {
@@ -2554,6 +2561,8 @@ impl Drop for TemporaryMouseMoveHandle {
 lazy_static::lazy_static! {
     static ref MODIFIER_MAP: HashMap<i32, Key> = [
         (ControlKey::Alt, Key::Alt),
+        (ControlKey::Menu, Key::Alt),
+        (ControlKey::Option, Key::Option),
         (ControlKey::RAlt, Key::RightAlt),
         (ControlKey::Control, Key::Control),
         (ControlKey::RControl, Key::RightControl),
@@ -2706,5 +2715,29 @@ mod peer_abs_sample_tests {
         drop(peer);
         mover.join().unwrap();
         assert_eq!(last_peer_abs_sample(), None, "the move of this process came last");
+    }
+}
+
+#[cfg(test)]
+mod mouse_modifier_tests {
+    use super::*;
+
+    #[test]
+    fn a_mouse_event_presses_only_modifier_keys() {
+        for key in [ControlKey::Shift, ControlKey::Control, ControlKey::Alt, ControlKey::Meta] {
+            assert!(mouse_modifier_key(key.value()).is_some(), "{key:?}");
+        }
+        assert_eq!(mouse_modifier_key(ControlKey::Menu.value()), Some(&Key::Alt));
+        for key in [
+            ControlKey::Return,
+            ControlKey::NumpadEnter,
+            ControlKey::Space,
+            ControlKey::Tab,
+            ControlKey::Escape,
+            ControlKey::Delete,
+            ControlKey::CapsLock,
+        ] {
+            assert!(mouse_modifier_key(key.value()).is_none(), "{key:?}");
+        }
     }
 }

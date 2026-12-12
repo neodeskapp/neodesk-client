@@ -1499,6 +1499,10 @@ impl Connection {
                         if press {
                             msg.down = true;
                         }
+                        // Counted when it is typed, not only when it arrived: a key
+                        // that waited in this queue still counts as a click for the
+                        // connection manager (checkClickTime)
+                        CLICK_TIME.store(get_time(), Ordering::SeqCst);
                         handle_key(&msg);
                         if press {
                             msg.down = false;

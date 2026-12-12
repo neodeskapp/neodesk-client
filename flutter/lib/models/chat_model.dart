@@ -21,6 +21,7 @@ import 'package:window_manager/window_manager.dart';
 
 import '../common.dart';
 import '../common/widgets/overlay.dart';
+import '../desktop/pages/server_page.dart' show checkClickTime;
 import '../main.dart';
 import 'model.dart';
 
@@ -149,8 +150,15 @@ class ChatModel with ChangeNotifier {
             user: me,
             createdAt: DateTime.now(),
           );
-          send(message);
-          textController.clear();
+          if (isConnManager) {
+            checkSend(() {
+              send(message);
+              textController.clear();
+            });
+          } else {
+            send(message);
+            textController.clear();
+          }
           return KeyEventResult.handled;
         }
 
@@ -437,6 +445,24 @@ class ChatModel with ChangeNotifier {
     }
     latestReceivedKey = messagekey;
     notifyListeners();
+  }
+
+  /// Sends from the connection manager only when the local person pressed
+  /// Enter or Send: a key the remote computer typed into this window counts
+  /// as its click (checkClickTime), and the message, the chat and the
+  /// session have to be the same afterwards.
+  void checkSend(VoidCallback callback) {
+    final id = _currentKey.connId;
+    final text = textController.text;
+    checkClickTime(id, () {
+      if (_currentKey.connId == id &&
+          textController.text == text &&
+          parent.target?.serverModel.clients
+                  .any((client) => client.id == id && !client.disconnected) ==
+              true) {
+        callback();
+      }
+    });
   }
 
   send(ChatMessage message) {
