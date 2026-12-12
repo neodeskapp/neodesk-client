@@ -486,29 +486,56 @@ pub(crate) fn note_server_lacks_device() {
     }
 }
 
-/// Keeps what the server said about this device in the config, where the
-/// status line of the UI reads it.
-fn store_standing(standing: String) {
-    if Config::get_option(enrollment::OPTION_STANDING) != standing {
+/// Where the standing is kept: the config, where the status line of the UI
+/// reads it, or a test's store.
+trait StandingStore {
+    fn get(&self) -> String;
+    fn set(&self, standing: String);
+}
+
+struct ConfigStanding;
+
+impl StandingStore for ConfigStanding {
+    fn get(&self) -> String {
+        Config::get_option(enrollment::OPTION_STANDING)
+    }
+    fn set(&self, standing: String) {
         Config::set_option(enrollment::OPTION_STANDING.to_owned(), standing);
     }
 }
 
+/// One change of the standing at a time.
+static STANDING_TURN: Mutex<()> = Mutex::new(());
+
+/// Changes what the server said about this device with `change`, which
+/// gets the stored standing and returns the new one. The heartbeat's thread
+/// (the enrollment, a heartbeat's error) and the signal connection's (the
+/// answer to the key) both change it: without turns, one wrote its change
+/// over the other's, and a Companion approved by its token kept "signal
+/// pending" after the signal server had taken its key (neodeskapp/neodesk#853).
+fn change_standing(change: impl FnOnce(&str) -> String) {
+    change_standing_in(&ConfigStanding, change)
+}
+
+fn change_standing_in(store: &impl StandingStore, change: impl FnOnce(&str) -> String) {
+    let _turn = STANDING_TURN.lock().unwrap_or_else(|e| e.into_inner());
+    let stored = store.get();
+    let next = change(&stored);
+    if next != stored {
+        store.set(next);
+    }
+}
+
 fn note_enrollment_standing(status: &str, message: &str, device_id: &str) {
-    let stored = Config::get_option(enrollment::OPTION_STANDING);
     let server = Config::get_option("api-server");
-    store_standing(enrollment::Standing::after_enrollment(
-        &stored,
-        status,
-        message,
-        (device_id, &server),
-    ));
+    change_standing(|stored| {
+        enrollment::Standing::after_enrollment(stored, status, message, (device_id, &server))
+    });
 }
 
 /// Notes the `error` of a heartbeat answer (BANNED for a banned device).
 pub(crate) fn note_heartbeat_error(error: Option<&str>) {
-    let stored = Config::get_option(enrollment::OPTION_STANDING);
-    store_standing(enrollment::Standing::after_heartbeat(&stored, error));
+    change_standing(|stored| enrollment::Standing::after_heartbeat(stored, error));
 }
 
 /// Notes the signal server's answer to this device's key (RegisterPk): not
@@ -526,8 +553,7 @@ pub(crate) fn note_register_pk_answer(
         Some(Answer::NOT_SUPPORT) => "refused",
         _ => return,
     };
-    let stored = Config::get_option(enrollment::OPTION_STANDING);
-    store_standing(enrollment::Standing::after_register_pk(&stored, answer));
+    change_standing(|stored| enrollment::Standing::after_register_pk(stored, answer));
 }
 
 /// The log line of a rejected enrollment answer, with the server's error
@@ -1261,6 +1287,47 @@ pub fn is_branding_managed_by_server() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A store whose read and write are far apart, as the config's are
+    /// (the config writes its file).
+    struct SlowStanding(Mutex<String>);
+
+    impl StandingStore for SlowStanding {
+        fn get(&self) -> String {
+            let stored = self.0.lock().unwrap().clone();
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            stored
+        }
+        fn set(&self, standing: String) {
+            *self.0.lock().unwrap() = standing;
+        }
+    }
+
+    /// neodeskapp/neodesk#853: the enrollment's approval (heartbeat
+    /// thread) and the signal server's OK for the key (signal connection)
+    /// arrive together; both changes stay, so the Companion doesn't keep
+    /// saying it waits.
+    #[test]
+    fn the_enrollment_and_the_keys_answer_both_change_the_standing() {
+        let pending = enrollment::Standing::after_register_pk("", "not_deployed");
+        for _ in 0..20 {
+            let store = std::sync::Arc::new(SlowStanding(Mutex::new(pending.clone())));
+            let start = std::sync::Arc::new(std::sync::Barrier::new(2));
+            let (s, b) = (store.clone(), start.clone());
+            let enrollment = std::thread::spawn(move || {
+                b.wait();
+                change_standing_in(&*s, |stored| {
+                    enrollment::Standing::after_enrollment(stored, "approved", "", ("300420179", "http://127.0.0.1:21121"))
+                });
+            });
+            start.wait();
+            change_standing_in(&*store, |stored| enrollment::Standing::after_register_pk(stored, "ok"));
+            enrollment.join().unwrap();
+            let standing = store.0.lock().unwrap().clone();
+            assert!(!standing.contains("pending"), "the key's OK was lost: {standing}");
+            assert!(standing.contains("300420179"), "the approval was lost: {standing}");
+        }
+    }
 
     /// The logo limit is the server's 512 kB, 512,000 bytes.
     #[test]
