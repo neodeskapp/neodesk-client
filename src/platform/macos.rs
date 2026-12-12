@@ -144,10 +144,19 @@ pub fn major_version() -> u32 {
 }
 
 pub(crate) fn is_host_unreachable_error(error: &hbb_common::anyhow::Error) -> bool {
-    error.chain().any(|cause| {
+    fn is_unreachable(cause: &(dyn std::error::Error + 'static)) -> bool {
         cause
             .downcast_ref::<std::io::Error>()
             .is_some_and(|error| error.raw_os_error() == Some(hbb_common::libc::EHOSTUNREACH))
+    }
+
+    error.chain().any(|cause| {
+        is_unreachable(cause)
+            || cause
+                .downcast_ref::<hbb_common::tcp::TcpConnectError>()
+                .is_some_and(|error| {
+                    error.attempts().iter().any(|(_, cause)| cause.chain().any(is_unreachable))
+                })
     })
 }
 
