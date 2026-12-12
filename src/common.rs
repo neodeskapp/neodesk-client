@@ -121,7 +121,16 @@ impl Drop for SimpleCallOnReturn {
     }
 }
 
+// Libsodium selects its implementations during initialization. Do this before
+// any thread uses keys or verifies a signed client profile.
+pub(crate) fn init_sodium() {
+    if hbb_common::sodiumoxide::init().is_err() {
+        log::error!("Failed to initialize libsodium");
+    }
+}
+
 pub fn global_init() -> bool {
+    init_sodium();
     #[cfg(all(target_os = "linux", feature = "drm"))]
     crate::platform::linux::dispatch_wayland_display_probe();
     #[cfg(target_os = "linux")]
