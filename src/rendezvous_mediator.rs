@@ -35,6 +35,10 @@ type Message = RendezvousMessage;
 
 const FAST_RETRY_TIMEOUT: u64 = 3_000;
 
+fn reconnect_wait(elapsed: Duration, timeout_ms: u64) -> Duration {
+    Duration::from_millis(timeout_ms).saturating_sub(elapsed)
+}
+
 /// Asks the servers once to move the device they know by Desktop's ID to
 /// the Companion's own ID, after the Companion took it
 /// ([`crate::onboard::settle_companion_id`], neodeskapp/neodesk#616). The
@@ -119,6 +123,7 @@ fn connection_meta(
             rendezvous: rendezvous.to_owned(),
             relay: String::new(),
         }),
+        is_kcp: false,
     }
 }
 
@@ -403,9 +408,9 @@ impl RendezvousMediator {
             Config::reset_online();
             let timeout = *timeout.read().unwrap();
             if !MANUAL_RESTARTED.load(Ordering::SeqCst) {
-                let elapsed = conn_start_time.elapsed().as_millis() as u64;
-                if elapsed < timeout {
-                    sleep(((timeout - elapsed) / 1000) as _).await;
+                let remaining = reconnect_wait(conn_start_time.elapsed(), timeout);
+                if !remaining.is_zero() {
+                    tokio::time::sleep(remaining).await;
                 }
             } else {
                 // https://github.com/rustdesk/rustdesk/issues/12233
@@ -1348,6 +1353,10 @@ async fn udp_nat_listen(
         // The KCP session is up: from here it is a connection like any other and the connection
         // layer's own limits apply to it, so the place goes back for the next punch.
         drop(slot);
+        let meta = ConnectionMeta {
+            is_kcp: true,
+            ..meta
+        };
         crate::server::create_tcp_connection(server, stream.1, peer_addr_v4, true, meta).await?;
         Ok(())
     };
@@ -1397,6 +1406,23 @@ fn id_change(discovery: &PeerDiscovery, my_id: &str) -> Option<String> {
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
     (discovery.cmd == "change_id" && !my_id.is_empty() && discovery.misc == my_id && id != my_id && valid)
         .then(|| id.to_owned())
+}
+
+#[cfg(test)]
+mod retry_delay_tests {
+    use super::{reconnect_wait, Duration, FAST_RETRY_TIMEOUT};
+
+    #[test]
+    fn fast_reconnect_waits_for_the_rest_of_the_interval() {
+        assert_eq!(
+            reconnect_wait(Duration::from_millis(2500), FAST_RETRY_TIMEOUT),
+            Duration::from_millis(500)
+        );
+        assert_eq!(
+            reconnect_wait(Duration::from_millis(3100), FAST_RETRY_TIMEOUT),
+            Duration::ZERO
+        );
+    }
 }
 
 #[cfg(test)]

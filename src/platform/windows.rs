@@ -105,11 +105,7 @@ mod installer_shell;
 mod verified_update;
 mod msi_registry;
 pub(crate) use acl::current_process_user_sid_string;
-pub use acl::{
-    set_path_permission, set_path_permission_for_portable_service_shmem_dir,
-    set_path_permission_for_portable_service_shmem_file,
-    validate_path_for_portable_service_shmem_dir,
-};
+pub use acl::set_path_permission;
 use installer_handoff::run_cmds;
 use installer_shell::{
     embedded_shortcut_commands, embedded_tray_shortcut_commands, escape_nested_cmd_ampersands,
@@ -3194,7 +3190,11 @@ pub fn elevate_or_run_as_system(is_setup: bool, is_elevate: bool, is_run_as_syst
         std::process::exit(1);
     }
     if let Some(shmem_name) = shmem_name_from_args {
-        let shmem_arg = crate::portable_service::portable_service_shmem_arg(&shmem_name);
+        // The quick support mark goes along: neither step can tell it again
+        let shmem_arg = crate::portable_service::portable_service_launch_args(
+            &shmem_name,
+            crate::portable_service::quick_support_launcher_from_args(),
+        );
         arg_elevate.push(' ');
         arg_elevate.push_str(&shmem_arg);
         arg_run_as_system.push(' ');
@@ -5187,12 +5187,13 @@ pub fn try_set_window_foreground(window: HWND) {
 }
 
 pub mod reg_display_settings {
-    use hbb_common::ResultType;
+    use crate::privacy_mode::reg_recovery_target::{
+        connectivity_subkey, REG_CONNECTIVITY_PATH, REG_GRAPHICS_DRIVERS_PATH,
+    };
+    use hbb_common::{anyhow::anyhow, ResultType};
     use serde_derive::{Deserialize, Serialize};
     use std::collections::HashMap;
     use winreg::{enums::*, RegValue};
-    const REG_GRAPHICS_DRIVERS_PATH: &str = "SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers";
-    const REG_CONNECTIVITY_PATH: &str = "Connectivity";
 
     #[derive(Serialize, Deserialize, Debug)]
     pub struct RegRecovery {
@@ -5229,7 +5230,7 @@ pub mod reg_display_settings {
     ) -> Option<RegRecovery> {
         for (subkey, map_item2) in map2 {
             if let Some(map_item1) = map1.get(&subkey) {
-                let key = "Recent";
+                let key = crate::privacy_mode::reg_recovery_target::RECENT;
                 if let Some(value1) = map_item1.get(key) {
                     if let Some(value2) = map_item2.get(key) {
                         if value1 != value2 {
@@ -5251,6 +5252,9 @@ pub mod reg_display_settings {
     }
 
     pub fn restore_reg_connectivity(reg_recovery: RegRecovery, force: bool) -> ResultType<()> {
+        // The record comes from the options: only a monitor set's display
+        // connectivity, checked before anything beneath HKLM is opened
+        connectivity_subkey(&reg_recovery.path, &reg_recovery.key).map_err(|why| anyhow!(why))?;
         let hklm = winreg::RegKey::predef(HKEY_LOCAL_MACHINE);
         let reg_item = hklm.open_subkey_with_flags(&reg_recovery.path, KEY_READ | KEY_WRITE)?;
         if !force {
@@ -5290,6 +5294,41 @@ pub mod reg_display_settings {
             10 => RegType::REG_RESOURCE_REQUIREMENTS_LIST,
             11 => RegType::REG_QWORD,
             _ => RegType::REG_NONE,
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        /// The target is checked before anything beneath HKLM is opened, with
+        /// and without force: a record naming another key or value fails at
+        /// once, whatever that key holds.
+        #[test]
+        fn registry_recovery_refuses_targets_outside_display_settings() {
+            for force in [false, true] {
+                for (path, key) in [
+                    (r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", "Recent"),
+                    (r"SYSTEM\CurrentControlSet\Services\NeoDesk Desktop", "ImagePath"),
+                    (
+                        r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers\Connectivity\set",
+                        "ImagePath",
+                    ),
+                ] {
+                    let recovery = RegRecovery {
+                        path: path.to_owned(),
+                        key: key.to_owned(),
+                        old: (vec![0x22; 4], RegType::REG_DWORD as isize),
+                        new: (vec![0x11; 4], RegType::REG_DWORD as isize),
+                    };
+                    let error = restore_reg_connectivity(recovery, force).unwrap_err();
+                    assert_eq!(
+                        error.to_string(),
+                        "Invalid display connectivity recovery target",
+                        "{path} {key} force={force}"
+                    );
+                }
+            }
         }
     }
 }

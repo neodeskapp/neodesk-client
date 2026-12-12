@@ -27,18 +27,39 @@ pub fn init() {
     set_map_err(map_err_scrap);
 }
 
-pub(super) fn increment_active_display_count() -> usize {
-    let mut count = ACTIVE_DISPLAY_COUNT.write().unwrap();
-    *count += 1;
-    *count
+pub(super) fn register_active_display() {
+    *ACTIVE_DISPLAY_COUNT.write().unwrap() += 1;
 }
 
-pub(super) fn decrement_active_display_count() -> usize {
+pub(super) fn release_active_display() {
+    release_active_display_with(clear);
+}
+
+fn release_active_display_with(clear_displays: impl FnOnce()) {
     let mut count = ACTIVE_DISPLAY_COUNT.write().unwrap();
-    if *count > 0 {
-        *count -= 1;
+    if *count == 0 {
+        return;
     }
-    *count
+    *count -= 1;
+    if *count == 0 {
+        // A new display must register before it can look up a recorder.
+        // Keep registration blocked until the old recorders are gone.
+        clear_displays();
+    }
+}
+
+#[test]
+fn last_display_keeps_registration_locked_until_the_recorders_are_cleared() {
+    register_active_display();
+    register_active_display();
+    release_active_display_with(|| panic!("there is still an active display"));
+    release_active_display_with(|| {
+        assert!(std::thread::spawn(|| ACTIVE_DISPLAY_COUNT.try_write().is_err())
+            .join()
+            .unwrap());
+    });
+    release_active_display_with(|| panic!("an unmatched release must leave the recorders alone"));
+    assert_eq!(*ACTIVE_DISPLAY_COUNT.read().unwrap(), 0);
 }
 
 fn map_err_scrap(err: String) -> io::Error {
