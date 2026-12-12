@@ -1605,5 +1605,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "מחלקת ה-IT שלך ({}) בודדה את המחשב: הוא יכול להתחבר רק לשרתים שמחלקת ה-IT מאשרת."),
         ("nd-response-isolated-until", "הבידוד מסתיים ב-{}."),
         ("sessions_blocked", "נחסם על ידי מחלקת ה-IT שלך"),
+        ("Remote terminal access requires an active desktop session", "כדי לגשת למסוף מרחוק נדרשת הפעלת שולחן עבודה פעילה"),
     ].iter().cloned().collect();
 }
