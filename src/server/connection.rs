@@ -1453,7 +1453,9 @@ impl Connection {
         if conn.authorized {
             password::update_temporary_password();
         }
-        if let Err(err) = conn.try_port_forward_loop(&mut rx_from_cm).await {
+        // The tunnel keeps the connection's own receiver of the device's
+        // session ends: a new one would miss an end sent during the switch
+        if let Err(err) = conn.try_port_forward_loop(&mut rx_from_cm, &mut hbbs_rx).await {
             conn.on_close(&err.to_string(), false).await;
             raii::AuthedConnID::check_remove_session(conn.inner.id(), conn.session_key());
         }
@@ -1559,12 +1561,12 @@ impl Connection {
     async fn try_port_forward_loop(
         &mut self,
         rx_from_cm: &mut mpsc::UnboundedReceiver<Data>,
+        hbbs_rx: &mut hbb_common::tokio::sync::broadcast::Receiver<(Vec<i32>, crate::hbbs_http::sync::EndWhy)>,
     ) -> ResultType<()> {
         let mut last_recv_time = Instant::now();
         if let Some(mut forward) = self.port_forward_socket.take() {
             log::info!("Running port forwarding loop");
             self.stream.set_raw();
-            let mut hbbs_rx = crate::hbbs_http::sync::signal_receiver();
             loop {
                 tokio::select! {
                     Some(data) = rx_from_cm.recv() => {
@@ -2482,8 +2484,22 @@ impl Connection {
             self.session_key(),
             self.tx_from_authed.clone(),
             self.lr.clone(),
-            self.conn_audit_primary_auth == ConnAuditPrimaryAuth::PermanentPassword,
+            ends_when_unattended_off(self.conn_audit_primary_auth),
         ));
+        // The server's decision may have arrived after the check above,
+        // while the login waited for its terminal, tunnel or recording
+        // check: registered now, a later decision ends it (the heartbeat's
+        // sweep sees it), an earlier one is seen here (#1040)
+        if permanent_refused_at_authorization(self.conn_audit_primary_auth) {
+            log::info!(
+                "#{} Refused: the server switched unattended access off while the login waited, so the permanent password lets nobody in",
+                self.inner.id
+            );
+            self.authorized = false;
+            self.authed_conn_id = None;
+            self.send_login_error(PERMANENT_PASSWORD_REFUSED).await;
+            return false;
+        }
         self.session_last_recv_time = SESSIONS
             .lock()
             .unwrap()
@@ -8377,6 +8393,13 @@ fn permanent_refused_at_authorization(primary: ConnAuditPrimaryAuth) -> bool {
     };
 }
 
+/// Whether the server's "unattended access off" ends a session that got in
+/// this way: only the permanent password; the one-time password, the
+/// person's Accept and switching sides stay (#1040).
+fn ends_when_unattended_off(primary: ConnAuditPrimaryAuth) -> bool {
+    primary == ConnAuditPrimaryAuth::PermanentPassword
+}
+
 /// The open sessions, each with whether the permanent password let it in.
 pub fn sessions_by_permanent_password() -> Vec<(i32, bool)> {
     AUTHED_CONNS
@@ -8442,6 +8465,32 @@ mod test {
         assert_eq!(logon_fallback_allowed(true, true), !crate::onboard::is_companion_package());
         assert!(!permanent_refused_at_authorization(ConnAuditPrimaryAuth::PermanentPassword));
         assert_eq!(wrong_password_answer(false, true), crate::client::LOGIN_MSG_PASSWORD_WRONG);
+    }
+
+    /// neodeskapp/neodesk#1040: only a session the permanent password let
+    /// in ends; the one-time password, the person's Accept (also under the
+    /// unattended rule), switching sides and an unknown way stay.
+    #[test]
+    fn only_permanent_password_sessions_end_when_unattended_access_goes_off() {
+        use ConnAuditPrimaryAuth::*;
+        for (primary, ends) in [
+            (PermanentPassword, true),
+            (TemporaryPassword, false),
+            (Click, false),
+            (SwitchSides, false),
+            (None, false),
+        ] {
+            assert_eq!(ends_when_unattended_off(primary), ends, "{primary:?}");
+        }
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+        {
+            let open: Vec<(i32, bool)> = [PermanentPassword, TemporaryPassword, Click, SwitchSides]
+                .iter()
+                .enumerate()
+                .map(|(i, p)| (i as i32, ends_when_unattended_off(*p)))
+                .collect();
+            assert_eq!(crate::onboard::unattended_off::sessions_to_end("off", false, &open), vec![0]);
+        }
     }
 
     /// neodeskapp/neodesk#1040: a session the device ends because the server

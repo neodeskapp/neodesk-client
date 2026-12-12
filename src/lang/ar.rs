@@ -1589,7 +1589,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-done-lead", "يمكن لـ {} مساعدتك على هذا الكمبيوتر عند الحاجة. في هذه النافذة يمكنك مراسلتهم أو الإبلاغ عن مشكلة."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "تشترط مؤسسة هذا الكمبيوتر أن يسمح الشخص الموجود عند الكمبيوتر بكل جلسة. اتصل بدون كلمة مرور وانتظر حتى يقبل."),
         ("This computer takes no permanent password: its IT switched unattended access off. Use the one-time password, or connect without a password and wait for the person at the computer to accept.", "لا يقبل هذا الكمبيوتر كلمة مرور دائمة: أوقف قسم تقنية المعلومات الوصول غير المراقب. استخدم كلمة المرور لمرة واحدة، أو اتصل دون كلمة مرور وانتظر حتى يقبل الشخص الموجود أمام الكمبيوتر."),
-        ("This session ended: the IT of this computer switched unattended access off. Connect again with the one-time password, or wait for the person at the computer to accept.", "انتهت هذه الجلسة: أوقف قسم تقنية المعلومات لهذا الكمبيوتر الوصول غير المراقب. اتصل مرة أخرى بكلمة المرور لمرة واحدة، أو انتظر حتى يقبل الشخص الموجود أمام الكمبيوتر."),
+        ("Session ended: unattended access to this computer is not allowed any more.", "انتهت هذه الجلسة: أوقف قسم تقنية المعلومات لهذا الكمبيوتر الوصول غير المراقب. اتصل مرة أخرى بكلمة المرور لمرة واحدة، أو انتظر حتى يقبل الشخص الموجود أمام الكمبيوتر."),
         ("nd-restart-notice-back", "{} متصل من جديد."),
         ("nd-restart-mail-no-address", "لن يصلك بريد إلكتروني لأن حسابك لا يحتوي على عنوان بريد إلكتروني."),
         ("nd-restart-mail-off", "لن يصلك بريد إلكتروني لأن الخادم لا يرسل بريدًا إلكترونيًا."),
