@@ -37,6 +37,9 @@ pub(super) fn release_active_display() {
 
 fn release_active_display_with(clear_displays: impl FnOnce()) {
     let mut count = ACTIVE_DISPLAY_COUNT.write().unwrap();
+    if *count == 0 {
+        return;
+    }
     *count -= 1;
     if *count == 0 {
         // A new display must register before it can look up a recorder.
@@ -55,6 +58,7 @@ fn last_display_keeps_registration_locked_until_the_recorders_are_cleared() {
             .join()
             .unwrap());
     });
+    release_active_display_with(|| panic!("an unmatched release must leave the recorders alone"));
     assert_eq!(*ACTIVE_DISPLAY_COUNT.read().unwrap(), 0);
 }
 
