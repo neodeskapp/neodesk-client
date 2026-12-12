@@ -1,7 +1,7 @@
 # NeoDesk desktop builds only (Windows / Linux / macOS): NeoDesk Desktop, and
 # NeoDesk Companion with generic-support or support-config-b64. Called from
 # neodesk-desktop-release.yml, neodesk-companion-release.yml and
-# companion-build.yml. No Android, iOS, Sciter, AppImage, Flatpak, DRM, or web.
+# companion-build.yml. No Android, iOS, Sciter, Flatpak, DRM, or web.
 name: Build NeoDesk desktop
 
 on:

@@ -32,11 +32,6 @@ src/bridge_generated.io.rs
 *deb
 rustdesk
 *.cache
-# appimage
-appimage/AppDir
-appimage/*.AppImage
-appimage/appimage-build
-appimage/*.xz
 # flutter
 flutter/linux/build/**
 flutter/linux/cmake-build-debug/**

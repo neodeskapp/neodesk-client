@@ -47,10 +47,10 @@ pub fn core_main() -> Option<CoreMainAction> {
     // Config loads from a path named after the custom client's app name. The probe dispatch runs
     // first, because the probe child must not get past it; global_init repeats it.
     #[cfg(all(target_os = "linux", feature = "drm"))]
-    {
-        crate::platform::linux::dispatch_wayland_display_probe();
-        crate::load_custom_client();
-    }
+    crate::platform::linux::dispatch_wayland_display_probe();
+    crate::common::init_sodium();
+    #[cfg(all(target_os = "linux", feature = "drm"))]
+    crate::load_custom_client();
     // NeoDesk Headless for Windows is an app of its own name, set before
     // anything reads Config, whose folder is named after the app
     #[cfg(all(windows, feature = "headless"))]
