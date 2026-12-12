@@ -50,11 +50,22 @@ fn to_absolute(v: i32, origin: i32, extent: i32) -> Option<i32> {
     Some(abs.clamp(0, 65535) as i32)
 }
 
-fn keybd_event(mut flags: u32, vk: u16, scan: u16) -> DWORD {
-    let mut scan = scan;
-    unsafe {
-        // https://github.com/rustdesk/rustdesk/issues/366
-        if scan == 0 {
+fn keyboard_flags(mut flags: u32, vk: u16, scan: u16, mapped: bool) -> u32 {
+    if flags & KEYEVENTF_UNICODE == 0
+        && (matches!(scan >> 8, 0xE0 | 0xE1)
+            || (mapped
+                && matches!(vk, EVK_PRIOR..=EVK_DOWN | EVK_INSERT | EVK_DELETE | EVK_LWIN..=EVK_APPS)))
+    {
+        flags |= KEYEVENTF_EXTENDEDKEY;
+    }
+    flags
+}
+
+fn keybd_event(flags: u32, vk: u16, mut scan: u16) -> DWORD {
+    let mapped = scan == 0;
+    if mapped {
+        unsafe {
+            // https://github.com/rustdesk/rustdesk/issues/366
             if LAYOUT.is_null() {
                 let current_window_thread_id =
                     GetWindowThreadProcessId(GetForegroundWindow(), std::ptr::null_mut());
@@ -64,11 +75,19 @@ fn keybd_event(mut flags: u32, vk: u16, scan: u16) -> DWORD {
         }
     }
 
-    if flags & KEYEVENTF_UNICODE == 0 {
-        if scan >> 8 == 0xE0 || scan >> 8 == 0xE1 {
-            flags |= winapi::um::winuser::KEYEVENTF_EXTENDEDKEY;
-        }
+    let mut inputs = [keyboard_input(flags, vk, scan, mapped)];
+    unsafe {
+        SendInput(
+            inputs.len() as UINT,
+            inputs.as_mut_ptr(),
+            size_of::<INPUT>() as c_int,
+        )
     }
+}
+
+fn keyboard_input(flags: u32, vk: u16, scan: u16, mapped: bool) -> INPUT {
+    // Some applications distinguish navigation keys from the numpad by the extended flag.
+    let flags = keyboard_flags(flags, vk, scan, mapped);
     let mut union: INPUT_u = unsafe { std::mem::zeroed() };
     unsafe {
         *union.ki_mut() = KEYBDINPUT {
@@ -79,16 +98,23 @@ fn keybd_event(mut flags: u32, vk: u16, scan: u16) -> DWORD {
             dwExtraInfo: ENIGO_INPUT_EXTRA_VALUE,
         };
     }
-    let mut inputs = [INPUT {
+    INPUT {
         type_: INPUT_KEYBOARD,
         u: union,
-    }; 1];
-    unsafe {
-        SendInput(
-            inputs.len() as UINT,
-            inputs.as_mut_ptr(),
-            size_of::<INPUT>() as c_int,
-        )
+    }
+}
+
+#[cfg(test)]
+mod keyboard_input_tests {
+    use super::*;
+
+    #[test]
+    fn send_input_marks_navigation_but_leaves_the_numpad_and_text_alone() {
+        let flags = |input: INPUT| unsafe { input.u.ki().dwFlags };
+        assert_eq!(flags(keyboard_input(0, EVK_HOME, 0x47, true)), KEYEVENTF_EXTENDEDKEY);
+        assert_eq!(flags(keyboard_input(0, EVK_NUMPAD7, 0x47, true)), 0);
+        assert_eq!(flags(keyboard_input(0, EVK_HOME, 0xe047, false)), KEYEVENTF_EXTENDEDKEY);
+        assert_eq!(flags(keyboard_input(KEYEVENTF_UNICODE, 0, 0xe047, false)), KEYEVENTF_UNICODE);
     }
 }
 

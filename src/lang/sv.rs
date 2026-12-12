@@ -1605,5 +1605,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "Isolerad av din IT-avdelning ({}): den här datorn når bara de servrar som din IT-avdelning tillåter."),
         ("nd-response-isolated-until", "Isoleringen upphör {}."),
         ("sessions_blocked", "Blockerad av din IT-avdelning"),
+        ("Remote terminal access requires an active desktop session", "Fjärråtkomst till terminalen kräver en aktiv skrivbordssession"),
+        ("Enable Unicode input", "Aktivera Unicode-inmatning"),
+        ("unicode-input-tip", "Fånga Unicode-text som skickas av verktyg som KeePassXC Auto-Type. Kräver inmatningskälla 1."),
     ].iter().cloned().collect();
 }

@@ -164,6 +164,14 @@ pub fn major_version() -> u32 {
     unsafe { majorVersion() }
 }
 
+pub(crate) fn is_host_unreachable_error(error: &hbb_common::anyhow::Error) -> bool {
+    error.chain().any(|cause| {
+        cause
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|error| error.raw_os_error() == Some(hbb_common::libc::EHOSTUNREACH))
+    })
+}
+
 pub fn is_process_trusted(prompt: bool) -> bool {
     autoreleasepool(|| unsafe_is_process_trusted(prompt))
 }
@@ -2639,6 +2647,33 @@ pub(crate) fn get_bundle_id() -> Option<String> {
             .to_string_lossy()
             .to_string();
         Some(bundle_id_str)
+    }
+}
+
+#[cfg(test)]
+mod network_error_tests {
+    use super::is_host_unreachable_error;
+    use hbb_common::{anyhow, libc, thiserror};
+
+    #[derive(Debug, thiserror::Error)]
+    #[error("transport error: {0}")]
+    struct TransportError(#[source] std::io::Error);
+
+    #[test]
+    fn only_a_host_unreachable_error_uses_the_fast_retry() {
+        for (code, expected) in [(libc::EHOSTUNREACH, true), (libc::ECONNREFUSED, false)] {
+            let error = std::io::Error::from_raw_os_error(code);
+            let error = anyhow::Error::new(TransportError(error)).context("connect");
+            assert_eq!(is_host_unreachable_error(&error), expected);
+        }
+    }
+
+    #[test]
+    fn text_resembling_a_host_unreachable_error_is_not_an_os_error() {
+        assert!(!is_host_unreachable_error(&anyhow::anyhow!(
+            "No route to host (os error {})",
+            libc::EHOSTUNREACH
+        )));
     }
 }
 

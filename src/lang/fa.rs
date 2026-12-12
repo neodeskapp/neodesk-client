@@ -1605,5 +1605,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "بخش فناوری اطلاعات شما ({}) این رایانه را جدا کرده است: این رایانه فقط به سرورهایی دسترسی دارد که بخش فناوری اطلاعات شما اجازه می‌دهد."),
         ("nd-response-isolated-until", "جداسازی در {} پایان می‌یابد."),
         ("sessions_blocked", "توسط بخش فناوری اطلاعات شما مسدود شد"),
+        ("Remote terminal access requires an active desktop session", "دسترسی از راه دور به ترمینال به یک نشست فعال دسکتاپ نیاز دارد"),
+        ("Enable Unicode input", "فعال‌سازی ورودی Unicode"),
+        ("unicode-input-tip", "متن Unicode ارسال‌شده توسط ابزارهایی مانند KeePassXC Auto-Type را دریافت می‌کند. به منبع ورودی 1 نیاز دارد."),
     ].iter().cloned().collect();
 }

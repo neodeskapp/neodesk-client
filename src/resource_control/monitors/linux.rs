@@ -41,7 +41,7 @@ impl Session {
     /// The active desktop on seat0, as the service sees it.
     pub fn active() -> Self {
         let mut desktop = crate::platform::linux::Desktop::default();
-        desktop.refresh();
+        desktop.refresh(&crate::server::uinput::session::FallbackSeat::detached());
         Self {
             display: desktop.display.clone(),
             xauth: desktop.xauth.clone(),
