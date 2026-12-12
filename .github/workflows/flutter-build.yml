@@ -189,7 +189,7 @@ jobs:
                   "os": "ubuntu-22.04",
                   "extra-build-args": "",
                   "flutter-version": "3.22.3",
-                  "artifact-name": "bridge-artifact",
+                  "artifact-name": "${{ inputs.generic-support && 'companion-bridge-artifact' || 'bridge-artifact' }}",
               },
               "flutter-3.44": {
                   "target": "x86_64-unknown-linux-gnu",
@@ -982,7 +982,7 @@ jobs:
       - name: Restore bridge files
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: bridge-artifact
+          name: ${{ inputs.generic-support && 'companion-bridge-artifact' || 'bridge-artifact' }}
           path: ./
 
       - name: Restore vcpkg binary cache
@@ -1273,7 +1273,7 @@ jobs:
         if: matrix.job.arch == 'x86_64' || env.UPLOAD_ARTIFACT == 'true' || env.SAVE_BUILD_CACHES == 'true'
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: bridge-artifact
+          name: ${{ inputs.generic-support && 'companion-bridge-artifact' || 'bridge-artifact' }}
           path: ./
 
       # vcpkg 2026.07.29's SPDX scripts require CMake 4.3+, but this ARM64 runner selects CMake 3.31.
@@ -1378,7 +1378,7 @@ jobs:
         if: matrix.job.arch == 'x86_64' || env.UPLOAD_ARTIFACT == 'true' || env.SAVE_BUILD_CACHES == 'true'
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: bridge-artifact
+          name: ${{ inputs.generic-support && 'companion-bridge-artifact' || 'bridge-artifact' }}
           path: ./
 
       # DRM capture for the Wayland login screen. The container's meson is too old to build
