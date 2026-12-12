@@ -1421,6 +1421,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-set-unattended-off", "Deine IT hat den unbeaufsichtigten Zugriff für diesen Computer ausgeschaltet, deshalb lässt sein permanentes Passwort niemanden herein. Das Einmalpasswort und das Akzeptieren jeder Sitzung hier funktionieren weiter."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "Die Organisation dieses Computers verlangt, dass die Person am Computer jede Sitzung erlaubt. Verbinde dich ohne Passwort und warte, bis sie annimmt."),
         ("This computer takes no permanent password: its IT switched unattended access off. Use the one-time password, or connect without a password and wait for the person at the computer to accept.", "Dieser Computer nimmt kein dauerhaftes Passwort an: Seine IT hat den Zugriff ohne Nachfrage ausgeschaltet. Nutze das Einmalpasswort oder verbinde dich ohne Passwort und warte, bis die Person am Computer annimmt."),
+        ("Session ended: unattended access to this computer is not allowed any more.", "Diese Sitzung wurde beendet: Die IT dieses Computers hat den Zugriff ohne Nachfrage ausgeschaltet. Verbinde dich erneut mit dem Einmalpasswort oder warte, bis die Person am Computer annimmt."),
         ("nd-rcv-unattended", "Dein Support-Team kann sich ohne Nachfrage mit diesem Computer verbinden."),
         ("nd-rcv-unattended-when", "Dein Support-Team kann sich ohne Nachfrage mit diesem Computer verbinden, {}."),
         ("nd-rcv-range", "{} bis {}"),
@@ -1607,6 +1608,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "Von deiner IT isoliert ({}): Dieser Computer erreicht nur die Server, die deine IT erlaubt."),
         ("nd-response-isolated-until", "Die Isolation endet am {}."),
         ("sessions_blocked", "Von deiner IT gesperrt"),
+        ("Remote terminal access requires an active desktop session", "Für den Fernzugriff aufs Terminal muss eine Desktop-Sitzung aktiv sein"),
+        ("Enable Unicode input", "Unicode-Eingabe aktivieren"),
+        ("unicode-input-tip", "Unicode-Text von Werkzeugen wie KeePassXC Auto-Type erfassen. Dafür brauchst du Eingabequelle 1."),
         ("Keyboard mode", "Tastaturmodus"),
     ].iter().cloned().collect();
 }

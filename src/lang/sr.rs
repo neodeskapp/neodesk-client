@@ -1589,6 +1589,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-done-lead", "{} vam može pomoći na ovom računaru kad vam zatreba. U ovom prozoru možete da im pišete ili prijavite problem."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "Organizacija ovog računara zahteva da osoba za računarom dozvoli svaku sesiju. Povežite se bez lozinke i sačekajte da je prihvati."),
         ("This computer takes no permanent password: its IT switched unattended access off. Use the one-time password, or connect without a password and wait for the person at the computer to accept.", "Ovaj računar ne prihvata trajnu lozinku: njegov IT je isključio pristup bez nadzora. Koristite jednokratnu lozinku ili se povežite bez lozinke i sačekajte da osoba za računarom prihvati."),
+        ("Session ended: unattended access to this computer is not allowed any more.", "Ova sesija je završena: IT ovog računara je isključio pristup bez nadzora. Povežite se ponovo jednokratnom lozinkom ili sačekajte da osoba za računarom prihvati."),
         ("nd-restart-notice-back", "{} je ponovo na mreži."),
         ("nd-restart-mail-no-address", "Nećete dobiti imejl jer vaš nalog nema imejl adresu."),
         ("nd-restart-mail-off", "Nećete dobiti imejl jer server ne šalje imejlove."),
@@ -1604,6 +1605,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "Izolovao vaš IT sektor ({}): ovaj računar može da pristupi samo serverima koje vaš IT sektor dozvoljava."),
         ("nd-response-isolated-until", "Izolacija se završava {}."),
         ("sessions_blocked", "Blokirao vaš IT sektor"),
+        ("Remote terminal access requires an active desktop session", "Za udaljeni pristup terminalu potrebna je aktivna sesija radne površine"),
+        ("Enable Unicode input", "Omogući Unicode unos"),
+        ("unicode-input-tip", "Hvatanje Unicode teksta koji šalju alati kao što je KeePassXC Auto-Type. Zahteva izvor unosa 1."),
         ("Keyboard mode", "Režim tastature"),
     ].iter().cloned().collect();
 }

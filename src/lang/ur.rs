@@ -1609,6 +1609,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-done-lead", "ضرورت پڑنے پر {} اس کمپیوٹر پر آپ کی مدد کر سکتا ہے۔ اس ونڈو میں آپ انہیں لکھ سکتے ہیں یا کسی مسئلے کی اطلاع دے سکتے ہیں۔"),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "اس کمپیوٹر کی تنظیم کا تقاضا ہے کہ کمپیوٹر پر موجود شخص ہر سیشن کی اجازت دے۔ پاس ورڈ کے بغیر کنیکٹ کریں اور ان کے قبول کرنے کا انتظار کریں۔"),
         ("This computer takes no permanent password: its IT switched unattended access off. Use the one-time password, or connect without a password and wait for the person at the computer to accept.", "یہ کمپیوٹر مستقل پاس ورڈ قبول نہیں کرتا: اس کے IT نے بغیر نگرانی رسائی بند کر دی ہے۔ ایک بار کا پاس ورڈ استعمال کریں، یا پاس ورڈ کے بغیر جڑیں اور کمپیوٹر پر موجود شخص کے قبول کرنے کا انتظار کریں۔"),
+        ("Session ended: unattended access to this computer is not allowed any more.", "یہ سیشن ختم ہو گیا: اس کمپیوٹر کے IT نے بغیر نگرانی رسائی بند کر دی ہے۔ ایک بار کے پاس ورڈ سے دوبارہ جڑیں، یا کمپیوٹر پر موجود شخص کے قبول کرنے کا انتظار کریں۔"),
         ("nd-restart-notice-back", "{} دوبارہ آن لائن ہے۔"),
         ("nd-restart-mail-no-address", "آپ کو ای میل نہیں ملے گی کیونکہ آپ کے اکاؤنٹ میں کوئی ای میل پتہ نہیں ہے۔"),
         ("nd-restart-mail-off", "آپ کو ای میل نہیں ملے گی کیونکہ سرور ای میل نہیں بھیجتا۔"),
@@ -1624,6 +1625,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "آپ کے آئی ٹی شعبے ({}) نے اس کمپیوٹر کو الگ کر دیا ہے: یہ صرف انہی سرورز تک پہنچ سکتا ہے جن کی آئی ٹی شعبہ اجازت دیتا ہے۔"),
         ("nd-response-isolated-until", "علیحدگی {} کو ختم ہوگی۔"),
         ("sessions_blocked", "آپ کے آئی ٹی شعبے نے بلاک کر دیا"),
+        ("Remote terminal access requires an active desktop session", "ٹرمینل تک ریموٹ رسائی کے لیے ایک فعال ڈیسک ٹاپ سیشن درکار ہے"),
+        ("Enable Unicode input", "Unicode ان پٹ کو فعال کریں"),
+        ("unicode-input-tip", "KeePassXC Auto-Type جیسے ٹولز کے بھیجے گئے Unicode متن کو کیپچر کریں۔ ان پٹ کا ماخذ 1 درکار ہے۔"),
         ("Keyboard mode", "کی بورڈ موڈ"),
     ].iter().cloned().collect();
 }

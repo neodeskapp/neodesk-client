@@ -2335,6 +2335,22 @@ pub fn cm_check_click_time(conn_id: i32) {
     crate::ui_cm_interface::check_click_time(conn_id)
 }
 
+/// When a remote key or click last reached this computer (or now while one
+/// is typed), for a click check outside the connection window.
+/// 0 when the server can't be asked, so Allow keeps working without it.
+pub fn main_get_remote_click_time() -> f64 {
+    #[cfg(not(any(target_os = "ios")))]
+    return match crate::ipc::get_remote_click_time() {
+        Ok(t) => t as _,
+        Err(err) => {
+            log::warn!("No click time from the server: {err}");
+            0 as _
+        }
+    };
+    #[cfg(any(target_os = "ios"))]
+    return 0 as _;
+}
+
 pub fn cm_get_click_time() -> f64 {
     #[cfg(not(any(target_os = "ios")))]
     return crate::ui_cm_interface::get_click_time() as _;

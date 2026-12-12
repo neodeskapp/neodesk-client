@@ -1589,6 +1589,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-done-lead", "{} może Ci pomóc na tym komputerze, gdy będzie to potrzebne. W tym oknie możesz do nich napisać lub zgłosić problem."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "Organizacja tego komputera wymaga, aby osoba przy komputerze zezwalała na każdą sesję. Połącz się bez hasła i poczekaj, aż ją zaakceptuje."),
         ("This computer takes no permanent password: its IT switched unattended access off. Use the one-time password, or connect without a password and wait for the person at the computer to accept.", "Ten komputer nie przyjmuje stałego hasła: jego dział IT wyłączył dostęp nienadzorowany. Użyj hasła jednorazowego albo połącz się bez hasła i poczekaj, aż osoba przy komputerze zaakceptuje."),
+        ("Session ended: unattended access to this computer is not allowed any more.", "Ta sesja została zakończona: dział IT tego komputera wyłączył dostęp nienadzorowany. Połącz się ponownie z hasłem jednorazowym albo poczekaj, aż osoba przy komputerze zaakceptuje."),
         ("nd-restart-notice-back", "{} jest znów online."),
         ("nd-restart-mail-no-address", "Nie dostaniesz e-maila, bo Twoje konto nie ma adresu e-mail."),
         ("nd-restart-mail-off", "Nie dostaniesz e-maila, bo serwer nie wysyła e-maili."),
@@ -1604,6 +1605,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "Odizolowany przez twój dział IT ({}): ten komputer może łączyć się tylko z serwerami, na które pozwala twój dział IT."),
         ("nd-response-isolated-until", "Izolacja kończy się {}."),
         ("sessions_blocked", "Zablokowane przez twój dział IT"),
+        ("Remote terminal access requires an active desktop session", "Zdalny dostęp do terminala wymaga aktywnej sesji pulpitu"),
+        ("Enable Unicode input", "Włącz wprowadzanie Unicode"),
+        ("unicode-input-tip", "Przechwytuj tekst Unicode wysyłany przez narzędzia takie jak KeePassXC Auto-Type. Wymaga źródła wejścia 1."),
         ("Keyboard mode", "Tryb klawiatury"),
     ].iter().cloned().collect();
 }

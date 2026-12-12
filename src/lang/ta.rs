@@ -1589,6 +1589,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-done-lead", "உங்களுக்குத் தேவைப்படும்போது {} இந்தக் கணினியில் உங்களுக்கு உதவ முடியும். இந்தச் சாளரத்தில் அவர்களுக்கு எழுதலாம் அல்லது சிக்கலைப் புகாரளிக்கலாம்."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "ஒவ்வொரு அமர்வையும் கணினியில் உள்ளவர் அனுமதிக்க வேண்டும் என்று இந்தக் கணினியின் நிறுவனம் கோருகிறது. கடவுச்சொல் இல்லாமல் இணைத்து, அவர் ஏற்கும் வரை காத்திருங்கள்."),
         ("This computer takes no permanent password: its IT switched unattended access off. Use the one-time password, or connect without a password and wait for the person at the computer to accept.", "இந்தக் கணினி நிரந்தர கடவுச்சொல்லை ஏற்காது: அதன் IT கண்காணிப்பில்லா அணுகலை அணைத்துவிட்டது. ஒருமுறை கடவுச்சொல்லைப் பயன்படுத்துங்கள், அல்லது கடவுச்சொல் இல்லாமல் இணைத்து கணினியில் உள்ளவர் ஏற்கும் வரை காத்திருங்கள்."),
+        ("Session ended: unattended access to this computer is not allowed any more.", "இந்த அமர்வு முடிந்தது: இந்தக் கணினியின் IT கண்காணிப்பில்லா அணுகலை அணைத்துவிட்டது. ஒருமுறை கடவுச்சொல்லுடன் மீண்டும் இணையுங்கள், அல்லது கணினியில் உள்ளவர் ஏற்கும் வரை காத்திருங்கள்."),
         ("nd-restart-notice-back", "{} மீண்டும் ஆன்லைனில் உள்ளது."),
         ("nd-restart-mail-no-address", "உங்கள் கணக்கில் மின்னஞ்சல் முகவரி இல்லாததால் மின்னஞ்சல் வராது."),
         ("nd-restart-mail-off", "சேவையகம் மின்னஞ்சல் அனுப்பாததால் மின்னஞ்சல் வராது."),
@@ -1604,6 +1605,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "உங்கள் IT துறை ({}) இந்தக் கணினியைத் தனிமைப்படுத்தியுள்ளது: IT துறை அனுமதிக்கும் சேவையகங்களை மட்டுமே இது அணுக முடியும்."),
         ("nd-response-isolated-until", "தனிமைப்படுத்தல் {} அன்று முடிவடையும்."),
         ("sessions_blocked", "உங்கள் IT துறை தடுத்துள்ளது"),
+        ("Remote terminal access requires an active desktop session", "முனையத்தைத் தொலைவிலிருந்து அணுக, செயலில் உள்ள டெஸ்க்டாப் அமர்வு தேவை"),
+        ("Enable Unicode input", "Unicode உள்ளீட்டை இயக்கு"),
+        ("unicode-input-tip", "KeePassXC Auto-Type போன்ற கருவிகள் அனுப்பும் Unicode உரையைப் பிடிக்கவும். உள்ளீட்டு மூலம் 1 தேவை."),
         ("Keyboard mode", "விசைப்பலகை முறை"),
     ].iter().cloned().collect();
 }

@@ -1589,6 +1589,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-done-lead", "{} kan hjelpe deg på denne datamaskinen når du trenger det. I dette vinduet kan du skrive til dem eller melde fra om et problem."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "Organisasjonen til denne datamaskinen krever at personen ved datamaskinen tillater hver sesjon. Koble til uten passord, og vent til vedkommende godtar."),
         ("This computer takes no permanent password: its IT switched unattended access off. Use the one-time password, or connect without a password and wait for the person at the computer to accept.", "Denne datamaskinen tar ikke imot fast passord: IT-avdelingen har slått av tilgang uten tilsyn. Bruk engangspassordet, eller koble til uten passord og vent til personen ved datamaskinen godtar."),
+        ("Session ended: unattended access to this computer is not allowed any more.", "Denne økten er avsluttet: IT-avdelingen for denne datamaskinen har slått av tilgang uten tilsyn. Koble til igjen med engangspassordet, eller vent til personen ved datamaskinen godtar."),
         ("nd-restart-notice-back", "{} er på nett igjen."),
         ("nd-restart-mail-no-address", "Du får ingen e-post fordi kontoen din ikke har en e-postadresse."),
         ("nd-restart-mail-off", "Du får ingen e-post fordi serveren ikke sender e-post."),
@@ -1604,6 +1605,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "Isolert av IT-avdelingen din ({}): denne datamaskinen når bare serverne som IT-avdelingen din tillater."),
         ("nd-response-isolated-until", "Isoleringen slutter {}."),
         ("sessions_blocked", "Blokkert av IT-avdelingen din"),
+        ("Remote terminal access requires an active desktop session", "Fjerntilgang til terminalen krever en aktiv skrivebordsøkt"),
+        ("Enable Unicode input", "Aktiver Unicode-inndata"),
+        ("unicode-input-tip", "Fang opp Unicode-tekst som sendes av verktøy som KeePassXC Auto-Type. Krever inndatakilde 1."),
         ("Keyboard mode", "Tastaturmodus"),
     ].iter().cloned().collect();
 }

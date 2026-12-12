@@ -1589,6 +1589,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-done-lead", "필요할 때 {}에서 이 컴퓨터로 도움을 드릴 수 있습니다. 이 창에서 지원팀에 메시지를 보내거나 문제를 알릴 수 있습니다."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "이 컴퓨터의 조직은 컴퓨터 앞에 있는 사람이 세션마다 허용하도록 요구합니다. 비밀번호 없이 연결하고 상대방이 수락할 때까지 기다리세요."),
         ("This computer takes no permanent password: its IT switched unattended access off. Use the one-time password, or connect without a password and wait for the person at the computer to accept.", "이 컴퓨터는 고정 비밀번호를 받지 않습니다: IT 부서에서 무인 액세스를 껐습니다. 일회용 비밀번호를 사용하거나, 비밀번호 없이 연결한 뒤 컴퓨터 앞의 사람이 수락할 때까지 기다리세요."),
+        ("Session ended: unattended access to this computer is not allowed any more.", "이 세션이 종료되었습니다: 이 컴퓨터의 IT 부서에서 무인 액세스를 껐습니다. 일회용 비밀번호로 다시 연결하거나, 컴퓨터 앞의 사람이 수락할 때까지 기다리세요."),
         ("nd-restart-notice-back", "{}이(가) 다시 온라인 상태입니다."),
         ("nd-restart-mail-no-address", "계정에 이메일 주소가 없어서 이메일을 받을 수 없습니다."),
         ("nd-restart-mail-off", "서버가 이메일을 보내지 않아서 이메일을 받을 수 없습니다."),
@@ -1604,6 +1605,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "IT 부서({})가 이 컴퓨터를 격리했습니다. 이 컴퓨터는 IT 부서가 허용한 서버에만 연결할 수 있습니다."),
         ("nd-response-isolated-until", "격리는 {}에 끝납니다."),
         ("sessions_blocked", "IT 부서에서 차단함"),
+        ("Remote terminal access requires an active desktop session", "터미널에 원격으로 접속하려면 활성 데스크톱 세션이 필요합니다"),
+        ("Enable Unicode input", "Unicode 입력 활성화"),
+        ("unicode-input-tip", "KeePassXC Auto-Type 같은 도구가 보내는 Unicode 텍스트를 캡처합니다. 입력 소스 1이 필요합니다."),
         ("Keyboard mode", "키보드 모드"),
     ].iter().cloned().collect();
 }

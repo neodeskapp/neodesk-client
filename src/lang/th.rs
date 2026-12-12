@@ -1589,6 +1589,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-done-lead", "{} ช่วยเหลือคุณบนคอมพิวเตอร์เครื่องนี้ได้เมื่อคุณต้องการ ในหน้าต่างนี้คุณสามารถส่งข้อความถึงเขาหรือแจ้งปัญหาได้"),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "องค์กรของคอมพิวเตอร์เครื่องนี้กำหนดให้ผู้ที่อยู่ที่เครื่องต้องอนุญาตทุกเซสชัน เชื่อมต่อโดยไม่ใช้รหัสผ่าน แล้วรอจนกว่าเขาจะยอมรับ"),
         ("This computer takes no permanent password: its IT switched unattended access off. Use the one-time password, or connect without a password and wait for the person at the computer to accept.", "คอมพิวเตอร์เครื่องนี้ไม่รับรหัสผ่านถาวร: ฝ่ายไอทีปิดการเข้าถึงแบบไม่มีผู้ดูแลแล้ว ใช้รหัสผ่านแบบใช้ครั้งเดียว หรือเชื่อมต่อโดยไม่ใช้รหัสผ่านแล้วรอให้คนที่คอมพิวเตอร์ยอมรับ"),
+        ("Session ended: unattended access to this computer is not allowed any more.", "เซสชันนี้สิ้นสุดแล้ว: ฝ่ายไอทีของคอมพิวเตอร์เครื่องนี้ปิดการเข้าถึงแบบไม่มีผู้ดูแลแล้ว เชื่อมต่ออีกครั้งด้วยรหัสผ่านแบบใช้ครั้งเดียว หรือรอให้คนที่คอมพิวเตอร์ยอมรับ"),
         ("nd-restart-notice-back", "{} กลับมาออนไลน์แล้ว"),
         ("nd-restart-mail-no-address", "คุณจะไม่ได้รับอีเมล เพราะบัญชีของคุณไม่มีที่อยู่อีเมล"),
         ("nd-restart-mail-off", "คุณจะไม่ได้รับอีเมล เพราะเซิร์ฟเวอร์ไม่ส่งอีเมล"),
@@ -1604,6 +1605,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "ฝ่ายไอทีของคุณ ({}) แยกคอมพิวเตอร์เครื่องนี้ออกจากเครือข่าย: เครื่องนี้เข้าถึงได้เฉพาะเซิร์ฟเวอร์ที่ฝ่ายไอทีอนุญาต"),
         ("nd-response-isolated-until", "การแยกจะสิ้นสุดใน {}"),
         ("sessions_blocked", "ถูกบล็อกโดยฝ่ายไอทีของคุณ"),
+        ("Remote terminal access requires an active desktop session", "การเข้าถึงเทอร์มินัลจากระยะไกลต้องใช้เซสชันเดสก์ท็อปที่กำลังใช้งานอยู่"),
+        ("Enable Unicode input", "เปิดใช้งานการป้อนข้อมูล Unicode"),
+        ("unicode-input-tip", "จับข้อความ Unicode ที่ส่งจากเครื่องมือ เช่น KeePassXC Auto-Type โดยต้องใช้แหล่งป้อนข้อมูล 1"),
         ("Keyboard mode", "โหมดคีย์บอร์ด"),
     ].iter().cloned().collect();
 }

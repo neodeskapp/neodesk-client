@@ -1589,6 +1589,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-done-lead", "{} saab sind selles arvutis vajaduse korral aidata. Selles aknas saad neile kirjutada või probleemist teada anda."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "Selle arvuti organisatsioon nõuab, et arvuti taga olev inimene lubaks iga seansi. Ühenda ilma paroolita ja oota, kuni ta selle vastu võtab."),
         ("This computer takes no permanent password: its IT switched unattended access off. Use the one-time password, or connect without a password and wait for the person at the computer to accept.", "See arvuti ei võta püsiparooli vastu: selle IT lülitas järelevalveta juurdepääsu välja. Kasuta ühekordset parooli või ühenda ilma paroolita ja oota, kuni arvuti taga olev inimene nõustub."),
+        ("Session ended: unattended access to this computer is not allowed any more.", "See seanss lõppes: selle arvuti IT lülitas järelevalveta juurdepääsu välja. Ühenda uuesti ühekordse parooliga või oota, kuni arvuti taga olev inimene nõustub."),
         ("nd-restart-notice-back", "{} on jälle võrgus."),
         ("nd-restart-mail-no-address", "Sa ei saa e-kirja, sest sinu kontol pole e-posti aadressi."),
         ("nd-restart-mail-off", "Sa ei saa e-kirja, sest server ei saada e-kirju."),
@@ -1604,6 +1605,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "Sinu IT-osakond ({}) on selle arvuti isoleerinud: arvuti pääseb ainult serveritele, mida sinu IT-osakond lubab."),
         ("nd-response-isolated-until", "Isoleerimine lõpeb {}."),
         ("sessions_blocked", "Sinu IT-osakond on blokeerinud"),
+        ("Remote terminal access requires an active desktop session", "Kaugjuurdepääs terminalile nõuab aktiivset töölauaseanssi"),
+        ("Enable Unicode input", "Luba Unicode'i sisestus"),
+        ("unicode-input-tip", "Püüa kinni selliste tööriistade nagu KeePassXC Auto-Type saadetud Unicode'i tekst. Nõuab sisendallikat 1."),
         ("Keyboard mode", "Klaviatuurirežiim"),
     ].iter().cloned().collect();
 }

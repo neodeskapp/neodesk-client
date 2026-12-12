@@ -1589,6 +1589,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-done-lead", "{} peut vous aider sur cet ordinateur quand vous en avez besoin. Dans cette fenêtre, vous pouvez lui écrire ou signaler un problème."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "L’organisation de cet ordinateur exige que la personne qui l’utilise autorise chaque session. Connectez-vous sans mot de passe et attendez qu’elle accepte."),
         ("This computer takes no permanent password: its IT switched unattended access off. Use the one-time password, or connect without a password and wait for the person at the computer to accept.", "Cet ordinateur n'accepte aucun mot de passe permanent : son service informatique a désactivé l'accès sans surveillance. Utilisez le mot de passe à usage unique, ou connectez-vous sans mot de passe et attendez que la personne devant l'ordinateur accepte."),
+        ("Session ended: unattended access to this computer is not allowed any more.", "Cette session est terminée : le service informatique de cet ordinateur a désactivé l'accès sans surveillance. Reconnectez-vous avec le mot de passe à usage unique, ou attendez que la personne devant l'ordinateur accepte."),
         ("nd-restart-notice-back", "{} est de nouveau en ligne."),
         ("nd-restart-mail-no-address", "Vous ne recevrez pas d’e-mail, car votre compte n’a pas d’adresse e-mail."),
         ("nd-restart-mail-off", "Vous ne recevrez pas d’e-mail, car le serveur n’envoie pas d’e-mails."),
@@ -1604,6 +1605,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "Isolé par votre service informatique ({}) : cet ordinateur ne peut joindre que les serveurs autorisés par votre service informatique."),
         ("nd-response-isolated-until", "L’isolement prend fin le {}."),
         ("sessions_blocked", "Bloqué par votre service informatique"),
+        ("Remote terminal access requires an active desktop session", "L’accès à distance au terminal nécessite une session de bureau active"),
+        ("Enable Unicode input", "Activer la saisie Unicode"),
+        ("unicode-input-tip", "Capturer le texte Unicode envoyé par des outils tels que KeePassXC Auto-Type. Nécessite la source d'entrée 1."),
         ("Keyboard mode", "Mode du clavier"),
     ].iter().cloned().collect();
 }

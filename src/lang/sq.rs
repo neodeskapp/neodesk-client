@@ -1589,6 +1589,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-done-lead", "{} mund t'ju ndihmojë në këtë kompjuter kur keni nevojë. Në këtë dritare mund t'u shkruani ose të raportoni një problem."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "Organizata e këtij kompjuteri kërkon që personi te kompjuteri të lejojë çdo seancë. Lidhuni pa fjalëkalim dhe prisni derisa ta pranojë."),
         ("This computer takes no permanent password: its IT switched unattended access off. Use the one-time password, or connect without a password and wait for the person at the computer to accept.", "Ky kompjuter nuk pranon fjalëkalim të përhershëm: IT-ja e tij e çaktivizoi qasjen pa mbikëqyrje. Përdorni fjalëkalimin njëpërdorimësh, ose lidhuni pa fjalëkalim dhe prisni që personi te kompjuteri të pranojë."),
+        ("Session ended: unattended access to this computer is not allowed any more.", "Ky seancë përfundoi: IT-ja e këtij kompjuteri e çaktivizoi qasjen pa mbikëqyrje. Lidhuni përsëri me fjalëkalimin njëpërdorimësh, ose prisni që personi te kompjuteri të pranojë."),
         ("nd-restart-notice-back", "{} është sërish në linjë."),
         ("nd-restart-mail-no-address", "Nuk do të merrni email, sepse llogaria juaj nuk ka adresë emaili."),
         ("nd-restart-mail-off", "Nuk do të merrni email, sepse serveri nuk dërgon email."),
@@ -1604,6 +1605,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "I izoluar nga departamenti juaj i IT-së ({}): ky kompjuter mund të arrijë vetëm serverët që lejon departamenti juaj i IT-së."),
         ("nd-response-isolated-until", "Izolimi përfundon më {}."),
         ("sessions_blocked", "I bllokuar nga departamenti juaj i IT-së"),
+        ("Remote terminal access requires an active desktop session", "Për të hyrë në terminal nga larg, nevojitet një sesion aktiv i desktopit"),
+        ("Enable Unicode input", "Aktivizo hyrjen Unicode"),
+        ("unicode-input-tip", "Kap tekstin Unicode të dërguar nga mjete si KeePassXC Auto-Type. Kërkon burimin e hyrjes 1."),
         ("Keyboard mode", "Modaliteti i tastierës"),
     ].iter().cloned().collect();
 }

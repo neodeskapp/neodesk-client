@@ -1589,6 +1589,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-done-lead", "U kunt nu op deze computer hulp krijgen van {} wanneer u die nodig heeft. In dit venster kunt u ze een bericht sturen of een probleem melden."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "De organisatie van deze computer vereist dat de persoon achter de computer elke sessie toestaat. Maak verbinding zonder wachtwoord en wacht tot de persoon accepteert."),
         ("This computer takes no permanent password: its IT switched unattended access off. Use the one-time password, or connect without a password and wait for the person at the computer to accept.", "Deze computer neemt geen vast wachtwoord aan: de IT heeft onbeheerde toegang uitgeschakeld. Gebruik het eenmalige wachtwoord, of verbind zonder wachtwoord en wacht tot de persoon bij de computer accepteert."),
+        ("Session ended: unattended access to this computer is not allowed any more.", "Deze sessie is beëindigd: de IT van deze computer heeft onbeheerde toegang uitgeschakeld. Verbind opnieuw met het eenmalige wachtwoord, of wacht tot de persoon bij de computer accepteert."),
         ("nd-restart-notice-back", "{} is weer online."),
         ("nd-restart-mail-no-address", "U krijgt geen e-mail, omdat uw account geen e-mailadres heeft."),
         ("nd-restart-mail-off", "U krijgt geen e-mail, omdat de server geen e-mail verstuurt."),
@@ -1604,6 +1605,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "Geïsoleerd door uw IT-afdeling ({}): deze computer kan alleen de servers bereiken die uw IT-afdeling toestaat."),
         ("nd-response-isolated-until", "De isolatie eindigt op {}."),
         ("sessions_blocked", "Geblokkeerd door uw IT-afdeling"),
+        ("Remote terminal access requires an active desktop session", "Voor toegang op afstand tot de terminal is een actieve bureaubladsessie vereist"),
+        ("Enable Unicode input", "Unicode-invoer inschakelen"),
+        ("unicode-input-tip", "Unicode-tekst opvangen die wordt verzonden door hulpmiddelen zoals KeePassXC Auto-Type. Vereist invoerbron 1."),
         ("Keyboard mode", "Toetsenbordmodus"),
     ].iter().cloned().collect();
 }

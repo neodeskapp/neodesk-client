@@ -1589,6 +1589,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-done-lead", "Από {} μπορούν να σας βοηθήσουν σε αυτόν τον υπολογιστή όποτε το χρειαστείτε. Σε αυτό το παράθυρο μπορείτε να τους γράψετε ή να αναφέρετε ένα πρόβλημα."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "Ο οργανισμός αυτού του υπολογιστή απαιτεί το άτομο που τον χρησιμοποιεί να επιτρέπει κάθε συνεδρία. Συνδεθείτε χωρίς κωδικό πρόσβασης και περιμένετε να την αποδεχτεί."),
         ("This computer takes no permanent password: its IT switched unattended access off. Use the one-time password, or connect without a password and wait for the person at the computer to accept.", "Αυτός ο υπολογιστής δεν δέχεται μόνιμο κωδικό: το τμήμα IT του απενεργοποίησε την πρόσβαση χωρίς επίβλεψη. Χρησιμοποιήστε τον κωδικό μίας χρήσης ή συνδεθείτε χωρίς κωδικό και περιμένετε να αποδεχτεί το άτομο στον υπολογιστή."),
+        ("Session ended: unattended access to this computer is not allowed any more.", "Αυτή η συνεδρία τερματίστηκε: το τμήμα IT αυτού του υπολογιστή απενεργοποίησε την πρόσβαση χωρίς επίβλεψη. Συνδεθείτε ξανά με τον κωδικό μίας χρήσης ή περιμένετε να αποδεχτεί το άτομο στον υπολογιστή."),
         ("nd-restart-notice-back", "Ο υπολογιστής {} είναι ξανά συνδεδεμένος."),
         ("nd-restart-mail-no-address", "Δεν θα λάβετε email, επειδή ο λογαριασμός σας δεν έχει διεύθυνση email."),
         ("nd-restart-mail-off", "Δεν θα λάβετε email, επειδή ο διακομιστής δεν στέλνει email."),
@@ -1604,6 +1605,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "Απομονώθηκε από το τμήμα IT σας ({}): αυτός ο υπολογιστής έχει πρόσβαση μόνο στους διακομιστές που επιτρέπει το τμήμα IT σας."),
         ("nd-response-isolated-until", "Η απομόνωση λήγει στις {}."),
         ("sessions_blocked", "Αποκλείστηκε από το τμήμα IT σας"),
+        ("Remote terminal access requires an active desktop session", "Η απομακρυσμένη πρόσβαση στο τερματικό απαιτεί ενεργή συνεδρία επιφάνειας εργασίας"),
+        ("Enable Unicode input", "Ενεργοποίηση εισαγωγής Unicode"),
+        ("unicode-input-tip", "Λήψη κειμένου Unicode που αποστέλλεται από εργαλεία όπως το KeePassXC Auto-Type. Απαιτείται η πηγή εισόδου 1."),
         ("Keyboard mode", "Λειτουργία πληκτρολογίου"),
     ].iter().cloned().collect();
 }

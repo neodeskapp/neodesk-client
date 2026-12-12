@@ -1589,6 +1589,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-done-lead", "הצוות של {} יכול לעזור לך במחשב הזה כשתצטרך. בחלון הזה אפשר לכתוב להם או לדווח על בעיה."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "הארגון של המחשב הזה דורש שהאדם שליד המחשב יאשר כל הפעלה. התחברו בלי סיסמה וחכו שהוא יקבל."),
         ("This computer takes no permanent password: its IT switched unattended access off. Use the one-time password, or connect without a password and wait for the person at the computer to accept.", "המחשב הזה לא מקבל סיסמה קבועה: מחלקת ה-IT שלו כיבתה את הגישה ללא השגחה. השתמשו בסיסמה החד-פעמית, או התחברו בלי סיסמה וחכו שהאדם ליד המחשב יאשר."),
+        ("Session ended: unattended access to this computer is not allowed any more.", "ההפעלה הזו הסתיימה: מחלקת ה-IT של המחשב הזה כיבתה את הגישה ללא השגחה. התחברו שוב עם הסיסמה החד-פעמית, או חכו שהאדם ליד המחשב יאשר."),
         ("nd-restart-notice-back", "{} מחובר שוב."),
         ("nd-restart-mail-no-address", "לא יישלח אליך אימייל כי אין בחשבון שלך כתובת אימייל."),
         ("nd-restart-mail-off", "לא יישלח אליך אימייל כי השרת לא שולח אימיילים."),
@@ -1604,6 +1605,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "מחלקת ה-IT שלך ({}) בודדה את המחשב: הוא יכול להתחבר רק לשרתים שמחלקת ה-IT מאשרת."),
         ("nd-response-isolated-until", "הבידוד מסתיים ב-{}."),
         ("sessions_blocked", "נחסם על ידי מחלקת ה-IT שלך"),
+        ("Remote terminal access requires an active desktop session", "כדי לגשת למסוף מרחוק נדרשת הפעלת שולחן עבודה פעילה"),
+        ("Enable Unicode input", "אפשר קלט Unicode"),
+        ("unicode-input-tip", "לכידת טקסט Unicode שנשלח מכלים כגון KeePassXC Auto-Type. נדרש מקור קלט 1."),
         ("Keyboard mode", "מצב מקלדת"),
     ].iter().cloned().collect();
 }

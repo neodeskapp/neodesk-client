@@ -1589,6 +1589,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-done-lead", "需要时，{} 可以在此电脑上为你提供帮助。在此窗口中，你可以给他们发消息或报告问题。"),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "此电脑所在的组织要求电脑前的人允许每个会话。请不使用密码进行连接，并等待对方接受。"),
         ("This computer takes no permanent password: its IT switched unattended access off. Use the one-time password, or connect without a password and wait for the person at the computer to accept.", "此电脑不接受固定密码：它的 IT 部门已关闭无人值守访问。请使用一次性密码，或不带密码连接并等待电脑前的人接受。"),
+        ("Session ended: unattended access to this computer is not allowed any more.", "此会话已结束：此电脑的 IT 部门已关闭无人值守访问。请使用一次性密码重新连接，或等待电脑前的人接受。"),
         ("nd-restart-notice-back", "{} 已重新上线。"),
         ("nd-restart-mail-no-address", "你不会收到邮件，因为你的账户没有邮箱地址。"),
         ("nd-restart-mail-off", "你不会收到邮件，因为服务器不发送邮件。"),
@@ -1604,6 +1605,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "已被你的 IT 部门（{}）隔离：这台电脑只能访问 IT 部门允许的服务器。"),
         ("nd-response-isolated-until", "隔离将于 {} 结束。"),
         ("sessions_blocked", "已被你的 IT 部门阻止"),
+        ("Remote terminal access requires an active desktop session", "访问远程终端需要一个活动的桌面会话"),
+        ("Enable Unicode input", "启用 Unicode 输入"),
+        ("unicode-input-tip", "捕获 KeePassXC 自动输入等工具发送的 Unicode 文本。需要使用输入源 1。"),
         ("Keyboard mode", "键盘模式"),
     ].iter().cloned().collect();
 }
