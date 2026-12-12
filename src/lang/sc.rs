@@ -1605,6 +1605,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "Isoladu dae su servìtziu IT tuo ({}): custu elaboradore podet lòmpere isceti a sos serbidores chi permitit su servìtziu IT tuo."),
         ("nd-response-isolated-until", "S'isolamentu acabbat su {}."),
         ("sessions_blocked", "Blocadu dae su servìtziu IT tuo"),
+        ("Remote terminal access requires an active desktop session", "Pro acèdere a su terminale dae tesu serbit una sessione de iscrivania ativa"),
         ("Enable Unicode input", "Abìlita s'intrada Unicode"),
         ("unicode-input-tip", "Catura su testu Unicode imbiadu dae ainas comente KeePassXC Auto-Type. Bisòngiat sa mitza de intrada 1."),
     ].iter().cloned().collect();

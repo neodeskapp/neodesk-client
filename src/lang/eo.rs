@@ -1605,6 +1605,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "Izolita de via IT-fako ({}): ĉi tiu komputilo povas atingi nur la servilojn, kiujn via IT-fako permesas."),
         ("nd-response-isolated-until", "La izolado finiĝas je {}."),
         ("sessions_blocked", "Blokita de via IT-fako"),
+        ("Remote terminal access requires an active desktop session", "Fora aliro al la terminalo postulas aktivan labortablan seancon"),
         ("Enable Unicode input", "Ebligi Unicode-enigon"),
         ("unicode-input-tip", "Kapti Unicode-tekston senditan de iloj kiel KeePassXC Auto-Type. Postulas enigfonton 1."),
     ].iter().cloned().collect();
