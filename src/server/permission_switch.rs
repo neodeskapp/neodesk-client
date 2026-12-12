@@ -42,9 +42,55 @@ pub(crate) fn switch_effect(name: &str, authorized: bool, remote: bool) -> Switc
 
 /// Whether a file clipboard message from the connection manager may go to
 /// the peer.
-#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub(crate) fn may_send_clipboard_file(authorized: bool, remote: bool) -> bool {
     authorized && remote
+}
+
+/// A file clipboard message from the connection manager, when it may go to
+/// the peer: the message passes through here, so no path forwards it
+/// unchecked.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub(crate) fn clipboard_file_for_peer<T>(authorized: bool, remote: bool, clip: T) -> Option<T> {
+    may_send_clipboard_file(authorized, remote).then_some(clip)
+}
+
+/// A service a permission switch controls.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub(crate) enum Service {
+    Clipboard,
+    FileClipboard,
+    Cursor,
+}
+
+/// Whether each service should run for the session as it is now.
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct Wanted {
+    pub clipboard: bool,
+    pub file_clipboard: bool,
+    pub cursor: bool,
+}
+
+/// The services the switch `name` turns on or off, with whether each
+/// should run: none unless the switch applies (an approved remote desktop
+/// session).
+pub(crate) fn switch_subscriptions(
+    name: &str,
+    effect: SwitchEffect,
+    wanted: Wanted,
+) -> Vec<(Service, bool)> {
+    if effect != SwitchEffect::Apply {
+        return Vec::new();
+    }
+    match name {
+        "keyboard" => vec![
+            (Service::Clipboard, wanted.clipboard),
+            (Service::FileClipboard, wanted.file_clipboard),
+            (Service::Cursor, wanted.cursor),
+        ],
+        "clipboard" => vec![(Service::Clipboard, wanted.clipboard)],
+        "file" => vec![(Service::FileClipboard, wanted.file_clipboard)],
+        _ => Vec::new(),
+    }
 }
 
 #[cfg(test)]
@@ -87,6 +133,45 @@ mod tests {
             assert_eq!(switch_effect(name, false, true), SwitchEffect::Apply, "{name}");
             assert_eq!(switch_effect(name, true, false), SwitchEffect::Apply, "{name}");
         }
+    }
+
+    /// A pending session, or one that isn't a remote desktop session,
+    /// starts none of the services; an approved one gets the ones its
+    /// switch controls.
+    #[test]
+    fn only_an_approved_remote_session_starts_the_switches_services() {
+        let all = Wanted { clipboard: true, file_clipboard: true, cursor: true };
+        for name in ["keyboard", "clipboard", "file"] {
+            for (authorized, remote) in [(false, true), (false, false), (true, false)] {
+                let effect = switch_effect(name, authorized, remote);
+                assert!(
+                    switch_subscriptions(name, effect, all).is_empty(),
+                    "{name} authorized={authorized} remote={remote}"
+                );
+            }
+        }
+        let effect = switch_effect("keyboard", true, true);
+        assert_eq!(
+            switch_subscriptions("keyboard", effect, all),
+            [(Service::Clipboard, true), (Service::FileClipboard, true), (Service::Cursor, true)]
+        );
+        let effect = switch_effect("clipboard", true, true);
+        assert_eq!(switch_subscriptions("clipboard", effect, all), [(Service::Clipboard, true)]);
+        let effect = switch_effect("file", true, true);
+        assert_eq!(switch_subscriptions("file", effect, all), [(Service::FileClipboard, true)]);
+        let off = Wanted { clipboard: false, file_clipboard: false, cursor: false };
+        assert_eq!(switch_subscriptions("clipboard", effect_for("clipboard"), off), [(Service::Clipboard, false)]);
+    }
+
+    fn effect_for(name: &str) -> SwitchEffect {
+        switch_effect(name, true, true)
+    }
+
+    #[test]
+    fn a_file_clipboard_message_reaches_only_an_approved_remote_session() {
+        assert_eq!(clipboard_file_for_peer(true, true, 7), Some(7));
+        assert_eq!(clipboard_file_for_peer(false, true, 7), None);
+        assert_eq!(clipboard_file_for_peer(true, false, 7), None);
     }
 
     #[test]
