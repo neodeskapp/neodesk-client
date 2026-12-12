@@ -55,30 +55,6 @@ pub const SHMEM_NAME: &str = "_portable_service";
 pub const SHMEM_ARG_PREFIX: &str = "--portable-service-shmem-name=";
 const SHMEM_NAME_MAX_LEN: usize = 64;
 const MAX_NACK: usize = 3;
-/// The folder 1.6.0 kept its shared-memory files in (`client::remove_legacy_shmem_folder`).
-const LEGACY_SHMEM_DIR: &str = "portable_service_shmem";
-
-#[derive(Debug, PartialEq, Eq)]
-enum LegacyFolder {
-    Absent,
-    Remove,
-    Keep,
-}
-
-/// Only a plain folder is removed: a link or junction someone put in its
-/// place stays, so the removal never reaches beyond it.
-fn legacy_shmem_folder_removal(metadata: Option<&std::fs::Metadata>) -> LegacyFolder {
-    use std::os::windows::fs::MetadataExt;
-    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
-    match metadata {
-        None => LegacyFolder::Absent,
-        Some(m) if m.is_dir() && m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0 => {
-            LegacyFolder::Remove
-        }
-        Some(_) => LegacyFolder::Keep,
-    }
-}
-
 pub(crate) const PORTABLE_SERVICE_STARTUP_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_DXGI_FAIL_TIME: usize = 5;
 
@@ -883,34 +859,8 @@ pub mod client {
     // 1) Prepare/reset runtime shared memory + IPC token.
     // 2) Start helper process (direct or logon) with shmem argument.
     // 3) Keep STARTING=true until IPC ping/pong marks RUNNING, or timeout watchdog resets it.
-    /// The folder of shared-memory files 1.6.0 made for the portable
-    /// service, below `user_accessible_folder()\<app>`. The named mapping
-    /// replaced it: removed once, unless it is a link to somewhere else.
-    fn remove_legacy_shmem_folder() {
-        static ONCE: std::sync::Once = std::sync::Once::new();
-        ONCE.call_once(|| {
-            let Ok(base) = crate::platform::user_accessible_folder() else {
-                return;
-            };
-            let dir = base
-                .join(hbb_common::config::APP_NAME.read().unwrap().clone())
-                .join(super::LEGACY_SHMEM_DIR);
-            match super::legacy_shmem_folder_removal(std::fs::symlink_metadata(&dir).ok().as_ref()) {
-                super::LegacyFolder::Absent => {}
-                super::LegacyFolder::Remove => match std::fs::remove_dir_all(&dir) {
-                    Ok(()) => log::info!("Removed the old portable service folder {dir:?}"),
-                    Err(err) => log::warn!("Failed to remove the old portable service folder {dir:?}: {err}"),
-                },
-                super::LegacyFolder::Keep => {
-                    log::warn!("Left the old portable service folder {dir:?}: it is no plain folder")
-                }
-            }
-        });
-    }
-
     pub(crate) fn start_portable_service(para: StartPara) -> ResultType<()> {
         log::info!("start portable service");
-        remove_legacy_shmem_folder();
         let launch_token = {
             // Keep lock guards in explicit short scopes to make it obvious
             // there is no nested lock ordering (and to avoid Copilot false positives).
@@ -1507,36 +1457,6 @@ mod tests {
         let launcher = super::ipc::launcher_ipc_path("_portable_service", true);
         assert!(launcher.contains("-qs"), "{launcher}");
         assert!(!super::ipc::launcher_ipc_path("_portable_service", false).contains("-qs"));
-    }
-
-    /// The old folder is removed only when it is a plain folder, never
-    /// through a link or junction in its place.
-    #[test]
-    fn only_a_plain_old_folder_is_removed() {
-        use super::{legacy_shmem_folder_removal, LegacyFolder};
-        let root = std::env::temp_dir().join(format!("nd-legacy-shmem-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        let folder = root.join("folder");
-        let target = root.join("target");
-        let link = root.join("link");
-        std::fs::create_dir_all(&folder).unwrap();
-        std::fs::create_dir_all(&target).unwrap();
-        let metadata = |path: &std::path::Path| std::fs::symlink_metadata(path).ok();
-        assert_eq!(legacy_shmem_folder_removal(None), LegacyFolder::Absent);
-        assert_eq!(legacy_shmem_folder_removal(metadata(&folder).as_ref()), LegacyFolder::Remove);
-        // A junction needs no privilege; mklink /J makes one
-        let made = std::process::Command::new("cmd")
-            .args(["/C", "mklink", "/J"])
-            .arg(&link)
-            .arg(&target)
-            .output()
-            .unwrap();
-        assert!(made.status.success(), "{made:?}");
-        assert_eq!(legacy_shmem_folder_removal(metadata(&link).as_ref()), LegacyFolder::Keep);
-        std::fs::write(root.join("file"), b"").unwrap();
-        assert_eq!(legacy_shmem_folder_removal(metadata(&root.join("file")).as_ref()), LegacyFolder::Keep);
-        std::fs::remove_dir(&link).ok();
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     // Real time: the crate has no tokio test-util for a paused clock

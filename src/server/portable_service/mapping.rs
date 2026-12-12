@@ -244,7 +244,13 @@ mod tests {
         assert!(level.starts_with("S-1-16-"), "{level}");
         let rid: u32 = level["S-1-16-".len()..].parse().unwrap();
         if rid <= 8192 {
-            eprintln!("skipped: this test runs at {level}, not above Medium");
+            // A runner always tests elevated: there a skip would hide that
+            // the test never ran
+            assert!(
+                std::env::var_os("CI").is_none(),
+                "not run: the test runs at {level} and can't start a Medium reader below it"
+            );
+            println!("skipped: this test runs at {level}, not above Medium");
             return;
         }
         let name = new_shmem_name().unwrap();
@@ -258,6 +264,7 @@ mod tests {
             opened.err().map(|err| err.code()),
             Some(HRESULT::from_win32(ERROR_ACCESS_DENIED.0))
         );
+        println!("ran: a launcher at {level} refused a Medium reader");
     }
 
     #[test]
