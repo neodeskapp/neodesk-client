@@ -50,6 +50,7 @@ NeoDesk Desktop 1.6.1 fixes two security problems of 1.6.0 and earlier, ends the
 
 ## Known issues
 
+- Windows: the setup exe with `--silent-install` on a computer where the MSI installed Desktop removes the MSI's install and then fails, now with exit status 1 (neodeskapp/neodesk#1155). Update an MSI install with the MSI.
 - A TCP or RDP tunnel closes without telling the caller why when unattended access is switched off (neodeskapp/neodesk#1141).
 - macOS: no Wazuh agent jobs (neodeskapp/neodesk#885), no lock screen, isolation or message window (neodeskapp/neodesk#977). The device audit file isn't switched on from the server for macOS and Linux desktops (neodeskapp/neodesk#925).
 - Linux: a login manager that logind doesn't report as a login screen, and that runs under another account than gdm, sddm or lightdm, isn't recognised as one yet (neodeskapp/neodesk#1154).
