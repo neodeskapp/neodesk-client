@@ -33,6 +33,8 @@ use crate::{
 
 type Message = RendezvousMessage;
 
+const FAST_RETRY_TIMEOUT: u64 = 3_000;
+
 /// Asks the servers once to move the device they know by Desktop's ID to
 /// the Companion's own ID, after the Companion took it
 /// ([`crate::onboard::settle_companion_id`], neodeskapp/neodesk#616). The
@@ -376,13 +378,18 @@ impl RendezvousMediator {
                     let timeout = timeout.clone();
                     futs.push(tokio::spawn(async move {
                         if let Err(err) = Self::start(server, host).await {
+                            #[cfg(target_os = "macos")]
+                            if crate::platform::is_host_unreachable_error(&err) {
+                                // An update can briefly invalidate the app's Local Network policy.
+                                *timeout.write().unwrap() = FAST_RETRY_TIMEOUT;
+                            }
                             let err = format!("rendezvous mediator error: {err}");
                             // When user reboot, there might be below error, waiting too long
                             // (CONNECT_TIMEOUT 18s) will make user think there is bug
                             if err.contains("10054") || err.contains("11001") {
                                 // No such host is known. (os error 11001)
                                 // An existing connection was forcibly closed by the remote host. (os error 10054): also happens for UDP
-                                *timeout.write().unwrap() = 3000;
+                                *timeout.write().unwrap() = FAST_RETRY_TIMEOUT;
                             }
                             log::error!("{err}");
                         }
