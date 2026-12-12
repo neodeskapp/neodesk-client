@@ -96,7 +96,7 @@ pub(super) fn embedded_tray_shortcut_commands(
 }
 
 pub(super) fn validate_install_value(value: &str) -> ResultType<()> {
-    if value.contains(['\0', '"', '%', '\r', '\n', '|', '<', '>']) {
+    if !super::install_commands::safe_in_script(value) {
         bail!("Installer path or name contains characters unsafe for cmd.exe");
     }
     Ok(())
