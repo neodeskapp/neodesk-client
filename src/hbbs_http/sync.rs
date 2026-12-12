@@ -915,6 +915,11 @@ fn strategy_option_locked(key: &str) -> bool {
     if key == crate::kx_minimum::OPTION {
         return true;
     }
+    // What only the service writes for itself: the record of the display
+    // settings Windows privacy mode changed, which it writes back beneath HKLM
+    if config::HOST_OPTIONS.contains(&key) {
+        return true;
+    }
     // The isolation note is the client's own record of its state; the
     // servers stay as they are while a block or an isolation is in force
     // (docs/response-actions.md, "Server settings are locked")
@@ -1246,6 +1251,21 @@ mod tests {
             k == OPTION_SERVER_MANAGED || k == "update-channel"
         });
         assert!(options.is_empty(), "{options:?}");
+    }
+
+    /// A strategy neither sets nor clears the service's privacy recovery
+    /// record: it is written back beneath HKLM.
+    #[test]
+    fn a_strategy_cannot_write_the_privacy_recovery_record() {
+        let key = config::keys::OPTION_REG_RECOVERY;
+        assert!(super::strategy_option_locked(key));
+        let own = r#"{"path":"own","key":"Recent"}"#;
+        for current in [map(&[]), map(&[(key, own)])] {
+            let mut options = current.clone();
+            let strategy = map(&[(key, r#"{"path":"planted","key":"Run"}"#)]);
+            apply_strategy_options(&mut options, &strategy, &HashMap::new(), super::strategy_option_locked);
+            assert_eq!(options.get(key), current.get(key), "{options:?}");
+        }
     }
 
     /// Only the client says whether it follows its organization's device

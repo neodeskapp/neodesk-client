@@ -4025,6 +4025,56 @@ pub(crate) mod device_key_tests {
         assert_eq!(says("permanent-password-set").as_deref(), Some("Y"));
     }
 
+    /// None of the ways another process hands the service options or a
+    /// whole config plants, replaces or removes the Windows privacy recovery
+    /// record, which the service writes back beneath HKLM: the window's
+    /// options, the whole config of a process that may change the locked
+    /// settings, and a session's config sync to the root service.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn no_ipc_path_writes_the_privacy_recovery_record() {
+        let _lock = lock();
+        let _files = ConfigFilesGuard::new();
+        let key = config::keys::OPTION_REG_RECOVERY;
+        let own = r#"{"path":"own","key":"Recent"}"#;
+        let planted = r#"{"path":"planted","key":"Run"}"#;
+        start_test_listener("_rr_main");
+        start_test_listener(ipc_lock::TEST_SERVICE_POSTFIX);
+        for stored in ["", own] {
+            Config::set_option(key.to_owned(), stored.to_owned());
+            let mut options = Config::get_options_for_other_process();
+            assert!(!options.contains_key(key), "another process got the record");
+            options.insert(key.to_owned(), planted.to_owned());
+            ask("_rr_main", &[request(&Data::Options(Some(options)))])
+                .expect("the test IPC server answers");
+            assert_eq!(Config::get_option(key), stored, "the window's options");
+
+            for config2 in [
+                {
+                    let mut c = Config2::get();
+                    c.options.insert(key.to_owned(), planted.to_owned());
+                    c
+                },
+                {
+                    let mut c = Config2::get();
+                    c.options.remove(key);
+                    c
+                },
+            ] {
+                ask("_rr_main", &[request(&Data::SyncConfig(Some(Box::new((Config::get(), config2.clone())))))])
+                    .expect("the test IPC server answers");
+                assert_eq!(Config::get_option(key), stored, "the whole config of an unlocked process");
+                ask(
+                    ipc_lock::TEST_SERVICE_POSTFIX,
+                    &[request(&Data::SyncConfig(Some(Box::new((Config::get(), config2)))))],
+                )
+                .expect("the test IPC server answers");
+                assert_eq!(Config::get_option(key), stored, "a session's config sync to the root service");
+            }
+        }
+        Config::set_option(key.to_owned(), String::new());
+    }
+
     /// neodeskapp/neodesk#1017: none of the three ways another process
     /// hands the service options or a whole config writes the server's
     /// unattended access decision: the window's options, the whole config

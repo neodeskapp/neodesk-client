@@ -5223,6 +5223,41 @@ pub mod reg_display_settings {
             _ => RegType::REG_NONE,
         }
     }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        /// The target is checked before anything beneath HKLM is opened, with
+        /// and without force: a record naming another key or value fails at
+        /// once, whatever that key holds.
+        #[test]
+        fn registry_recovery_refuses_targets_outside_display_settings() {
+            for force in [false, true] {
+                for (path, key) in [
+                    (r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", "Recent"),
+                    (r"SYSTEM\CurrentControlSet\Services\NeoDesk Desktop", "ImagePath"),
+                    (
+                        r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers\Connectivity\set",
+                        "ImagePath",
+                    ),
+                ] {
+                    let recovery = RegRecovery {
+                        path: path.to_owned(),
+                        key: key.to_owned(),
+                        old: (vec![0x22; 4], RegType::REG_DWORD as isize),
+                        new: (vec![0x11; 4], RegType::REG_DWORD as isize),
+                    };
+                    let error = restore_reg_connectivity(recovery, force).unwrap_err();
+                    assert_eq!(
+                        error.to_string(),
+                        "Invalid display connectivity recovery target",
+                        "{path} {key} force={force}"
+                    );
+                }
+            }
+        }
+    }
 }
 
 pub fn get_printer_names() -> ResultType<Vec<String>> {

@@ -33,6 +33,13 @@ on:
       - "packaging/headless/**"
       - "src/platform/windows.rs"
       - "src/server/terminal_helper.rs"
+      # Windows code whose tests only this job runs (Windows unit tests below)
+      - "src/privacy_mode.rs"
+      - "src/privacy_mode/**"
+      - "src/virtual_display_manager.rs"
+      - "src/server/portable_service.rs"
+      - "src/server/portable_service/**"
+      - "src/ipc/portable.rs"
       - ".github/workflows/neodesk-headless.yml"
 
 permissions:
@@ -306,6 +313,16 @@ jobs:
       - name: Unit tests
         shell: bash
         run: cargo test --locked --release --features headless --lib -- "headless::" "file_helper::"
+
+      # The Windows-only tests of privacy mode, its registry recovery, the
+      # virtual display and the portable service's pipe and shared memory.
+      # The pull requests' Tests workflow runs on Linux and can't run them.
+      - name: Windows unit tests
+        shell: bash
+        run: >-
+          cargo test --locked --release --features headless --lib --
+          "privacy_mode::" "reg_display_settings::" "virtual_display_manager::"
+          "ipc::portable::" "server::portable_service::"
 
       # The tests that start a shell or a file helper as another account
       # need SYSTEM (the S4U logon) and an account that is no administrator:
