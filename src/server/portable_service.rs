@@ -1413,11 +1413,13 @@ pub struct FrameInfo {
 #[cfg(test)]
 mod tests {
     use super::{is_valid_capture_frame_length, ADDR_CAPTURE_FRAME};
+    // The test macro names `tokio`, which this crate has only through hbb_common
+    use hbb_common::tokio;
 
-    #[hbb_common::tokio::test(start_paused = true)]
+    // Real time: the crate has no tokio test-util for a paused clock
+    #[tokio::test]
     async fn portable_token_wait_allows_mapping_setup_only_for_a_pending_launch() {
         use super::{ipc, Duration};
-        use hbb_common::tokio;
 
         const MAPPING_OPEN_DELAY: Duration = Duration::from_secs(4);
         let token = ipc::generate_one_time_ipc_token().unwrap();
@@ -1442,7 +1444,7 @@ mod tests {
         }
     }
 
-    #[hbb_common::tokio::test]
+    #[tokio::test]
     async fn portable_helper_rejects_a_stale_launch_before_opening_shared_memory() {
         let name = format!(
             "{}_{}_0000000000000000_00000000",
@@ -1457,10 +1459,9 @@ mod tests {
         assert!(error.to_string().contains("creation time"), "{error:#}");
     }
 
-    #[hbb_common::tokio::test]
+    #[tokio::test]
     async fn portable_helper_releases_shared_memory_to_workers_only_after_token_acceptance() {
         use super::{ipc, server::connect_to_main, Connection, SharedMemory};
-        use hbb_common::tokio;
         let name = ipc::portable::new_shmem_name().unwrap();
         let token = ipc::generate_one_time_ipc_token().unwrap();
         let path = parity_tokio_ipc::dummy_endpoint();
@@ -1488,7 +1489,7 @@ mod tests {
         }
     }
 
-    #[hbb_common::tokio::test]
+    #[tokio::test]
     async fn portable_ipc_listener_reports_bind_failure() {
         let postfix = format!("_test_portable_ready_{}", uuid::Uuid::new_v4());
         let _listener = super::new_listener(&postfix).await.unwrap();
