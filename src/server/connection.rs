@@ -1526,7 +1526,20 @@ impl Connection {
         drop(conn);
         drop(_raii_control_permissions_id);
         drop(_raii_id);
-        if let (Some(timeout), Some(mut stream)) = (close_timeout, stream) {
+        Self::wait_then_close(stream, close_timeout, unauthorized).await;
+    }
+
+    /// The end of a connection whose session is already released: with a
+    /// last message out, waits up to `timeout` for the peer to close before
+    /// the transport goes, so the message reaches it. A declined pending
+    /// session keeps `unauthorized` meanwhile and gives it up at once to a
+    /// newer connection.
+    async fn wait_then_close(
+        stream: Option<super::Stream>,
+        timeout: Option<Duration>,
+        unauthorized: Option<UnauthorizedID>,
+    ) {
+        if let (Some(timeout), Some(mut stream)) = (timeout, stream) {
             tokio::select! {
                 _ = wait_for_peer_close(&mut stream, timeout) => {}
                 _ = unauthorized_evicted(&unauthorized) => {}
@@ -1758,6 +1771,9 @@ impl Connection {
         self.decay_id_whitelist_failures();
         let (failure, res) = self.check_failure(FAILURE_IDX_ID_WHITELIST).await;
         if !res {
+            // check_failure sent the error, and here the connection closes;
+            // its other callers keep the connection open
+            self.sent_final_message = true;
             return false;
         }
         if id_whitelist_allows(&id_whitelist, &self.lr.my_id) {
@@ -2402,7 +2418,7 @@ impl Connection {
                 if is_rdp {
                     addr = "RDP".to_owned();
                 }
-                self.send_login_error(format!(
+                self.send_login_error_before_close(format!(
                     "Failed to access remote {}. Please make sure it is reachable/open.",
                     addr
                 ))
@@ -2414,7 +2430,7 @@ impl Connection {
                 if is_rdp {
                     addr = "RDP".to_owned();
                 }
-                self.send_login_error(format!(
+                self.send_login_error_before_close(format!(
                     "Failed to access remote {}. Please make sure it is reachable/open.",
                     addr
                 ))
@@ -5431,6 +5447,8 @@ impl Connection {
                 );
                 // Terminal OS login is sensitive. Close this connection instead of keeping it
                 // alive for retries on the same socket after a rate-limit block.
+                // check_failure_with_scope sent the error: it is the last message.
+                self.sent_final_message = true;
                 return Some(false);
             }
             TerminalAuthorizationMode::OsLogin {
@@ -5462,7 +5480,7 @@ impl Connection {
                             self.inner.id(),
                             failure_scope
                         );
-                        self.send_login_error("Please try 1 minute later").await;
+                        self.send_login_error_before_close("Please try 1 minute later").await;
                         sleep(1.).await;
                         self.post_alarm_audit(
                             AlarmAuditType::TerminalOsLoginConcurrency,
@@ -8611,6 +8629,51 @@ mod test {
         assert!(admit_unauthorized(3_003_000, flooder).is_none());
         assert!(held.iter().all(|u| !u.is_evicted()));
         assert!(taken.iter().all(|u| !u.is_evicted()));
+    }
+
+    /// The end of `start`: after the last message the transport stays until
+    /// the peer closes, at most the wait's time. Fails with the wait removed
+    /// or set to zero: the stream would be gone at once.
+    #[tokio::test]
+    async fn the_transport_stays_until_the_peer_closes_after_the_last_message() {
+        let (mut controlled, mut controller, _) = stalled_incoming().await;
+        let reason = "Closed manually by the peer";
+        controlled
+            .send(&misc_msg(|m| m.set_close_reason(reason.into())))
+            .await
+            .unwrap();
+        let timeout = super::super::close_wait::peer_close_timeout(true, false, true, true);
+        let started = Instant::now();
+        let closing = tokio::spawn(Connection::wait_then_close(Some(controlled), timeout, None));
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert!(!closing.is_finished(), "the transport went before the peer closed");
+        let frame = controller.next_timeout(3_000).await.expect("close reason").unwrap();
+        assert_eq!(Message::parse_from_bytes(&frame).unwrap().misc().close_reason(), reason);
+        drop(controller);
+        hbb_common::timeout(3_000, closing).await.unwrap().unwrap();
+        assert!(started.elapsed() < Duration::from_secs(9), "the wait didn't end with the peer");
+    }
+
+    /// Over KCP the reason goes out with the loopback stream unless the
+    /// transport waits for the peer (upstream's KCP case).
+    #[tokio::test]
+    async fn kcp_controller_receives_manual_disconnect_reason() {
+        let ((_controller_guard, mut controller), (controlled_guard, mut controlled)) =
+            crate::kcp_stream::tests::establish().await;
+        let reason = "Closed manually by the peer";
+        let sender = tokio::spawn(async move {
+            controlled
+                .send(&misc_msg(|m| m.set_close_reason(reason.into())))
+                .await
+                .unwrap();
+            let timeout = super::super::close_wait::peer_close_timeout(true, true, false, true);
+            Connection::wait_then_close(Some(controlled), timeout, None).await;
+            drop(controlled_guard);
+        });
+        let frame = controller.next_timeout(3_000).await.expect("close reason").unwrap();
+        assert_eq!(Message::parse_from_bytes(&frame).unwrap().misc().close_reason(), reason);
+        drop(controller);
+        sender.await.unwrap();
     }
 
     /// The controller keeps uploading while the controlled side sends file
