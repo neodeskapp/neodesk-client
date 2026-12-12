@@ -28,7 +28,7 @@ DMG_TOOLS = MACOS_SOURCE.split('const PRIVILEGED_DMG_TOOLS: &str = r#"', 1)[1].s
     '"#;', 1
 )[0]
 APP_NAME = "NeoDesk Desktop"
-BUNDLE_ID = "sk.neode.neodesk.desktop"
+BUNDLE_ID = "sk.neode.neodesk"
 
 
 def render_script(script, arguments, result="sh", macos_version=None):
