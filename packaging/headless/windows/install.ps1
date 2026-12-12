@@ -169,17 +169,17 @@ Write-Output "NeoDesk Headless runs as the service '$service' ($exe)."
 
 $hklm = Open-InstallRegistry
 try {
-    $key = $hklm.CreateSubKey($installKey)
+    $firewallKey = $hklm.CreateSubKey($installKey)
     try {
-        $savedFirewallRules = $key.GetValue('FIREWALLRULES', '0')
+        $savedFirewallRules = $firewallKey.GetValue('FIREWALLRULES', '0')
         if (-not $PSBoundParameters.ContainsKey('FirewallRules')) {
             $FirewallRules = if ($savedFirewallRules -eq '1') { '1' } else { '0' }
         }
         if ($FirewallRules -eq '1' -or $savedFirewallRules -eq '1') {
             Set-NeoDeskFirewallRules ($FirewallRules -eq '1')
         }
-        $key.SetValue('FIREWALLRULES', $FirewallRules)
-    } finally { $key.Dispose() }
+        $firewallKey.SetValue('FIREWALLRULES', $FirewallRules)
+    } finally { $firewallKey.Dispose() }
 } finally { $hklm.Dispose() }
 
 $shell = @()
