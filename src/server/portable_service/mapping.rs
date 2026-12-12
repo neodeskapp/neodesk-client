@@ -11,10 +11,13 @@ use windows::{
         },
         Security::{
             Authorization::{
-                ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+                ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
+                SDDL_REVISION_1,
             },
-            PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES,
+            GetTokenInformation, TokenIntegrityLevel, PSECURITY_DESCRIPTOR,
+            SECURITY_ATTRIBUTES, TOKEN_MANDATORY_LABEL, TOKEN_QUERY,
         },
+        System::Threading::{GetCurrentProcess, OpenProcessToken},
         System::Memory::{
             CreateFileMappingW, MapViewOfFile, OpenFileMappingW, UnmapViewOfFile, VirtualQuery,
             FILE_MAP, FILE_MAP_READ, FILE_MAP_WRITE, MEMORY_BASIC_INFORMATION,
@@ -33,6 +36,35 @@ fn session_mapping_name(launch_name: &str) -> ResultType<Vec<u16>> {
     Ok(wide_string(&format!(r"Local\{}.{launch_name}", crate::get_exe_name())))
 }
 
+/// The integrity level of this process as a SID string (`S-1-16-8192` is
+/// Medium, `S-1-16-12288` High).
+fn current_integrity_sid() -> ResultType<String> {
+    unsafe {
+        let mut token = HANDLE::default();
+        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token)
+            .context("Failed to open this process's token")?;
+        let token = Owned::new(token);
+        let mut len = 0u32;
+        // The first call only says how much room the label needs
+        let _ = GetTokenInformation(*token, TokenIntegrityLevel, None, 0, &mut len);
+        let mut buffer = vec![0u64; (len as usize).div_ceil(size_of::<u64>()).max(1)];
+        GetTokenInformation(
+            *token,
+            TokenIntegrityLevel,
+            Some(buffer.as_mut_ptr().cast()),
+            len,
+            &mut len,
+        )
+        .context("Failed to read this process's integrity level")?;
+        let label = &*(buffer.as_ptr() as *const TOKEN_MANDATORY_LABEL);
+        let mut text = windows::core::PWSTR::null();
+        ConvertSidToStringSidW(label.Label.Sid, &mut text)
+            .context("Failed to read this process's integrity level")?;
+        let _text = Owned::new(HLOCAL(text.0.cast()));
+        Ok(text.to_string()?)
+    }
+}
+
 pub(super) struct Mapping {
     view: View,
     len: usize,
@@ -46,9 +78,12 @@ impl Mapping {
             bail!("Invalid portable service shared-memory size: {len}");
         }
         let sid = current_process_user_sid_string()?;
-        // Medium label with no-read-up: Low-integrity processes of the same user cannot read frames.
+        // Labelled at the launcher's own level with no-read-up: processes of
+        // the same user below it (Low, or Medium beside an elevated
+        // launcher) can't read the frames or the token
+        let level = current_integrity_sid()?;
         let sddl = wide_string(&format!(
-            "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;{sid})S:(ML;;NWNR;;;ME)"
+            "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;{sid})S:(ML;;NWNR;;;{level})"
         ));
         let mut descriptor = PSECURITY_DESCRIPTOR::default();
         unsafe {
@@ -200,12 +235,22 @@ mod tests {
         }
     }
 
+    /// The label is the launcher's own level: an elevated launcher's frames
+    /// are closed to a Medium process of the same user too.
     #[test]
-    fn low_integrity_callers_cannot_read_the_mapping() {
+    fn callers_below_the_launchers_level_cannot_read_the_mapping() {
+        const MEDIUM: &str = "S-1-16-8192";
+        let level = super::current_integrity_sid().unwrap();
+        assert!(level.starts_with("S-1-16-"), "{level}");
+        let rid: u32 = level["S-1-16-".len()..].parse().unwrap();
+        if rid <= 8192 {
+            eprintln!("skipped: this test runs at {level}, not above Medium");
+            return;
+        }
         let name = new_shmem_name().unwrap();
         let _creator = Mapping::create(&name, 64).unwrap();
         let mapping_name = session_mapping_name(&name).unwrap();
-        let opened = as_low_integrity(|| unsafe {
+        let opened = as_integrity(MEDIUM, || unsafe {
             OpenFileMappingW(FILE_MAP_READ.0, false, PCWSTR(mapping_name.as_ptr()))
                 .map(|handle| Owned::new(handle))
         });
@@ -215,9 +260,24 @@ mod tests {
         );
     }
 
-    fn as_low_integrity<T>(f: impl FnOnce() -> T) -> T {
+    #[test]
+    fn low_integrity_callers_cannot_read_the_mapping() {
+        let name = new_shmem_name().unwrap();
+        let _creator = Mapping::create(&name, 64).unwrap();
+        let mapping_name = session_mapping_name(&name).unwrap();
+        let opened = as_integrity("S-1-16-4096", || unsafe {
+            OpenFileMappingW(FILE_MAP_READ.0, false, PCWSTR(mapping_name.as_ptr()))
+                .map(|handle| Owned::new(handle))
+        });
+        assert_eq!(
+            opened.err().map(|err| err.code()),
+            Some(HRESULT::from_win32(ERROR_ACCESS_DENIED.0))
+        );
+    }
+
+    fn as_integrity<T>(level: &str, f: impl FnOnce() -> T) -> T {
         const SE_GROUP_INTEGRITY: u32 = 0x20;
-        let low = wide_string("S-1-16-4096");
+        let low = wide_string(level);
         unsafe {
             let mut process = HANDLE::default();
             OpenProcessToken(GetCurrentProcess(), TOKEN_DUPLICATE, &mut process).unwrap();
