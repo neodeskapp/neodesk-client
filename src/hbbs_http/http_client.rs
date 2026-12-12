@@ -174,21 +174,40 @@ pub fn create_pinned_https_client(url: &str) -> ResultType<SyncClient> {
         .https_only(true)
         .redirect(policy)
         .use_rustls_tls();
-    if let Some(conf) = Config::get_socks() {
-        let proxy = Proxy::from_conf(&conf, None)?;
-        let mut p = match &proxy.intercept {
-            ProxyScheme::Http { host, .. } => reqwest::Proxy::all(format!("http://{}", host)),
-            ProxyScheme::Https { host, .. } => reqwest::Proxy::all(format!("https://{}", host)),
-            ProxyScheme::Socks5 { addr, .. } => reqwest::Proxy::all(&format!("socks5://{}", addr)),
-        }?;
-        if let Some(auth) = proxy.intercept.maybe_auth() {
-            if !auth.username().is_empty() && !auth.password().is_empty() {
-                p = p.basic_auth(auth.username(), auth.password());
-            }
-        }
-        builder = builder.proxy(p);
+    if let Some(proxy) = configured_http_proxy()? {
+        builder = builder.proxy(proxy);
     }
     Ok(builder.build()?)
+}
+
+pub(crate) fn create_https_client_without_redirects() -> ResultType<AsyncClient> {
+    let mut builder = AsyncClient::builder()
+        .no_proxy()
+        .https_only(true)
+        .redirect(reqwest::redirect::Policy::none())
+        .use_rustls_tls();
+    if let Some(proxy) = configured_http_proxy()? {
+        builder = builder.proxy(proxy);
+    }
+    Ok(builder.build()?)
+}
+
+fn configured_http_proxy() -> ResultType<Option<reqwest::Proxy>> {
+    let Some(conf) = Config::get_socks() else {
+        return Ok(None);
+    };
+    let proxy = Proxy::from_conf(&conf, None)?;
+    let mut http_proxy = match &proxy.intercept {
+        ProxyScheme::Http { host, .. } => reqwest::Proxy::all(format!("http://{}", host)),
+        ProxyScheme::Https { host, .. } => reqwest::Proxy::all(format!("https://{}", host)),
+        ProxyScheme::Socks5 { addr, .. } => reqwest::Proxy::all(format!("socks5://{}", addr)),
+    }?;
+    if let Some(auth) = proxy.intercept.maybe_auth() {
+        if !auth.username().is_empty() && !auth.password().is_empty() {
+            http_proxy = http_proxy.basic_auth(auth.username(), auth.password());
+        }
+    }
+    Ok(Some(http_proxy))
 }
 
 pub fn create_http_client_with_url_strict(url: &str) -> ResultType<SyncClient> {
