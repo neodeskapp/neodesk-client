@@ -1019,32 +1019,25 @@ impl Connection {
                                 conn.send_to_cm(ipc::Data::SwitchPermission { name, enabled: false });
                                 continue;
                             }
+                            // A pending session only records keyboard, clipboard and file; the
+                            // clipboard services start once it is approved (try_sub_monitor_services).
+                            let effect = super::permission_switch::switch_effect(
+                                &name,
+                                conn.authorized,
+                                conn.is_remote(),
+                            );
+                            if effect == super::permission_switch::SwitchEffect::Ignore {
+                                continue;
+                            }
                             log::info!("Change permission {} -> {}", name, enabled);
                             if &name == "keyboard" {
                                 conn.keyboard = enabled;
                                 conn.send_permission(Permission::Keyboard, enabled).await;
-                                if let Some(s) = conn.server.upgrade() {
-                                    s.write().unwrap().subscribe(
-                                        super::clipboard_service::NAME,
-                                        conn.inner.clone(), conn.can_sub_clipboard_service());
-                                    #[cfg(feature = "unix-file-copy-paste")]
-                                    s.write().unwrap().subscribe(
-                                        super::clipboard_service::FILE_NAME,
-                                        conn.inner.clone(),
-                                        conn.can_sub_file_clipboard_service(),
-                                    );
-                                    s.write().unwrap().subscribe(
-                                        NAME_CURSOR,
-                                        conn.inner.clone(), enabled || conn.show_remote_cursor);
-                                }
+                                conn.apply_switch_subscriptions(&name, effect);
                             } else if &name == "clipboard" {
                                 conn.clipboard = enabled;
                                 conn.send_permission(Permission::Clipboard, enabled).await;
-                                if let Some(s) = conn.server.upgrade() {
-                                    s.write().unwrap().subscribe(
-                                        super::clipboard_service::NAME,
-                                        conn.inner.clone(), conn.can_sub_clipboard_service());
-                                }
+                                conn.apply_switch_subscriptions(&name, effect);
                             } else if &name == "audio" {
                                 conn.audio = enabled;
                                 conn.send_permission(Permission::Audio, enabled).await;
@@ -1070,14 +1063,7 @@ impl Connection {
                                 if !enabled {
                                     conn.try_empty_file_clipboard();
                                 }
-                                #[cfg(feature = "unix-file-copy-paste")]
-                                if let Some(s) = conn.server.upgrade() {
-                                    s.write().unwrap().subscribe(
-                                        super::clipboard_service::FILE_NAME,
-                                        conn.inner.clone(),
-                                        conn.can_sub_file_clipboard_service(),
-                                    );
-                                }
+                                conn.apply_switch_subscriptions(&name, effect);
                             } else if &name == "restart" {
                                 conn.restart = enabled;
                                 conn.send_permission(Permission::Restart, enabled).await;
@@ -1134,9 +1120,14 @@ impl Connection {
                         }
                         #[cfg(target_os = "windows")]
                         ipc::Data::ClipboardFile(clip) => {
-                            if !conn.is_remote() {
+                            // Only an approved remote desktop session gets it
+                            let Some(clip) = super::permission_switch::clipboard_file_for_peer(
+                                conn.authorized,
+                                conn.is_remote(),
+                                clip,
+                            ) else {
                                 continue;
-                            }
+                            };
                             match clip {
                                 clipboard::ClipboardFile::Files { files } => {
                                     let files = files.into_iter().map(|(f, s)| {
@@ -2887,6 +2878,34 @@ impl Connection {
             && self.port_forward_socket.is_none()
             && !self.view_camera
             && !self.terminal
+    }
+
+    /// Starts or stops the services a permission switch controls, as
+    /// permission_switch.rs says: none while the session waits for approval.
+    fn apply_switch_subscriptions(&self, name: &str, effect: super::permission_switch::SwitchEffect) {
+        use super::permission_switch::{switch_subscriptions, Service, Wanted};
+        let wanted = Wanted {
+            clipboard: self.can_sub_clipboard_service(),
+            #[cfg(feature = "unix-file-copy-paste")]
+            file_clipboard: self.can_sub_file_clipboard_service(),
+            #[cfg(not(feature = "unix-file-copy-paste"))]
+            file_clipboard: false,
+            cursor: self.keyboard || self.show_remote_cursor,
+        };
+        let Some(s) = self.server.upgrade() else {
+            return;
+        };
+        for (service, on) in switch_subscriptions(name, effect, wanted) {
+            let service_name = match service {
+                Service::Clipboard => super::clipboard_service::NAME,
+                #[cfg(feature = "unix-file-copy-paste")]
+                Service::FileClipboard => super::clipboard_service::FILE_NAME,
+                #[cfg(not(feature = "unix-file-copy-paste"))]
+                Service::FileClipboard => continue,
+                Service::Cursor => NAME_CURSOR,
+            };
+            s.write().unwrap().subscribe(service_name, self.inner.clone(), on);
+        }
     }
 
     fn try_sub_monitor_services(&mut self) {
