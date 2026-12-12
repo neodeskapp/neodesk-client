@@ -1606,5 +1606,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-until", "Izolarea se încheie pe {}."),
         ("sessions_blocked", "Blocat de departamentul tău IT"),
         ("Remote terminal access requires an active desktop session", "Accesul de la distanță la terminal necesită o sesiune desktop activă"),
+        ("Enable Unicode input", "Activează introducerea Unicode"),
+        ("unicode-input-tip", "Capturează textul Unicode trimis de instrumente precum KeePassXC Auto-Type. Necesită sursa de intrare 1."),
     ].iter().cloned().collect();
 }
