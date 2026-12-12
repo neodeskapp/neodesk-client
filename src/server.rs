@@ -74,6 +74,7 @@ pub mod input_service {
 mod connection;
 mod idle_tracker;
 mod login_failure_check;
+mod permission_switch;
 #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
 pub(crate) mod nd_signin;
 #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]

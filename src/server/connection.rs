@@ -995,11 +995,22 @@ impl Connection {
                                 conn.send_to_cm(ipc::Data::SwitchPermission { name, enabled: false });
                                 continue;
                             }
+                            // A pending session only records keyboard, clipboard and file; the
+                            // clipboard services start once it is approved (try_sub_monitor_services).
+                            let effect = super::permission_switch::switch_effect(
+                                &name,
+                                conn.authorized,
+                                conn.is_remote(),
+                            );
+                            if effect == super::permission_switch::SwitchEffect::Ignore {
+                                continue;
+                            }
+                            let subscribe = effect == super::permission_switch::SwitchEffect::Apply;
                             log::info!("Change permission {} -> {}", name, enabled);
                             if &name == "keyboard" {
                                 conn.keyboard = enabled;
                                 conn.send_permission(Permission::Keyboard, enabled).await;
-                                if let Some(s) = conn.server.upgrade() {
+                                if let Some(s) = conn.server.upgrade().filter(|_| subscribe) {
                                     s.write().unwrap().subscribe(
                                         super::clipboard_service::NAME,
                                         conn.inner.clone(), conn.can_sub_clipboard_service());
@@ -1016,7 +1027,7 @@ impl Connection {
                             } else if &name == "clipboard" {
                                 conn.clipboard = enabled;
                                 conn.send_permission(Permission::Clipboard, enabled).await;
-                                if let Some(s) = conn.server.upgrade() {
+                                if let Some(s) = conn.server.upgrade().filter(|_| subscribe) {
                                     s.write().unwrap().subscribe(
                                         super::clipboard_service::NAME,
                                         conn.inner.clone(), conn.can_sub_clipboard_service());
@@ -1047,7 +1058,7 @@ impl Connection {
                                     conn.try_empty_file_clipboard();
                                 }
                                 #[cfg(feature = "unix-file-copy-paste")]
-                                if let Some(s) = conn.server.upgrade() {
+                                if let Some(s) = conn.server.upgrade().filter(|_| subscribe) {
                                     s.write().unwrap().subscribe(
                                         super::clipboard_service::FILE_NAME,
                                         conn.inner.clone(),
@@ -1110,7 +1121,10 @@ impl Connection {
                         }
                         #[cfg(target_os = "windows")]
                         ipc::Data::ClipboardFile(clip) => {
-                            if !conn.is_remote() {
+                            if !super::permission_switch::may_send_clipboard_file(
+                                conn.authorized,
+                                conn.is_remote(),
+                            ) {
                                 continue;
                             }
                             match clip {
