@@ -937,7 +937,17 @@ pub fn get_cursor() -> ResultType<Option<u64>> {
                 unsafe {
                     let img = XFixesGetCursorImage(*d);
                     if !img.is_null() {
-                        res = Some((*img).cursor_serial as u64);
+                        // Hidden X11 cursors must leave the controller's previous shape visible.
+                        let count = (*img).width as usize * (*img).height as usize;
+                        if count != 0
+                            && !(*img).pixels.is_null()
+                            && cursor_image_has_visible_pixels(std::slice::from_raw_parts(
+                                (*img).pixels,
+                                count,
+                            ))
+                        {
+                            res = Some((*img).cursor_serial as u64);
+                        }
                         XFree(img as _);
                     }
                 }
@@ -945,6 +955,26 @@ pub fn get_cursor() -> ResultType<Option<u64>> {
         }
     });
     Ok(res)
+}
+
+fn cursor_image_has_visible_pixels(pixels: &[c_long]) -> bool {
+    pixels.iter().any(|&p| ((p >> 24) & 0xff) != 0)
+}
+
+#[cfg(test)]
+mod cursor_image_tests {
+    use super::{c_long, cursor_image_has_visible_pixels};
+
+    #[test]
+    fn only_nonzero_alpha_makes_a_cursor_visible() {
+        assert!(!cursor_image_has_visible_pixels(&[]));
+        assert!(!cursor_image_has_visible_pixels(&[0, 0x00ff_ffff]));
+        assert!(cursor_image_has_visible_pixels(&[0, 0x0100_0000]));
+        let opaque = 0xff00_0000_u32;
+        assert!(cursor_image_has_visible_pixels(&[opaque as c_long]));
+        // 64-bit Xlib sign-extends each 32-bit pixel, so an opaque pixel arrives negative.
+        assert!(cursor_image_has_visible_pixels(&[opaque as i32 as c_long]));
+    }
 }
 
 pub fn get_cursor_data(hcursor: u64) -> ResultType<CursorData> {
@@ -1280,6 +1310,11 @@ fn try_start_server_(desktop: Option<&Desktop>) -> ResultType<Option<Child>> {
 
 #[inline]
 fn start_server(desktop: Option<&Desktop>, server: &mut Option<Child>) {
+    // should_start_server checked before force_stop_server() and the DRM greeter grace, so a
+    // sleep requested in between would otherwise still get a --server.
+    if is_system_preparing_for_sleep() {
+        return;
+    }
     match try_start_server_(desktop) {
         Ok(ps) => *server = ps,
         Err(err) => {
@@ -1413,8 +1448,45 @@ fn should_start_server(
     } else {
         start_new = true;
     }
+    if start_new && is_system_preparing_for_sleep() {
+        start_new = false;
+    }
     *cm0 = cm;
     start_new
+}
+
+// A --server started while the system enters sleep probes the GPU encoders, and NVENC init during
+// suspend entry can hang the NVIDIA driver (#17208). logind keeps PreparingForSleep set from the
+// sleep request until the system has resumed, so the start is retried by the loop after wake.
+fn is_system_preparing_for_sleep() -> bool {
+    use dbus::blocking::{stdintf::org_freedesktop_dbus::Properties, Connection};
+    let preparing = Connection::new_system().and_then(|conn| {
+        conn.with_proxy(
+            "org.freedesktop.login1",
+            "/org/freedesktop/login1",
+            Duration::from_secs(1),
+        )
+        .get::<bool>("org.freedesktop.login1.Manager", "PreparingForSleep")
+    });
+    match preparing {
+        Ok(true) => {
+            hbb_common::throttled_log!(
+                Duration::from_secs(60),
+                info,
+                "system is preparing for sleep; --server starts after wake"
+            );
+            true
+        }
+        Ok(false) => false,
+        Err(err) => {
+            hbb_common::throttled_log!(
+                Duration::from_secs(600),
+                warn,
+                "failed to read logind PreparingForSleep: {err}"
+            );
+            false
+        }
+    }
 }
 
 // to-do: stop_server(&mut user_server); may not stop child correctly
@@ -1518,9 +1590,6 @@ pub fn start_os_service() {
                     // reaching this fallback -- so the login screen becomes permanently un-remotable
                     // on a host where it used to work.
                     if !server_survived_grace(&mut server) {
-                        log::warn!(
-                            "greeter --server did not stay up; falling back to a root --server"
-                        );
                         start_root_login_screen_server(&mut server);
                     }
                 } else {
@@ -1620,6 +1689,10 @@ fn run_headless_service() {
 /// would have had.
 #[cfg(feature = "drm")]
 fn start_root_login_screen_server(server: &mut Option<Child>) {
+    if is_system_preparing_for_sleep() {
+        return;
+    }
+    log::warn!("greeter --server did not stay up; falling back to a root --server");
     match std::env::current_exe()
         .and_then(|exe| {
             Command::new(exe)
@@ -2488,7 +2561,7 @@ pub fn current_resolution(name: &str) -> ResultType<Resolution> {
 }
 
 pub fn change_resolution_directly(name: &str, width: usize, height: usize) -> ResultType<()> {
-    Command::new("xrandr")
+    let child = Command::new("xrandr")
         .args(vec![
             "--output",
             name,
@@ -2496,6 +2569,7 @@ pub fn change_resolution_directly(name: &str, width: usize, height: usize) -> Re
             &format!("{}x{}", width, height),
         ])
         .spawn()?;
+    crate::server::CHILD_PROCESS.lock().unwrap().push(child);
     Ok(())
 }
 
