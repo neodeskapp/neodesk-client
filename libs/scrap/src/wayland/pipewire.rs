@@ -130,10 +130,37 @@ pub struct RdpSessionInfo {
     pub session: dbus::Path<'static>,
     pub is_support_restore_token: bool,
     pub resolution: Arc<Mutex<Option<(usize, usize)>>>,
-    requested_token: String,
-    returned_token: String,
+    restore: PortalRestoreTokens,
     positions_checked: bool,
     offset_cache: Option<PipewireDisplayOffsetCache>,
+}
+
+struct PortalRestoreTokens {
+    requested: String,
+    returned: String,
+}
+
+impl PortalRestoreTokens {
+    fn from_start(
+        requested: String,
+        started: &OrgFreedesktopPortalRequestResponse,
+        supported: bool,
+    ) -> Self {
+        let returned = if supported {
+            started
+                .results
+                .get(RESTORE_TOKEN)
+                .and_then(|token| token.as_str())
+                .unwrap_or_default()
+                .to_owned()
+        } else {
+            String::new()
+        };
+        Self {
+            requested,
+            returned,
+        }
+    }
 }
 
 impl RdpSessionInfo {
@@ -154,7 +181,7 @@ pub fn save_approved_selection() {
         }
         config::LocalConfig::set_option(
             RESTORE_TOKEN_CONF_KEY.to_owned(),
-            info.returned_token.clone(),
+            info.restore.returned.clone(),
         );
         if info.positions_checked {
             write_offset_cache(info.offset_cache.as_ref());
@@ -1027,8 +1054,9 @@ fn wait_for_portal_response(
     deadline: Instant,
     mut take_response: impl FnMut() -> Option<OrgFreedesktopPortalRequestResponse>,
     mut process: impl FnMut(Duration) -> ResultType<()>,
+    close: impl FnOnce(),
 ) -> ResultType<OrgFreedesktopPortalRequestResponse> {
-    loop {
+    let response = (|| loop {
         if cancelled.load(Ordering::Acquire) {
             bail!("The screen selection request was cancelled");
         }
@@ -1044,7 +1072,11 @@ fn wait_for_portal_response(
             bail!("Timed out waiting for the screen selection");
         }
         process(remaining.min(Duration::from_millis(100)))?;
+    })();
+    if response.is_err() {
+        close();
     }
+    response
 }
 
 fn portal_request(
@@ -1081,23 +1113,20 @@ fn portal_request(
     );
     let request = submit(args);
     let result = match request {
-        Ok(request) => {
-            let result = wait_for_portal_response(
-                cancelled,
-                deadline,
-                || response.lock().unwrap().take(),
-                |duration| Ok(conn.process(duration).map(|_| ())?),
-            );
-            if result.is_err() {
+        Ok(request) => wait_for_portal_response(
+            cancelled,
+            deadline,
+            || response.lock().unwrap().take(),
+            |duration| Ok(conn.process(duration).map(|_| ())?),
+            || {
                 let request = conn.with_proxy(
                     "org.freedesktop.portal.Desktop",
                     request,
                     Duration::from_secs(1),
                 );
                 let _ = request.close();
-            }
-            result
-        }
+            },
+        ),
         Err(error) => Err(error.into()),
     };
     let _ = conn.remove_match(subscription);
@@ -1175,16 +1204,7 @@ fn request_remote_desktop(
             remote_desktop_portal::start(&portal, session.clone(), "", args)
         }
     })?;
-    let returned = if supports_restore {
-        started
-            .results
-            .get(RESTORE_TOKEN)
-            .and_then(|token| token.as_str())
-            .unwrap_or_default()
-            .to_owned()
-    } else {
-        String::new()
-    };
+    let restore = PortalRestoreTokens::from_start(requested, &started, supports_restore);
     let streams = streams_from_response(started);
     if streams.is_empty() {
         bail!("The desktop portal did not return any screen streams");
@@ -1200,8 +1220,7 @@ fn request_remote_desktop(
         session,
         is_support_restore_token: supports_restore,
         resolution: Arc::new(Mutex::new(None)),
-        requested_token: requested,
-        returned_token: returned,
+        restore,
         positions_checked: false,
         offset_cache: None,
     })
@@ -1356,8 +1375,7 @@ fn try_fill_positions(
         if let Some(cache) = reuse_stream_offsets(
             cache,
             &display_key,
-            &selection.requested_token,
-            &selection.returned_token,
+            &selection.restore,
             &mut selection.streams,
         ) {
             for (display, stream) in shared_displays.iter_mut().zip(&selection.streams) {
@@ -1410,19 +1428,18 @@ fn try_fill_positions(
         bail!("The screen selection request was cancelled");
     }
     selection.offset_cache =
-        make_offset_cache(display_key, &selection.returned_token, &selection.streams);
+        make_offset_cache(display_key, &selection.restore.returned, &selection.streams);
     Ok(())
 }
 
 fn reuse_stream_offsets(
     mut cache: PipewireDisplayOffsetCache,
     display_key: &str,
-    requested_token: &str,
-    returned_token: &str,
+    restore: &PortalRestoreTokens,
     streams: &mut [PwStreamInfo],
 ) -> Option<PipewireDisplayOffsetCache> {
-    if requested_token.is_empty()
-        || cache.restore_token != requested_token
+    if restore.requested.is_empty()
+        || cache.restore_token != restore.requested
         || cache.display_key != display_key
     {
         return None;
@@ -1430,7 +1447,7 @@ fn reuse_stream_offsets(
     if !restore_stream_offsets(&cache.offsets, streams) {
         return None;
     }
-    cache.restore_token = returned_token.to_owned();
+    cache.restore_token = restore.returned.clone();
     Some(cache)
 }
 
@@ -1613,14 +1630,14 @@ fn fill_multi_matched_positions_cursor(
     ambiguous: Vec<usize>,
     cancelled: &AtomicBool,
 ) -> ResultType<()> {
-    if selection.returned_token.is_empty()
+    if selection.restore.returned.is_empty()
         || !ambiguous
             .iter()
             .any(|&index| selection.streams[index].id.is_some())
     {
         return Ok(());
     }
-    let cursor = match request_remote_desktop(true, cancelled, Some(&selection.returned_token)) {
+    let cursor = match request_remote_desktop(true, cancelled, Some(&selection.restore.returned)) {
         Ok(cursor) => cursor,
         Err(error) if !cancelled.load(Ordering::Acquire) => {
             warn!("Could not verify the positions of matching portal streams: {error}");
@@ -1674,8 +1691,8 @@ fn fill_multi_matched_positions_cursor(
     )?;
     // The cursor probe can rotate the restore token again when it restores
     // the same selection. A different selection must never replace our token.
-    if same_selection && !cursor.returned_token.is_empty() {
-        selection.returned_token = cursor.returned_token;
+    if same_selection && !cursor.restore.returned.is_empty() {
+        selection.restore.returned = cursor.restore.returned;
     }
     for (display, stream) in shared_displays.iter_mut().zip(&selection.streams) {
         if let crate::Display::WAYLAND(display) = display {
@@ -1842,17 +1859,32 @@ mod tests {
             stream(20, "right", (0, 0), 1),
             stream(21, "left", (0, 0), 1),
         ];
-        let cache =
-            reuse_stream_offsets(cache, "two monitors", "request", "returned", &mut streams)
-                .unwrap();
+        let mut results: PropMap = HashMap::new();
+        results.insert(
+            RESTORE_TOKEN.into(),
+            Variant(Box::new("returned".to_owned())),
+        );
+        let started = OrgFreedesktopPortalRequestResponse {
+            response: 0,
+            results,
+        };
+        let restore = PortalRestoreTokens::from_start("request".to_owned(), &started, true);
+        let cache = reuse_stream_offsets(cache, "two monitors", &restore, &mut streams).unwrap();
         assert_eq!(cache.restore_token, "returned");
         assert_eq!(streams[0].position, (1920, 0));
         assert_eq!(streams[1].position, (0, 0));
 
         streams[0].id = streams[1].id.clone();
-        assert!(
-            reuse_stream_offsets(cache, "two monitors", "returned", "new", &mut streams).is_none()
-        );
+        assert!(reuse_stream_offsets(
+            cache,
+            "two monitors",
+            &PortalRestoreTokens {
+                requested: "returned".into(),
+                returned: "new".into()
+            },
+            &mut streams
+        )
+        .is_none());
         assert_eq!(streams[0].position, (1920, 0));
     }
 
@@ -1889,6 +1921,8 @@ mod tests {
 
     #[test]
     fn portal_wait_respects_cancellation_even_when_a_late_approval_arrives() {
+        let closes = std::cell::Cell::new(0);
+        let close = || closes.set(closes.get() + 1);
         let cancelled = AtomicBool::new(false);
         let mut ready = None;
         let ok = OrgFreedesktopPortalRequestResponse {
@@ -1904,14 +1938,17 @@ mod tests {
                 cancelled.store(true, Ordering::Release);
                 Ok(())
             },
+            close,
         );
         assert!(result.unwrap_err().to_string().contains("cancelled"));
+        assert_eq!(closes.get(), 1);
         ready = Some(ok);
         let result = wait_for_portal_response(
             &cancelled,
             deadline,
             || ready.take(),
             |_| panic!("already cancelled"),
+            close,
         );
         assert!(result.is_err());
         assert!(ready.is_some());
@@ -1920,9 +1957,11 @@ mod tests {
             &cancelled,
             deadline,
             || ready.take(),
-            |_| panic!("already approved")
+            |_| panic!("already approved"),
+            close,
         )
         .is_ok());
+        assert_eq!(closes.get(), 2);
         ready = Some(OrgFreedesktopPortalRequestResponse {
             response: 1,
             results: HashMap::new(),
@@ -1931,9 +1970,11 @@ mod tests {
             &cancelled,
             deadline,
             || ready.take(),
-            |_| panic!("already refused")
+            |_| panic!("already refused"),
+            close,
         )
         .is_err());
+        assert_eq!(closes.get(), 3);
     }
 
     fn test_pipeline(source: &str) -> (gst::Pipeline, AppSink) {
