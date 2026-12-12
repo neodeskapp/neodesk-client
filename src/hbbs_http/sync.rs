@@ -932,6 +932,11 @@ fn strategy_option_locked(key: &str) -> bool {
     if key == crate::kx_minimum::OPTION {
         return true;
     }
+    // What only the service writes for itself: the record of the display
+    // settings Windows privacy mode changed, which it writes back beneath HKLM
+    if config::HOST_OPTIONS.contains(&key) {
+        return true;
+    }
     // The isolation note is the client's own record of its state; the
     // servers stay as they are while a block or an isolation is in force
     // (docs/response-actions.md, "Server settings are locked")
@@ -978,6 +983,12 @@ fn strategy_option_locked(key: &str) -> bool {
 }
 
 fn handle_config_options(config_options: HashMap<String, String>) {
+    store_strategy_options(config_options, || {});
+}
+
+/// [`handle_config_options`], with `meanwhile` run between reading the
+/// options and storing them (tests).
+fn store_strategy_options(config_options: HashMap<String, String>, meanwhile: impl FnOnce()) {
     let mut options = Config::get_options();
     let default_settings = config::DEFAULT_SETTINGS.read().unwrap().clone();
     apply_strategy_options(
@@ -986,7 +997,11 @@ fn handle_config_options(config_options: HashMap<String, String>) {
         &default_settings,
         strategy_option_locked,
     );
-    Config::set_options(options);
+    meanwhile();
+    // Stored keeping the service's own record as it is at this moment, so
+    // privacy mode writing or clearing it meanwhile is neither undone nor
+    // lost
+    Config::set_options_from_other_process(options);
 }
 
 /// The server no longer sets any of [`SERVER_MANAGED_OPTIONS`] when a
@@ -1263,6 +1278,43 @@ mod tests {
             k == OPTION_SERVER_MANAGED || k == "update-channel"
         });
         assert!(options.is_empty(), "{options:?}");
+    }
+
+    /// A strategy neither sets nor clears the service's privacy recovery
+    /// record: it is written back beneath HKLM.
+    #[test]
+    fn a_strategy_cannot_write_the_privacy_recovery_record() {
+        let key = config::keys::OPTION_REG_RECOVERY;
+        assert!(super::strategy_option_locked(key));
+        let own = r#"{"path":"own","key":"Recent"}"#;
+        for current in [map(&[]), map(&[(key, own)])] {
+            let mut options = current.clone();
+            let strategy = map(&[(key, r#"{"path":"planted","key":"Run"}"#)]);
+            apply_strategy_options(&mut options, &strategy, &HashMap::new(), super::strategy_option_locked);
+            assert_eq!(options.get(key), current.get(key), "{options:?}");
+        }
+    }
+
+    /// Privacy mode writing or clearing the record while a strategy is
+    /// applied: the strategy's store neither undoes nor loses that change.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn a_strategy_keeps_a_record_written_while_it_is_applied() {
+        use crate::ipc::device_key_tests::{ConfigFilesGuard, DEVICE_KEY_TEST_LOCK};
+        use hbb_common::config::{self, Config};
+        let _lock = DEVICE_KEY_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _files = ConfigFilesGuard::new();
+        let key = config::keys::OPTION_REG_RECOVERY;
+        let fresh = r#"{"path":"fresh","key":"Recent"}"#;
+        for (before, meanwhile) in [("", fresh), (fresh, "")] {
+            Config::set_option(key.to_owned(), before.to_owned());
+            super::store_strategy_options(map(&[("enable-audio", "N")]), || {
+                Config::set_option(key.to_owned(), meanwhile.to_owned());
+            });
+            assert_eq!(Config::get_option(key), meanwhile, "record before: {before:?}");
+            assert_eq!(Config::get_option("enable-audio"), "N");
+        }
+        Config::set_option(key.to_owned(), String::new());
     }
 
     /// Only the client says whether it follows its organization's device

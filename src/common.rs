@@ -2371,6 +2371,45 @@ pub fn get_supported_keyboard_modes(version: i64, peer_platform: &str) -> Vec<Ke
         .collect::<Vec<_>>()
 }
 
+#[cfg(any(test, all(feature = "flutter", not(any(target_os = "android", target_os = "ios")))))]
+pub(crate) fn resolve_flutter_keyboard_mode(
+    saved: KeyboardMode,
+    flutter_source: bool,
+    peer_version: i64,
+    peer_platform: &str,
+) -> KeyboardMode {
+    if !flutter_source || matches!(saved, KeyboardMode::Map | KeyboardMode::Legacy) {
+        return saved;
+    }
+    if is_keyboard_mode_supported(&KeyboardMode::Map, peer_version, peer_platform) {
+        KeyboardMode::Map
+    } else {
+        KeyboardMode::Legacy
+    }
+}
+
+#[test]
+fn flutter_input_uses_a_supported_mode_without_changing_the_saved_mode() {
+    let version = hbb_common::get_version_number("1.2.0");
+    let saved = KeyboardMode::Translate;
+    assert_eq!(
+        resolve_flutter_keyboard_mode(saved, true, version, "Windows"),
+        KeyboardMode::Map
+    );
+    assert_eq!(
+        resolve_flutter_keyboard_mode(saved, false, version, "Windows"),
+        saved
+    );
+    assert_eq!(
+        resolve_flutter_keyboard_mode(KeyboardMode::Legacy, true, version, "Windows"),
+        KeyboardMode::Legacy
+    );
+    assert_eq!(
+        resolve_flutter_keyboard_mode(KeyboardMode::Translate, true, version, "Android"),
+        KeyboardMode::Legacy
+    );
+}
+
 pub fn make_fd_to_json(id: i32, path: String, entries: &Vec<FileEntry>) -> String {
     let fd_json = _make_fd_to_json(id, path, entries);
     serde_json::to_string(&fd_json).unwrap_or("".into())
