@@ -835,7 +835,7 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
       );
     }));
     if (!isWeb) {
-      toolbarItems.add(_VoiceCallMenu(id: widget.id, ffi: widget.ffi));
+      toolbarItems.add(VoiceCallMenu(id: widget.id, ffi: widget.ffi));
       toolbarItems.add(_RecordMenu(showLabel: labels));
     }
     toolbarItems.add(_DisplayMenu(
@@ -2951,10 +2951,10 @@ class _ChatMenuState extends State<_ChatMenu> {
   }
 }
 
-class _VoiceCallMenu extends StatelessWidget {
+class VoiceCallMenu extends StatelessWidget {
   final String id;
   final FFI ffi;
-  _VoiceCallMenu({
+  VoiceCallMenu({
     Key? key,
     required this.id,
     required this.ffi,

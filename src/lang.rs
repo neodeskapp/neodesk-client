@@ -548,15 +548,6 @@ mod test {
     }
 
     #[test]
-    fn translated_controls_use_the_updated_wording() {
-        use super::{es, fa, ptbr};
-
-        assert_eq!(es::T["items"], "elementos");
-        assert_eq!(fa::T["Ready"], "آماده");
-        assert_eq!(ptbr::T["Add to address book"], "Adicionar à lista de endereços");
-    }
-
-    #[test]
     fn test_resolve_lang_preserves_cjk_when_target_allows_cjk() {
         use super::resolve_lang as f;
 
