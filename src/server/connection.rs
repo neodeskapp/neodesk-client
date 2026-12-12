@@ -43,7 +43,7 @@ use hbb_common::{
     sleep, timeout,
     tokio::{
         net::TcpStream,
-        sync::mpsc,
+        sync::{broadcast, mpsc},
         time::{self, Duration, Instant},
     },
     tokio_util::codec::{BytesCodec, Framed},
@@ -682,6 +682,7 @@ impl Connection {
         let (tx_input, _rx_input) = std_mpsc::channel();
         let (tx_from_authed, mut rx_from_authed) = mpsc::unbounded_channel::<ipc::Data>();
         let mut hbbs_rx = crate::hbbs_http::sync::signal_receiver();
+        let mut hbbs_open = true;
         let (tx_post_seq, rx_post_seq) = mpsc::unbounded_channel();
         tokio::spawn(async move {
             Self::post_seq_loop(rx_post_seq).await;
@@ -1266,8 +1267,11 @@ impl Connection {
                         conn.file_timer = crate::rustdesk_interval(time::interval_at(Instant::now() + SEC30, SEC30));
                     }
                 }
-                Ok((conns, why)) = hbbs_rx.recv() => {
-                    if conns.contains(&id) {
+                received = hbbs_rx.recv(), if hbbs_open => {
+                    if matches!(received, Err(broadcast::error::RecvError::Closed)) {
+                        hbbs_open = false;
+                    }
+                    if let Some(why) = end_after_receive(received, id, conn.by_permanent_password(), permanent_password_refused()) {
                         let (text, reason) = end_texts(why);
                         conn.send_close_reason_no_retry(text).await;
                         conn.on_close(reason, true).await;
@@ -1564,7 +1568,10 @@ impl Connection {
         hbbs_rx: &mut hbb_common::tokio::sync::broadcast::Receiver<(Vec<i32>, crate::hbbs_http::sync::EndWhy)>,
     ) -> ResultType<()> {
         let mut last_recv_time = Instant::now();
-        if let Some(mut forward) = self.port_forward_socket.take() {
+        let mut hbbs_open = true;
+        // Only an authorized login forwards: a login refused after its
+        // target socket opened drops the socket here (#1040)
+        if let Some(mut forward) = socket_for_raw_mode(self.authorized, &mut self.port_forward_socket) {
             log::info!("Running port forwarding loop");
             self.stream.set_raw();
             loop {
@@ -1609,8 +1616,11 @@ impl Connection {
                             bail!("Timeout");
                         }
                     }
-                    Ok((conns, why)) = hbbs_rx.recv() => {
-                        if conns.contains(&self.inner.id) {
+                    received = hbbs_rx.recv(), if hbbs_open => {
+                        if matches!(received, Err(broadcast::error::RecvError::Closed)) {
+                            hbbs_open = false;
+                        }
+                        if let Some(why) = end_after_receive(received, self.inner.id, self.by_permanent_password(), permanent_password_refused()) {
                             // todo: check reconnect
                             match why {
                                 crate::hbbs_http::sync::EndWhy::Server => bail!("Closed manually by the web console"),
@@ -2294,6 +2304,11 @@ impl Connection {
         }
     }
 
+    /// Whether the permanent password let this session in.
+    fn by_permanent_password(&self) -> bool {
+        self.authorized && ends_when_unattended_off(self.conn_audit_primary_auth)
+    }
+
     fn set_conn_audit_primary_auth(&mut self, method: ConnAuditPrimaryAuth) {
         self.conn_audit_primary_auth = method;
     }
@@ -2497,6 +2512,9 @@ impl Connection {
             );
             self.authorized = false;
             self.authed_conn_id = None;
+            // A tunnel's target socket may be open already: it closes now
+            // and never reaches raw forwarding
+            self.port_forward_socket = None;
             self.send_login_error(PERMANENT_PASSWORD_REFUSED).await;
             return false;
         }
@@ -8400,6 +8418,36 @@ fn ends_when_unattended_off(primary: ConnAuditPrimaryAuth) -> bool {
     primary == ConnAuditPrimaryAuth::PermanentPassword
 }
 
+/// The tunnel's target socket for raw forwarding: only for an authorized
+/// login; otherwise it is taken and dropped, which closes it.
+fn socket_for_raw_mode<S>(authorized: bool, socket: &mut Option<S>) -> Option<S> {
+    let socket = socket.take();
+    if authorized {
+        socket
+    } else {
+        None
+    }
+}
+
+/// Whether the session `id` ends after a receive on the device's channel of
+/// session ends, and why: a message that names it; or, when messages were
+/// lost because the session fell behind (`Lagged`), the server's decision
+/// when the permanent password let it in and is refused now (#1040).
+fn end_after_receive(
+    received: Result<(Vec<i32>, crate::hbbs_http::sync::EndWhy), broadcast::error::RecvError>,
+    id: i32,
+    by_permanent_password: bool,
+    refused_now: bool,
+) -> Option<crate::hbbs_http::sync::EndWhy> {
+    match received {
+        Ok((conns, why)) => conns.contains(&id).then_some(why),
+        Err(broadcast::error::RecvError::Lagged(_)) => {
+            (by_permanent_password && refused_now).then_some(crate::hbbs_http::sync::EndWhy::UnattendedOff)
+        }
+        Err(broadcast::error::RecvError::Closed) => None,
+    }
+}
+
 /// The open sessions, each with whether the permanent password let it in.
 pub fn sessions_by_permanent_password() -> Vec<(i32, bool)> {
     AUTHED_CONNS
@@ -8465,6 +8513,61 @@ mod test {
         assert_eq!(logon_fallback_allowed(true, true), !crate::onboard::is_companion_package());
         assert!(!permanent_refused_at_authorization(ConnAuditPrimaryAuth::PermanentPassword));
         assert_eq!(wrong_password_answer(false, true), crate::client::LOGIN_MSG_PASSWORD_WRONG);
+    }
+
+    /// neodeskapp/neodesk#1040: a tunnel login refused after its target
+    /// socket opened never forwards: the hand-over to raw mode gives the
+    /// socket only to an authorized login and closes it otherwise.
+    #[tokio::test]
+    async fn a_refused_tunnel_login_closes_its_target_socket() {
+        use hbb_common::tokio::io::AsyncReadExt;
+        let listener = hbb_common::tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        for authorized in [false, true] {
+            let stream = TcpStream::connect(addr).await.unwrap();
+            let (mut target, _) = listener.accept().await.unwrap();
+            let mut socket = Some(Framed::new(stream, BytesCodec::new()));
+            let raw = socket_for_raw_mode(authorized, &mut socket);
+            assert!(socket.is_none(), "the hand-over always takes the socket");
+            let mut buf = [0u8; 8];
+            let read = time::timeout(Duration::from_millis(500), target.read(&mut buf)).await;
+            if authorized {
+                assert!(raw.is_some());
+                assert!(read.is_err(), "an authorized tunnel stays open");
+            } else {
+                assert!(raw.is_none());
+                assert_eq!(read.expect("the target sees the close at once").unwrap(), 0, "closed");
+            }
+        }
+    }
+
+    /// The tunnel keeps the connection's receiver of session ends: an end
+    /// sent during the switch to raw mode reaches it, where a new
+    /// subscription would miss it. A receiver that fell behind (Lagged)
+    /// reads the server's decision for a session the permanent password let
+    /// in (#1040).
+    #[tokio::test]
+    async fn the_end_of_a_session_reaches_it_through_the_hand_over_and_after_lost_messages() {
+        use crate::hbbs_http::sync::EndWhy;
+        let (tx, mut rx) = broadcast::channel::<(Vec<i32>, EndWhy)>(2);
+        // The main loop ended; the end is sent before the raw loop waits
+        tx.send((vec![7], EndWhy::UnattendedOff)).unwrap();
+        let mut fresh = tx.subscribe();
+        assert!(fresh.try_recv().is_err(), "a new subscription misses it");
+        assert_eq!(end_after_receive(rx.recv().await, 7, true, true), Some(EndWhy::UnattendedOff));
+        // Another session's end ends nothing here
+        tx.send((vec![8], EndWhy::Server)).unwrap();
+        assert_eq!(end_after_receive(rx.recv().await, 7, false, false), None);
+        // Three ends for others into a channel of two: this session lags
+        for other in [9, 10, 11] {
+            tx.send((vec![other], EndWhy::Server)).unwrap();
+        }
+        let lagged = rx.recv().await;
+        assert!(matches!(lagged, Err(broadcast::error::RecvError::Lagged(_))));
+        assert_eq!(end_after_receive(lagged.clone(), 7, true, true), Some(EndWhy::UnattendedOff));
+        assert_eq!(end_after_receive(lagged.clone(), 7, true, false), None, "unattended access is on");
+        assert_eq!(end_after_receive(lagged, 7, false, true), None, "the one-time password or Accept let it in");
+        assert_eq!(end_after_receive(Err(broadcast::error::RecvError::Closed), 7, true, true), None);
     }
 
     /// neodeskapp/neodesk#1040: only a session the permanent password let
