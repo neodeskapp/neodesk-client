@@ -144,7 +144,9 @@ class ChatPage extends StatelessWidget implements PageShape {
                           button: true,
                           label: translate('Send'),
                           child: InkWell(
-                            onTap: () => send(),
+                            onTap: chatModel.isConnManager
+                                ? () => chatModel.checkSend(send)
+                                : () => send(),
                             child: Padding(
                               padding: EdgeInsets.symmetric(
                                   horizontal: 6, vertical: 0),
