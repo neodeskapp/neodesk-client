@@ -1,0 +1,111 @@
+# The Windows-only unit tests of privacy mode, its registry recovery, the
+# virtual display and the portable service's pipe and shared memory. The
+# Tests workflow runs on Linux and can't run them, and the Headless
+# workflow builds far more than they need. This job builds the library's
+# test binary once, without optimisation, and runs only these modules.
+#
+# Runs on pull requests that touch the tested code or what it calls, and
+# by hand.
+name: Windows unit tests
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "src/privacy_mode.rs"
+      - "src/privacy_mode/**"
+      - "src/virtual_display_manager.rs"
+      - "src/platform/windows.rs"
+      - "src/platform/windows/acl.rs"
+      - "src/server/portable_service.rs"
+      - "src/server/portable_service/**"
+      - "src/ipc/portable.rs"
+      - "src/ipc.rs"
+      - "src/server/connection.rs"
+      - "src/server/display_service.rs"
+      - "libs/scrap/src/dxgi/**"
+      - ".github/workflows/windows-tests.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  # No debug info: the test build compiles and links faster. A failing
+  # test still names its file and line.
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  VCPKG_BINCACHE: "${{ github.workspace }}/vcpkg-bincache"
+  VCPKG_BINARY_SOURCES: "clear;files,${{ github.workspace }}/vcpkg-bincache,read"
+  VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
+  LLVM_VERSION: "15.0.6"
+
+jobs:
+  test:
+    name: Windows unit tests
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          submodules: recursive
+
+      # rust-toolchain.toml names the Rust version of every build
+      - name: Read the Rust version
+        shell: bash
+        run: echo "RUST_VERSION=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" >> "$GITHUB_ENV"
+
+      - name: Install LLVM and Clang
+        uses: KyleMayes/install-llvm-action@ebc0426251bc40c7cd31162802432c68818ab8f0 # v2.0.9
+        with:
+          version: ${{ env.LLVM_VERSION }}
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: x86_64-pc-windows-msvc
+
+      # The ports the desktop's and the Headless Windows jobs saved; this
+      # job only reads them, so it adds no cache entries of its own
+      - name: Restore vcpkg binary cache
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ env.VCPKG_BINCACHE }}
+          key: vcpkg-windows-2022-x64-windows-static-${{ env.VCPKG_COMMIT_ID }}-${{ hashFiles('vcpkg.json', 'res/vcpkg/**', 'res/vcpkg-triplets/**') }}-${{ github.run_id }}
+          restore-keys: |
+            vcpkg-windows-2022-x64-windows-static-${{ env.VCPKG_COMMIT_ID }}-${{ hashFiles('vcpkg.json', 'res/vcpkg/**', 'res/vcpkg-triplets/**') }}-
+            vcpkg-windows-2022-x64-windows-static-${{ env.VCPKG_COMMIT_ID }}-
+
+      - name: Setup vcpkg
+        uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11
+        with:
+          vcpkgDirectory: C:\vcpkg
+          vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
+          doNotCache: true
+
+      - name: Install vcpkg dependencies
+        shell: bash
+        env:
+          VCPKG_DEFAULT_HOST_TRIPLET: x64-windows-static
+        run: |
+          $VCPKG_ROOT/vcpkg install --triplet x64-windows-static --x-install-root="$VCPKG_ROOT/installed" || {
+            find "${VCPKG_ROOT}/" -name "*.log" -exec sh -c 'echo "== $1"; cat "$1"' _ {} \; ; exit 1
+          }
+
+      - name: Build the test binary
+        shell: bash
+        run: cargo test --locked --features headless --lib --no-run
+
+      # About two seconds when they pass; a test that hangs on a lock ends
+      # here instead of at the job's limit
+      - name: Run the tests
+        shell: bash
+        timeout-minutes: 10
+        run: >-
+          cargo test --locked --features headless --lib -- --show-output
+          "privacy_mode::" "reg_display_settings::" "virtual_display_manager::"
+          "ipc::portable::" "server::portable_service::"
