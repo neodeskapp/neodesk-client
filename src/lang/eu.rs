@@ -1589,6 +1589,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-done-lead", "{}(e)k ordenagailu honetan lagun zaitzake behar duzunean. Leiho honetan idatz diezaiokezu edo arazo baten berri eman."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "Ordenagailu honen erakundeak eskatzen du ordenagailuan dagoen pertsonak saio bakoitza baimentzea. Konektatu pasahitzik gabe eta itxaron onartu arte."),
         ("This computer takes no permanent password: its IT switched unattended access off. Use the one-time password, or connect without a password and wait for the person at the computer to accept.", "Ordenagailu honek ez du pasahitz iraunkorrik onartzen: bere IT sailak arretarik gabeko sarbidea desaktibatu du. Erabili behin erabiltzeko pasahitza, edo konektatu pasahitzik gabe eta itxaron ordenagailuko pertsonak onartu arte."),
+        ("Session ended: unattended access to this computer is not allowed any more.", "Saio hau amaitu da: ordenagailu honen IT sailak arretarik gabeko sarbidea desaktibatu du. Konektatu berriro behin erabiltzeko pasahitzarekin, edo itxaron ordenagailuko pertsonak onartu arte."),
         ("nd-restart-notice-back", "{} berriro linean dago."),
         ("nd-restart-mail-no-address", "Ez duzu mezu elektronikorik jasoko, zure kontuak helbide elektronikorik ez duelako."),
         ("nd-restart-mail-off", "Ez duzu mezu elektronikorik jasoko, zerbitzariak ez duelako mezu elektronikorik bidaltzen."),
@@ -1604,5 +1605,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "Zure IT sailak ({}) isolatu du: ordenagailu honek zure IT sailak baimentzen dituen zerbitzarietara soilik konekta daiteke."),
         ("nd-response-isolated-until", "Isolamendua {} amaituko da."),
         ("sessions_blocked", "Zure IT sailak blokeatua"),
+        ("Remote terminal access requires an active desktop session", "Terminalera urrunetik sartzeko, mahaigaineko saio aktibo bat behar da"),
     ].iter().cloned().collect();
 }

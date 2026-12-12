@@ -313,6 +313,17 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           })
         ];
       }
+      if (!bind.isOutgoingOnly() &&
+          !svcStopped.value &&
+          !bind.mainIsInstalledDaemon(prompt: false)) {
+        return [
+          notice(tr('nd-home-daemon'),
+              action: translate('Install'), always: true, onAction: () async {
+            await rustDeskWinManager.closeAllSubWindows();
+            await start_service(true);
+          })
+        ];
+      }
     } else if (isMacOS) {
       final isOutgoingOnly = bind.isOutgoingOnly();
       final help = tr('nd-help');

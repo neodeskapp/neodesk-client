@@ -303,9 +303,388 @@ if exist \"{installed}\" del /f /q \"{installed}\" >nul 2>&1
     )
 }
 
+/// The key under HKEY_LOCAL_MACHINE that holds the installed app's version
+/// in its value [`VERSION_VALUE`], one place for every install: the exe
+/// installer, the MSI, an update and NeoDesk Headless
+/// (neodeskapp/neodesk#1018). The exe installer and an update write it,
+/// the service writes it again at each start (it is the only writer of an
+/// MSI or a Headless install), and an uninstall removes it.
+pub fn version_subkey(app_name: &str) -> String {
+    format!("SOFTWARE\\NeoDesk\\{app_name}")
+}
+
+/// The value of [`version_subkey`] with the version, as the app reports it
+/// to its server (`1.6.1`, `1.6.1-rc.2`).
+pub const VERSION_VALUE: &str = "Version";
+
+fn version_key(app_name: &str) -> String {
+    format!("HKEY_LOCAL_MACHINE\\{}", version_subkey(app_name))
+}
+
+/// Whether `version` may go into the elevated script: three numbers
+/// with dots, then at most a pre-release suffix of letters, digits, dots
+/// and hyphens (`1.6.1`, `1.6.1-rc.2`). Nothing cmd.exe reads as a
+/// variable, quote or operator.
+pub fn valid_version(version: &str) -> bool {
+    let (core, suffix) = match version.split_once('-') {
+        Some((core, suffix)) => (core, Some(suffix)),
+        None => (version, None),
+    };
+    let numbers: Vec<&str> = core.split('.').collect();
+    numbers.len() == 3
+        && numbers.iter().all(|n| !n.is_empty() && n.len() <= 9 && n.bytes().all(|b| b.is_ascii_digit()))
+        && suffix.map_or(true, |s| {
+            !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+        })
+}
+
+/// Writes the installed app's version, in the 64-bit view of the registry
+/// whatever process runs the script. Nothing for a version that isn't
+/// [`valid_version`]: the service writes it through the registry API at its
+/// start.
+pub fn write_version(app_name: &str, version: &str) -> String {
+    if !valid_version(version) {
+        return String::new();
+    }
+    format!(
+        "reg add {} /f /reg:64 /v {VERSION_VALUE} /t REG_SZ /d {}",
+        quoted(&version_key(app_name)),
+        quoted(version)
+    )
+}
+
+/// The variable the script sets when the program wasn't replaced.
+const NOT_REPLACED: &str = "ND_PROGRAM_NOT_REPLACED";
+
+/// [`write_version`] for an install or an update: only when the installed
+/// program `installed_exe` is now the same file as the new one `new_exe`,
+/// so a copy that failed never names a version the computer doesn't run.
+/// Otherwise the script notes it and [`replaced_check`] ends it with a
+/// failure.
+pub fn write_version_if_replaced(app_name: &str, version: &str, new_exe: &str, installed_exe: &str) -> String {
+    let write = write_version(app_name, version);
+    if write.is_empty() {
+        return write;
+    }
+    format!(
+        "set \"{NOT_REPLACED}=\" & fc /b {} {} >nul 2>&1 && {write} || set \"{NOT_REPLACED}=1\"",
+        quoted(new_exe),
+        quoted(installed_exe)
+    )
+}
+
+/// The script's last line: it fails when the program wasn't replaced, after
+/// every other step (the service started again) ran.
+pub fn replaced_check() -> String {
+    format!("if defined {NOT_REPLACED} exit /b 1")
+}
+
+/// Whether `value` can stand inside the elevated script's quotes: nothing
+/// cmd.exe expands there (`%`) or reads as a quote, operator or line end.
+pub fn safe_in_script(value: &str) -> bool {
+    !value.contains(['\0', '"', '%', '\r', '\n', '|', '<', '>'])
+}
+
+/// The parts of the exe installer's script (platform/windows.rs
+/// install_me), each as the script has it. `write_version` comes after the
+/// program's copy and runs only when the installed program is the new one.
+pub struct InstallSteps<'a> {
+    pub uninstall_str: &'a str,
+    pub path: &'a str,
+    pub remove_renamed: &'a str,
+    pub copy_exe: &'a str,
+    pub extra_files: &'a str,
+    pub subkey: &'a str,
+    pub display_icon: &'a str,
+    pub app_name: &'a str,
+    pub version: &'a str,
+    pub build_date: &'a str,
+    pub version_major: &'a str,
+    pub version_minor: &'a str,
+    pub version_build: &'a str,
+    pub nested_exe: &'a str,
+    pub size: u64,
+    pub write_version: &'a str,
+    pub mk_shortcut_commands: &'a str,
+    pub uninstall_shortcut_commands: &'a str,
+    pub tray_shortcuts: &'a str,
+    pub shortcuts: &'a str,
+    pub tmp_path: &'a str,
+    pub dels: &'a str,
+    pub marker_font: &'a str,
+    pub import_config: &'a str,
+    pub after_install: &'a str,
+    pub install_remote_printer: &'a str,
+    pub sleep: &'a str,
+}
+
+/// The exe installer's script.
+pub fn install_script(s: &InstallSteps) -> String {
+    format!(
+        "
+{uninstall_str}
+chcp 65001
+md \"{path}\"
+{remove_renamed}
+{copy_exe}
+{extra_files}
+reg add {subkey} /f
+reg add {subkey} /f /v DisplayIcon /t REG_SZ /d \"{display_icon}\"
+reg add {subkey} /f /v DisplayName /t REG_SZ /d \"{app_name}\"
+reg add {subkey} /f /v DisplayVersion /t REG_SZ /d \"{version}\"
+reg add {subkey} /f /v Version /t REG_SZ /d \"{version}\"
+reg add {subkey} /f /v BuildDate /t REG_SZ /d \"{build_date}\"
+reg add {subkey} /f /v InstallLocation /t REG_SZ /d \"{path}\"
+reg add {subkey} /f /v Publisher /t REG_SZ /d \"{app_name}\"
+reg add {subkey} /f /v VersionMajor /t REG_DWORD /d {version_major}
+reg add {subkey} /f /v VersionMinor /t REG_DWORD /d {version_minor}
+reg add {subkey} /f /v VersionBuild /t REG_DWORD /d {version_build}
+reg add {subkey} /f /v UninstallString /t REG_SZ /d \"\\\"{nested_exe}\\\" --uninstall\"
+reg add {subkey} /f /v EstimatedSize /t REG_DWORD /d {size}
+reg add {subkey} /f /v WindowsInstaller /t REG_DWORD /d 0
+{write_version}
+{mk_shortcut_commands}
+{uninstall_shortcut_commands}
+{tray_shortcuts}
+{shortcuts}
+copy /Y \"{tmp_path}\\Uninstall {app_name}.lnk\" \"{path}\\\"
+{dels}
+{marker_font}
+{import_config}
+{after_install}
+{install_remote_printer}
+{sleep}
+{replaced_check}
+    ",
+        uninstall_str = s.uninstall_str,
+        path = s.path,
+        remove_renamed = s.remove_renamed,
+        copy_exe = s.copy_exe,
+        extra_files = s.extra_files,
+        subkey = s.subkey,
+        display_icon = s.display_icon,
+        app_name = s.app_name,
+        version = s.version,
+        build_date = s.build_date,
+        version_major = s.version_major,
+        version_minor = s.version_minor,
+        version_build = s.version_build,
+        nested_exe = s.nested_exe,
+        size = s.size,
+        write_version = s.write_version,
+        mk_shortcut_commands = s.mk_shortcut_commands,
+        uninstall_shortcut_commands = s.uninstall_shortcut_commands,
+        tray_shortcuts = s.tray_shortcuts,
+        shortcuts = s.shortcuts,
+        tmp_path = s.tmp_path,
+        dels = s.dels,
+        marker_font = s.marker_font,
+        import_config = s.import_config,
+        after_install = s.after_install,
+        install_remote_printer = s.install_remote_printer,
+        sleep = s.sleep,
+        replaced_check = replaced_check(),
+    )
+}
+
+/// The parts of the update's script, in the order it runs them: the
+/// version is written after the program was copied and renamed.
+pub struct UpdateSteps<'a> {
+    pub stop_service: &'a str,
+    pub kill_processes: &'a str,
+    pub reg_cmd: &'a str,
+    pub copy_exe: &'a str,
+    pub rename_exe: &'a str,
+    pub write_version: &'a str,
+    pub install_file: &'a str,
+    pub remove_meta_toml: &'a str,
+    pub marker_font: &'a str,
+    pub restore_service: &'a str,
+    pub uninstall_printer: &'a str,
+    pub install_printer: &'a str,
+    pub sleep: &'a str,
+}
+
+/// The update's script (platform/windows.rs update_me).
+pub fn update_script(s: &UpdateSteps) -> String {
+    format!(
+        "
+chcp 65001
+{}
+{}
+{}
+{}
+{}
+{}
+{}
+{}
+{}
+{}
+{}
+{}
+{}
+{}
+    ",
+        s.stop_service,
+        s.kill_processes,
+        s.reg_cmd,
+        s.copy_exe,
+        s.rename_exe,
+        s.write_version,
+        s.install_file,
+        s.remove_meta_toml,
+        s.marker_font,
+        s.restore_service,
+        s.uninstall_printer,
+        s.install_printer,
+        s.sleep,
+        replaced_check(),
+    )
+}
+
+/// Removes the installed app's version, quietly when there is none.
+pub fn remove_version(app_name: &str) -> String {
+    format!("reg delete {} /f /reg:64 >nul 2>&1", quoted(&version_key(app_name)))
+}
+
+/// Whether the service writes the version at its start: the value it found
+/// (None for no key or no value) is another one.
+pub fn version_needs_writing(found: Option<&str>, version: &str) -> bool {
+    !version.is_empty() && found != Some(version)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// neodeskapp/neodesk#1018: one fixed key per app, written and removed
+    /// in the 64-bit view, which the Wazuh agent's configuration check reads.
+    #[test]
+    fn the_version_goes_to_one_key_per_app() {
+        assert_eq!(version_subkey("NeoDesk Desktop"), "SOFTWARE\\NeoDesk\\NeoDesk Desktop");
+        assert_eq!(
+            write_version("NeoDesk Companion", "1.0.1"),
+            "reg add \"HKEY_LOCAL_MACHINE\\SOFTWARE\\NeoDesk\\NeoDesk Companion\" /f /reg:64 /v Version /t REG_SZ /d \"1.0.1\""
+        );
+        assert_eq!(
+            remove_version("NeoDesk Headless"),
+            "reg delete \"HKEY_LOCAL_MACHINE\\SOFTWARE\\NeoDesk\\NeoDesk Headless\" /f /reg:64 >nul 2>&1"
+        );
+        assert!(version_needs_writing(None, "1.6.1"));
+        assert!(version_needs_writing(Some("1.6.0"), "1.6.1"));
+        assert!(!version_needs_writing(Some("1.6.1"), "1.6.1"));
+        assert!(!version_needs_writing(None, ""), "a build that doesn't know its version");
+    }
+
+    /// Only a plain version goes into the elevated script: cmd.exe would
+    /// expand %TEMP% or run what follows a `&` (#1018).
+    #[test]
+    fn only_a_plain_version_goes_into_the_script() {
+        for good in ["1.6.1", "1.6.1-rc.2", "10.0.0-dev.352", "1.0.0-beta-2"] {
+            assert!(valid_version(good), "{good}");
+            assert!(!write_version("NeoDesk Desktop", good).is_empty(), "{good}");
+        }
+        for bad in ["", "1.6", "1.6.1.2", "1.6.x", "1.6.1-", "1.6.1-%TEMP%", "1.6.1-rc&calc", "1.6.1\"1", "1.6.1 ", "%TEMP%", "1.6.1-rc^2", "1.6.1-ü"] {
+            assert!(!valid_version(bad), "{bad}");
+            assert_eq!(write_version("NeoDesk Desktop", bad), "", "{bad}");
+            assert_eq!(write_version_if_replaced("NeoDesk Desktop", bad, "a.exe", "b.exe"), "", "{bad}");
+        }
+    }
+
+    /// An update writes the version after the copy and the rename, and only
+    /// when the installed program is the new one: a failed copy leaves the
+    /// old version in place (#1018).
+    #[test]
+    fn an_update_names_its_version_only_once_the_program_is_replaced() {
+        let write = write_version_if_replaced(
+            "NeoDesk Desktop",
+            "1.6.1",
+            r"C:\Users\me\AppData\Local\Temp\nd-update\neodesk.exe",
+            r"C:\Program Files\NeoDesk Desktop\neodesk.exe",
+        );
+        assert!(write.starts_with("set \"ND_PROGRAM_NOT_REPLACED=\" & fc /b "), "{write}");
+        assert!(
+            write.contains(" >nul 2>&1 && reg add \"HKEY_LOCAL_MACHINE\\SOFTWARE\\NeoDesk\\NeoDesk Desktop\" /f /reg:64 /v Version /t REG_SZ /d \"1.6.1\" || set \"ND_PROGRAM_NOT_REPLACED=1\""),
+            "{write}"
+        );
+        let script = update_script(&UpdateSteps {
+            stop_service: "STOP",
+            kill_processes: "KILL",
+            reg_cmd: "REG",
+            copy_exe: "XCOPY",
+            rename_exe: "MOVE",
+            write_version: &write,
+            install_file: "FILE",
+            remove_meta_toml: "META",
+            marker_font: "FONT",
+            restore_service: "START",
+            uninstall_printer: "",
+            install_printer: "",
+            sleep: "",
+        });
+        let at = |part: &str| script.find(part).unwrap_or_else(|| panic!("{part} missing"));
+        assert!(at("STOP") < at("XCOPY") && at("XCOPY") < at("MOVE"));
+        assert!(at("MOVE") < at("fc /b"), "the version after the copy and the rename");
+        assert!(at("fc /b") < at("START"), "before the service starts");
+        assert!(at("START") < at("if defined ND_PROGRAM_NOT_REPLACED exit /b 1"), "the failure after the service is back");
+        assert!(script.trim_end().ends_with("if defined ND_PROGRAM_NOT_REPLACED exit /b 1"));
+    }
+
+    /// The exe installer writes the version after the program's copy, only
+    /// when the installed program is the new one, and fails the script
+    /// otherwise: a copy that failed (the old program still locked, a
+    /// failed fresh install) names no version (#1018).
+    #[test]
+    fn the_installer_names_its_version_only_once_the_program_is_copied() {
+        let write = write_version_if_replaced("NeoDesk Desktop", "1.6.1", r"C:\Temp\nd\neodesk.exe", r"C:\Program Files\NeoDesk Desktop\neodesk.exe");
+        assert!(write.starts_with("set \"ND_PROGRAM_NOT_REPLACED=\" & fc /b "), "{write}");
+        assert!(write.ends_with("|| set \"ND_PROGRAM_NOT_REPLACED=1\""), "{write}");
+        let script = install_script(&InstallSteps {
+            uninstall_str: "UNINSTALL-OLD",
+            path: r"C:\Program Files\NeoDesk Desktop",
+            remove_renamed: "",
+            copy_exe: "XCOPY-PROGRAM",
+            extra_files: "",
+            subkey: "\"HKLM\\X\"",
+            display_icon: "icon",
+            app_name: "NeoDesk Desktop",
+            version: "1.6.1",
+            build_date: "2026-12-12 10:00",
+            version_major: "1",
+            version_minor: "6",
+            version_build: "1",
+            nested_exe: "neodesk.exe",
+            size: 1,
+            write_version: &write,
+            mk_shortcut_commands: "",
+            uninstall_shortcut_commands: "",
+            tray_shortcuts: "",
+            shortcuts: "",
+            tmp_path: "%RUSTDESK_OUTPUT_DIR%",
+            dels: "",
+            marker_font: "",
+            import_config: "",
+            after_install: "AFTER-INSTALL",
+            install_remote_printer: "",
+            sleep: "",
+        });
+        let at = |part: &str| script.find(part).unwrap_or_else(|| panic!("{part} missing"));
+        assert!(at("UNINSTALL-OLD") < at("XCOPY-PROGRAM"));
+        assert!(at("XCOPY-PROGRAM") < at("fc /b"), "the version after the copy");
+        assert!(at("fc /b") < at("AFTER-INSTALL"));
+        assert!(script.trim_end().ends_with("if defined ND_PROGRAM_NOT_REPLACED exit /b 1"), "{script}");
+    }
+
+    /// The updater refuses a path cmd.exe would change inside the script,
+    /// as the exe installer does (#1018).
+    #[test]
+    fn a_path_cmd_would_change_is_refused() {
+        assert!(safe_in_script(r"C:\Program Files\NeoDesk Desktop\neodesk.exe"));
+        assert!(safe_in_script(r"C:\Users\Müller & Söhne\AppData\Local\Temp\neodesk.exe"));
+        for bad in [r"C:\Users\%USERNAME%\neodesk.exe", r"C:\100%\neodesk.exe", "C:\\a\"b", "C:\\a|b", "C:\\a>b", "C:\\a\nb"] {
+            assert!(!safe_in_script(bad), "{bad}");
+        }
+    }
 
     const NAMES: &[&str] = &[
         "NeoDesk Desktop",

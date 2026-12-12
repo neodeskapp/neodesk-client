@@ -8,6 +8,7 @@ import 'package:flutter_hbb/common/formatter/id_formatter.dart';
 import 'package:flutter_hbb/common/hbbs/hbbs.dart';
 import 'package:flutter_hbb/common/widgets/peer_card.dart';
 import 'package:flutter_hbb/common/widgets/peers_view.dart';
+import 'package:flutter_hbb/common/widgets/resizable_side_panel.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/widgets/popup_menu.dart';
 import 'package:flutter_hbb/models/ab_model.dart';
@@ -73,39 +74,28 @@ class _AddressBookState extends State<AddressBook> {
       });
 
   Widget _buildAddressBookLandscape() {
-    return Row(
-      children: [
-        Offstage(
-            offstage: hideAbTagsPanel.value,
-            child: Container(
-              decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                      color: Theme.of(context).colorScheme.background)),
-              child: Container(
-                width: 200,
-                height: double.infinity,
-                child: Column(
-                  children: [
-                    _buildAbDropdown(),
-                    _buildTagHeader().marginOnly(
-                        left: 8.0,
-                        right: gFFI.abModel.legacyMode.value ? 8.0 : 0,
-                        top: gFFI.abModel.legacyMode.value ? 8.0 : 0),
-                    Expanded(
-                      child: Container(
-                        width: double.infinity,
-                        height: double.infinity,
-                        child: _buildTags(),
-                      ),
-                    ),
-                    _buildAbPermission(),
-                  ],
-                ),
-              ),
-            ).marginOnly(right: 12.0)),
-        _buildPeersViews()
-      ],
+    return ResizableSidePanel(
+      optionKey: kOptionAbTagsPanelWidth,
+      defaultWidth: 200,
+      panelVisible: !hideAbTagsPanel.value,
+      panel: Container(
+        decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: Theme.of(context).colorScheme.background)),
+        height: double.infinity,
+        child: Column(
+          children: [
+            _buildAbDropdown(),
+            _buildTagHeader().marginOnly(
+                left: 8.0,
+                right: gFFI.abModel.legacyMode.value ? 8.0 : 0,
+                top: gFFI.abModel.legacyMode.value ? 8.0 : 0),
+            Expanded(child: _buildTags()),
+            _buildAbPermission(),
+          ],
+        ),
+      ),
+      content: _buildPeersViews(),
     );
   }
 
@@ -136,7 +126,7 @@ class _AddressBookState extends State<AddressBook> {
                 ),
               ),
             ).marginOnly(bottom: 12.0)),
-        _buildPeersViews()
+        Expanded(child: _buildPeersViews())
       ],
     );
   }
@@ -356,12 +346,9 @@ class _AddressBookState extends State<AddressBook> {
   }
 
   Widget _buildPeersViews() {
-    return Expanded(
-      child: Align(
-          alignment: Alignment.topLeft,
-          child: AddressBookPeersView(
-            menuPadding: widget.menuPadding,
-          )),
+    return Align(
+      alignment: Alignment.topLeft,
+      child: AddressBookPeersView(menuPadding: widget.menuPadding),
     );
   }
 
@@ -486,7 +473,7 @@ class _AddressBookState extends State<AddressBook> {
           if (gFFI.abModel.idContainByCurrent(id)) {
             setState(() {
               isInProgress = false;
-              errorMsg = translate('ID already exists');
+              errorMsg = translate('Already exists');
             });
             return;
           }

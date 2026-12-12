@@ -404,7 +404,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("wayland_experiment_tip", "O suporte ao Wayland está em estágio experimental, use o X11 se precisar de acesso autônomo."),
         ("Right click to select tabs", "Clique com o botão direito para selecionar as guias"),
         ("Skipped", "Ignorado"),
-        ("Add to address book", "Adicionar ao livro de endereços"),
+        ("Add to address book", "Adicionar à lista de endereços"),
         ("Group", "Grupo"),
         ("Search", "Buscar"),
         ("Closed manually by web console", "Fechado manualmente pelo console da web"),
@@ -1589,6 +1589,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-done-lead", "{} pode ajudar você neste computador quando precisar. Nesta janela você pode escrever para a equipe ou relatar um problema."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "A organização deste computador exige que a pessoa que está nele permita cada sessão. Conecte-se sem senha e aguarde até que ela aceite."),
         ("This computer takes no permanent password: its IT switched unattended access off. Use the one-time password, or connect without a password and wait for the person at the computer to accept.", "Este computador não aceita senha permanente: a TI dele desativou o acesso não assistido. Use a senha de uso único, ou conecte sem senha e espere a pessoa no computador aceitar."),
+        ("Session ended: unattended access to this computer is not allowed any more.", "Esta sessão terminou: a TI deste computador desativou o acesso não assistido. Conecte de novo com a senha de uso único, ou espere a pessoa no computador aceitar."),
         ("nd-restart-notice-back", "{} está online de novo."),
         ("nd-restart-mail-no-address", "Você não receberá um e-mail porque sua conta não tem endereço de e-mail."),
         ("nd-restart-mail-off", "Você não receberá um e-mail porque o servidor não envia e-mails."),
@@ -1604,5 +1605,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "Isolado pelo seu setor de TI ({}): este computador só acessa os servidores que o seu setor de TI permite."),
         ("nd-response-isolated-until", "O isolamento termina em {}."),
         ("sessions_blocked", "Bloqueado pelo seu setor de TI"),
+        ("Remote terminal access requires an active desktop session", "O acesso remoto ao terminal requer uma sessão ativa da área de trabalho"),
     ].iter().cloned().collect();
 }
