@@ -1153,6 +1153,9 @@ class FfiModel with ChangeNotifier {
     }
 
     if (waitForFirstImage.isFalse) return;
+    // Replace both the dialog and its timer when the wait is reported again.
+    clearWaitingForImage(dialogManager, sessionId);
+    waitForImageTimer?.cancel();
     dialogManager.show(
       (setState, close, context) => CustomAlertDialog(
           title: null,
