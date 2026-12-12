@@ -1,14 +1,17 @@
 use super::{
     verified_dmg::{
         attach_dmg, copy_and_verify_dmg_file, create_dmg_mount_point, extract_dmg_inner,
-        verified_dmg_path, verify_stored_dmg, VerifiedDmg, HDIUTIL_DEPRECATED_MACOS_VERSION,
+        extract_dmg_with_detach, verified_dmg_path, verify_stored_dmg, VerifiedDmg,
+        HDIUTIL_DEPRECATED_MACOS_VERSION,
     },
-    verified_dmg_update_source, ResultType,
+    install_legacy_dmg_app, verified_dmg_update_source, ResultType, UpdateStagingDir,
 };
 use std::{
+    cell::Cell,
     os::unix::fs::MetadataExt,
+    os::unix::process::ExitStatusExt,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, ExitStatus},
 };
 
 const TEST_BUNDLE_ID: &str = "sk.neode.neodesk.desktop";
@@ -267,7 +270,6 @@ fn verified_dmg_guard_ejects_on_drop() {
 
 #[test]
 fn mount_guard_keeps_ownership_when_explicit_eject_fails() {
-    use std::os::unix::process::ExitStatusExt;
     let test_dir = std::env::temp_dir().join(format!("neodesk-failed-eject-{}", hbb_common::rand::random::<u64>()));
     let dmg_path = create_test_dmg(&test_dir);
     let mut guard = attach_dmg(&dmg_path.to_string_lossy()).unwrap();
@@ -279,6 +281,74 @@ fn mount_guard_keeps_ownership_when_explicit_eject_fails() {
     assert!(mount.exists());
     drop(guard);
     assert!(!mount.exists());
+    std::fs::remove_dir_all(test_dir).unwrap();
+}
+
+#[test]
+fn legacy_dmg_update_succeeds_when_eject_fails_after_install() {
+    let test_dir = std::env::temp_dir().join(format!(
+        "neodesk-legacy-dmg-eject-{}",
+        hbb_common::rand::random::<u64>()
+    ));
+    let dmg_path = create_test_dmg(&test_dir);
+    let guard = attach_dmg(&dmg_path.to_string_lossy()).unwrap();
+    let mount = PathBuf::from(guard.mount_point());
+    let installed = Cell::new(false);
+    let eject_attempted = Cell::new(false);
+    let result = install_legacy_dmg_app(
+        guard,
+        |path| {
+            assert!(Path::new(&path).join("Contents/marker").is_file());
+            installed.set(true);
+            Ok(())
+        },
+        |guard| {
+            assert!(installed.get());
+            eject_attempted.set(true);
+            guard.eject_with(|_| Ok(ExitStatus::from_raw(1 << 8)))
+        },
+    );
+    assert!(eject_attempted.get());
+    assert!(
+        result.is_ok(),
+        "a completed install must report success: {result:?}"
+    );
+    assert!(!mount.exists(), "the guard must retry the eject");
+    std::fs::remove_dir_all(test_dir).unwrap();
+}
+
+#[test]
+fn extraction_returns_eject_failure_and_cleans_up_mount_and_staging() {
+    let test_dir = std::env::temp_dir().join(format!(
+        "neodesk-extract-dmg-eject-{}",
+        hbb_common::rand::random::<u64>()
+    ));
+    let dmg_path = create_test_dmg(&test_dir);
+    let installed = test_dir.join("installed.app");
+    write_bundle_id(&installed, TEST_BUNDLE_ID);
+    let staging = test_dir.join("staging");
+    std::fs::create_dir(&staging).unwrap();
+    let mut mount = None;
+    let result = {
+        let staging = UpdateStagingDir(staging.to_str().unwrap().to_owned());
+        extract_dmg_with_detach(
+            &dmg_path.to_string_lossy(),
+            &staging.0,
+            &installed,
+            |mount_point| {
+                mount = Some(PathBuf::from(mount_point));
+                assert!(Path::new(&staging.0)
+                    .join(format!("{}.app/Contents/marker", crate::get_app_name()))
+                    .is_file());
+                Ok(ExitStatus::from_raw(1 << 8))
+            },
+        )
+    };
+    let error = result.expect_err("an eject error must fail extraction");
+    let mount = mount.expect("explicit eject must be attempted");
+    assert!(error.to_string().contains(mount.to_str().unwrap()));
+    assert!(!mount.exists(), "the guard must retry the eject");
+    assert!(!staging.exists(), "failed extraction must remove staging");
     std::fs::remove_dir_all(test_dir).unwrap();
 }
 

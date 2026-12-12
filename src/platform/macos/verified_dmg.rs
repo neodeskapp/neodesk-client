@@ -279,6 +279,15 @@ pub(super) fn extract_dmg_inner(
     target_dir: &str,
     installed_app: &Path,
 ) -> ResultType<()> {
+    extract_dmg_with_detach(dmg_path, target_dir, installed_app, detach_dmg)
+}
+
+pub(super) fn extract_dmg_with_detach(
+    dmg_path: &str,
+    target_dir: &str,
+    installed_app: &Path,
+    detach: impl FnOnce(&str) -> io::Result<ExitStatus>,
+) -> ResultType<()> {
     let mut guard = attach_dmg(dmg_path)?;
     let mount_point = guard.mount_point();
     let app_name = format!("{}.app", crate::get_app_name());
@@ -303,5 +312,5 @@ pub(super) fn extract_dmg_inner(
             dest_path
         );
     }
-    guard.eject()
+    guard.eject_with(detach)
 }

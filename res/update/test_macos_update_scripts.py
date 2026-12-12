@@ -31,15 +31,11 @@ APP_NAME = "NeoDesk Desktop"
 BUNDLE_ID = "sk.neode.neodesk"
 
 
-def render_script(script, arguments, result="sh", macos_version=None):
+def render_script(script, arguments, macos_version):
     script = script.replace("ND_DMG_TOOLS", DMG_TOOLS).replace("RustDesk", APP_NAME)
-    if macos_version is not None:
-        # Choose the disk tool without requiring a runner for each OS version.
-        script = script.replace("/usr/bin/sw_vers -productVersion", f"echo {macos_version}")
-    if result == "sh":
-        script = re.sub(r"do shell script sh with prompt .*", "return sh", script)
-    else:
-        script = script.split("  set sh to", 1)[0] + f"  return {result}\nend run\n"
+    # Choose the disk tool without requiring a runner for each OS version.
+    script = script.replace("/usr/bin/sw_vers -productVersion", f"echo {macos_version}")
+    script = re.sub(r"do shell script sh with prompt .*", "return sh", script)
     command = subprocess.check_output(
         ["osascript", "-e", script, *arguments], text=True, timeout=10,
     )
@@ -72,39 +68,23 @@ class MacosUpdateScriptTests(unittest.TestCase):
             self.assertNotIn("/usr/sbin/diskutil", legacy)
 
     @unittest.skipUnless(sys.platform == "darwin", "requires macOS AppleScript")
-    def test_daemon_update_rejects_stale_ipc_sockets(self):
-        with tempfile.TemporaryDirectory(dir="/tmp") as directory:
-            for check in ("check_service", "check_agent"):
-                with self.subTest(check=check), socket.socket(
-                    socket.AF_UNIX, socket.SOCK_STREAM
-                ) as listener:
-                    path = str(Path(directory) / check)
-                    listener.bind(path)
-                    listener.listen(1)
-                    script = DAEMON_SCRIPT.replace("/tmp/neodesk-service/ipc_service", path)
-                    script = script.replace("/tmp/neodesk-$uid/ipc", path)
-                    command = render_script(script, ["test", "0", "", ""], check)
-                    command = "launchctl() { echo 'state = running'; }; " + command
-                    args = ["/bin/sh", "-c", command]
-                    self.assertEqual(subprocess.call(args, timeout=10), 0)
-                    listener.setblocking(False)
-                    with self.assertRaises(BlockingIOError):
-                        connection, _ = listener.accept()
-                        connection.close()
-                    listener.close()
-                    self.assertNotEqual(subprocess.call(args, timeout=10), 0)
-
-    @unittest.skipUnless(sys.platform == "darwin", "requires macOS AppleScript")
     def test_both_update_transactions(self):
-        for transaction in ("manual", "launchd"):
-            for scenario in (
-                "success", "wrong_hash", "wrong_mount", "wrong_staged",
-                "attach_failed", "eject_failed", "rollback",
+        failures = (
+            "wrong_hash", "wrong_mount", "wrong_staged",
+            "attach_failed", "eject_failed", "rollback",
+        )
+        for macos_version in ("15.0", "27.0"):
+            for transaction, scenarios in (
+                ("manual", ("success", *failures)),
+                ("launchd", ("success", *failures, "stale_service", "stale_agent")),
             ):
-                with self.subTest(transaction=transaction, scenario=scenario):
-                    self.check_transaction(transaction, scenario)
+                for scenario in scenarios:
+                    with self.subTest(
+                        macos_version=macos_version, transaction=transaction, scenario=scenario
+                    ):
+                        self.check_transaction(transaction, scenario, macos_version)
 
-    def check_transaction(self, transaction, scenario):
+    def check_transaction(self, transaction, scenario, macos_version):
         with tempfile.TemporaryDirectory(dir="/tmp") as directory:
             root = Path(directory)
             installed = root / "Applications" / (APP_NAME + ".app")
@@ -116,18 +96,26 @@ class MacosUpdateScriptTests(unittest.TestCase):
             launch_agents.mkdir(parents=True)
             launch_daemons = root / "Library" / "LaunchDaemons"
             launch_daemons.mkdir()
-            for plist in (
-                launch_agents / "sk.neode.neodesk_server.plist",
-                launch_daemons / "sk.neode.neodesk_service.plist",
-            ):
-                plist.write_text("original")
+            plists = {
+                launch_agents / "sk.neode.neodesk_server.plist": "agent",
+                launch_daemons / "sk.neode.neodesk_service.plist": "daemon",
+            }
+            for plist, name in plists.items():
+                plist.write_text(f"original {name}")
             write_bundle_id(installed, BUNDLE_ID)
             write_bundle_id(candidate, "example.other" if scenario == "wrong_mount" else BUNDLE_ID)
             (installed / "marker").write_text("original")
             (candidate / "marker").write_text("update")
             service = candidate / "Contents" / "MacOS" / "service"
             service.parent.mkdir()
-            service.write_text("#!/bin/sh\nexit " + ("1" if scenario == "rollback" else "0") + "\n")
+            service.write_text(
+                "#!/bin/sh\nset -e\n"
+                + "".join(
+                    f"printf %s 'updated {name}' > {shlex.quote(str(plist))}\n"
+                    for plist, name in plists.items()
+                )
+                + ("exit 1\n" if scenario == "rollback" else "exit 0\n")
+            )
             service.chmod(0o755)
             dmg.write_bytes(b"fixture DMG")
             digest = hashlib.sha256(dmg.read_bytes()).hexdigest()
@@ -164,16 +152,30 @@ class MacosUpdateScriptTests(unittest.TestCase):
             )
             mktemp = stub("mktemp", f"mkdir {shlex.quote(str(verified))}; echo {shlex.quote(str(verified))}")
 
+            service_socket = root / "service.sock"
+            agent_socket = root / "agent.sock"
+            readiness_trace = root / "readiness"
+            stale_socket = {"stale_service": service_socket, "stale_agent": agent_socket}.get(
+                scenario
+            )
             if transaction == "manual":
                 script = MANUAL_SCRIPT
                 args = [APP_NAME, "0", str(dmg), getpass.getuser(), "1", digest, BUNDLE_ID]
             else:
+                # Socket files outlive their listeners. Use lsof on the stale
+                # socket and simulate readiness for the other launchd jobs.
+                for path in (service_socket, agent_socket):
+                    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+                        listener.bind(str(path))
                 script = DAEMON_SCRIPT
+                script = script.replace("/tmp/neodesk-service/ipc_service", str(service_socket))
+                script = script.replace("/tmp/neodesk-$uid/ipc", str(agent_socket))
+                script = script.replace('set readiness_attempts to "30"', 'set readiness_attempts to "2"')
                 args = [getpass.getuser(), "0", str(dmg), digest]
             script = script.replace("/Applications/", str(installed.parent) + "/")
             script = script.replace("/Library/LaunchAgents/", str(launch_agents) + "/")
             script = script.replace("/Library/LaunchDaemons/", str(launch_daemons) + "/")
-            command = render_script(script, args)
+            command = render_script(script, args, macos_version)
             # Replace only the effects that require root or a mounted volume.
             # Keep argument construction, validation, the trap and both swaps.
             command = re.sub(
@@ -186,19 +188,22 @@ class MacosUpdateScriptTests(unittest.TestCase):
             )
             command = command.replace('/usr/bin/hdiutil detach "$dmg_mount" -force', eject)
             command = command.replace('/usr/sbin/diskutil eject force "$dmg_mount"', eject)
+            lsof = no_op
+            if stale_socket is not None:
+                lsof = stub(
+                    "lsof",
+                    f'printf "%s\\n" "$4" >> {shlex.quote(str(readiness_trace))}; '
+                    f'if [ "$4" = {shlex.quote(str(stale_socket))} ]; '
+                    'then exec /usr/sbin/lsof "$@"; fi',
+                )
             for original, replacement in {
                 "/usr/bin/mktemp": mktemp,
                 "/usr/sbin/chown": no_op,
                 "/usr/bin/ditto": copy,
                 "/usr/bin/stat": cleanup_stat,
-                "/usr/sbin/lsof": no_op,
-                ' -S "/tmp/neodesk-$uid/ipc"': f' -e "{dmg}"',
+                "/usr/sbin/lsof": lsof,
             }.items():
                 command = command.replace(original, replacement)
-            command = re.sub(
-                r" -S ['\"]?/tmp/neodesk-service/ipc_service['\"]?",
-                f' -e "{dmg}"', command,
-            )
             # Functions intercept commands without an absolute path.
             prefix = (
                 f"chown() {{ {chown} \"$@\"; }}; "
@@ -221,6 +226,8 @@ class MacosUpdateScriptTests(unittest.TestCase):
                 "attach_failed": ["attach", "eject"],
                 "eject_failed": ["attach", "copy", "eject", "eject"],
                 "rollback": ["attach", "copy", "eject", "copy"],
+                "stale_service": ["attach", "copy", "eject", "copy"],
+                "stale_agent": ["attach", "copy", "eject", "copy"],
             }
             self.assertEqual(steps, expected[scenario], result.stderr)
             if scenario == "success":
@@ -229,6 +236,13 @@ class MacosUpdateScriptTests(unittest.TestCase):
             else:
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual((installed / "marker").read_text(), "original")
+            for plist, name in plists.items():
+                revision = (
+                    "updated" if scenario == "success" and transaction == "launchd" else "original"
+                )
+                self.assertEqual(plist.read_text(), f"{revision} {name}")
+            if stale_socket is not None:
+                self.assertIn(str(stale_socket), readiness_trace.read_text().splitlines())
             if scenario in ("attach_failed", "eject_failed"):
                 self.assertTrue((verified / "mount" / ".mounted").exists())
                 self.assertIn(str(verified / "mount"), result.stderr)

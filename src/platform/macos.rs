@@ -1308,17 +1308,33 @@ pub fn update_from_dmg(dmg_path: &str) -> ResultType<()> {
     println!("Starting update from DMG: {}", dmg_path);
     let update_result = (|| {
         let copied_dmg = copy_dmg_to_update_temp_file(dmg_path)?;
-        let mut guard = attach_dmg(&copied_dmg.to_string_lossy())?;
-        update_me_from_app_dir(format!(
-            "{}/{}.app",
-            guard.mount_point(),
-            crate::get_app_name()
-        ))?;
-        guard.eject()
+        let guard = attach_dmg(&copied_dmg.to_string_lossy())?;
+        install_legacy_dmg_app(
+            guard,
+            update_me_from_app_dir,
+            verified_dmg::DmgGuard::eject,
+        )
     })();
     try_remove_temp_update_dir(Some(&update_temp_dir));
     update_result?;
     println!("Update process started");
+    Ok(())
+}
+
+fn install_legacy_dmg_app(
+    mut guard: verified_dmg::DmgGuard,
+    install: impl FnOnce(String) -> ResultType<()>,
+    eject: impl FnOnce(&mut verified_dmg::DmgGuard) -> ResultType<()>,
+) -> ResultType<()> {
+    install(format!(
+        "{}/{}.app",
+        guard.mount_point(),
+        crate::get_app_name()
+    ))?;
+    // The app has been replaced and relaunched. The guard can still retry cleanup.
+    if let Err(error) = eject(&mut guard) {
+        log::warn!("Failed to eject the update image after installing: {error}");
+    }
     Ok(())
 }
 
@@ -1911,18 +1927,18 @@ write_new_plists() {{
 restore_old_bundle() {{
     [ "$bundle_swapped" -eq 1 ] || return 0
     if [ ! -d "{app_bundle}.bak" ] || [ -L "{app_bundle}.bak" ]; then
-        echo "[root-update] CRITICAL: valid application backup is unavailable" >> {tmp_dir}/rustdesk_root_update.log
+        echo "[root-update] CRITICAL: valid application backup is unavailable" >> "{tmp_dir}/rustdesk_root_update.log"
         return 1
     fi
     if [ -e "{app_bundle}" ] || [ -L "{app_bundle}" ]; then
         if [ -e "{app_bundle}.failed-update" ] || [ -L "{app_bundle}.failed-update" ] || \
            ! mv "{app_bundle}" "{app_bundle}.failed-update"; then
-            echo "[root-update] CRITICAL: could not vacate failed bundle safely" >> {tmp_dir}/rustdesk_root_update.log
+            echo "[root-update] CRITICAL: could not vacate failed bundle safely" >> "{tmp_dir}/rustdesk_root_update.log"
             return 1
         fi
     fi
     if ! mv "{app_bundle}.bak" "{app_bundle}"; then
-        echo "[root-update] CRITICAL: failed to restore application bundle" >> {tmp_dir}/rustdesk_root_update.log
+        echo "[root-update] CRITICAL: failed to restore application bundle" >> "{tmp_dir}/rustdesk_root_update.log"
         if [ ! -e "{app_bundle}" ] && [ ! -L "{app_bundle}" ]; then
             mv "{app_bundle}.failed-update" "{app_bundle}" 2>/dev/null || true
         fi
@@ -1957,9 +1973,9 @@ rollback_transaction() {{
         restore_failed=1
     fi
     if [ "$restore_failed" -ne 0 ]; then
-        echo "[root-update] CRITICAL: rollback restoration failed" >> {tmp_dir}/rustdesk_root_update.log
+        echo "[root-update] CRITICAL: rollback restoration failed" >> "{tmp_dir}/rustdesk_root_update.log"
     else
-        echo "[root-update] Rollback daemon and agents verified healthy" >> {tmp_dir}/rustdesk_root_update.log
+        echo "[root-update] Rollback daemon and agents verified healthy" >> "{tmp_dir}/rustdesk_root_update.log"
     fi
 }}
 trap rollback_transaction EXIT
@@ -1975,31 +1991,31 @@ for agent_uid in {uid_list}; do
     done
 done
 if ! capture_agent_snapshot; then
-    echo "[root-update] old LaunchAgent readiness check failed before shutdown" >> {tmp_dir}/rustdesk_root_update.log
+    echo "[root-update] old LaunchAgent readiness check failed before shutdown" >> "{tmp_dir}/rustdesk_root_update.log"
     exit 1
 fi
 capture_stopping_agent_pids
 if ! stop_daemon; then
-    echo "[root-update] daemon did not stop before bundle swap" >> {tmp_dir}/rustdesk_root_update.log
+    echo "[root-update] daemon did not stop before bundle swap" >> "{tmp_dir}/rustdesk_root_update.log"
     exit 1
 fi
 if ! stop_agents; then
-    echo "[root-update] old LaunchAgent did not stop before bundle swap" >> {tmp_dir}/rustdesk_root_update.log
+    echo "[root-update] old LaunchAgent did not stop before bundle swap" >> "{tmp_dir}/rustdesk_root_update.log"
     exit 1
 fi
 # Agents have already been verified absent. Stop and verify any remaining GUI
 # processes as well so no process keeps the old bundle mapped across the swap.
 if ! stop_user_bundle_processes; then
-    echo "[root-update] RustDesk GUI process did not stop before bundle swap" >> {tmp_dir}/rustdesk_root_update.log
+    echo "[root-update] RustDesk GUI process did not stop before bundle swap" >> "{tmp_dir}/rustdesk_root_update.log"
     exit 1
 fi
 staged_bundle="{tmp_dir}/staged.app"
 if [ -e "$staged_bundle" ] || [ -L "$staged_bundle" ]; then
-    echo "[root-update] staged bundle path already exists, aborting" >> {tmp_dir}/rustdesk_root_update.log
+    echo "[root-update] staged bundle path already exists, aborting" >> "{tmp_dir}/rustdesk_root_update.log"
     exit 1
 fi
 if ! ditto "{src_app}" "$staged_bundle" 2>/dev/null; then
-    echo "[root-update] ditto failed, aborting update" >> {tmp_dir}/rustdesk_root_update.log
+    echo "[root-update] ditto failed, aborting update" >> "{tmp_dir}/rustdesk_root_update.log"
     rm -rf "$staged_bundle"
     exit 1
 fi
@@ -2008,25 +2024,25 @@ if [ ! -d "$staged_bundle/Contents/MacOS" ] || \
    [ ! -f "$staged_bundle/Contents/MacOS/{app_name}" ] || \
    [ ! -f "$staged_bundle/Contents/MacOS/service" ] || \
    [ ! -f "$staged_bundle/Contents/Info.plist" ]; then
-    echo "[root-update] staged bundle validation failed, aborting" >> {tmp_dir}/rustdesk_root_update.log
+    echo "[root-update] staged bundle validation failed, aborting" >> "{tmp_dir}/rustdesk_root_update.log"
     rm -rf "$staged_bundle"
     exit 1
 fi
 if ! mv "{app_bundle}" "{app_bundle}.bak"; then
-    echo "[root-update] backup mv failed, aborting" >> {tmp_dir}/rustdesk_root_update.log
+    echo "[root-update] backup mv failed, aborting" >> "{tmp_dir}/rustdesk_root_update.log"
     rm -rf "$staged_bundle"
     exit 1
 fi
 bundle_swapped=1
 if ! mv "$staged_bundle" "{app_bundle}"; then
-    echo "[root-update] replacement mv failed, restoring backup" >> {tmp_dir}/rustdesk_root_update.log
+    echo "[root-update] replacement mv failed, restoring backup" >> "{tmp_dir}/rustdesk_root_update.log"
     exit 1
 fi
 # Install the entire bundle as root-owned.  The LaunchDaemon executes code
 # from this bundle, so no nested framework, helper, or resource may remain
 # user-writable.
 if ! chown -R root:wheel "{app_bundle}" || ! chmod -R go-w "{app_bundle}"; then
-    echo "[root-update] chown failed, restoring backup" >> {tmp_dir}/rustdesk_root_update.log
+    echo "[root-update] chown failed, restoring backup" >> "{tmp_dir}/rustdesk_root_update.log"
     exit 1
 fi
 xattr -r -d com.apple.quarantine "{app_bundle}" || true
@@ -2041,52 +2057,52 @@ if ! chown root:wheel "{app_bundle}" || \
    ! chmod 755 "{app_bundle}/Contents/MacOS/service" || \
    ! chown root:wheel "{app_bundle}/Contents/MacOS/{app_name}" || \
    ! chmod 755 "{app_bundle}/Contents/MacOS/{app_name}"; then
-    echo "[root-update] hardening failed, restoring backup" >> {tmp_dir}/rustdesk_root_update.log
+    echo "[root-update] hardening failed, restoring backup" >> "{tmp_dir}/rustdesk_root_update.log"
     exit 1
 fi
 # Generate launchd definitions from the new, final-location binary.  The
 # subprocess is bounded and its output is retained for diagnosis; failure
 # causes the existing bundle/plists to be restored by the EXIT trap.
 if ! write_new_plists; then
-    echo "[root-update] CRITICAL: new binary failed to write plists" >> {tmp_dir}/rustdesk_root_update.log
-    cat "{tmp_dir}/write-plists.log" >> {tmp_dir}/rustdesk_root_update.log 2>/dev/null || true
+    echo "[root-update] CRITICAL: new binary failed to write plists" >> "{tmp_dir}/rustdesk_root_update.log"
+    cat "{tmp_dir}/write-plists.log" >> "{tmp_dir}/rustdesk_root_update.log" 2>/dev/null || true
     exit 1
 fi
-echo "[root-update] Plist definitions written by new binary" >> {tmp_dir}/rustdesk_root_update.log
+echo "[root-update] Plist definitions written by new binary" >> "{tmp_dir}/rustdesk_root_update.log"
 # Check daemon registration and readiness BEFORE removing backup.  launchctl
 # load/bootstrap only registers the job; the service can still exit immediately.
-if ! launchctl load -w {daemon_plist} 2>/dev/null && \
-   ! launchctl bootstrap system {daemon_plist} 2>/dev/null; then
-    echo "[root-update] CRITICAL: daemon reload failed, restoring backup" >> {tmp_dir}/rustdesk_root_update.log
+if ! launchctl load -w "{daemon_plist}" 2>/dev/null && \
+   ! launchctl bootstrap system "{daemon_plist}" 2>/dev/null; then
+    echo "[root-update] CRITICAL: daemon reload failed, restoring backup" >> "{tmp_dir}/rustdesk_root_update.log"
     exit 1
 fi
 if ! daemon_ready; then
-    echo "[root-update] CRITICAL: daemon failed readiness check, restoring" >> {tmp_dir}/rustdesk_root_update.log
+    echo "[root-update] CRITICAL: daemon failed readiness check, restoring" >> "{tmp_dir}/rustdesk_root_update.log"
     exit 1
 fi
 # Bootstrap agent BEFORE removing backup — needed for rollback on failure.
 # This also uses launchctl load for the login-window/no-console-user case.
 if ! bootstrap_agents || ! agent_ready; then
-    echo "[root-update] CRITICAL: agent bootstrap failed, rolling back" >> {tmp_dir}/rustdesk_root_update.log
+    echo "[root-update] CRITICAL: agent bootstrap failed, rolling back" >> "{tmp_dir}/rustdesk_root_update.log"
     exit 1
 fi
 # Recheck daemon liveness after the agent is restored and immediately before
 # deleting the only rollback bundle.
 if ! daemon_snapshot_stable || ! agent_snapshot_stable; then
-    echo "[root-update] CRITICAL: daemon or agent stopped before commit, restoring" >> {tmp_dir}/rustdesk_root_update.log
+    echo "[root-update] CRITICAL: daemon or agent stopped before commit, restoring" >> "{tmp_dir}/rustdesk_root_update.log"
     exit 1
 fi
 # Only remove backup after BOTH daemon AND agent confirmed running
 rollback_done=1
 bundle_swapped=0
 if ! rm -rf "{app_bundle}.bak"; then
-    echo "[root-update] WARNING: committed update but could not remove backup" >> {tmp_dir}/rustdesk_root_update.log
+    echo "[root-update] WARNING: committed update but could not remove backup" >> "{tmp_dir}/rustdesk_root_update.log"
 fi
 for gui_uid in $gui_uids; do
     launchctl asuser "$gui_uid" open -a "{app_bundle}" || true
 done
-echo "[root-update] Done!" >> {tmp_dir}/rustdesk_root_update.log
-rm -rf {tmp_dir}
+echo "[root-update] Done!" >> "{tmp_dir}/rustdesk_root_update.log"
+rm -rf "{tmp_dir}"
 "#,
         app_name = app_name,
         app_bundle = app_bundle,
