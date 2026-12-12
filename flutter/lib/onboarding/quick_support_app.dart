@@ -133,7 +133,8 @@ class _QuickSupportWindowState extends State<QuickSupportWindow>
             state: _state,
             logo: _logo(),
             poweredBy: poweredByBadge(form: NdPoweredByForm.compact),
-            onAllow: (grants) => widget.service.consent(true, grants),
+            onAllow: (grants) =>
+                checkRemoteClickTime(() => widget.service.consent(true, grants)),
             onDecline: () => widget.service.consent(false),
             onCancel: () => widget.service.endSupport(),
             onClose: _close,
