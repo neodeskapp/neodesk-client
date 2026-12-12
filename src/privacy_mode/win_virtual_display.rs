@@ -29,7 +29,8 @@ use winapi::{
 
 pub(super) const PRIVACY_MODE_IMPL: &str = super::PRIVACY_MODE_IMPL_WIN_VIRTUAL_DISPLAY;
 
-const CONFIG_KEY_REG_RECOVERY: &str = "reg_recovery";
+// Only the service keeps it: other processes neither read nor write it (HOST_OPTIONS)
+const CONFIG_KEY_REG_RECOVERY: &str = hbb_common::config::keys::OPTION_REG_RECOVERY;
 
 struct Display {
     dm: DEVMODEW,
