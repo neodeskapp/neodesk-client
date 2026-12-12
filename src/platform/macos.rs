@@ -72,6 +72,8 @@ const PRIVILEGED_DMG_TOOLS: &str = r#"
             set attach_dmg to "( set +e; if /usr/sbin/diskutil image attach --readOnly --nobrowse --mountPoint \"$dmg_mount\" \"$verified_dmg\" >/dev/null; then exit 0; else attach_status=$?; fi; command_not_found=127; if [ \"$attach_status\" -eq \"$command_not_found\" ] && [ ! -e /usr/sbin/diskutil ]; then echo 'UPDATE_DMG_FALLBACK'; " & attach_dmg & "; else exit \"$attach_status\"; fi )"
         end if
     end if
+    set validate_candidate to "validate_candidate() { candidate_bundle_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' \"$1/Contents/Info.plist\") || return 1; if [ -z \"$expected_bundle_id\" ] || [ \"$candidate_bundle_id\" != \"$expected_bundle_id\" ]; then echo 'Update app bundle identifier mismatch' >&2; return 1; fi; };"
+    set cleanup_verified to "if [ \"${dmg_attached:-0}\" -eq 1 ]; then " & detach_dmg & " || cleanup_status=1; fi; if [ -n \"${temp_bundle:-}\" ]; then rm -rf \"$temp_bundle\" || cleanup_status=1; fi; if [ -n \"${verified_dir:-}\" ]; then if [ -n \"${dmg_mount:-}\" ] && [ -e \"$dmg_mount\" ] && { ! mount_dev=$(/usr/bin/stat -f %d \"$dmg_mount\") || ! staging_dev=$(/usr/bin/stat -f %d \"$verified_dir\") || [ \"$mount_dev\" != \"$staging_dev\" ]; }; then printf 'Update image may still be mounted at %s\\n' \"$dmg_mount\" >&2; cleanup_status=1; else rm -rf \"$verified_dir\" || cleanup_status=1; fi; fi;"
 "#;
 
 // `kill -9` may not work without administrator privileges.
@@ -92,8 +94,8 @@ const PRIVILEGED_UPDATE_BODY: &str = r#"
 	    set check_source to "if [ -n " & expected_sha256_q & " ]; then test -f " & source_path_q & "; else test -d " & source_path_q & "; fi;"
 	    set kill_others to "pids=$(pgrep -x '" & app_name & "' | grep -vx " & cur_pid & " || true); if [ -n \"$pids\" ]; then echo \"$pids\" | xargs kill -9 || true; fi;"
 	    -- Rehash the root-owned copy in a clean environment before staging bytes.
-	    set prepare_verified to "verified_dir=$(/usr/bin/mktemp -d /tmp/.rustdeskupdate-verified.XXXXXX); /bin/chmod 0700 \"$verified_dir\"; verified_app=\"$verified_dir/" & app_name & ".app\"; dmg_attached=0; if [ -n " & expected_sha256_q & " ]; then verified_dmg=\"$verified_dir/update.dmg\"; /bin/cp " & source_path_q & " \"$verified_dmg\"; /usr/sbin/chown root:wheel \"$verified_dmg\"; /bin/chmod 0400 \"$verified_dmg\"; actual_sha256=$(/usr/bin/env -i /usr/bin/shasum -a 256 \"$verified_dmg\"); actual_sha256=${actual_sha256%% *}; if [ \"$actual_sha256\" != " & expected_sha256_q & " ]; then echo 'Update DMG SHA256 mismatch' >&2; exit 1; fi; dmg_mount=\"$verified_dir/mount\"; /bin/mkdir \"$dmg_mount\"; dmg_attached=1; " & attach_dmg & "; /usr/bin/ditto \"$dmg_mount/" & app_name & ".app\" \"$verified_app\"; " & detach_dmg & "; dmg_attached=0; /bin/rm -f \"$verified_dmg\"; else /usr/bin/ditto " & source_path_q & " \"$verified_app\"; fi; /usr/sbin/chown -R root:wheel \"$verified_app\"; /bin/chmod -R go-w \"$verified_app\";"
-	    set validate_verified_app to "candidate_bundle_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' \"$verified_app/Contents/Info.plist\"); if [ -z " & expected_bundle_id_q & " ] || [ \"$candidate_bundle_id\" != " & expected_bundle_id_q & " ]; then echo 'Update app bundle identifier mismatch' >&2; exit 1; fi; if [ -e " & app_bundle_q & " ]; then installed_bundle_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' " & installed_info_q & "); if [ \"$installed_bundle_id\" != " & expected_bundle_id_q & " ]; then echo 'Installed app bundle identifier mismatch' >&2; exit 1; fi; fi;"
+	    set prepare_verified to validate_candidate & "expected_bundle_id=" & expected_bundle_id_q & "; verified_dir=$(/usr/bin/mktemp -d /tmp/.rustdeskupdate-verified.XXXXXX); /bin/chmod 0700 \"$verified_dir\"; verified_app=\"$verified_dir/" & app_name & ".app\"; dmg_attached=0; if [ -n " & expected_sha256_q & " ]; then verified_dmg=\"$verified_dir/update.dmg\"; /bin/cp " & source_path_q & " \"$verified_dmg\"; /usr/sbin/chown root:wheel \"$verified_dmg\"; /bin/chmod 0400 \"$verified_dmg\"; actual_sha256=$(/usr/bin/env -i /usr/bin/shasum -a 256 \"$verified_dmg\"); actual_sha256=${actual_sha256%% *}; if [ \"$actual_sha256\" != " & expected_sha256_q & " ]; then echo 'Update DMG SHA256 mismatch' >&2; exit 1; fi; dmg_mount=\"$verified_dir/mount\"; /bin/mkdir \"$dmg_mount\"; dmg_attached=1; " & attach_dmg & "; mounted_app=\"$dmg_mount/" & app_name & ".app\"; validate_candidate \"$mounted_app\"; /usr/bin/ditto \"$mounted_app\" \"$verified_app\"; " & detach_dmg & "; dmg_attached=0; /bin/rm -f \"$verified_dmg\"; else validate_candidate " & source_path_q & "; /usr/bin/ditto " & source_path_q & " \"$verified_app\"; fi; /usr/sbin/chown -R root:wheel \"$verified_app\"; /bin/chmod -R go-w \"$verified_app\";"
+	    set validate_verified_app to "validate_candidate \"$verified_app\"; if [ -e " & app_bundle_q & " ]; then installed_bundle_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' " & installed_info_q & "); if [ \"$installed_bundle_id\" != " & expected_bundle_id_q & " ]; then echo 'Installed app bundle identifier mismatch' >&2; exit 1; fi; fi;"
 	    set prepare_swap_paths to "temp_bundle=" & app_bundle_q & ".new.$$; old_bundle=" & app_bundle_q & ".old.$$;"
 	    set cleanup_swap_paths to "rm -rf \"$temp_bundle\" \"$old_bundle\";"
 	    set stage_bundle to "ditto \"$verified_app\" \"$temp_bundle\";"
@@ -102,7 +104,6 @@ const PRIVILEGED_UPDATE_BODY: &str = r#"
 	    set install_staged_bundle to "mv \"$temp_bundle\" " & app_bundle_q & "; bundle_swapped=1;"
 	    set restore_installed_owner to "if [ " & quoted form of restore_owner & " = '1' ]; then chown -R " & user_name_q & ":staff " & app_bundle_q & "; fi;"
 	    set rollback_bundle to "if [ \"${bundle_backed_up:-0}\" -eq 1 ]; then if [ ! -e \"$old_bundle\" ]; then rollback_status=1; elif ! rm -rf " & app_bundle_q & "; then rollback_status=1; elif ! mv \"$old_bundle\" " & app_bundle_q & "; then rollback_status=1; fi; elif [ \"${bundle_swapped:-0}\" -eq 1 ]; then rm -rf " & app_bundle_q & " || rollback_status=1; fi;"
-	    set cleanup_verified to "if [ \"${dmg_attached:-0}\" -eq 1 ]; then " & detach_dmg & " || cleanup_status=1; fi; if [ -n \"${temp_bundle:-}\" ]; then rm -rf \"$temp_bundle\" || cleanup_status=1; fi; if [ -n \"${verified_dir:-}\" ]; then rm -rf \"$verified_dir\" || cleanup_status=1; fi;"
 	    set rollback_update to "status=$?; trap - EXIT; set +e; cleanup_status=0; if [ \"${transaction_started:-0}\" -eq 1 ] && [ \"${transaction_committed:-0}\" -ne 1 ]; then rollback_status=0;" & rollback_bundle & "if [ \"$rollback_status\" -ne 0 ]; then status=1; fi; fi; if [ \"${rollback_status:-0}\" -eq 0 ]; then " & cleanup_verified & "fi; if [ \"$cleanup_status\" -ne 0 ] && [ \"${transaction_committed:-0}\" -ne 1 ]; then status=1; elif [ \"$cleanup_status\" -ne 0 ]; then echo 'UPDATE_CLEANUP_FAILED_AFTER_COMMIT'; fi; exit \"$status\";"
 	    set commit_update to "transaction_committed=1; if ! rm -rf \"$old_bundle\"; then echo 'UPDATE_CLEANUP_FAILED_AFTER_COMMIT'; fi;"
 	    set copy_files to prepare_swap_paths & cleanup_swap_paths & stage_bundle & protect_staged_bundle & "transaction_started=1;" & move_current_bundle & install_staged_bundle & restore_installed_owner & commit_update
@@ -1299,12 +1300,13 @@ pub fn update_from_dmg(dmg_path: &str) -> ResultType<()> {
     println!("Starting update from DMG: {}", dmg_path);
     let update_result = (|| {
         let copied_dmg = copy_dmg_to_update_temp_file(dmg_path)?;
-        let guard = attach_dmg(&copied_dmg.to_string_lossy())?;
+        let mut guard = attach_dmg(&copied_dmg.to_string_lossy())?;
         update_me_from_app_dir(format!(
             "{}/{}.app",
             guard.mount_point(),
             crate::get_app_name()
-        ))
+        ))?;
+        guard.eject()
     })();
     try_remove_temp_update_dir(Some(&update_temp_dir));
     update_result?;
@@ -1461,6 +1463,21 @@ fn extract_app_tar_gz_into(archive: &str, target_dir: &str, app_name: &str) -> R
     Ok(())
 }
 
+struct UpdateStagingDir(String);
+
+impl Drop for UpdateStagingDir {
+    fn drop(&mut self) {
+        if self.0.is_empty() {
+            return;
+        }
+        if let Err(err) = std::fs::remove_dir_all(&self.0) {
+            if err.kind() != std::io::ErrorKind::NotFound {
+                log::warn!("[root-update] Failed to remove temp dir {}: {}", self.0, err);
+            }
+        }
+    }
+}
+
 fn update_as_root(package_path: &str, tar_gz: bool, expected_version: Option<&str>) -> ResultType<()> {
     let dmg_path = package_path;
     let app_name = crate::get_app_name();
@@ -1469,6 +1486,9 @@ fn update_as_root(package_path: &str, tar_gz: bool, expected_version: Option<&st
     let tmp_dir_output = std::process::Command::new("/usr/bin/mktemp")
         .args(&["-d", "/tmp/.rustdeskupdate-root-XXXXXX"])
         .output()?;
+    if !tmp_dir_output.status.success() {
+        bail!("[root-update] Failed to create temp directory: {}", tmp_dir_output.status);
+    }
     let tmp_dir = String::from_utf8(tmp_dir_output.stdout)
         .map_err(|e| anyhow!("[root-update] mktemp output error: {}", e))?
         .trim()
@@ -1476,9 +1496,11 @@ fn update_as_root(package_path: &str, tar_gz: bool, expected_version: Option<&st
     if tmp_dir.is_empty() {
         bail!("[root-update] Failed to create temp directory");
     }
+    let mut staging_dir = UpdateStagingDir(tmp_dir);
+    let tmp_dir = staging_dir.0.as_str();
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&tmp_dir, std::fs::Permissions::from_mode(0o700))?;
+        std::fs::set_permissions(tmp_dir, std::fs::Permissions::from_mode(0o700))?;
     }
     let stem = job_stem();
     let agent_plist = job_names::agent_plist(&stem);
@@ -1491,9 +1513,9 @@ fn update_as_root(package_path: &str, tar_gz: bool, expected_version: Option<&st
     }
     // Extract DMG (or a Companion build's tar.gz) to temp dir
     if tar_gz {
-        extract_app_tar_gz_into(dmg_path, &tmp_dir, &app_name)?;
+        extract_app_tar_gz_into(dmg_path, tmp_dir, &app_name)?;
     } else {
-        extract_dmg_into_existing_dir(dmg_path, &tmp_dir)?;
+        extract_dmg_inner(dmg_path, tmp_dir, Path::new(&app_bundle))?;
     }
     let src_app = format!("{}/{}.app", tmp_dir, app_name);
     log::info!("[root-update] DMG extracted to {}", tmp_dir);
@@ -1505,46 +1527,10 @@ fn update_as_root(package_path: &str, tar_gz: bool, expected_version: Option<&st
     // bundle. A release asset with the right filename but the wrong bundle
     // must not be allowed to replace the installed application.
     let info_plist = format!("{}/Contents/Info.plist", src_app);
-    let staged_version_result = (|| -> ResultType<String> {
-        let output = Command::new("/usr/libexec/PlistBuddy")
-            .args(["-c", "Print :CFBundleShortVersionString", &info_plist])
-            .output()?;
-        if !output.status.success() {
-            bail!(
-                "[root-update] failed to read staged bundle version: {}",
-                String::from_utf8_lossy(&output.stderr).trim()
-            );
-        }
-        let version = String::from_utf8(output.stdout)
-            .map_err(|err| anyhow!("[root-update] staged bundle version is not UTF-8: {}", err))?;
-        if version.trim().is_empty() {
-            bail!("[root-update] staged bundle version is empty");
-        }
-        Ok(version.trim().to_owned())
-    })();
-    let staged_version = match staged_version_result {
-        Ok(version) => version,
-        Err(err) => {
-            if let Err(cleanup_err) = std::fs::remove_dir_all(&tmp_dir) {
-                log::warn!(
-                    "[root-update] Failed to remove temp dir {}: {}",
-                    tmp_dir,
-                    cleanup_err
-                );
-            }
-            return Err(err);
-        }
-    };
+    let staged_version = read_bundle_plist_value(Path::new(&src_app), "CFBundleShortVersionString")?;
     if expected_version
         .is_some_and(|expected| !crate::updater::release::bundle_version_matches(&staged_version, expected))
     {
-        if let Err(err) = std::fs::remove_dir_all(&tmp_dir) {
-            log::warn!(
-                "[root-update] Failed to remove temp dir {}: {}",
-                tmp_dir,
-                err
-            );
-        }
         bail!(
             "[root-update] staged bundle version mismatch: expected {:?}, found {:?}",
             expected_version,
@@ -1561,7 +1547,6 @@ fn update_as_root(package_path: &str, tar_gz: bool, expected_version: Option<&st
     for recovery_path in [&app_backup, &failed_bundle] {
         match std::fs::symlink_metadata(recovery_path) {
             Ok(_) => {
-                let _ = std::fs::remove_dir_all(&tmp_dir);
                 bail!(
                     "[root-update] stale application recovery path requires inspection: {}",
                     recovery_path
@@ -1569,7 +1554,6 @@ fn update_as_root(package_path: &str, tar_gz: bool, expected_version: Option<&st
             }
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
             Err(err) => {
-                let _ = std::fs::remove_dir_all(&tmp_dir);
                 return Err(err.into());
             }
         }
@@ -1597,7 +1581,6 @@ fn update_as_root(package_path: &str, tar_gz: bool, expected_version: Option<&st
 
     // Final session check after extraction — minimize race window
     if !crate::updater::has_no_active_conns_ipc() {
-        let _ = std::fs::remove_dir_all(&tmp_dir);
         bail!("[root-update] Active session detected after extraction, deferring update.");
     }
 
@@ -2156,19 +2139,10 @@ rm -rf {tmp_dir}
         return Err(err.into());
     }
 
+    // The detached script owns the staging directory and rollback backups now.
+    staging_dir.0.clear();
     log::info!("[root-update] Update script launched.");
     Ok(())
-}
-
-fn extract_dmg_into_existing_dir(dmg_path: &str, target_dir: &str) -> ResultType<()> {
-    let target_path = Path::new(target_dir);
-    if !target_path.exists() {
-        bail!(
-            "[root-update] Temp directory does not exist: {:?}",
-            target_path
-        );
-    }
-    extract_dmg_inner(dmg_path, target_dir)
 }
 
 fn verified_dmg_update_source(verified_dmg: &VerifiedDmg) -> ResultType<UpdateSource> {

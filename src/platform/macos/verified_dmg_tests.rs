@@ -11,6 +11,7 @@ use std::{
     process::Command,
 };
 
+const TEST_BUNDLE_ID: &str = "sk.neode.neodesk.desktop";
 const TEST_DMG_MARKER: &[u8] = b"verified DMG";
 
 fn create_test_dmg(test_dir: &Path) -> PathBuf {
@@ -20,6 +21,7 @@ fn create_test_dmg(test_dir: &Path) -> PathBuf {
         .join("Contents");
     std::fs::create_dir_all(&app_dir).unwrap();
     std::fs::write(app_dir.join("marker"), TEST_DMG_MARKER).unwrap();
+    write_bundle_id(app_dir.parent().unwrap(), TEST_BUNDLE_ID);
     let dmg_path = test_dir.join("update.dmg");
     let (program, args): (&str, &[&str]) =
         if super::major_version() >= HDIUTIL_DEPRECATED_MACOS_VERSION
@@ -49,6 +51,17 @@ fn create_test_dmg(test_dir: &Path) -> PathBuf {
     dmg_path
 }
 
+fn write_bundle_id(app: &Path, id: &str) {
+    std::fs::create_dir_all(app.join("Contents")).unwrap();
+    std::fs::write(
+        app.join("Contents/Info.plist"),
+        format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">\n             <dict><key>CFBundleIdentifier</key><string>{id}</string></dict>\n</plist>"
+        ),
+    )
+    .unwrap();
+}
+
 fn extract_verified_dmg(verified_dmg: &VerifiedDmg, target_dir: &str) -> ResultType<()> {
     let target_path = Path::new(target_dir);
     if target_path.exists() {
@@ -56,7 +69,9 @@ fn extract_verified_dmg(verified_dmg: &VerifiedDmg, target_dir: &str) -> ResultT
     }
     std::fs::create_dir_all(target_path)?;
     verify_stored_dmg(verified_dmg)?;
-    extract_dmg_inner(verified_dmg_path(verified_dmg)?, target_dir)
+    let installed = target_path.join("installed.app");
+    write_bundle_id(&installed, TEST_BUNDLE_ID);
+    extract_dmg_inner(verified_dmg_path(verified_dmg)?, target_dir, &installed)
 }
 
 #[test]
@@ -248,4 +263,40 @@ fn verified_dmg_guard_ejects_on_drop() {
         matches!(mount_metadata, Err(ref err) if err.kind() == std::io::ErrorKind::NotFound),
         "DMG mount was not removed: {mount_metadata:?}"
     );
+}
+
+#[test]
+fn mount_guard_keeps_ownership_when_explicit_eject_fails() {
+    use std::os::unix::process::ExitStatusExt;
+    let test_dir = std::env::temp_dir().join(format!("neodesk-failed-eject-{}", hbb_common::rand::random::<u64>()));
+    let dmg_path = create_test_dmg(&test_dir);
+    let mut guard = attach_dmg(&dmg_path.to_string_lossy()).unwrap();
+    let mount = PathBuf::from(guard.mount_point());
+    let error = guard
+        .eject_with(|_| Ok(std::process::ExitStatus::from_raw(1 << 8)))
+        .unwrap_err();
+    assert!(error.to_string().contains(mount.to_str().unwrap()));
+    assert!(mount.exists());
+    drop(guard);
+    assert!(!mount.exists());
+    std::fs::remove_dir_all(test_dir).unwrap();
+}
+
+#[test]
+fn root_extraction_refuses_a_mismatched_mounted_bundle_before_copy() {
+    let test_dir = std::env::temp_dir().join(format!("neodesk-wrong-dmg-bundle-{}", hbb_common::rand::random::<u64>()));
+    let dmg_path = create_test_dmg(&test_dir);
+    let installed = test_dir.join("installed.app");
+    write_bundle_id(&installed, "sk.neode.neodesk.companion");
+    let staging = test_dir.join("staging");
+    std::fs::create_dir(&staging).unwrap();
+    let error = extract_dmg_inner(
+        &dmg_path.to_string_lossy(),
+        &staging.to_string_lossy(),
+        &installed,
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("candidate bundle identifier mismatch"));
+    assert_eq!(std::fs::read_dir(staging).unwrap().count(), 0);
+    std::fs::remove_dir_all(test_dir).unwrap();
 }
