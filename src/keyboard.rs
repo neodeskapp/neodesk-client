@@ -461,10 +461,10 @@ pub mod client {
         assert!(events.try_recv().is_err());
         IS_RDEV_ENABLED.store(true, Ordering::SeqCst);
 
-        session.lc.write().unwrap().view_only.v = true;
+        session.lc.write().unwrap().get_config().view_only.v = true;
         assert!(filter_grabbed_event(packet(u32::from('A'))).is_some());
         assert!(events.try_recv().is_err());
-        session.lc.write().unwrap().view_only.v = false;
+        session.lc.write().unwrap().get_config().view_only.v = false;
         *session.server_keyboard_enabled.write().unwrap() = false;
         assert!(filter_grabbed_event(packet(u32::from('A'))).is_some());
         *session.server_keyboard_enabled.write().unwrap() = true;
