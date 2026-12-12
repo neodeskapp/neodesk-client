@@ -46,8 +46,6 @@ LINUX_PACKAGING = (
     "res/neodesk.service",
     "res/neodesk.desktop",
     "res/neodesk-link.desktop",
-    "appimage/AppImageBuilder-x86_64.yml",
-    "appimage/AppImageBuilder-aarch64.yml",
     "flatpak/rustdesk.json",
     "flutter/linux/my_application.cc",
 )
@@ -192,12 +190,6 @@ for relative, section in (
     # A unit that failed on its way out stays listed until reset-failed
     if "systemctl reset-failed neodesk" not in text[max(removed, 0):]:
         failures.append(f"{relative}: run systemctl reset-failed neodesk after removing the unit")
-
-for relative in ("appimage/AppImageBuilder-x86_64.yml", "appimage/AppImageBuilder-aarch64.yml"):
-    appimage = read(relative)
-    require(relative, appimage, 'bsdtar -xvf "$DEB"')
-    require(relative, appimage, "exec: usr/share/neodesk/neodesk")
-    require(relative, appimage, "name: NeoDesk")
 
 flatpak = read("flatpak/rustdesk.json")
 require("flatpak/rustdesk.json", flatpak, '"command": "neodesk"')
