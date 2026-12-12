@@ -1374,12 +1374,12 @@ class FfiModel with ChangeNotifier {
   }
 
   Future<String> resolveDesktopKeyboardMode() async {
+    final current = await bind.sessionGetKeyboardMode(sessionId: sessionId);
     // Flutter input on the native desktop and on Wayland uses Map or Legacy.
     final flutterModesOnly = isInputSourceFlutter && (!isWeb || pi.isWayland);
     final modes = flutterModesOnly
         ? [kKeyMapMode, kKeyLegacyMode]
         : [kKeyMapMode, kKeyTranslateMode, kKeyLegacyMode];
-    final current = await bind.sessionGetKeyboardMode(sessionId: sessionId);
     if (current != null &&
         (!flutterModesOnly || modes.contains(current)) &&
         bind.sessionIsKeyboardModeSupported(sessionId: sessionId, mode: current)) {
