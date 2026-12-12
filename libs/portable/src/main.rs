@@ -250,6 +250,15 @@ fn execute(path: PathBuf, args: Vec<String>, _ui: bool) -> Option<std::process::
     _child.ok()
 }
 
+/// The launcher's exit status for a silent install: the app's own, 1 when
+/// it didn't start, couldn't be waited for or ended without a status.
+fn exit_status_of(waited: Option<std::io::Result<std::process::ExitStatus>>) -> i32 {
+    match waited {
+        Some(Ok(status)) => status.code().unwrap_or(1),
+        _ => 1,
+    }
+}
+
 fn main() -> Result<(), String> {
     let mut args = Vec::new();
     let mut arg_exe = Default::default();
@@ -275,6 +284,9 @@ fn main() -> Result<(), String> {
         }
     }
 
+    // A silent install's caller (a roll-out tool) reads the exit status:
+    // the launcher waits for the app and passes its status on
+    let silent_install = args.contains(&"--silent-install".to_owned());
     let mut ui = false;
     let reader = BinaryReader::new()?;
     if let Some(exe) = setup(
@@ -290,6 +302,9 @@ fn main() -> Result<(), String> {
             args = vec!["--quick_support".to_owned()];
         }
         let _child = execute(exe, args, ui);
+        if silent_install {
+            std::process::exit(exit_status_of(_child.map(|mut child| child.wait())));
+        }
         // The loading window stays until the client shows its own.
         #[cfg(windows)]
         if let (true, Some(mut child)) = (ui, _child) {
@@ -434,5 +449,31 @@ mod meta_tests {
         assert_eq!(resolve_within(base, "C:\\Windows\\System32\\x.dll"), None);
         assert_eq!(resolve_within(base, "."), None);
         assert_eq!(resolve_within(base, ""), None);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::exit_status_of;
+
+    /// A silent install's failure reaches the launcher's caller (#1018).
+    #[test]
+    fn a_silent_install_passes_the_apps_exit_status_on() {
+        let run = |code: i32| {
+            let mut cmd = if cfg!(windows) {
+                let mut c = std::process::Command::new("cmd");
+                c.args(["/C", &format!("exit {code}")]);
+                c
+            } else {
+                let mut c = std::process::Command::new("sh");
+                c.args(["-c", &format!("exit {code}")]);
+                c
+            };
+            exit_status_of(Some(cmd.spawn().unwrap().wait()))
+        };
+        assert_eq!(run(0), 0);
+        assert_eq!(run(1), 1);
+        assert_eq!(run(3), 3);
+        assert_eq!(exit_status_of(None), 1, "the app didn't start");
     }
 }

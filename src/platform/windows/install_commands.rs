@@ -362,15 +362,19 @@ const NOT_REPLACED: &str = "ND_PROGRAM_NOT_REPLACED";
 /// Otherwise the script notes it and [`replaced_check`] ends it with a
 /// failure.
 pub fn write_version_if_replaced(app_name: &str, version: &str, new_exe: &str, installed_exe: &str) -> String {
-    let write = write_version(app_name, version);
-    if write.is_empty() {
-        return write;
-    }
-    format!(
-        "set \"{NOT_REPLACED}=\" & fc /b {} {} >nul 2>&1 && {write} || set \"{NOT_REPLACED}=1\"",
+    // The files are always compared, so a copy that failed fails the
+    // script whatever the version looks like; only the registry write
+    // depends on the version's form ([`valid_version`])
+    let compare = format!(
+        "set \"{NOT_REPLACED}=\" & fc /b {} {} >nul 2>&1 || set \"{NOT_REPLACED}=1\"",
         quoted(new_exe),
         quoted(installed_exe)
-    )
+    );
+    let write = write_version(app_name, version);
+    if write.is_empty() {
+        return compare;
+    }
+    format!("{compare}\nif not defined {NOT_REPLACED} {write}")
 }
 
 /// The script's last line: it fails when the program wasn't replaced, after
@@ -587,7 +591,7 @@ mod tests {
         for bad in ["", "1.6", "1.6.1.2", "1.6.x", "1.6.1-", "1.6.1-%TEMP%", "1.6.1-rc&calc", "1.6.1\"1", "1.6.1 ", "%TEMP%", "1.6.1-rc^2", "1.6.1-ü"] {
             assert!(!valid_version(bad), "{bad}");
             assert_eq!(write_version("NeoDesk Desktop", bad), "", "{bad}");
-            assert_eq!(write_version_if_replaced("NeoDesk Desktop", bad, "a.exe", "b.exe"), "", "{bad}");
+            assert!(!write_version_if_replaced("NeoDesk Desktop", bad, "a.exe", "b.exe").contains("reg add"), "{bad}");
         }
     }
 
@@ -604,7 +608,7 @@ mod tests {
         );
         assert!(write.starts_with("set \"ND_PROGRAM_NOT_REPLACED=\" & fc /b "), "{write}");
         assert!(
-            write.contains(" >nul 2>&1 && reg add \"HKEY_LOCAL_MACHINE\\SOFTWARE\\NeoDesk\\NeoDesk Desktop\" /f /reg:64 /v Version /t REG_SZ /d \"1.6.1\" || set \"ND_PROGRAM_NOT_REPLACED=1\""),
+            write.contains(" >nul 2>&1 || set \"ND_PROGRAM_NOT_REPLACED=1\"\nif not defined ND_PROGRAM_NOT_REPLACED reg add \"HKEY_LOCAL_MACHINE\\SOFTWARE\\NeoDesk\\NeoDesk Desktop\" /f /reg:64 /v Version /t REG_SZ /d \"1.6.1\""),
             "{write}"
         );
         let script = update_script(&UpdateSteps {
@@ -638,7 +642,7 @@ mod tests {
     fn the_installer_names_its_version_only_once_the_program_is_copied() {
         let write = write_version_if_replaced("NeoDesk Desktop", "1.6.1", r"C:\Temp\nd\neodesk.exe", r"C:\Program Files\NeoDesk Desktop\neodesk.exe");
         assert!(write.starts_with("set \"ND_PROGRAM_NOT_REPLACED=\" & fc /b "), "{write}");
-        assert!(write.ends_with("|| set \"ND_PROGRAM_NOT_REPLACED=1\""), "{write}");
+        assert!(write.contains("|| set \"ND_PROGRAM_NOT_REPLACED=1\""), "{write}");
         let script = install_script(&InstallSteps {
             uninstall_str: "UNINSTALL-OLD",
             path: r"C:\Program Files\NeoDesk Desktop",
@@ -1186,5 +1190,22 @@ mod tests {
         assert!(!script.contains(r#"rd /s /q "D:\Apps\NeoDesk""#), "{script}");
         assert!(!script.contains(INSTALL_FILE_NAME), "{script}");
         assert!(script.contains("sc delete \"NeoDesk Support Agent\""), "{script}");
+    }
+
+    /// The files are compared whatever the version looks like: a version
+    /// the script can't take (build metadata) skips only the registry
+    /// write, and a copy that failed still fails the script (#1018).
+    #[test]
+    fn the_files_are_compared_for_any_version() {
+        for version in ["1.6.1", "1.6.1+build.5", "1.6.1-rc.1+x", "%TEMP%"] {
+            let line = write_version_if_replaced("NeoDesk Desktop", version, r"C:\Temp\nd\neodesk.exe", r"C:\Program Files\NeoDesk Desktop\neodesk.exe");
+            assert!(line.starts_with("set \"ND_PROGRAM_NOT_REPLACED=\" & fc /b "), "{version}: {line}");
+            assert!(line.contains("|| set \"ND_PROGRAM_NOT_REPLACED=1\""), "{version}: {line}");
+            assert_eq!(line.contains("reg add"), valid_version(version), "{version}: {line}");
+            if valid_version(version) {
+                assert!(line.contains("\nif not defined ND_PROGRAM_NOT_REPLACED reg add "), "{line}");
+            }
+            assert!(!line.contains("%TEMP%"), "{line}");
+        }
     }
 }
