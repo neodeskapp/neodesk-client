@@ -793,6 +793,7 @@ pub(crate) fn authorize_unix_main_ipc_connection(stream: &Connection) -> bool {
 
 /// [`authorize_unix_main_ipc_connection`] for a listener that is
 /// `installed` or not.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn authorize_unix_main_ipc_connection_as(stream: &Connection, installed: bool) -> bool {
     let peer_uid = stream.peer_uid();
     let peer_pid = stream.peer_pid();
