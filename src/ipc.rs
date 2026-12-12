@@ -8,6 +8,9 @@ pub(crate) mod portable;
 mod ipc_fs;
 #[path = "ipc/lock.rs"]
 mod ipc_lock;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "ipc/unix_peer.rs"]
+mod unix_peer;
 use ipc_lock::Peer;
 pub use ipc_lock::{is_unlock_pin_set, unlock_process, unlock_with_pin};
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
@@ -63,9 +66,10 @@ pub(crate) use ipc_auth::ensure_peer_executable_matches_current_by_pid_opt;
 #[cfg(windows)]
 pub(crate) use ipc_auth::log_rejected_windows_ipc_connection;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-use ipc_auth::{active_uid, authorize_service_scoped_ipc_connection};
-#[cfg(target_os = "macos")]
-use ipc_auth::authorize_user_server_process;
+use ipc_auth::{
+    active_uid, authorize_service_scoped_ipc_connection, authorize_unix_main_ipc_connection,
+    is_user_main_server,
+};
 #[cfg(windows)]
 use ipc_auth::{
     authorize_windows_main_ipc_connection, portable_service_listener_security_attributes,
@@ -110,6 +114,9 @@ const IPC_TOKEN_RANDOM_BYTES: usize = IPC_TOKEN_LEN / 2;
 #[cfg(target_os = "windows")]
 const _: () = assert!(IPC_TOKEN_LEN % 2 == 0);
 pub static EXIT_RECV_CLOSE: AtomicBool = AtomicBool::new(true);
+/// How long a client waits for the main IPC listener to admit it, at least.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+const MAIN_ADMISSION_TIMEOUT_MS: u64 = 1_000;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 thread_local! {
@@ -144,23 +151,16 @@ impl Drop for UserMainIpcScope {
 
 #[inline]
 pub async fn connect_service(ms_timeout: u64) -> ResultType<ConnectionTmpl<ConnClient>> {
-    let conn = connect(ms_timeout, crate::POSTFIX_SERVICE).await?;
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    if conn.peer_uid() != Some(0) {
-        bail!("The service IPC peer is not root");
-    }
-    Ok(conn)
+    // `connect` checks on Linux and macOS that root answers there
+    connect(ms_timeout, crate::POSTFIX_SERVICE).await
 }
 
 /// Connects to the root service's audit channel (device_audit.rs); the
 /// other end must be root, as for [`connect_service`].
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub async fn connect_audit(ms_timeout: u64) -> ResultType<ConnectionTmpl<ConnClient>> {
-    let conn = connect(ms_timeout, config::SERVICE_AUDIT_POSTFIX).await?;
-    if conn.peer_uid() != Some(0) {
-        bail!("The audit channel's peer is not root");
-    }
-    Ok(conn)
+    // `connect` checks that root answers there
+    connect(ms_timeout, config::SERVICE_AUDIT_POSTFIX).await
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -862,6 +862,12 @@ pub async fn start(postfix: &str) -> ResultType<()> {
                         if !authorize_service_scoped_ipc_connection(&stream, &postfix) {
                             continue;
                         }
+                    }
+                    // Root, or a process of this account running this program
+                    // (an installed client); see ipc/unix_peer.rs
+                    #[cfg(any(target_os = "linux", target_os = "macos"))]
+                    if postfix.is_empty() && !authorize_unix_main_ipc_connection(&stream) {
+                        continue;
                     }
                     #[cfg(windows)]
                     if postfix.is_empty() {
@@ -2029,11 +2035,24 @@ pub async fn connect(ms_timeout: u64, postfix: &str) -> ResultType<ConnectionTmp
             unsafe { hbb_common::libc::geteuid() == 0 } && postfix.is_empty() && use_user_main_ipc;
         if is_root_main_ipc {
             let uid = user_main_ipc_server_uid()?;
-            let path = own_ipc_names(Config::ipc_path_for_uid(uid, postfix));
-            return connect_with_path(ms_timeout, &path).await;
+            return connect_user_main(ms_timeout, uid).await;
         }
         let path = ipc_path(postfix);
-        return connect_with_path(ms_timeout, &path).await;
+        let mut conn = connect_with_path(ms_timeout, &path).await?;
+        // The root service's sockets: only root may answer there
+        if config::is_service_ipc_postfix(postfix) && !unix_peer::is_root_service(conn.peer_uid())
+        {
+            bail!("The IPC peer of {postfix} is not root");
+        }
+        if postfix.is_empty()
+            && unix_peer::waits_for_admission(
+                unsafe { hbb_common::libc::geteuid() },
+                crate::platform::is_installed(),
+            )
+        {
+            conn.wait_for_main_admission(ms_timeout).await?;
+        }
+        return Ok(conn);
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
@@ -2066,12 +2085,21 @@ pub async fn connect_for_uid(
     uid: u32,
     postfix: &str,
 ) -> ResultType<ConnectionTmpl<ConnClient>> {
+    if postfix.is_empty() {
+        return connect_user_main(ms_timeout, uid).await;
+    }
     let path = own_ipc_names(Config::ipc_path_for_uid(uid, postfix));
+    connect_with_path(ms_timeout, &path).await
+}
+
+/// Root's connection to the main socket of the account `uid`: refused
+/// unless that account's server process answers. The account owns the
+/// socket's folder, so any of its processes could listen there.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+async fn connect_user_main(ms_timeout: u64, uid: u32) -> ResultType<ConnectionTmpl<ConnClient>> {
+    let path = own_ipc_names(Config::ipc_path_for_uid(uid, ""));
     let conn = connect_with_path(ms_timeout, &path).await?;
-    #[cfg(target_os = "macos")]
-    if postfix.is_empty()
-        && !authorize_user_server_process(conn.peer_uid(), conn.peer_pid(), uid)
-    {
+    if !is_user_main_server(conn.peer_uid(), conn.peer_pid(), uid) {
         bail!("Rejected user IPC peer for uid {}", uid);
     }
     Ok(conn)
@@ -2185,6 +2213,18 @@ where
     async fn send_config(&mut self, name: &str, value: String) -> ResultType<()> {
         self.send(&Data::Config((name.to_owned(), Some(value))))
             .await
+    }
+
+    /// Waits until the main IPC listener admitted this process: it checks
+    /// the peer's program when it accepts, which needs this process still
+    /// running (see ipc/unix_peer.rs). Any answer comes only after that.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    async fn wait_for_main_admission(&mut self, ms_timeout: u64) -> ResultType<()> {
+        self.send(&Data::OnlineStatus(None)).await?;
+        match self.next_timeout(ms_timeout.max(MAIN_ADMISSION_TIMEOUT_MS)).await? {
+            Some(Data::OnlineStatus(Some(_))) => Ok(()),
+            _ => bail!("The main IPC listener did not admit this process"),
+        }
     }
 
     pub async fn next_timeout(&mut self, ms_timeout: u64) -> ResultType<Option<Data>> {
@@ -3187,6 +3227,75 @@ pub async fn set_install_option(k: String, v: String) -> ResultType<()> {
 #[cfg(test)]
 mod test {
     use super::*;
+
+    /// A client of an installed main socket sends nothing until the
+    /// listener answered, which it does only after admitting the client.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[tokio::test]
+    async fn main_clients_wait_until_the_listener_admits_them() {
+        let (client, listener) = tokio::net::UnixStream::pair().unwrap();
+        let mut listener = ConnectionTmpl::new(listener);
+        let client = tokio::spawn(async move {
+            let mut client = ConnectionTmpl::new(client);
+            client.wait_for_main_admission(1_000).await?;
+            client.send(&Data::Close).await
+        });
+        assert!(matches!(
+            listener.next_timeout(1_000).await.unwrap(),
+            Some(Data::OnlineStatus(None))
+        ));
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        assert!(!client.is_finished(), "the client went on without an answer");
+        listener
+            .send(&Data::OnlineStatus(Some((0, false))))
+            .await
+            .unwrap();
+        assert!(matches!(
+            listener.next_timeout(1_000).await.unwrap(),
+            Some(Data::Close)
+        ));
+        client.await.unwrap().unwrap();
+    }
+
+    /// A listener that refuses the client closes the connection: the client
+    /// hears an error instead of sending into nothing.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[tokio::test]
+    async fn a_refused_main_client_hears_an_error() {
+        let (client, listener) = tokio::net::UnixStream::pair().unwrap();
+        drop(listener);
+        let mut client = ConnectionTmpl::new(client);
+        assert!(client.wait_for_main_admission(1_000).await.is_err());
+    }
+
+    /// The root service's sockets (here a uinput one): a process that is not
+    /// root listening at their name gets nothing from the person's server.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[tokio::test]
+    async fn service_sockets_refuse_a_listener_that_is_not_root() {
+        if unsafe { hbb_common::libc::geteuid() } == 0 {
+            // As root the listener is root: nothing to refuse
+            return;
+        }
+        let postfix = format!("_uinput_nd_test_{}", std::process::id());
+        assert!(config::is_service_ipc_postfix(&postfix));
+        let path = ipc_path(&postfix);
+        if let Some(dir) = std::path::Path::new(&path).parent() {
+            std::fs::create_dir_all(dir).ok();
+        }
+        std::fs::remove_file(&path).ok();
+        let Ok(_listener) = Endpoint::new(path.clone()).incoming() else {
+            // Another account owns the folder of the service's sockets here
+            eprintln!("skipped: no listener at {path}");
+            return;
+        };
+        let refused = connect(1_000, &postfix).await;
+        std::fs::remove_file(&path).ok();
+        assert!(
+            refused.is_err(),
+            "connected to a listener that is not root at {path}"
+        );
+    }
 
     /// neodeskapp/neodesk#1017: a session's config sync, the window's
     /// options and the whole config of an unlocked process can neither

@@ -363,11 +363,37 @@ fn peer_cred_from_fd(fd: RawFd) -> Option<libc::ucred> {
     }
 }
 
+/// The installed program now at the path of `exe`, which Linux names
+/// `<path> (deleted)` once a package update replaced the file: only when
+/// root alone can write that path (unix_peer::only_root_writes). The path
+/// is checked as the program ran from it, so it must not pass through a
+/// link: the kernel names a program by its real path, and a link in a
+/// folder of the person's could point anywhere.
+#[cfg(target_os = "linux")]
+fn replaced_installed_program(exe: &Path) -> Option<PathBuf> {
+    use std::os::unix::fs::MetadataExt;
+    let path = PathBuf::from(exe.to_str().and_then(super::unix_peer::replaced_program_path)?);
+    if fs::canonicalize(&path).ok()? != path {
+        return None;
+    }
+    let chain = path
+        .ancestors()
+        .map(|p| fs::symlink_metadata(p).ok().map(|m| (m.uid(), m.mode())))
+        .collect::<Option<Vec<_>>>()?;
+    super::unix_peer::only_root_writes(&chain).then_some(path)
+}
+
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 #[inline]
 fn current_exe_canonical_path() -> ResultType<PathBuf> {
     let current = std::env::current_exe()
         .map_err(|err| anyhow::anyhow!("Failed to resolve current executable path: {}", err))?;
+    // A package update replaced this program's file while it runs: compare
+    // peers with the installed program now at its path
+    #[cfg(target_os = "linux")]
+    if let Some(path) = replaced_installed_program(&current) {
+        return Ok(path);
+    }
     fs::canonicalize(&current).map_err(|err| {
         anyhow::anyhow!(
             "Failed to canonicalize current executable path '{}': {}",
@@ -389,6 +415,11 @@ fn peer_exe_canonical_path_by_pid(peer_pid: u32) -> ResultType<PathBuf> {
             err
         )
     })?;
+    // A window still running the program a package update replaced: the
+    // installed program now at its path, as for this process
+    if let Some(path) = replaced_installed_program(&peer_exe) {
+        return Ok(path);
+    }
     fs::canonicalize(&peer_exe).map_err(|err| {
         anyhow::anyhow!(
             "Failed to canonicalize peer executable path '{}': {}",
@@ -746,8 +777,50 @@ pub(crate) fn authorize_service_scoped_ipc_connection(stream: &Connection, postf
     true
 }
 
+/// The main IPC listener's check of a peer at accept (ipc/unix_peer.rs).
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) fn authorize_unix_main_ipc_connection(stream: &Connection) -> bool {
+    authorize_unix_main_ipc_connection_as(stream, crate::platform::is_installed())
+}
+
+/// [`authorize_unix_main_ipc_connection`] for a listener that is
+/// `installed` or not.
+fn authorize_unix_main_ipc_connection_as(stream: &Connection, installed: bool) -> bool {
+    let peer_uid = stream.peer_uid();
+    let peer_pid = stream.peer_pid();
+    let server_uid = unsafe { libc::geteuid() };
+    let admitted = super::unix_peer::main_listener_admits(
+        peer_uid,
+        server_uid,
+        installed,
+        || ensure_peer_executable_matches_current_by_pid_opt(peer_pid, "").is_ok(),
+    );
+    if !admitted {
+        static LOG_THROTTLE: OnceLock<Mutex<UnauthorizedIpcLogThrottle>> = OnceLock::new();
+        throttled_unauthorized_ipc_log(&LOG_THROTTLE, |suppressed| {
+            log::warn!(
+                "Rejected main IPC connection: peer_uid={peer_uid:?}, server_uid={server_uid}, peer_pid={peer_pid:?} (suppressed {suppressed} similar events)"
+            );
+        });
+    }
+    admitted
+}
+
+/// Whether the process answering on the main socket of the account `uid`
+/// is that account's server process. On macOS it has to be the installed
+/// app, since root's caller can be the service binary.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) fn is_user_main_server(peer_uid: Option<u32>, peer_pid: Option<u32>, uid: u32) -> bool {
+    #[cfg(target_os = "macos")]
+    return authorize_user_server_process(peer_uid, peer_pid, uid);
+    #[cfg(target_os = "linux")]
+    super::unix_peer::is_user_main_server(peer_uid, uid, || {
+        ensure_peer_executable_matches_current_by_pid_opt(peer_pid, "").is_ok()
+    })
+}
+
 #[cfg(target_os = "macos")]
-pub(crate) fn authorize_user_server_process(
+fn authorize_user_server_process(
     peer_uid: Option<u32>,
     peer_pid: Option<u32>,
     expected_uid: u32,
@@ -1092,6 +1165,117 @@ fn pipe_owner_is_system_or_admins(pipe: HANDLE) -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// Peers that run another program, with a real socket: a Python process
+    /// of this account connects. Skipped where there is no python3.
+    #[cfg(target_os = "linux")]
+    mod other_program {
+        use super::super::*;
+        use hbb_common::{futures::StreamExt, tokio};
+        use parity_tokio_ipc::Endpoint;
+
+        fn python_client(path: &str) -> Option<std::process::Child> {
+            std::process::Command::new("python3")
+                .args([
+                    "-c",
+                    "import socket,sys,time\ns=socket.socket(socket.AF_UNIX)\ns.connect(sys.argv[1])\ntime.sleep(20)",
+                    path,
+                ])
+                .spawn()
+                .ok()
+        }
+
+        fn listener(name: &str) -> (String, parity_tokio_ipc::Incoming) {
+            let path = std::env::temp_dir()
+                .join(format!("nd-{name}-{}", std::process::id()))
+                .to_string_lossy()
+                .into_owned();
+            std::fs::remove_file(&path).ok();
+            let incoming = Endpoint::new(path.clone()).incoming().unwrap();
+            (path, incoming)
+        }
+
+        /// An installed client's main socket refuses a process of its own
+        /// account that runs another program, and takes one that runs this
+        /// program; a portable client takes both.
+        #[tokio::test]
+        async fn the_main_listener_refuses_a_peer_that_runs_another_program() {
+            let (path, mut incoming) = listener("main-peer");
+            let Some(mut child) = python_client(&path) else {
+                eprintln!("skipped: no python3");
+                return;
+            };
+            let other = Connection::new(incoming.next().await.unwrap().unwrap());
+            assert!(!authorize_unix_main_ipc_connection_as(&other, true));
+            assert!(authorize_unix_main_ipc_connection_as(&other, false));
+            child.kill().ok();
+            child.wait().ok();
+
+            let (_client, own) = tokio::join!(Endpoint::connect(&path), incoming.next());
+            let own = Connection::new(own.unwrap().unwrap());
+            assert!(authorize_unix_main_ipc_connection_as(&own, true));
+            std::fs::remove_file(&path).ok();
+        }
+
+        /// Root's side: a process answering on an account's main socket that
+        /// runs another program is not that account's server.
+        #[tokio::test]
+        async fn root_refuses_a_user_server_that_runs_another_program() {
+            let (path, mut incoming) = listener("user-main");
+            let Some(mut child) = python_client(&path) else {
+                eprintln!("skipped: no python3");
+                return;
+            };
+            let other = Connection::new(incoming.next().await.unwrap().unwrap());
+            let uid = unsafe { libc::geteuid() };
+            assert!(!is_user_main_server(other.peer_uid(), other.peer_pid(), uid));
+            assert!(is_user_main_server(Some(uid), Some(std::process::id()), uid));
+            assert!(!is_user_main_server(Some(uid + 1), Some(std::process::id()), uid));
+            child.kill().ok();
+            child.wait().ok();
+            std::fs::remove_file(&path).ok();
+        }
+
+        /// A program a package update replaced counts as the one now at its
+        /// path only where root alone can write that path.
+        #[test]
+        fn a_replaced_program_counts_only_on_a_path_only_root_writes() {
+            let installed = std::path::Path::new("/usr/bin/env");
+            if !installed.exists() {
+                eprintln!("skipped: no /usr/bin/env");
+                return;
+            }
+            assert_eq!(
+                replaced_installed_program(std::path::Path::new("/usr/bin/env (deleted)")),
+                Some(std::fs::canonicalize(installed).unwrap())
+            );
+            assert_eq!(replaced_installed_program(installed), None);
+            let own = std::env::temp_dir().join(format!("nd-replaced-{}", std::process::id()));
+            std::fs::write(&own, b"").unwrap();
+            let deleted = format!("{} (deleted)", own.display());
+            assert_eq!(replaced_installed_program(std::path::Path::new(&deleted)), None);
+            std::fs::remove_file(&own).ok();
+
+            // A link at the replaced path, or in a folder above it, that
+            // points at an installed program stands for nothing
+            let dir = std::env::temp_dir().join(format!("nd-replaced-links-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let link = dir.join("neodesk");
+            std::os::unix::fs::symlink(installed, &link).unwrap();
+            let folder = dir.join("bin");
+            std::os::unix::fs::symlink(installed.parent().unwrap(), &folder).unwrap();
+            for gone in [link.clone(), folder.join("env")] {
+                let gone = format!("{} (deleted)", gone.display());
+                assert_eq!(replaced_installed_program(std::path::Path::new(&gone)), None, "{gone}");
+            }
+            // The same for a program whose name ends in " (deleted)" while
+            // its file is still there
+            let named = dir.join("neodesk (deleted)");
+            std::fs::write(&named, b"").unwrap();
+            assert_eq!(replaced_installed_program(&named), None);
+            std::fs::remove_dir_all(&dir).ok();
+        }
+    }
+
     #[test]
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     fn test_service_peer_uid_policy() {
