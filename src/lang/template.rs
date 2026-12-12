@@ -1474,6 +1474,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-set-unattended-off", ""),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", ""),
         ("This computer takes no permanent password: its IT switched unattended access off. Use the one-time password, or connect without a password and wait for the person at the computer to accept.", ""),
+        ("Session ended: unattended access to this computer is not allowed any more.", ""),
         ("nd-rcv-unattended", ""),
         ("nd-rcv-unattended-when", ""),
         ("nd-rcv-range", ""),
@@ -1598,5 +1599,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", ""),
         ("nd-response-isolated-until", ""),
         ("sessions_blocked", ""),
+        ("Remote terminal access requires an active desktop session", ""),
     ].iter().cloned().collect();
 }

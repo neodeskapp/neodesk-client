@@ -40,7 +40,7 @@ fn telemetry_interval(device_id: &str) -> Duration {
 
 #[cfg(not(any(target_os = "ios")))]
 lazy_static::lazy_static! {
-    static ref SENDER : Mutex<broadcast::Sender<Vec<i32>>> = Mutex::new(start_hbbs_sync());
+    static ref SENDER : Mutex<broadcast::Sender<(Vec<i32>, EndWhy)>> = Mutex::new(start_hbbs_sync());
     static ref PRO: Arc<Mutex<bool>> = Default::default();
 }
 
@@ -49,20 +49,37 @@ pub fn start() {
     let _sender = SENDER.lock().unwrap();
 }
 
+/// Why the device ends the sessions it names to [`signal_receiver`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EndWhy {
+    /// The NeoDesk server said so: the console's disconnect list or a
+    /// response action.
+    Server,
+    /// The server switched unattended access off and the permanent
+    /// password let the session in (onboard/unattended_off.rs, #1040).
+    UnattendedOff,
+}
+
 #[cfg(not(target_os = "ios"))]
-pub fn signal_receiver() -> broadcast::Receiver<Vec<i32>> {
+pub fn signal_receiver() -> broadcast::Receiver<(Vec<i32>, EndWhy)> {
     SENDER.lock().unwrap().subscribe()
 }
 
 /// Closes the connections with these ids, as the console's disconnect list does.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn disconnect(conns: Vec<i32>) {
-    SENDER.lock().unwrap().send(conns).ok();
+    end_sessions(conns, EndWhy::Server);
+}
+
+/// Closes the connections with these ids, for `why`.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn end_sessions(conns: Vec<i32>, why: EndWhy) {
+    SENDER.lock().unwrap().send((conns, why)).ok();
 }
 
 #[cfg(not(any(target_os = "ios")))]
-fn start_hbbs_sync() -> broadcast::Sender<Vec<i32>> {
-    let (tx, _rx) = broadcast::channel::<Vec<i32>>(16);
+fn start_hbbs_sync() -> broadcast::Sender<(Vec<i32>, EndWhy)> {
+    let (tx, _rx) = broadcast::channel::<(Vec<i32>, EndWhy)>(16);
     std::thread::spawn(move || start_hbbs_sync_async());
     return tx;
 }
@@ -488,7 +505,7 @@ async fn start_hbbs_sync_async() {
                         }
                         if let Some(conns)  = rsp.remove("disconnect") {
                                 if let Ok(conns) = serde_json::from_value::<Vec<i32>>(conns) {
-                                    SENDER.lock().unwrap().send(conns).ok();
+                                    SENDER.lock().unwrap().send((conns, EndWhy::Server)).ok();
                                 }
                         }
                         if let Some(rsp_modified_at) = sealed_only.remove("modified_at") {

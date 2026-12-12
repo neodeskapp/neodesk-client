@@ -2,6 +2,9 @@ use super::{gtk_sudo, CursorData, ResultType};
 pub(crate) use desktop::Desktop;
 pub use hbb_common::platform::linux::*;
 
+pub(crate) mod terminal;
+use terminal::LOGIND_SESSION_ARG;
+
 #[cfg(feature = "drm")]
 pub fn dispatch_wayland_display_probe() {
     use std::ffi::OsStr;
@@ -413,6 +416,25 @@ pub fn is_login_screen_wayland() -> bool {
 /// does, so the login gate does not refuse a greeter the service serves over X11. See
 /// `is_wayland_login_screen_props`.
 ///
+/// Whether logind classes the session `sid` as a login screen
+/// (`Class=greeter`), whatever its account is called and whatever it draws
+/// with. False when logind can't say.
+fn is_greeter_session(sid: &str) -> bool {
+    if sid.is_empty() {
+        return false;
+    }
+    Command::new(CMD_LOGINCTL.as_str())
+        .args(["show-session", "-p", "Class", "--", sid])
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .map_or(false, |output| {
+            String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .any(|line| line.trim() == "Class=greeter")
+        })
+}
+
 /// `loginctl show-session -p Class -p Type <sid>`.
 #[cfg(feature = "drm")]
 fn session_props(sid: &str) -> Option<String> {
@@ -1250,7 +1272,16 @@ fn get_all_term_values(uid: &str) -> Vec<String> {
 
 #[inline]
 fn try_start_server_(desktop: Option<&Desktop>) -> ResultType<Option<Child>> {
-    match desktop {
+    // A root server learns the logind session it serves, for its terminals
+    // (platform/linux/terminal.rs): a root desktop's, or none for a login
+    // screen. NeoDesk Headless decides its terminals' account itself.
+    let session = desktop
+        .map_or(Some(""), Desktop::server_session)
+        .filter(|_| !crate::headless::ENABLED)
+        .map(|id| format!("{LOGIND_SESSION_ARG}{id}"));
+    let mut args = vec!["--server"];
+    args.extend(session.as_deref());
+    match desktop.filter(|desktop| !desktop.uses_service_environment()) {
         Some(desktop) => {
             let mut envs = vec![];
             if !desktop.display.is_empty() {
@@ -1287,12 +1318,12 @@ fn try_start_server_(desktop: Option<&Desktop>) -> ResultType<Option<Child>> {
                 get_cur_term(&desktop.uid).unwrap_or_else(|| suggest_best_term()),
             ));
             run_as_user(
-                vec!["--server"],
+                args,
                 Some((desktop.uid.clone(), desktop.username.clone())),
                 envs,
             )
         }
-        None => Ok(Some(crate::run_me(vec!["--server"])?)),
+        None => Ok(Some(crate::run_me(args)?)),
     }
 }
 
@@ -1535,14 +1566,16 @@ pub fn start_os_service() {
         drm_capture.start_producer_at(&desktop);
 
         // Duplicate logic here with should_start_server.
-        if desktop.username == "root" || desktop.is_login_wayland() {
+        let root_desktop = desktop.uses_service_environment().then_some(&desktop);
+        let root_session_changed = desktop.uid == "0" && sid != desktop.sid;
+        if root_desktop.is_some() || desktop.is_login_wayland() {
             // try kill subprocess "--server"
             stop_server(&mut user_server);
             // try start subprocess "--server"
-            // No need to check is_display_changed here.
+            // A switch between root logins needs a new server bound to the new session.
             if should_start_server(
                 true,
-                false,
+                root_session_changed,
                 &mut uid,
                 &desktop,
                 &mut cm0,
@@ -1560,10 +1593,11 @@ pub fn start_os_service() {
                 // has no lower uid to drop to, so it stays root. The whole branch is gated on the drm
                 // feature and on allow-drm-capture; otherwise it is upstream's single
                 // `start_server(None, ..)` line.
+                // Only a root desktop gives the server a session for root terminals.
                 #[cfg(not(feature = "drm"))]
-                start_server(None, &mut server);
+                start_server(root_desktop, &mut server);
                 #[cfg(feature = "drm")]
-                if drm_capture_enabled() && desktop.username != "root" && !desktop.uid.is_empty() {
+                if drm_capture_enabled() && root_desktop.is_none() && !desktop.uid.is_empty() {
                     start_server(Some(&desktop), &mut server);
                     // If dropping to the greeter uid did not produce a RUNNING server, fall back to a
                     // root --server so the login screen stays remotable instead of looping on a
@@ -1578,14 +1612,15 @@ pub fn start_os_service() {
                         start_root_login_screen_server(&mut server);
                     }
                 } else {
-                    start_server(None, &mut server);
+                    start_server(root_desktop, &mut server);
                 }
             }
         } else if desktop.username != "" {
             // try kill subprocess "--server"
             stop_server(&mut server);
 
-            let is_display_changed = desktop.display != display || desktop.xauth != xauth;
+            let is_display_changed =
+                root_session_changed || desktop.display != display || desktop.xauth != xauth;
             display = desktop.display.clone();
             xauth = desktop.xauth.clone();
 
@@ -1678,7 +1713,14 @@ fn start_root_login_screen_server(server: &mut Option<Child>) {
     }
     log::warn!("greeter --server did not stay up; falling back to a root --server");
     match std::env::current_exe()
-        .and_then(|exe| Command::new(exe).arg("--server").env(ENV_DRM_CAPTURE, "Y").spawn())
+        .and_then(|exe| {
+            Command::new(exe)
+                .arg("--server")
+                // A login screen: no root terminals (platform/linux/terminal.rs)
+                .arg(LOGIND_SESSION_ARG)
+                .env(ENV_DRM_CAPTURE, "Y")
+                .spawn()
+        })
     {
         Ok(ps) => *server = Some(ps),
         Err(err) => log::error!("Failed to start the login screen's root --server: {err}"),
@@ -2603,6 +2645,9 @@ mod desktop {
         pub home: String,
         pub dbus: String,
         pub wl_display: String,
+        /// A login screen: logind's `Class=greeter`, or a greeter's account
+        /// (gdm, sddm, lightdm), Wayland or X11. Its server opens no terminal.
+        pub login_screen: bool,
         /// logind's `Class=greeter`, whatever the account is called (`gdm-greeter` on GDM 49+).
         #[cfg(feature = "drm")]
         greeter: bool,
@@ -2615,6 +2660,30 @@ mod desktop {
         #[inline]
         pub fn is_wayland(&self) -> bool {
             self.protocol == DISPLAY_SERVER_WAYLAND
+        }
+
+        /// What the server for this desktop learns after `--server` for its
+        /// terminals (platform/linux/terminal.rs): empty for a login screen,
+        /// whatever account its server runs as, which then opens none; the
+        /// logind session of a root desktop; nothing for another account's.
+        pub(super) fn server_session(&self) -> Option<&str> {
+            if self.login_screen || self.is_login_wayland() {
+                return Some("");
+            }
+            if self.uid != "0" {
+                return None;
+            }
+            if self.username.is_empty() {
+                Some("")
+            } else {
+                Some(&self.sid)
+            }
+        }
+
+        /// Whether the server for this desktop runs with the service's own
+        /// environment: root's desktop, or a login screen run as root.
+        pub(super) fn uses_service_environment(&self) -> bool {
+            self.uid == "0" && (self.username == "root" || self.is_login_wayland())
         }
 
         #[inline]
@@ -3018,6 +3087,9 @@ mod desktop {
             self.uid = seat0_values[1].clone();
             self.username = seat0_values[2].clone();
             self.protocol = get_display_server_of_session(&self.sid).into();
+            self.login_screen = super::is_greeter_session(&self.sid)
+                || super::is_gdm_user(&self.username)
+                || self.username == "lightdm";
             #[cfg(feature = "drm")]
             if super::drm_capture_enabled() {
                 let props = super::session_props(&self.sid).unwrap_or_default();
@@ -3071,6 +3143,58 @@ mod desktop {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        /// Only a root desktop gives its server a session for root
+        /// terminals; a login screen is marked, other accounts get none.
+        #[test]
+        fn a_root_server_is_bound_to_its_desktop() {
+            let session = |uid: &str, username: &str, protocol: &str| Desktop {
+                sid: "8".into(),
+                uid: uid.into(),
+                username: username.into(),
+                protocol: protocol.into(),
+                ..Desktop::default()
+            };
+            let root = session("0", "root", DISPLAY_SERVER_X11);
+            assert_eq!(root.server_session(), Some("8"));
+            assert!(root.uses_service_environment());
+            // Another name for uid 0 runs with its own desktop's environment
+            let alias = session("0", "desktop-admin", DISPLAY_SERVER_WAYLAND);
+            assert_eq!(alias.server_session(), Some("8"));
+            assert!(!alias.uses_service_environment());
+            let person = session("1000", "root", DISPLAY_SERVER_X11);
+            assert_eq!(person.server_session(), None);
+            assert!(!person.uses_service_environment());
+            let greeter = session("0", "gdm", DISPLAY_SERVER_WAYLAND);
+            assert_eq!(greeter.server_session(), Some(""));
+            assert!(greeter.uses_service_environment());
+            assert_eq!(session("0", "", DISPLAY_SERVER_X11).server_session(), Some(""));
+        }
+
+        /// Every server started for a login screen is marked, whatever
+        /// account it runs as: the greeter account on Wayland and X11,
+        /// LightDM, a greeter logind names by its class only.
+        #[test]
+        fn every_login_screen_server_is_marked() {
+            let screen = |uid: &str, username: &str, protocol: &str, login_screen: bool| Desktop {
+                sid: "9".into(),
+                uid: uid.into(),
+                username: username.into(),
+                protocol: protocol.into(),
+                login_screen,
+                ..Desktop::default()
+            };
+            for desktop in [
+                screen("120", "gdm", DISPLAY_SERVER_WAYLAND, false),
+                screen("120", "gdm", DISPLAY_SERVER_X11, true),
+                screen("110", "lightdm", DISPLAY_SERVER_X11, true),
+                screen("130", "gdm-greeter", DISPLAY_SERVER_WAYLAND, true),
+                screen("0", "root", DISPLAY_SERVER_X11, true),
+            ] {
+                assert_eq!(desktop.server_session(), Some(""), "{desktop:?}");
+            }
+            assert_eq!(screen("1000", "person", DISPLAY_SERVER_X11, false).server_session(), None);
+        }
 
         #[test]
         fn test_desktop_env() {

@@ -24,6 +24,8 @@ set -euo pipefail
 
 readonly THEME=flutter/lib/common/theme/nd_theme.dart
 readonly PUBSPEC=flutter/pubspec.yaml
+readonly DIALOG=flutter/lib/common/widgets/dialog.dart
+readonly CONNECTION=flutter/lib/desktop/pages/connection_page.dart
 
 # file | committed text | Flutter 3.44 text | occurrences
 readonly SUBSTITUTIONS=(
@@ -32,6 +34,9 @@ readonly SUBSTITUTIONS=(
   "$THEME|cardTheme: CardTheme(|cardTheme: CardThemeData(|1"
   "$PUBSPEC|extended_text: 14.0.0|extended_text: 15.0.2|1"
   "$PUBSPEC|google_fonts: ^6.2.1|google_fonts: ^8.1.0|1"
+  # Flutter 3.44 selects all on desktop when a dialog regains focus or the ID field refreshes.
+  "$DIALOG|                inputFormatters: inputFormatters,|                selectAllOnFocus: isDesktop ? false : null, inputFormatters: inputFormatters,|1"
+  "$CONNECTION|                          controller: fieldTextEditingController,|                          selectAllOnFocus: isDesktop ? false : null, controller: fieldTextEditingController,|1"
 )
 
 count() {
@@ -79,7 +84,7 @@ escape() {
 
 if all_in_state applied; then
   echo "Flutter 3.44 source patches already applied."
-  git --no-pager diff -- "$THEME" "$PUBSPEC"
+  git --no-pager diff -- "$THEME" "$PUBSPEC" "$DIALOG" "$CONNECTION"
   exit 0
 fi
 
@@ -101,4 +106,4 @@ if ! all_in_state applied; then
   exit 1
 fi
 
-git --no-pager diff -- "$THEME" "$PUBSPEC"
+git --no-pager diff -- "$THEME" "$PUBSPEC" "$DIALOG" "$CONNECTION"
