@@ -35,6 +35,7 @@ NeoDesk Desktop 1.6.1 fixes two security problems of 1.6.0 and earlier, ends the
 - Windows clipboard: the file-only mode is followed, copied files show their size, and a memory leak is gone.
 - Windows on Arm: the cursor stays where you type when a dialog gets the focus back.
 - macOS: no crash at start while the app lists the network interfaces; sound capture stops when the session ends; the app reconnects sooner when the server's host was unreachable.
+- macOS: updates complete on macOS 27 and later, and a failed update puts the old version back.
 - Linux: the tray menu answers while the app is idle, a maximised window keeps its layout after minimising, the mouse wheel works through the Wayland screen sharing, and switching displays on Wayland keeps the picture.
 - A declined or ended session tells the caller why before the connection closes.
 - File manager: Windows drives stay in the list when sorted by type or size, an interrupted download of the same file continues, and a partial file larger than the original starts over.

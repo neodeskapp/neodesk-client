@@ -22,6 +22,7 @@ NeoDesk Companion 1.0.1 fixes a security problem of 1.0.0 and earlier on Windows
 - A declined or ended session tells your team why before the connection closes.
 - Windows: the home page offers Install, not Start, when the service is missing; the remote side's arrows, Home, End and number pad arrive as those keys; the clipboard's file-only mode is followed and copied files show their size.
 - macOS: no crash at start while the Companion lists the network interfaces; sound capture stops when the session ends; it reconnects sooner when the server's host was unreachable.
+- macOS: updates complete on macOS 27 and later, and a failed update puts the old version back.
 - Linux: input and screen sharing stay responsive on Wayland.
 - The list of trusted root certificates is up to date.
 
