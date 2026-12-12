@@ -121,7 +121,16 @@ impl Drop for SimpleCallOnReturn {
     }
 }
 
+// Libsodium selects its implementations during initialization. Do this before
+// any thread uses keys or verifies a signed client profile.
+pub(crate) fn init_sodium() {
+    if hbb_common::sodiumoxide::init().is_err() {
+        log::error!("Failed to initialize libsodium");
+    }
+}
+
 pub fn global_init() -> bool {
+    init_sodium();
     #[cfg(all(target_os = "linux", feature = "drm"))]
     crate::platform::linux::dispatch_wayland_display_probe();
     #[cfg(target_os = "linux")]
@@ -854,14 +863,6 @@ pub fn refresh_rendezvous_server() {
 }
 
 pub fn run_me<T: AsRef<std::ffi::OsStr>>(args: Vec<T>) -> std::io::Result<std::process::Child> {
-    #[cfg(target_os = "linux")]
-    if let Ok(appdir) = std::env::var("APPDIR") {
-        let appimage_cmd = std::path::Path::new(&appdir).join("AppRun");
-        if appimage_cmd.exists() {
-            log::info!("path: {:?}", appimage_cmd);
-            return std::process::Command::new(appimage_cmd).args(&args).spawn();
-        }
-    }
     let cmd = std::env::current_exe()?;
     let mut cmd = std::process::Command::new(cmd);
     #[cfg(windows)]

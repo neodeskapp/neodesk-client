@@ -143,6 +143,21 @@ fn sysinfo_retry_due(not_found: Option<(Duration, bool)>, approved: bool) -> boo
     }
 }
 
+#[cfg(not(target_os = "ios"))]
+fn add_preset_address_book(report: &mut Value, get_option: impl Fn(&str) -> String) {
+    for key in [
+        keys::OPTION_PRESET_ADDRESS_BOOK_NAME,
+        keys::OPTION_PRESET_ADDRESS_BOOK_TAG,
+        keys::OPTION_PRESET_ADDRESS_BOOK_ALIAS,
+        keys::OPTION_PRESET_ADDRESS_BOOK_NOTE,
+    ] {
+        let value = get_option(key);
+        if !value.is_empty() {
+            report[key] = json!(value);
+        }
+    }
+}
+
 #[cfg(not(any(target_os = "ios")))]
 #[tokio::main(flavor = "current_thread")]
 async fn start_hbbs_sync_async() {
@@ -243,26 +258,7 @@ async fn start_hbbs_sync_async() {
                     v["version"] = json!(crate::VERSION);
                     v["id"] = json!(id);
                     v["uuid"] = json!(crate::encode64(hbb_common::get_uuid()));
-                    let ab_name = Config::get_option(keys::OPTION_PRESET_ADDRESS_BOOK_NAME);
-                    if !ab_name.is_empty() {
-                        v[keys::OPTION_PRESET_ADDRESS_BOOK_NAME] = json!(ab_name);
-                    }
-                    let ab_tag = Config::get_option(keys::OPTION_PRESET_ADDRESS_BOOK_TAG);
-                    if !ab_tag.is_empty() {
-                        v[keys::OPTION_PRESET_ADDRESS_BOOK_TAG] = json!(ab_tag);
-                    }
-                    let ab_alias = Config::get_option(keys::OPTION_PRESET_ADDRESS_BOOK_ALIAS);
-                    if !ab_alias.is_empty() {
-                        v[keys::OPTION_PRESET_ADDRESS_BOOK_ALIAS] = json!(ab_alias);
-                    }
-                    let ab_password = Config::get_option(keys::OPTION_PRESET_ADDRESS_BOOK_PASSWORD);
-                    if !ab_password.is_empty() {
-                        v[keys::OPTION_PRESET_ADDRESS_BOOK_PASSWORD] = json!(ab_password);
-                    }
-                    let ab_note = Config::get_option(keys::OPTION_PRESET_ADDRESS_BOOK_NOTE);
-                    if !ab_note.is_empty() {
-                        v[keys::OPTION_PRESET_ADDRESS_BOOK_NOTE] = json!(ab_note);
-                    }
+                    add_preset_address_book(&mut v, Config::get_option);
                     let username = get_builtin_option(keys::OPTION_PRESET_USERNAME);
                     if !username.is_empty() {
                         v[keys::OPTION_PRESET_USERNAME] = json!(username);
@@ -1112,6 +1108,33 @@ mod tests {
         TIME_TELEMETRY,
     };
     use std::collections::HashMap;
+
+    #[cfg(not(target_os = "ios"))]
+    #[test]
+    fn sysinfo_keeps_preset_address_book_metadata_without_the_password() {
+        use super::{add_preset_address_book, keys};
+
+        let mut report = json!({"username": "desktop-user"});
+        add_preset_address_book(&mut report, |key| match key {
+            keys::OPTION_PRESET_ADDRESS_BOOK_NAME => "Book".to_owned(),
+            keys::OPTION_PRESET_ADDRESS_BOOK_TAG => "Tag".to_owned(),
+            keys::OPTION_PRESET_ADDRESS_BOOK_ALIAS => "Alias".to_owned(),
+            keys::OPTION_PRESET_ADDRESS_BOOK_PASSWORD => "test-password".to_owned(),
+            keys::OPTION_PRESET_ADDRESS_BOOK_NOTE => "Note".to_owned(),
+            _ => String::new(),
+        });
+
+        assert_eq!(
+            report,
+            json!({
+                "username": "desktop-user",
+                "preset-address-book-name": "Book",
+                "preset-address-book-tag": "Tag",
+                "preset-address-book-alias": "Alias",
+                "preset-address-book-note": "Note",
+            })
+        );
+    }
 
     fn map(pairs: &[(&str, &str)]) -> HashMap<String, String> {
         pairs
