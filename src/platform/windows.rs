@@ -559,30 +559,42 @@ static SERVICE_STOP_REQUESTED: std::sync::atomic::AtomicBool =
 /// How long the service waits before it tries again to make its pipe.
 const SERVICE_PIPE_RETRY: Duration = Duration::from_secs(10);
 
-fn query_self_service_registration() -> Result<(), windows_service::Error> {
+/// Whether Windows confirms that this client's service is missing.
+pub fn is_self_service_missing() -> bool {
     use windows_service::{
         service::ServiceAccess,
         service_manager::{ServiceManager, ServiceManagerAccess},
     };
-    ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)
+    let registration = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)
         .and_then(|manager| {
             manager.open_service(crate::get_app_name(), ServiceAccess::QUERY_STATUS)
         })
-        .map(|_| ())
+        .map(|_| ());
+    service_registration_is_missing(registration)
 }
 
-/// Whether the client's service is registered with Windows, running or not.
-pub fn is_self_service_installed() -> bool {
-    query_self_service_registration().is_ok()
-}
-
-/// Show the installation notice only when Windows confirms the service is absent.
-pub fn is_self_service_missing() -> bool {
+fn service_registration_is_missing(registration: Result<(), windows_service::Error>) -> bool {
     matches!(
-        query_self_service_registration(),
+        registration,
         Err(windows_service::Error::Winapi(error))
             if error.raw_os_error() == Some(windows::Win32::Foundation::ERROR_SERVICE_DOES_NOT_EXIST.0 as i32)
     )
+}
+
+#[cfg(test)]
+mod service_registration_tests {
+    use super::*;
+    use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_SERVICE_DOES_NOT_EXIST};
+
+    #[test]
+    fn only_a_missing_registration_allows_service_installation() {
+        let query_error = |code| Err(windows_service::Error::Winapi(
+            std::io::Error::from_raw_os_error(code),
+        ));
+        assert!(!service_registration_is_missing(Ok(())));
+        assert!(!service_registration_is_missing(query_error(ERROR_ACCESS_DENIED.0 as i32)));
+        assert!(service_registration_is_missing(query_error(ERROR_SERVICE_DOES_NOT_EXIST.0 as i32)));
+    }
 }
 
 /// Starts the client's registered service with this process's rights.

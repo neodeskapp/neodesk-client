@@ -481,12 +481,10 @@ pub fn set_option(key: String, value: String) {
                 && value != "Y"
                 && !crate::platform::is_self_service_running()
             {
-                // A service that is registered but stopped is started, not
-                // installed again, and the window stays open (L486); as with
-                // the install, never the service of an older or unknown
-                // installed binary from an exe next to it (L476)
+                // Try starting an existing service even if it refused status
+                // queries. Keep the older or unknown install guard (L476).
                 #[cfg(windows)]
-                if crate::platform::windows::is_self_service_installed() {
+                if !crate::platform::windows::is_self_service_missing() {
                     let may_start = crate::platform::windows::installed_standing()
                         .map_or(true, |(standing, _)| {
                             crate::install_standing::may_set_up_service(standing)
