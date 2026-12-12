@@ -1276,12 +1276,12 @@ pub fn process_commands_at(commands: &[Value], arrived: std::time::Instant) -> V
 mod tests {
     use super::*;
 
-    /// The heartbeat keeps one CPU sampler for the process: tests that
-    /// take heartbeats take turns, or one's heartbeat between another's
-    /// two leaves that one no window (neodeskapp/neodesk#1151).
-    fn heartbeat_turn() -> std::sync::MutexGuard<'static, ()> {
-        static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        TURN.lock().unwrap_or_else(|e| e.into_inner())
+    /// The tests that read the shared CPU and network sampler take turns:
+    /// a reading another test takes between a test's two would leave it
+    /// less than the minimum window, and no value.
+    fn sampler_turn() -> std::sync::MutexGuard<'static, ()> {
+        static SAMPLER_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        SAMPLER_TESTS.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// A file read takes the server's decimal limits: 1 MB at most and
@@ -1413,7 +1413,7 @@ mod tests {
 
     #[test]
     fn heartbeat_says_which_window_its_cpu_value_covers() {
-        let _turn = heartbeat_turn();
+        let _turn = sampler_turn();
         heartbeat();
         std::thread::sleep(Duration::from_millis(300));
         let value = heartbeat();
@@ -1425,7 +1425,7 @@ mod tests {
 
     #[test]
     fn heartbeat_has_bounded_contract_fields() {
-        let _turn = heartbeat_turn();
+        let _turn = sampler_turn();
         let value = heartbeat();
         assert_eq!(value["telemetry_schema"], 1);
         assert!(value["sample_id"].as_str().is_some());
@@ -1446,7 +1446,7 @@ mod tests {
     /// Linux whatever the computer did (L480).
     #[test]
     fn heartbeat_measures_cpu_load_between_samples() {
-        let _turn = heartbeat_turn();
+        let _turn = sampler_turn();
         use std::sync::{
             atomic::{AtomicBool, Ordering},
             Arc,
@@ -1493,6 +1493,7 @@ mod tests {
 
     #[test]
     fn metrics_command_returns_snapshot() {
+        let _turn = sampler_turn();
         let results = process_commands(&[json!({
             "id": 900_001,
             "command": "collect.metrics",
@@ -1555,7 +1556,7 @@ mod tests {
 
     #[test]
     fn times_go_out_in_utc_with_milliseconds() {
-        let _turn = heartbeat_turn();
+        let _turn = sampler_turn();
         assert!(is_ms_z(&now_rfc3339()), "{}", now_rfc3339());
         let value = heartbeat();
         let at = value["collected_at"].as_str().or(value["metrics"]["collected_at"].as_str());
@@ -1566,7 +1567,7 @@ mod tests {
 
     #[test]
     fn rates_go_out_in_bits_per_second() {
-        let _turn = heartbeat_turn();
+        let _turn = sampler_turn();
         assert_eq!(bits_per_second(1_100.0), 8_800);
         assert_eq!(bits_per_second(0.4), 3);
         assert_eq!(bits_per_second(-1.0), 0);
