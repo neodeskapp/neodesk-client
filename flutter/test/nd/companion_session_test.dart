@@ -8,6 +8,7 @@ import 'package:flutter_hbb/common.dart' show translate;
 import 'package:flutter_hbb/common/widgets/nd/nd.dart' show tr;
 import 'package:flutter_hbb/onboarding/onboarding_service.dart';
 import 'package:flutter_hbb/companion/companion_session.dart';
+import 'package:flutter_hbb/onboarding/quick_support_view.dart' show remoteClickTime;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures.dart';
@@ -54,8 +55,17 @@ void main() {
     expect(find.text(tr('nd-qs-consent-title', ['Mara Jensen', fernCompany])),
         findsOneWidget);
     expect(window, ['front']);
+    // A remote key or click that just reached this computer: the tap is
+    // not taken for the person's own
+    remoteClickTime = () async => DateTime.now().millisecondsSinceEpoch.toDouble();
     await tester.tap(find.text(tr('nd-allow')));
+    await tester.pump(const Duration(milliseconds: 200));
     await tester.pump();
+    expect(service.calls, isNot(contains('consent:true')));
+    // No remote input: the person's tap allows
+    remoteClickTime = () async => 0;
+    await tester.tap(find.text(tr('nd-allow')));
+    await tester.pump(const Duration(milliseconds: 200));
     await tester.pump();
     expect(service.calls, contains('consent:true'));
 

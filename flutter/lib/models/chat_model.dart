@@ -21,6 +21,7 @@ import 'package:window_manager/window_manager.dart';
 
 import '../common.dart';
 import '../common/widgets/overlay.dart';
+import '../desktop/pages/server_page.dart' show checkClickTime;
 import '../main.dart';
 import 'model.dart';
 
@@ -138,6 +139,15 @@ class ChatModel with ChangeNotifier {
         bool isShiftPressed = event.isKeyPressed(LogicalKeyboardKey.shiftLeft);
         bool isEnterPressed = event.isKeyPressed(LogicalKeyboardKey.enter);
 
+        // Only Enter's first key down sends: a held Enter repeats on this
+        // computer by itself, and a remote side that holds it down would
+        // send without its repeats ever counting as remote input
+        if (isEnterPressed &&
+            !isShiftPressed &&
+            (event is! RawKeyDownEvent || event.repeat)) {
+          return KeyEventResult.handled;
+        }
+
         // don't send empty messages
         if (isEnterPressed && isEnterPressed && textController.text.isEmpty) {
           return KeyEventResult.handled;
@@ -149,8 +159,15 @@ class ChatModel with ChangeNotifier {
             user: me,
             createdAt: DateTime.now(),
           );
-          send(message);
-          textController.clear();
+          if (isConnManager) {
+            checkSend(() {
+              send(message);
+              textController.clear();
+            });
+          } else {
+            send(message);
+            textController.clear();
+          }
           return KeyEventResult.handled;
         }
 
@@ -437,6 +454,24 @@ class ChatModel with ChangeNotifier {
     }
     latestReceivedKey = messagekey;
     notifyListeners();
+  }
+
+  /// Sends from the connection manager only when the local person pressed
+  /// Enter or Send: a key the remote computer typed into this window counts
+  /// as its click (checkClickTime), and the message, the chat and the
+  /// session have to be the same afterwards.
+  void checkSend(VoidCallback callback) {
+    final id = _currentKey.connId;
+    final text = textController.text;
+    checkClickTime(id, () {
+      if (_currentKey.connId == id &&
+          textController.text == text &&
+          parent.target?.serverModel.clients
+                  .any((client) => client.id == id && !client.disconnected) ==
+              true) {
+        callback();
+      }
+    });
   }
 
   send(ChatMessage message) {
