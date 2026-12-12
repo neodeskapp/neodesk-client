@@ -46,7 +46,7 @@ class _ResizableSidePanelState extends State<ResizableSidePanel> {
 
   void _saveWidth() {
     bind.mainSetLocalOption(
-        key: widget.optionKey, value: _width.toStringAsFixed(0));
+        key: widget.optionKey, value: _width.round().toString());
   }
 
   @override
