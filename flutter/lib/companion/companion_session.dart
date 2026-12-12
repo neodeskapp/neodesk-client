@@ -111,7 +111,8 @@ class _CompanionSessionState extends State<CompanionSession> {
           state: s,
           logo: widget.logo,
           poweredBy: widget.poweredBy,
-          onAllow: (grants) => service.consent(true, grants),
+          onAllow: (grants) =>
+              checkRemoteClickTime(() => service.consent(true, grants)),
           onDecline: () => service.consent(false),
           onCancel: () => service.endSupport(),
           onClose: service.dismissSupport,
