@@ -86,10 +86,14 @@
 
 			<!-- The installed version (HKLM\SOFTWARE\NeoDesk\<app>, value
 			     Version): the service writes it at each start, with the
-			     version the app reports; the uninstall removes it
-			     (neodeskapp/neodesk#1018). -->
-			<Component Id="Product.Registry.RemoveInstalledVersion" Guid="81DA6AD6-FED7-4EFE-8498-6158A91BCED8" Bitness="always64" KeyPath="yes">
-				<RemoveRegistryKey Root="HKLM" Key="SOFTWARE\NeoDesk\$(var.Product)" Action="removeOnUninstall" />
+			     version the app reports; the uninstall removes the key
+			     (neodeskapp/neodesk#1018). The component's key path is a value
+			     under that key, so its GUID is made from the path and differs
+			     between NeoDesk Desktop and the Companion. -->
+			<Component Id="Product.Registry.InstalledVersion" Guid="*" Bitness="always64">
+				<RegistryKey Root="HKLM" Key="SOFTWARE\NeoDesk\$(var.Product)" ForceDeleteOnUninstall="yes">
+					<RegistryValue Type="string" Name="MsiProductCode" Value="[ProductCode]" KeyPath="yes" />
+				</RegistryKey>
 			</Component>
 
 			<!-- The same entries under the app's old name. -->

@@ -321,13 +321,99 @@ fn version_key(app_name: &str) -> String {
     format!("HKEY_LOCAL_MACHINE\\{}", version_subkey(app_name))
 }
 
+/// Whether `version` may go into the elevated script: three numbers
+/// with dots, then at most a pre-release suffix of letters, digits, dots
+/// and hyphens (`1.6.1`, `1.6.1-rc.2`). Nothing cmd.exe reads as a
+/// variable, quote or operator.
+pub fn valid_version(version: &str) -> bool {
+    let (core, suffix) = match version.split_once('-') {
+        Some((core, suffix)) => (core, Some(suffix)),
+        None => (version, None),
+    };
+    let numbers: Vec<&str> = core.split('.').collect();
+    numbers.len() == 3
+        && numbers.iter().all(|n| !n.is_empty() && n.len() <= 9 && n.bytes().all(|b| b.is_ascii_digit()))
+        && suffix.map_or(true, |s| {
+            !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+        })
+}
+
 /// Writes the installed app's version, in the 64-bit view of the registry
-/// whatever process runs the script.
+/// whatever process runs the script. Nothing for a version that isn't
+/// [`valid_version`]: the service writes it through the registry API at its
+/// start.
 pub fn write_version(app_name: &str, version: &str) -> String {
+    if !valid_version(version) {
+        return String::new();
+    }
     format!(
         "reg add {} /f /reg:64 /v {VERSION_VALUE} /t REG_SZ /d {}",
         quoted(&version_key(app_name)),
         quoted(version)
+    )
+}
+
+/// [`write_version`] for an update: only when the installed program
+/// `installed_exe` is now the same file as the new one `new_exe`, so an
+/// update whose copy failed never names a version the computer doesn't run.
+pub fn write_version_if_replaced(app_name: &str, version: &str, new_exe: &str, installed_exe: &str) -> String {
+    let write = write_version(app_name, version);
+    if write.is_empty() {
+        return write;
+    }
+    format!("fc /b {} {} >nul 2>&1 && {write}", quoted(new_exe), quoted(installed_exe))
+}
+
+/// The parts of the update's script, in the order it runs them: the
+/// version is written after the program was copied and renamed.
+pub struct UpdateSteps<'a> {
+    pub stop_service: &'a str,
+    pub kill_processes: &'a str,
+    pub reg_cmd: &'a str,
+    pub copy_exe: &'a str,
+    pub rename_exe: &'a str,
+    pub write_version: &'a str,
+    pub install_file: &'a str,
+    pub remove_meta_toml: &'a str,
+    pub marker_font: &'a str,
+    pub restore_service: &'a str,
+    pub uninstall_printer: &'a str,
+    pub install_printer: &'a str,
+    pub sleep: &'a str,
+}
+
+/// The update's script (platform/windows.rs update_me).
+pub fn update_script(s: &UpdateSteps) -> String {
+    format!(
+        "
+chcp 65001
+{}
+{}
+{}
+{}
+{}
+{}
+{}
+{}
+{}
+{}
+{}
+{}
+{}
+    ",
+        s.stop_service,
+        s.kill_processes,
+        s.reg_cmd,
+        s.copy_exe,
+        s.rename_exe,
+        s.write_version,
+        s.install_file,
+        s.remove_meta_toml,
+        s.marker_font,
+        s.restore_service,
+        s.uninstall_printer,
+        s.install_printer,
+        s.sleep,
     )
 }
 
@@ -363,6 +449,57 @@ mod tests {
         assert!(version_needs_writing(Some("1.6.0"), "1.6.1"));
         assert!(!version_needs_writing(Some("1.6.1"), "1.6.1"));
         assert!(!version_needs_writing(None, ""), "a build that doesn't know its version");
+    }
+
+    /// Only a plain version goes into the elevated script: cmd.exe would
+    /// expand %TEMP% or run what follows a `&` (#1018).
+    #[test]
+    fn only_a_plain_version_goes_into_the_script() {
+        for good in ["1.6.1", "1.6.1-rc.2", "10.0.0-dev.352", "1.0.0-beta-2"] {
+            assert!(valid_version(good), "{good}");
+            assert!(!write_version("NeoDesk Desktop", good).is_empty(), "{good}");
+        }
+        for bad in ["", "1.6", "1.6.1.2", "1.6.x", "1.6.1-", "1.6.1-%TEMP%", "1.6.1-rc&calc", "1.6.1\"1", "1.6.1 ", "%TEMP%", "1.6.1-rc^2", "1.6.1-ü"] {
+            assert!(!valid_version(bad), "{bad}");
+            assert_eq!(write_version("NeoDesk Desktop", bad), "", "{bad}");
+            assert_eq!(write_version_if_replaced("NeoDesk Desktop", bad, "a.exe", "b.exe"), "", "{bad}");
+        }
+    }
+
+    /// An update writes the version after the copy and the rename, and only
+    /// when the installed program is the new one: a failed copy leaves the
+    /// old version in place (#1018).
+    #[test]
+    fn an_update_names_its_version_only_once_the_program_is_replaced() {
+        let write = write_version_if_replaced(
+            "NeoDesk Desktop",
+            "1.6.1",
+            r"C:\Users\me\AppData\Local\Temp\nd-update\neodesk.exe",
+            r"C:\Program Files\NeoDesk Desktop\neodesk.exe",
+        );
+        assert_eq!(
+            write,
+            "fc /b \"C:\\Users\\me\\AppData\\Local\\Temp\\nd-update\\neodesk.exe\" \"C:\\Program Files\\NeoDesk Desktop\\neodesk.exe\" >nul 2>&1 && reg add \"HKEY_LOCAL_MACHINE\\SOFTWARE\\NeoDesk\\NeoDesk Desktop\" /f /reg:64 /v Version /t REG_SZ /d \"1.6.1\""
+        );
+        let script = update_script(&UpdateSteps {
+            stop_service: "STOP",
+            kill_processes: "KILL",
+            reg_cmd: "REG",
+            copy_exe: "XCOPY",
+            rename_exe: "MOVE",
+            write_version: &write,
+            install_file: "FILE",
+            remove_meta_toml: "META",
+            marker_font: "FONT",
+            restore_service: "START",
+            uninstall_printer: "",
+            install_printer: "",
+            sleep: "",
+        });
+        let at = |part: &str| script.find(part).unwrap_or_else(|| panic!("{part} missing"));
+        assert!(at("STOP") < at("XCOPY") && at("XCOPY") < at("MOVE"));
+        assert!(at("MOVE") < at("fc /b"), "the version after the copy and the rename");
+        assert!(at("fc /b") < at("START"), "before the service starts");
     }
 
     const NAMES: &[&str] = &[

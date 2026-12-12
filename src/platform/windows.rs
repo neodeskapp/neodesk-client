@@ -4385,10 +4385,12 @@ reg add {subkey} /f /v EstimatedSize /t REG_DWORD /d {size}
         } else {
             "".to_owned()
         };
-        // The one key every install keeps its version in (#1018)
-        let reg_cmd_version = install_commands::write_version(&crate::get_app_name(), &reported_version());
-        format!("{}{}\n{}\n", reg_cmd_main, reg_cmd_msi, reg_cmd_version)
+        format!("{}{}", reg_cmd_main, reg_cmd_msi)
     };
+    // The one key every install keeps its version in (#1018), written once
+    // the program was replaced
+    let write_version =
+        install_commands::write_version_if_replaced(&crate::get_app_name(), &reported_version(), &src_exe, &exe);
 
     // An install of a Companion build from before neodeskapp/neodesk#805
     // (`--silent-install` of an embedded build) has no install-time file:
@@ -4442,35 +4444,32 @@ reg add {subkey} /f /v EstimatedSize /t REG_DWORD /d {size}
     // while I cannot find them by `tasklist` or the methods above.
     // There's should be 4 processes running: service, server, tray and main window.
     // But only 2 processes are shown in the tasklist.
-    let cmds = format!(
-        "
-chcp 65001
-{stop_service}
-{kill_processes}
-{reg_cmd}
-{copy_exe}
-{rename_exe}
-{install_file_cmd}
-{remove_meta_toml}
-{marker_font}
-{restore_service_cmd}
-{uninstall_printer_cmd}
-{install_printer_cmd}
-{sleep}
-    ",
-        stop_service = install_commands::stop_service(&app_name),
-        kill_processes = install_commands::kill_processes(&crate::get_exe_name(), &filter),
-        copy_exe = copy_exe_cmd(&src_exe, &exe, &path)?,
-        rename_exe = rename_exe_cmd(&src_exe, &path)?,
-        remove_meta_toml = remove_meta_toml_cmd(is_msi.unwrap_or(true), &path),
-        // An MSI install has the font from its own package.
-        marker_font = if is_msi.unwrap_or(true) {
-            String::new()
-        } else {
-            add_marker_font_commands()
-        },
-        sleep = if debug { "timeout 300" } else { "" },
-    );
+    let stop_service = install_commands::stop_service(&app_name);
+    let kill_processes = install_commands::kill_processes(&crate::get_exe_name(), &filter);
+    let copy_exe = copy_exe_cmd(&src_exe, &exe, &path)?;
+    let rename_exe = rename_exe_cmd(&src_exe, &path)?;
+    let remove_meta_toml = remove_meta_toml_cmd(is_msi.unwrap_or(true), &path);
+    // An MSI install has the font from its own package.
+    let marker_font = if is_msi.unwrap_or(true) {
+        String::new()
+    } else {
+        add_marker_font_commands()
+    };
+    let cmds = install_commands::update_script(&install_commands::UpdateSteps {
+        stop_service: &stop_service,
+        kill_processes: &kill_processes,
+        reg_cmd: &reg_cmd,
+        copy_exe: &copy_exe,
+        rename_exe: &rename_exe,
+        write_version: &write_version,
+        install_file: &install_file_cmd,
+        remove_meta_toml: &remove_meta_toml,
+        marker_font: &marker_font,
+        restore_service: &restore_service_cmd,
+        uninstall_printer: &uninstall_printer_cmd,
+        install_printer: &install_printer_cmd,
+        sleep: if debug { "timeout 300" } else { "" },
+    });
 
     let _restore_session_guard = crate::common::SimpleCallOnReturn {
         b: true,

@@ -64,7 +64,7 @@
 			<ComponentRef Id="Product.Registry.RemoveLegacyUninstall32" />
 			<ComponentRef Id="Product.Registry.RemoveOldNameUninstall64" />
 			<ComponentRef Id="Product.Registry.RemoveOldNameUninstall32" />
-			<ComponentRef Id="Product.Registry.RemoveInstalledVersion" />
+			<ComponentRef Id="Product.Registry.InstalledVersion" />
 			<ComponentRef Id="App.StartMenu" />
 			<ComponentRef Id="Product.Registry.PersistedStartMenuShortcutProperties1" />
 			<ComponentRef Id="Product.Registry.PersistedStartMenuShortcutProperties0" />
