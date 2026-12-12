@@ -4243,9 +4243,15 @@ fn peer_identity_key(
     Ok(sign::PublicKey(pk))
 }
 
+/// The close reason of a session the controlled side ended because its
+/// server switched unattended access off and the permanent password had let
+/// the session in (neodeskapp/neodesk#1040; onboard/unattended_off.rs has
+/// the same text).
+pub const UNATTENDED_OFF_ENDED: &str = "Session ended: unattended access to this computer is not allowed any more.";
+
 pub fn close_reason_msgbox(reason: &str) -> (&'static str, &'static str) {
     match reason {
-        "Closed manually by the peer" | "Closed manually by web console" => {
+        "Closed manually by the peer" | "Closed manually by web console" | UNATTENDED_OFF_ENDED => {
             ("info-nocancel", "nd-session-ended")
         }
         _ => ("error", "Connection Error"),
@@ -4281,7 +4287,7 @@ mod retry_tests {
     /// neodeskapp/neodesk), and the box offers no reconnect.
     #[test]
     fn a_session_ended_on_the_other_side_is_no_error() {
-        for reason in ["Closed manually by the peer", "Closed manually by web console"] {
+        for reason in ["Closed manually by the peer", "Closed manually by web console", super::UNATTENDED_OFF_ENDED] {
             let (msgtype, title) = close_reason_msgbox(reason);
             assert_eq!((msgtype, title), ("info-nocancel", "nd-session-ended"));
             assert!(!check_if_retry(msgtype, title, reason, true));
@@ -4289,6 +4295,27 @@ mod retry_tests {
         for reason in ["Timeout", "Connection failed due to inactivity", "Connection not allowed"] {
             assert_eq!(close_reason_msgbox(reason), ("error", "Connection Error"));
         }
+    }
+
+    /// The caller's app knows the text the controlled side sends (#1040).
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn the_unattended_off_end_is_the_text_the_device_sends() {
+        assert_eq!(super::UNATTENDED_OFF_ENDED, crate::onboard::unattended_off::ENDED_TEXT);
+    }
+
+    /// A stock RustDesk or older NeoDesk caller shows every close reason as
+    /// a connection error and runs it through the same retry check: the
+    /// end for unattended access off is final there too (#1040). A current
+    /// caller shows the full sentence from its language file.
+    #[test]
+    fn an_older_caller_does_not_reconnect_after_the_unattended_off_end() {
+        assert!(!check_if_retry("error", "Connection Error", super::UNATTENDED_OFF_ENDED, true));
+        assert!(!check_if_retry("error", "Connection Error", super::UNATTENDED_OFF_ENDED, false));
+        assert_eq!(
+            crate::lang::translate_locale(super::UNATTENDED_OFF_ENDED.to_owned(), "en"),
+            "This session ended: the IT of this computer switched unattended access off. Connect again with the one-time password, or wait for the person at the computer to accept."
+        );
     }
 }
 

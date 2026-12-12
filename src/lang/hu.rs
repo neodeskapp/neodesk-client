@@ -1589,6 +1589,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-done-lead", "Ha szükséges, {} segíthet Önnek ezen a számítógépen. Ebben az ablakban írhat nekik, vagy jelezhet egy problémát."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "A számítógép szervezete megköveteli, hogy a gépnél ülő minden munkamenetet engedélyezzen. Csatlakozzon jelszó nélkül, és várja meg, amíg elfogadja."),
         ("This computer takes no permanent password: its IT switched unattended access off. Use the one-time password, or connect without a password and wait for the person at the computer to accept.", "Ez a számítógép nem fogad el állandó jelszót: az informatikusai kikapcsolták a felügyelet nélküli hozzáférést. Használja az egyszer használatos jelszót, vagy csatlakozzon jelszó nélkül, és várja meg, hogy a számítógépnél ülő elfogadja."),
+        ("Session ended: unattended access to this computer is not allowed any more.", "Ez a munkamenet véget ért: a számítógép informatikusai kikapcsolták a felügyelet nélküli hozzáférést. Csatlakozzon újra az egyszer használatos jelszóval, vagy várja meg, hogy a számítógépnél ülő elfogadja."),
         ("nd-restart-notice-back", "{} újra online."),
         ("nd-restart-mail-no-address", "Nem kap e-mailt, mert a fiókjához nem tartozik e-mail-cím."),
         ("nd-restart-mail-off", "Nem kap e-mailt, mert a kiszolgáló nem küld e-mailt."),
@@ -1604,5 +1605,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "Az informatikai részlege elkülönítette ({}): ez a számítógép csak az informatikai részlege által engedélyezett kiszolgálókat éri el."),
         ("nd-response-isolated-until", "Az elkülönítés vége: {}."),
         ("sessions_blocked", "Az informatikai részlege letiltotta"),
+        ("Remote terminal access requires an active desktop session", "A terminál távoli eléréséhez aktív asztali munkamenet szükséges"),
     ].iter().cloned().collect();
 }

@@ -37,7 +37,10 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $service = 'NeoDesk Headless'
-$dir = Join-Path $env:ProgramFiles 'NeoDesk Headless'
+# The 64-bit Program Files, also from a 32-bit PowerShell, whose
+# ProgramFiles is "Program Files (x86)"
+$programFiles = if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles }
+$dir = Join-Path $programFiles 'NeoDesk Headless'
 $exe = Join-Path $dir 'neodesk.exe'
 # The service's config (ID, join), install-time file and logs
 $data = Join-Path $env:ProgramData 'NeoDesk Headless'
@@ -70,6 +73,10 @@ if ($Uninstall) {
     if (Get-Service -Name $service -ErrorAction SilentlyContinue) {
         & sc.exe delete $service | Out-Null
     }
+    # The installed version the service keeps for configuration checks, in
+    # the 64-bit view the service writes, also from a 32-bit PowerShell
+    $hklm = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
+    try { $hklm.DeleteSubKeyTree("SOFTWARE\NeoDesk\$service", $false) } finally { $hklm.Dispose() }
     if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
     if ($KeepData) {
         Write-Output "NeoDesk Headless is removed. Its ID and join stay in $data for a reinstall."
@@ -90,7 +97,7 @@ if ($Uninstall) {
 # NeoDesk Desktop runs the same program on the same ports; the two don't
 # go together
 if ((Get-Service -Name 'NeoDesk Desktop' -ErrorAction SilentlyContinue) -or
-    (Test-Path (Join-Path $env:ProgramFiles 'NeoDesk Desktop\neodesk.exe'))) {
+    (Test-Path (Join-Path $programFiles 'NeoDesk Desktop\neodesk.exe'))) {
     Write-Error 'NeoDesk Desktop is installed on this computer. Uninstall it first, NeoDesk Headless takes its place.'
     exit 1
 }

@@ -1589,6 +1589,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-done-lead", "Când ai nevoie, {} te poate ajuta pe acest computer. În această fereastră le poți scrie sau poți raporta o problemă."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "Organizația acestui computer cere ca persoana de la computer să permită fiecare sesiune. Conectați-vă fără parolă și așteptați până acceptă."),
         ("This computer takes no permanent password: its IT switched unattended access off. Use the one-time password, or connect without a password and wait for the person at the computer to accept.", "Acest calculator nu acceptă parola permanentă: IT-ul lui a dezactivat accesul nesupravegheat. Folosește parola de unică folosință sau conectează-te fără parolă și așteaptă ca persoana de la calculator să accepte."),
+        ("Session ended: unattended access to this computer is not allowed any more.", "Această sesiune s-a încheiat: IT-ul acestui calculator a dezactivat accesul nesupravegheat. Conectează-te din nou cu parola de unică folosință sau așteaptă ca persoana de la calculator să accepte."),
         ("nd-restart-notice-back", "{} este din nou online."),
         ("nd-restart-mail-no-address", "Nu vei primi un e-mail, pentru că contul tău nu are o adresă de e-mail."),
         ("nd-restart-mail-off", "Nu vei primi un e-mail, pentru că serverul nu trimite e-mailuri."),
@@ -1604,5 +1605,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "Izolat de departamentul tău IT ({}): acest computer poate accesa doar serverele permise de departamentul tău IT."),
         ("nd-response-isolated-until", "Izolarea se încheie pe {}."),
         ("sessions_blocked", "Blocat de departamentul tău IT"),
+        ("Remote terminal access requires an active desktop session", "Accesul de la distanță la terminal necesită o sesiune desktop activă"),
     ].iter().cloned().collect();
 }

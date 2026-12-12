@@ -879,7 +879,7 @@ pub fn end_reason_of(reason: &str) -> EndReason {
         "web console" => EndReason::ServerDisconnect,
         "Timeout" => EndReason::Timeout,
         "auto disconnect" => EndReason::Idle,
-        "recording stopped" | "Session scope violation" => EndReason::Policy,
+        "recording stopped" | "Session scope violation" | "unattended access off" => EndReason::Policy,
         "stop service" => EndReason::ServiceStopped,
         "switch sides" => EndReason::SwitchSides,
         _ => EndReason::Error,

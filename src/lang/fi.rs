@@ -1589,6 +1589,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-done-lead", "{} voi auttaa sinua tällä tietokoneella, kun tarvitset apua. Tässä ikkunassa voit kirjoittaa heille tai ilmoittaa ongelmasta."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "Tämän tietokoneen organisaatio vaatii, että tietokoneen käyttäjä sallii jokaisen istunnon. Yhdistä ilman salasanaa ja odota, että hän hyväksyy sen."),
         ("This computer takes no permanent password: its IT switched unattended access off. Use the one-time password, or connect without a password and wait for the person at the computer to accept.", "Tämä tietokone ei hyväksy pysyvää salasanaa: sen IT-tuki on poistanut valvomattoman käytön. Käytä kertakäyttöistä salasanaa tai muodosta yhteys ilman salasanaa ja odota, että tietokoneen ääressä oleva hyväksyy."),
+        ("Session ended: unattended access to this computer is not allowed any more.", "Tämä istunto päättyi: tämän tietokoneen IT-tuki poisti valvomattoman käytön. Muodosta yhteys uudelleen kertakäyttöisellä salasanalla tai odota, että tietokoneen ääressä oleva hyväksyy."),
         ("nd-restart-notice-back", "{} on taas verkossa."),
         ("nd-restart-mail-no-address", "Et saa sähköpostia, koska tililläsi ei ole sähköpostiosoitetta."),
         ("nd-restart-mail-off", "Et saa sähköpostia, koska palvelin ei lähetä sähköpostia."),
@@ -1604,5 +1605,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "IT-tukesi ({}) on eristänyt tämän tietokoneen: se voi muodostaa yhteyden vain IT-tukesi sallimiin palvelimiin."),
         ("nd-response-isolated-until", "Eristys päättyy {}."),
         ("sessions_blocked", "IT-tukesi on estänyt yhteyden"),
+        ("Remote terminal access requires an active desktop session", "Päätteen etäkäyttö edellyttää aktiivista työpöytäistuntoa"),
     ].iter().cloned().collect();
 }
