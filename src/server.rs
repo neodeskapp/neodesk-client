@@ -75,6 +75,8 @@ mod connection;
 mod idle_tracker;
 mod login_failure_check;
 mod close_wait;
+#[cfg(target_os = "linux")]
+pub(crate) mod terminal_desktop;
 #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
 pub(crate) mod nd_signin;
 #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]

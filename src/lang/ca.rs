@@ -1605,5 +1605,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "Aïllat pel vostre departament d'informàtica ({}): aquest ordinador només pot accedir als servidors que el vostre departament d'informàtica permet."),
         ("nd-response-isolated-until", "L'aïllament acaba el {}."),
         ("sessions_blocked", "Blocat pel vostre departament d'informàtica"),
+        ("Remote terminal access requires an active desktop session", "Per accedir al terminal de manera remota cal una sessió d’escriptori activa"),
     ].iter().cloned().collect();
 }
