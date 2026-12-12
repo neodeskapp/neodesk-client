@@ -106,6 +106,9 @@ lazy_static::lazy_static! {
     };
 }
 
+#[cfg(all(windows, feature = "flutter"))]
+pub(crate) const OPTION_ALLOW_UNICODE_INPUT: &str = "allow-unicode-input";
+
 pub mod client {
     use super::*;
 
@@ -124,6 +127,8 @@ pub mod client {
     #[derive(Default)]
     struct GrabOwnerState {
         owner: Option<u128>,
+        #[cfg(all(windows, feature = "flutter"))]
+        unicode_packet: UnicodePacket,
         last_grab: Option<std::time::Instant>,
         /// True while a deferred-release thread is in flight. Prevents
         /// spawning redundant threads during the X11 feedback loop.
@@ -233,6 +238,10 @@ pub mod client {
                 #[cfg(target_os = "linux")]
                 let had_owner = gs.owner.is_some();
                 gs.owner = Some(session_id);
+                #[cfg(all(windows, feature = "flutter"))]
+                {
+                    gs.unicode_packet = UnicodePacket::default();
+                }
                 gs.last_grab = Some(std::time::Instant::now());
                 release_guard_grab_changed();
                 // Invalidate any in-flight deferred release from the previous
@@ -326,6 +335,10 @@ pub mod client {
 
                 release_guard_grab_changed();
                 gs.owner = None;
+                #[cfg(all(windows, feature = "flutter"))]
+                {
+                    gs.unicode_packet = UnicodePacket::default();
+                }
                 gs.last_grab = None;
                 gs.deferred_pending = false;
                 release_after_unlock = Some(take_remote_keys());
@@ -349,6 +362,46 @@ pub mod client {
         if let Some(to_release) = release_after_unlock {
             release_remote_keys_for_events(keyboard_mode, to_release);
         }
+    }
+
+    #[cfg(all(windows, feature = "flutter"))]
+    pub(crate) fn set_unicode_input_enabled(enabled: bool) {
+        let mut gs = GRAB_STATE.lock().unwrap();
+        gs.unicode_packet = UnicodePacket::default();
+        rdev::set_unicode_packet_enabled(enabled);
+    }
+
+    #[cfg(all(windows, feature = "flutter"))]
+    pub(super) fn handle_unicode_packet(event: &Event) -> bool {
+        let mut gs = GRAB_STATE.lock().unwrap();
+        if !rdev::is_unicode_packet_enabled() {
+            return false;
+        }
+        let session_id = flutter::get_cur_session_id();
+        let session = if gs.owner == Some(session_id.as_u128()) {
+            flutter::sessions::get_session_by_session_id(&session_id)
+        } else {
+            None
+        };
+        let Some(session) = session else {
+            gs.unicode_packet = UnicodePacket::default();
+            return false;
+        };
+        if !session.is_default()
+            || !*session.server_keyboard_enabled.read().unwrap()
+            || session.lc.read().unwrap().view_only.v
+        {
+            gs.unicode_packet = UnicodePacket::default();
+            return false;
+        }
+        if matches!(event.event_type, EventType::KeyPress(_)) {
+            if let Some(text) = gs.unicode_packet.decode(event.position_code) {
+                let mut key_event = KeyEvent::new();
+                key_event.set_seq(text.to_string());
+                session.send_key_event(&key_event);
+            }
+        }
+        true
     }
 
     pub fn process_event(keyboard_mode: &str, event: &Event, lock_modes: Option<i32>) {
@@ -682,6 +735,8 @@ fn handle_release_chord(key: Key, is_press: bool, scan_code: u32) -> bool {
 }
 
 fn start_grab_loop() {
+    #[cfg(all(windows, feature = "flutter"))]
+    client::set_unicode_input_enabled(crate::get_local_option(OPTION_ALLOW_UNICODE_INPUT) == "Y");
     std::env::set_var("KEYBOARD_ONLY", "y");
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     std::thread::spawn(move || {
@@ -697,6 +752,17 @@ fn start_grab_loop() {
             #[cfg(feature = "flutter")]
             if handle_release_chord(key, is_press, event.position_code as u32) {
                 return None;
+            }
+
+            #[cfg(all(windows, feature = "flutter"))]
+            if rdev::is_unicode_packet_enabled()
+                && event.platform_code == u32::from(winapi::um::winuser::VK_PACKET as u16)
+            {
+                // Source 2 sends physical keys asynchronously through Flutter.
+                // Source 1 keeps packet text ordered with the following Tab or Enter.
+                return (!(IS_RDEV_ENABLED.load(Ordering::SeqCst)
+                    && client::handle_unicode_packet(&event)))
+                .then_some(event);
             }
 
             #[cfg(feature = "flutter")]
@@ -1718,5 +1784,55 @@ pub mod input_source {
                 CONFIG_INPUT_SOURCE_2_TIP.to_string(),
             ),
         ]
+    }
+}
+
+#[cfg(any(all(windows, feature = "flutter"), test))]
+#[derive(Default)]
+struct UnicodePacket {
+    high_surrogate: Option<u16>,
+}
+
+#[cfg(any(all(windows, feature = "flutter"), test))]
+impl UnicodePacket {
+    fn decode(&mut self, code: u32) -> Option<char> {
+        let previous = self.high_surrogate.take();
+        let unit = u16::try_from(code).ok()?;
+        match unit {
+            0xD800..=0xDBFF => {
+                self.high_surrogate = Some(unit);
+                None
+            }
+            0xDC00..=0xDFFF => {
+                let high = u32::from(previous? - 0xD800);
+                let low = u32::from(unit - 0xDC00);
+                char::from_u32(0x10000 + (high << 10) + low)
+            }
+            _ => char::from_u32(code),
+        }
+    }
+}
+
+#[cfg(test)]
+mod unicode_packet_tests {
+    use super::UnicodePacket;
+
+    #[test]
+    fn decodes_bmp_and_surrogate_pairs_in_order() {
+        let text = "café Ω 日本語 😀🦀END";
+        let mut packet = UnicodePacket::default();
+        let received: String = text
+            .encode_utf16()
+            .filter_map(|unit| packet.decode(u32::from(unit)))
+            .collect();
+        assert_eq!(received, text);
+    }
+
+    #[test]
+    fn drops_unpaired_surrogates_without_losing_following_text() {
+        let mut packet = UnicodePacket::default();
+        assert_eq!(packet.decode(0xD83D), None);
+        assert_eq!(packet.decode(u32::from('A')), Some('A'));
+        assert_eq!(packet.decode(0xDE00), None);
     }
 }

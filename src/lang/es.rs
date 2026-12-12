@@ -1604,5 +1604,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "Aislado por tu departamento de TI ({}): este equipo solo puede conectarse a los servidores que permite tu departamento de TI."),
         ("nd-response-isolated-until", "El aislamiento termina el {}."),
         ("sessions_blocked", "Bloqueado por tu departamento de TI"),
+        ("Enable Unicode input", "Habilitar la entrada Unicode"),
+        ("unicode-input-tip", "Captura texto Unicode enviado por herramientas como KeePassXC Auto-Type. Requiere la fuente de entrada 1."),
     ].iter().cloned().collect();
 }

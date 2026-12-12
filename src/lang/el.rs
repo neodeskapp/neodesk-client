@@ -1604,5 +1604,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "Απομονώθηκε από το τμήμα IT σας ({}): αυτός ο υπολογιστής έχει πρόσβαση μόνο στους διακομιστές που επιτρέπει το τμήμα IT σας."),
         ("nd-response-isolated-until", "Η απομόνωση λήγει στις {}."),
         ("sessions_blocked", "Αποκλείστηκε από το τμήμα IT σας"),
+        ("Enable Unicode input", "Ενεργοποίηση εισαγωγής Unicode"),
+        ("unicode-input-tip", "Λήψη κειμένου Unicode που αποστέλλεται από εργαλεία όπως το KeePassXC Auto-Type. Απαιτείται η πηγή εισόδου 1."),
     ].iter().cloned().collect();
 }

@@ -1604,5 +1604,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "IT 부서({})가 이 컴퓨터를 격리했습니다. 이 컴퓨터는 IT 부서가 허용한 서버에만 연결할 수 있습니다."),
         ("nd-response-isolated-until", "격리는 {}에 끝납니다."),
         ("sessions_blocked", "IT 부서에서 차단함"),
+        ("Enable Unicode input", "Unicode 입력 활성화"),
+        ("unicode-input-tip", "KeePassXC Auto-Type 같은 도구가 보내는 Unicode 텍스트를 캡처합니다. 입력 소스 1이 필요합니다."),
     ].iter().cloned().collect();
 }

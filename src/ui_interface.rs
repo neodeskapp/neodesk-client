@@ -290,6 +290,10 @@ pub fn get_builtin_option(key: &str) -> String {
 #[inline]
 pub fn set_local_option(key: String, value: String) {
     LocalConfig::set_option(key.clone(), value);
+    #[cfg(all(windows, feature = "flutter"))]
+    if key == crate::keyboard::OPTION_ALLOW_UNICODE_INPUT {
+        crate::keyboard::client::set_unicode_input_enabled(crate::get_local_option(&key) == "Y");
+    }
 }
 
 /// Resolve relative avatar path (e.g. "/avatar/xxx") to absolute URL

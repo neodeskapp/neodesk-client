@@ -1604,5 +1604,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "Az informatikai részlege elkülönítette ({}): ez a számítógép csak az informatikai részlege által engedélyezett kiszolgálókat éri el."),
         ("nd-response-isolated-until", "Az elkülönítés vége: {}."),
         ("sessions_blocked", "Az informatikai részlege letiltotta"),
+        ("Enable Unicode input", "Unicode-bevitel engedélyezése"),
+        ("unicode-input-tip", "Az olyan eszközök által küldött Unicode-szöveg rögzítése, mint a KeePassXC Auto-Type. Az 1. bemeneti forrást igényli."),
     ].iter().cloned().collect();
 }

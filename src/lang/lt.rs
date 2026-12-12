@@ -1604,5 +1604,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "Izoliavo jūsų IT skyrius ({}): šis kompiuteris gali pasiekti tik tuos serverius, kuriuos leidžia jūsų IT skyrius."),
         ("nd-response-isolated-until", "Izoliacija baigsis {}."),
         ("sessions_blocked", "Užblokavo jūsų IT skyrius"),
+        ("Enable Unicode input", "Įgalinti Unicode įvestį"),
+        ("unicode-input-tip", "Perimti Unicode tekstą, kurį siunčia tokie įrankiai kaip KeePassXC Auto-Type. Reikalingas įvesties šaltinis 1."),
     ].iter().cloned().collect();
 }

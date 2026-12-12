@@ -50,11 +50,22 @@ fn to_absolute(v: i32, origin: i32, extent: i32) -> Option<i32> {
     Some(abs.clamp(0, 65535) as i32)
 }
 
-fn keybd_event(mut flags: u32, vk: u16, scan: u16) -> DWORD {
-    let mut scan = scan;
-    unsafe {
-        // https://github.com/rustdesk/rustdesk/issues/366
-        if scan == 0 {
+fn keyboard_flags(mut flags: u32, vk: u16, scan: u16, mapped: bool) -> u32 {
+    if flags & KEYEVENTF_UNICODE == 0
+        && (matches!(scan >> 8, 0xE0 | 0xE1)
+            || (mapped
+                && matches!(vk, EVK_PRIOR..=EVK_DOWN | EVK_INSERT | EVK_DELETE | EVK_LWIN..=EVK_APPS)))
+    {
+        flags |= KEYEVENTF_EXTENDEDKEY;
+    }
+    flags
+}
+
+fn keybd_event(flags: u32, vk: u16, mut scan: u16) -> DWORD {
+    let mapped = scan == 0;
+    if mapped {
+        unsafe {
+            // https://github.com/rustdesk/rustdesk/issues/366
             if LAYOUT.is_null() {
                 let current_window_thread_id =
                     GetWindowThreadProcessId(GetForegroundWindow(), std::ptr::null_mut());
@@ -64,11 +75,8 @@ fn keybd_event(mut flags: u32, vk: u16, scan: u16) -> DWORD {
         }
     }
 
-    if flags & KEYEVENTF_UNICODE == 0 {
-        if scan >> 8 == 0xE0 || scan >> 8 == 0xE1 {
-            flags |= winapi::um::winuser::KEYEVENTF_EXTENDEDKEY;
-        }
-    }
+    // Some applications distinguish navigation keys from the numpad by the extended flag.
+    let flags = keyboard_flags(flags, vk, scan, mapped);
     let mut union: INPUT_u = unsafe { std::mem::zeroed() };
     unsafe {
         *union.ki_mut() = KEYBDINPUT {

@@ -1604,5 +1604,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "BT biriminiz ({}) tarafından yalıtıldı: bu bilgisayar yalnızca BT biriminizin izin verdiği sunuculara ulaşabilir."),
         ("nd-response-isolated-until", "Yalıtım {} tarihinde sona erer."),
         ("sessions_blocked", "BT biriminiz tarafından engellendi"),
+        ("Enable Unicode input", "Unicode girişini etkinleştir"),
+        ("unicode-input-tip", "KeePassXC Auto-Type gibi araçların gönderdiği Unicode metnini yakalar. Giriş kaynağı 1 gerektirir."),
     ].iter().cloned().collect();
 }

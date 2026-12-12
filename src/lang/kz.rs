@@ -1604,5 +1604,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "Сіздің IT бөліміңіз оқшаулады ({}): бұл компьютер тек IT бөліміңіз рұқсат еткен серверлерге қосыла алады."),
         ("nd-response-isolated-until", "Оқшаулау {} аяқталады."),
         ("sessions_blocked", "Сіздің IT бөліміңіз бұғаттады"),
+        ("Enable Unicode input", "Unicode енгізуін қосу"),
+        ("unicode-input-tip", "KeePassXC Auto-Type сияқты құралдар жіберген Unicode мәтінін қабылдау. Енгізу көзі 1 қажет."),
     ].iter().cloned().collect();
 }

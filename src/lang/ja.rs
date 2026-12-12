@@ -1604,5 +1604,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "IT 部門（{}）によって隔離されています。このコンピューターは IT 部門が許可したサーバーにのみ接続できます。"),
         ("nd-response-isolated-until", "隔離は {} に終了します。"),
         ("sessions_blocked", "IT 部門によってブロックされています"),
+        ("Enable Unicode input", "Unicode 入力を有効にする"),
+        ("unicode-input-tip", "KeePassXC Auto-Type などのツールが送信する Unicode テキストを取り込みます。入力ソース 1 が必要です。"),
     ].iter().cloned().collect();
 }

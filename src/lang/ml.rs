@@ -1604,5 +1604,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "നിങ്ങളുടെ IT വിഭാഗം ({}) ഈ കമ്പ്യൂട്ടറിനെ ഒറ്റപ്പെടുത്തി: IT വിഭാഗം അനുവദിക്കുന്ന സെർവറുകളിലേക്ക് മാത്രമേ ഇതിന് എത്താനാകൂ."),
         ("nd-response-isolated-until", "ഒറ്റപ്പെടുത്തൽ {} ന് അവസാനിക്കും."),
         ("sessions_blocked", "നിങ്ങളുടെ IT വിഭാഗം തടഞ്ഞു"),
+        ("Enable Unicode input", "Unicode ഇൻപുട്ട് പ്രവർത്തനക്ഷമമാക്കുക"),
+        ("unicode-input-tip", "KeePassXC Auto-Type പോലുള്ള ഉപകരണങ്ങൾ അയയ്ക്കുന്ന Unicode ടെക്സ്റ്റ് ക്യാപ്‌ചർ ചെയ്യുക. ഇൻപുട്ട് ഉറവിടം 1 ആവശ്യമാണ്."),
     ].iter().cloned().collect();
 }

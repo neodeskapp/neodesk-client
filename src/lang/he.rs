@@ -1604,5 +1604,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "מחלקת ה-IT שלך ({}) בודדה את המחשב: הוא יכול להתחבר רק לשרתים שמחלקת ה-IT מאשרת."),
         ("nd-response-isolated-until", "הבידוד מסתיים ב-{}."),
         ("sessions_blocked", "נחסם על ידי מחלקת ה-IT שלך"),
+        ("Enable Unicode input", "אפשר קלט Unicode"),
+        ("unicode-input-tip", "לכידת טקסט Unicode שנשלח מכלים כגון KeePassXC Auto-Type. נדרש מקור קלט 1."),
     ].iter().cloned().collect();
 }
