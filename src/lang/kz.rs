@@ -1605,5 +1605,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "Сіздің IT бөліміңіз оқшаулады ({}): бұл компьютер тек IT бөліміңіз рұқсат еткен серверлерге қосыла алады."),
         ("nd-response-isolated-until", "Оқшаулау {} аяқталады."),
         ("sessions_blocked", "Сіздің IT бөліміңіз бұғаттады"),
+        ("Remote terminal access requires an active desktop session", "Терминалға қашықтан қол жеткізу үшін белсенді жұмыс үстелі сеансы қажет"),
     ].iter().cloned().collect();
 }
