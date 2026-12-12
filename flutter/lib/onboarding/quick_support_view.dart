@@ -3,10 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart' show translate;
 import 'package:flutter_hbb/common/widgets/nd/nd.dart';
-
 import 'package:flutter_hbb/models/platform_model.dart' show bind;
 
 import 'onboarding_service.dart';
+import 'session_feedback.dart';
 
 /// Runs [callback] only when the click was the local person's: a remote
 /// key or click that reached this computer within 120 ms, or one still
@@ -22,7 +22,6 @@ Future<void> checkRemoteClickTime(void Function() callback) async {
 /// Where [checkRemoteClickTime] reads the server's click time; tests set
 /// their own.
 Future<double> Function() remoteClickTime = () => bind.mainGetRemoteClickTime();
-import 'session_feedback.dart';
 
 /// The quick support window (480 x 720): connecting, consent, waiting,
 /// ended, declined, expired and offline (DESIGN.md, Quick support app).
