@@ -1862,14 +1862,25 @@ fn sort_streams<T>(
             .enumerate()
             .filter_map(|(i, display)| (i != displays.primary).then_some(display)),
     );
-    let mut paired = streams.drain(..).zip(shared_displays.drain(..)).collect::<Vec<_>>();
+    let mut paired = streams
+        .drain(..)
+        .zip(shared_displays.drain(..))
+        .collect::<Vec<_>>();
     let mut sorted = Vec::with_capacity(paired.len());
     for display in order {
         let at_origin = |stream: &PwStreamInfo| stream.position == (display.x, display.y);
+        let matches_size = |stream: &PwStreamInfo| {
+            stream.size == (display.width as usize, display.height as usize)
+                || display
+                    .logical_size
+                    .is_some_and(|(width, height)| stream.size == (width as usize, height as usize))
+        };
         let matching_monitor = paired
             .iter()
-            .position(|(stream, _)| at_origin(stream) && stream.source_type == 1)
-            .or_else(|| paired.iter().position(|(stream, _)| at_origin(stream) && stream.source_type == 0));
+            .enumerate()
+            .filter(|(_, (stream, _))| at_origin(stream) && matches!(stream.source_type, 0 | 1))
+            .min_by_key(|(_, (stream, _))| (!matches_size(stream), stream.source_type != 1))
+            .map(|(index, _)| index);
         if let Some(index) = matching_monitor {
             sorted.push(paired.remove(index));
         }
@@ -1917,7 +1928,12 @@ mod tests {
             primary: 1,
             displays: vec![monitor("left", 0), monitor("right", 1920)],
         };
-        let workspace = stream(10, "workspace", (0, 0), 4);
+        // KDE reports Full Workspace as Monitor. Put it ahead of the actual
+        // primary stream at the same origin and give it the combined width.
+        let workspace = PwStreamInfo {
+            size: (3840, 1080),
+            ..stream(10, "workspace", (1920, 0), 1)
+        };
         let mut streams = vec![
             workspace.clone(),
             stream(11, "left", (0, 0), 1),
@@ -1927,7 +1943,10 @@ mod tests {
         let mut paired = vec!["workspace", "left", "right", "duplicate"];
         sort_streams(&displays, &mut paired, &mut streams);
         assert_eq!(paired, ["right", "left", "workspace"]);
-        assert_eq!(streams.iter().map(|stream| stream.path).collect::<Vec<_>>(), [12, 11, 10]);
+        assert_eq!(
+            streams.iter().map(|stream| stream.path).collect::<Vec<_>>(),
+            [12, 11, 10]
+        );
     }
 
     #[test]
