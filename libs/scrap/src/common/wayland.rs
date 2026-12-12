@@ -73,7 +73,11 @@ impl Display {
     }
 
     pub fn all() -> io::Result<Vec<Display>> {
-        Ok(pipewire::get_capturables()
+        Self::all_until_cancelled(&std::sync::atomic::AtomicBool::new(false))
+    }
+
+    pub fn all_until_cancelled(cancelled: &std::sync::atomic::AtomicBool) -> io::Result<Vec<Display>> {
+        Ok(pipewire::get_capturables(cancelled)
             .map_err(map_err)?
             .drain(..)
             .map(|x| Display(x))

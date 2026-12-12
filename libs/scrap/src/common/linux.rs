@@ -74,6 +74,15 @@ impl Display {
         })
     }
 
+    pub fn all_wayland_until_cancelled(
+        cancelled: &std::sync::atomic::AtomicBool,
+    ) -> io::Result<Vec<Display>> {
+        Ok(wayland::Display::all_until_cancelled(cancelled)?
+            .into_iter()
+            .map(Display::WAYLAND)
+            .collect())
+    }
+
     pub fn width(&self) -> usize {
         match self {
             Display::X11(d) => d.width(),

@@ -1727,17 +1727,21 @@ async fn handle(data: Data, stream: &mut Connection, peer: &Peer) {
             } else if value == "clear" {
                 #[cfg(target_os = "linux")]
                 {
-                    let token_key = key.clone();
-                    allow_err!(
-                        hbb_common::tokio::task::spawn_blocking(move || {
-                            scrap::wayland::pipewire::close_session_and_clear_token(token_key);
-                        })
-                        .await
-                    );
+                    Some(if key != "wayland-restore-token" {
+                        "Invalid screen selection setting".to_owned()
+                    } else {
+                        crate::server::wayland::clear_portal_selection()
+                            .await
+                            .err()
+                            .map(|error| error.to_string())
+                            .unwrap_or_default()
+                    })
                 }
                 #[cfg(not(target_os = "linux"))]
-                set_local_option(key.clone(), "".to_owned());
-                Some("".to_owned())
+                {
+                    set_local_option(key.clone(), "".to_owned());
+                    Some("".to_owned())
+                }
             } else {
                 None
             };
@@ -3040,7 +3044,10 @@ pub async fn get_wayland_screencast_restore_token(key: String) -> ResultType<Str
 #[tokio::main(flavor = "current_thread")]
 pub async fn clear_wayland_screencast_restore_token(key: String) -> ResultType<bool> {
     if let Some(v) = handle_wayland_screencast_restore_token(key, "clear".to_owned()).await? {
-        return Ok(v.is_empty());
+        if !v.is_empty() {
+            bail!("{v}");
+        }
+        return Ok(true);
     }
     return Ok(false);
 }
@@ -3137,10 +3144,15 @@ async fn handle_wayland_screencast_restore_token(
 ) -> ResultType<Option<String>> {
     let ms_timeout = 1_000;
     let mut c = connect(ms_timeout, "").await?;
+    let clearing = value == "clear";
     c.send(&Data::WaylandScreencastRestoreToken((key, value)))
         .await?;
-    if let Some(Data::WaylandScreencastRestoreToken((_key, v))) = c.next_timeout(ms_timeout).await?
-    {
+    let response = if clearing {
+        c.next().await?
+    } else {
+        c.next_timeout(ms_timeout).await?
+    };
+    if let Some(Data::WaylandScreencastRestoreToken((_key, v))) = response {
         return Ok(Some(v));
     }
     return Ok(None);

@@ -5,14 +5,13 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex,
 };
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tracing::{debug, error, trace, warn};
 
 use dbus::{
     arg::{OwnedFd, PropMap, RefArg, Variant},
     blocking::{Proxy, SyncConnection},
     message::{MatchRule, MessageType},
-    Message,
 };
 
 use gstreamer as gst;
@@ -28,7 +27,7 @@ use super::capturable::PixelProvider;
 use super::capturable::{Capturable, Recorder};
 use super::display::{clear_wayland_displays_cache, get_displays, Displays};
 use super::remote_desktop_portal::OrgFreedesktopPortalRemoteDesktop as remote_desktop_portal;
-use super::request_portal::OrgFreedesktopPortalRequestResponse;
+use super::request_portal::{OrgFreedesktopPortalRequest, OrgFreedesktopPortalRequestResponse};
 use super::screencast_portal::OrgFreedesktopPortalScreenCast as screencast_portal;
 
 lazy_static! {
@@ -51,8 +50,6 @@ struct PipewireDisplayOffsetCache {
     offsets: HashMap<String, (i32, i32)>,
 }
 
-// KDE Plasma may not provide position info
-static HAS_POSITION_ATTR: AtomicBool = AtomicBool::new(false);
 static USE_SCREENCAST_PORTAL: AtomicBool = AtomicBool::new(false);
 
 /// The installed host uses uinput. A standalone host gets input through the
@@ -77,12 +74,28 @@ impl PipewireDisplayOffsetCache {
 }
 
 #[inline]
-pub fn close_session_and_clear_token(key: String) {
-    let mut info = RDP_SESSION_INFO.lock().unwrap();
-    config::LocalConfig::set_option(key, String::new());
-    *info = None;
+pub fn close_session_and_clear_token() -> ResultType<()> {
+    let result = close_selected_session();
+    config::LocalConfig::set_option(RESTORE_TOKEN_CONF_KEY.to_owned(), String::new());
+    write_offset_cache(None);
+    result
+}
+
+fn close_selected_session() -> ResultType<()> {
+    let result = RDP_SESSION_INFO
+        .lock()
+        .unwrap()
+        .take()
+        .map(|session| session.close());
     clear_wayland_displays_cache();
-    HAS_POSITION_ATTR.store(false, Ordering::SeqCst);
+    result.transpose()?;
+    Ok(())
+}
+
+pub fn cancel_pending_session() {
+    if let Err(error) = close_selected_session() {
+        debug!("The cancelled portal session could not be closed: {error}");
+    }
 }
 
 #[inline]
@@ -90,7 +103,7 @@ pub fn is_rdp_session_hold() -> bool {
     matches!(RDP_SESSION_INFO.try_lock(), Ok(info) if info.is_some())
 }
 
-pub fn try_close_session(should_close: impl FnOnce() -> bool) {
+pub fn try_close_session(should_close: impl FnOnce() -> bool) -> bool {
     let mut rdp_info = RDP_SESSION_INFO.lock().unwrap();
     let mut close = false;
     if let Some(rdp_info) = &*rdp_info {
@@ -100,10 +113,14 @@ pub fn try_close_session(should_close: impl FnOnce() -> bool) {
         }
     }
     if close {
-        *rdp_info = None;
+        if let Some(session) = rdp_info.take() {
+            if let Err(error) = session.close() {
+                debug!("The idle portal session could not be closed: {error}");
+            }
+        }
         clear_wayland_displays_cache();
-        HAS_POSITION_ATTR.store(false, Ordering::SeqCst);
     }
+    close
 }
 
 pub struct RdpSessionInfo {
@@ -113,6 +130,36 @@ pub struct RdpSessionInfo {
     pub session: dbus::Path<'static>,
     pub is_support_restore_token: bool,
     pub resolution: Arc<Mutex<Option<(usize, usize)>>>,
+    requested_token: String,
+    returned_token: String,
+    positions_checked: bool,
+    offset_cache: Option<PipewireDisplayOffsetCache>,
+}
+
+impl RdpSessionInfo {
+    fn close(&self) -> Result<(), dbus::Error> {
+        let session = self.conn.with_proxy(
+            "org.freedesktop.portal.Desktop",
+            self.session.clone(),
+            Duration::from_secs(1),
+        );
+        session.method_call("org.freedesktop.portal.Session", "Close", ())
+    }
+}
+
+pub fn save_approved_selection() {
+    if let Some(info) = RDP_SESSION_INFO.lock().unwrap().as_mut() {
+        if !info.is_support_restore_token {
+            return;
+        }
+        config::LocalConfig::set_option(
+            RESTORE_TOKEN_CONF_KEY.to_owned(),
+            info.returned_token.clone(),
+        );
+        if info.positions_checked {
+            write_offset_cache(info.offset_cache.as_ref());
+        }
+    }
 }
 #[derive(Debug, Clone)]
 pub struct PwStreamInfo {
@@ -120,6 +167,7 @@ pub struct PwStreamInfo {
     id: Option<String>,
     source_type: u64,
     position: (i32, i32),
+    position_known: bool,
     size: (usize, usize),
 }
 
@@ -272,6 +320,7 @@ pub struct PipeWireRecorder {
     saved_raw_data: Vec<u8>, // for faster compare and copy
     dmabuf_frame: Vec<u8>,
     dmabuf_fallback: Option<PipeWireCapturable>,
+    terminal_error: Option<String>,
 }
 
 // A DRM format without a modifier suffix denotes linear memory. Restrict capture to
@@ -321,22 +370,21 @@ impl PipeWireRecorder {
         ));
         appsink.set_caps(Some(&caps));
 
-        let (pipeline, appsink, dmabuf_fallback) = match play_pipeline(&pipeline, &capturable) {
-            Ok(()) => (pipeline, appsink, Some(capturable)),
-            Err(e) => {
-                warn!(
-                    "[gstreamer] System-memory pipeline {} failed ({}), retrying with linear DMA-BUF",
-                    capturable.fd.as_raw_fd(),
-                    e
-                );
-                // Release the PipeWire stream before connecting to the node again.
-                stop_pipeline(&pipeline);
-                let (pipeline, appsink) = build_dmabuf_pipeline(&capturable)?;
-                (pipeline, appsink, None)
-            }
-        };
+        let (pipeline, appsink, system_memory) =
+            start_capture_pipeline(pipeline, appsink, || build_dmabuf_pipeline(&capturable))?;
+        Ok(Self::from_running_pipeline(
+            pipeline,
+            appsink,
+            system_memory.then_some(capturable),
+        ))
+    }
 
-        Ok(Self {
+    fn from_running_pipeline(
+        pipeline: gst::Pipeline,
+        appsink: AppSink,
+        dmabuf_fallback: Option<PipeWireCapturable>,
+    ) -> Self {
+        Self {
             pipeline,
             appsink,
             buffer: None,
@@ -348,34 +396,70 @@ impl PipeWireRecorder {
             saved_raw_data: Vec::new(),
             dmabuf_frame: Vec::new(),
             dmabuf_fallback,
-        })
+            terminal_error: None,
+        }
     }
 }
 
-fn play_pipeline(pipeline: &gst::Pipeline, capturable: &PipeWireCapturable) -> ResultType<()> {
-    let fd = capturable.fd.as_raw_fd();
-    debug!("[gstreamer] Setting pipeline {} to PLAYING state...", fd);
+fn start_capture_pipeline(
+    pipeline: gst::Pipeline,
+    appsink: AppSink,
+    dmabuf: impl FnOnce() -> ResultType<(gst::Pipeline, AppSink)>,
+) -> ResultType<(gst::Pipeline, AppSink, bool)> {
+    match play_pipeline(&pipeline, &appsink) {
+        Ok(()) => Ok((pipeline, appsink, true)),
+        Err(error) => {
+            warn!(
+                "[gstreamer] System-memory capture failed ({error}), retrying with linear DMA-BUF"
+            );
+            stop_pipeline(&pipeline);
+            let (pipeline, appsink) = dmabuf().map_err(|retry| {
+                GStreamerError(format!("{error}; DMA-BUF retry failed: {retry}"))
+            })?;
+            Ok((pipeline, appsink, false))
+        }
+    }
+}
+
+fn play_pipeline(pipeline: &gst::Pipeline, appsink: &AppSink) -> ResultType<()> {
     pipeline.set_state(gst::State::Playing)?;
     let (result, state, pending) = pipeline.get_state(gst::ClockTime::from_mseconds(2000));
-    result?;
-    if state != gst::State::Playing {
-        warn!(
-            "[gstreamer] Pipeline {} state change incomplete: state={:?}, pending={:?}",
-            fd, state, pending
-        );
-    }
     if is_server_running() {
         // Wait before opening another stream to avoid a PipeWire race.
         std::thread::sleep(Duration::from_millis(150));
     }
-    check_pipeline_error(pipeline)
+    check_pipeline_error(pipeline)?;
+    result?;
+    let negotiated = appsink
+        .get_static_pad("sink")
+        .and_then(|pad| pad.get_current_caps())
+        .and_then(|caps| {
+            let video = caps.get_structure(0)?;
+            Some(
+                video.get::<i32>("width").ok().flatten()? > 0
+                    && video.get::<i32>("height").ok().flatten()? > 0,
+            )
+        })
+        .unwrap_or(false);
+    if state != gst::State::Playing || !negotiated {
+        bail!("Capture pipeline did not negotiate: state={state:?}, pending={pending:?}");
+    }
+    Ok(())
 }
 
 fn check_pipeline_error(pipeline: &gst::Pipeline) -> ResultType<()> {
     if let Some(bus) = pipeline.get_bus() {
-        if let Some(message) = bus.pop_filtered(&[gst::MessageType::Error]) {
-            if let gst::MessageView::Error(error) = message.view() {
-                bail!("GStreamer capture failed: {} ({:?})", error.get_error(), error.get_debug());
+        if let Some(message) = bus.pop_filtered(&[gst::MessageType::Error, gst::MessageType::Eos]) {
+            match message.view() {
+                gst::MessageView::Error(error) => {
+                    bail!(
+                        "GStreamer capture failed: {} ({:?})",
+                        error.get_error(),
+                        error.get_debug()
+                    );
+                }
+                gst::MessageView::Eos(..) => bail!("The capture stream ended"),
+                _ => {}
             }
         }
     }
@@ -417,7 +501,7 @@ fn build_dmabuf_pipeline(capturable: &PipeWireCapturable) -> ResultType<(gst::Pi
         .map_err(|_| GStreamerError("Invalid DMA-BUF caps".into()))?;
     appsink.set_caps(Some(&caps));
 
-    if let Err(e) = play_pipeline(&pipeline, capturable) {
+    if let Err(e) = play_pipeline(&pipeline, &appsink) {
         stop_pipeline(&pipeline);
         return Err(e.into());
     }
@@ -668,20 +752,34 @@ impl PipeWireRecorder {
 
 impl PipeWireRecorder {
     fn pull_sample(&mut self, timeout_ms: u64) -> Result<Option<gst::Sample>, Box<dyn Error>> {
+        if let Some(error) = &self.terminal_error {
+            return Err(GStreamerError(error.clone()).into());
+        }
+        match self.pull_sample_with_fallback(timeout_ms) {
+            Ok(sample) => Ok(sample),
+            Err(error) => {
+                let error = error.to_string();
+                self.terminal_error = Some(error.clone());
+                Err(GStreamerError(error).into())
+            }
+        }
+    }
+
+    fn pull_sample_with_fallback(&mut self, timeout_ms: u64) -> ResultType<Option<gst::Sample>> {
         let timeout = gst::ClockTime::from_mseconds(timeout_ms);
         let sample = self.appsink.try_pull_sample(timeout);
         let Err(error) = check_pipeline_error(&self.pipeline) else {
             return Ok(sample);
         };
         let Some(capturable) = self.dmabuf_fallback.take() else {
-            return Err(GStreamerError(error.to_string()).into());
+            return Err(error);
         };
         warn!("[gstreamer] {error}, retrying with linear DMA-BUF");
         stop_pipeline(&self.pipeline);
         (self.pipeline, self.appsink) = build_dmabuf_pipeline(&capturable)
-            .map_err(|error| GStreamerError(error.to_string()))?;
+            .map_err(|retry| GStreamerError(format!("{error}; DMA-BUF retry failed: {retry}")))?;
         let sample = self.appsink.try_pull_sample(timeout);
-        check_pipeline_error(&self.pipeline).map_err(|error| GStreamerError(error.to_string()))?;
+        check_pipeline_error(&self.pipeline)?;
         Ok(sample)
     }
 }
@@ -801,50 +899,6 @@ impl Drop for PipeWireRecorder {
     }
 }
 
-fn handle_response<F>(
-    conn: &SyncConnection,
-    path: dbus::Path<'static>,
-    mut f: F,
-    failure_out: Arc<AtomicBool>,
-) -> Result<dbus::channel::Token, dbus::Error>
-where
-    F: FnMut(
-            OrgFreedesktopPortalRequestResponse,
-            &SyncConnection,
-            &Message,
-        ) -> Result<(), Box<dyn Error>>
-        + Send
-        + Sync
-        + 'static,
-{
-    let mut m = MatchRule::new();
-    m.path = Some(path);
-    m.msg_type = Some(MessageType::Signal);
-    m.sender = Some("org.freedesktop.portal.Desktop".into());
-    m.interface = Some("org.freedesktop.portal.Request".into());
-    conn.add_match(m, move |r: OrgFreedesktopPortalRequestResponse, c, m| {
-        debug!("Response from DBus: response: {:?}, message: {:?}", r, m);
-        match r.response {
-            0 => {}
-            1 => {
-                warn!("DBus response: User cancelled interaction.");
-                failure_out.store(true, Ordering::SeqCst);
-                return true;
-            }
-            c => {
-                warn!("DBus response: Unknown error, code: {}.", c);
-                failure_out.store(true, Ordering::SeqCst);
-                return true;
-            }
-        }
-        if let Err(err) = f(r, c, m) {
-            warn!("Error requesting screen capture via dbus: {}", err);
-            failure_out.store(true, Ordering::SeqCst);
-        }
-        true
-    })
-}
-
 // The request object path a portal method call will use, derived from our unique
 // bus name and the `handle_token` we pass in the call arguments. Knowing it up
 // front lets us subscribe to the `Response` signal *before* making the call.
@@ -907,6 +961,7 @@ fn streams_from_response(response: OrgFreedesktopPortalRequestResponse) -> Vec<P
                             .get("source_type")
                             .map_or(Some(0), |v| v.as_u64())?,
                         position: (0, 0),
+                        position_known: false,
                         size: (0, 0),
                     };
                     let v = attributes
@@ -941,7 +996,7 @@ fn streams_from_response(response: OrgFreedesktopPortalRequestResponse) -> Vec<P
                             if v.len() == 2 {
                                 info.position.0 = v[0] as _;
                                 info.position.1 = v[1] as _;
-                                HAS_POSITION_ATTR.store(true, Ordering::SeqCst);
+                                info.position_known = true;
                             }
                         }
                     }
@@ -953,7 +1008,6 @@ fn streams_from_response(response: OrgFreedesktopPortalRequestResponse) -> Vec<P
     .unwrap_or_default()
 }
 
-static mut INIT: bool = false;
 const RESTORE_TOKEN: &str = "restore_token";
 const RESTORE_TOKEN_CONF_KEY: &str = "wayland-restore-token";
 const PIPEWIRE_DISPLAY_OFFSET_CONF_KEY: &str = "wayland-pipewire-display-offset";
@@ -968,356 +1022,199 @@ pub fn get_available_cursor_modes() -> Result<u32, dbus::Error> {
     portal.available_cursor_modes()
 }
 
-// mostly inspired by https://gitlab.gnome.org/-/snippets/39
-pub fn request_remote_desktop(
-    capture_cursor: bool,
-) -> ResultType<(
-    SyncConnection,
-    OwnedFd,
-    Vec<PwStreamInfo>,
-    dbus::Path<'static>,
-    bool,
-)> {
-    unsafe {
-        if !INIT {
-            gstreamer::init()?;
-            INIT = true;
+fn wait_for_portal_response(
+    cancelled: &AtomicBool,
+    deadline: Instant,
+    mut take_response: impl FnMut() -> Option<OrgFreedesktopPortalRequestResponse>,
+    mut process: impl FnMut(Duration) -> ResultType<()>,
+) -> ResultType<OrgFreedesktopPortalRequestResponse> {
+    loop {
+        if cancelled.load(Ordering::Acquire) {
+            bail!("The screen selection request was cancelled");
         }
+        if let Some(response) = take_response() {
+            match response.response {
+                0 => return Ok(response),
+                1 => bail!("The screen selection was cancelled"),
+                code => bail!("The desktop portal refused screen capture (response {code})"),
+            }
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            bail!("Timed out waiting for the screen selection");
+        }
+        process(remaining.min(Duration::from_millis(100)))?;
     }
-    let conn = SyncConnection::new_session()?;
+}
+
+fn portal_request(
+    conn: &SyncConnection,
+    cancelled: &AtomicBool,
+    deadline: Instant,
+    handle_token: &str,
+    mut args: PropMap,
+    submit: impl FnOnce(PropMap) -> Result<dbus::Path<'static>, dbus::Error>,
+) -> ResultType<OrgFreedesktopPortalRequestResponse> {
+    if cancelled.load(Ordering::Acquire) {
+        bail!("The screen selection request was cancelled");
+    }
+
+    // Match before calling the method. A portal can respond immediately.
+    let path = get_request_path(conn, handle_token)?;
+    let mut rule = MatchRule::new();
+    rule.path = Some(path.clone());
+    rule.msg_type = Some(MessageType::Signal);
+    rule.sender = Some("org.freedesktop.portal.Desktop".into());
+    rule.interface = Some("org.freedesktop.portal.Request".into());
+    rule.member = Some("Response".into());
+
+    let response = Arc::new(Mutex::new(None));
+    let received = response.clone();
+    let subscription =
+        conn.add_match(rule, move |r: OrgFreedesktopPortalRequestResponse, _, _| {
+            *received.lock().unwrap() = Some(r);
+            true
+        })?;
+    args.insert(
+        "handle_token".into(),
+        Variant(Box::new(handle_token.to_owned())),
+    );
+    let request = submit(args);
+    let result = match request {
+        Ok(request) => {
+            let result = wait_for_portal_response(
+                cancelled,
+                deadline,
+                || response.lock().unwrap().take(),
+                |duration| Ok(conn.process(duration).map(|_| ())?),
+            );
+            if result.is_err() {
+                let request = conn.with_proxy(
+                    "org.freedesktop.portal.Desktop",
+                    request,
+                    Duration::from_secs(1),
+                );
+                let _ = request.close();
+            }
+            result
+        }
+        Err(error) => Err(error.into()),
+    };
+    let _ = conn.remove_match(subscription);
+    result
+}
+
+fn request_remote_desktop(
+    capture_cursor: bool,
+    cancelled: &AtomicBool,
+    token: Option<&str>,
+) -> ResultType<RdpSessionInfo> {
+    gst::init()?;
+    let conn = Arc::new(SyncConnection::new_session()?);
     let portal = get_portal(&conn);
+    let screencast = is_server_running();
+    let supports_restore = screencast && screencast_portal::version(&portal).is_ok_and(|v| v >= 4);
+    let deadline = Instant::now() + Duration::from_secs(180);
     let mut args: PropMap = HashMap::new();
-    let fd: Arc<Mutex<Option<OwnedFd>>> = Arc::new(Mutex::new(None));
-    let fd_res = fd.clone();
-    let streams: Arc<Mutex<Vec<PwStreamInfo>>> = Arc::new(Mutex::new(Vec::new()));
-    let streams_res = streams.clone();
-    let failure = Arc::new(AtomicBool::new(false));
-    let failure_res = failure.clone();
-    let session: Arc<Mutex<Option<dbus::Path>>> = Arc::new(Mutex::new(None));
-    let session_res = session.clone();
-    let create_session_handle_token = "u1";
     args.insert(
-        "session_handle_token".to_string(),
-        Variant(Box::new(create_session_handle_token.to_string())),
+        "session_handle_token".into(),
+        Variant(Box::new("u1".to_owned())),
     );
-    args.insert(
-        "handle_token".to_string(),
-        Variant(Box::new(create_session_handle_token.to_string())),
-    );
+    let created = portal_request(&conn, cancelled, deadline, "u1", args, |args| {
+        if screencast {
+            screencast_portal::create_session(&portal, args)
+        } else {
+            remote_desktop_portal::create_session(&portal, args)
+        }
+    })?;
+    let session = created
+        .results
+        .get("session_handle")
+        .and_then(|value| value.as_str())
+        .ok_or_else(|| DBusError("The desktop portal did not return a session handle".into()))?;
+    let session = dbus::Path::new(session.to_owned()).map_err(DBusError)?;
 
-    let mut is_support_restore_token = false;
-    if is_server_running() {
-        is_support_restore_token = screencast_portal::version(&portal)
-            .map_or(false, |version| version >= 4);
+    if !screencast {
+        let mut args: PropMap = HashMap::new();
+        args.insert("types".into(), Variant(Box::new(7u32)));
+        portal_request(&conn, cancelled, deadline, "u2", args, |args| {
+            portal.select_devices(session.clone(), args)
+        })?;
     }
-
-    // The following code may be improved.
-    // https://flatpak.github.io/xdg-desktop-portal/#:~:text=To%20avoid%20a%20race%20condition
-    // To avoid a race condition
-    // between the caller subscribing to the signal after receiving the reply for the method call and the signal getting emitted,
-    // a convention for Request object paths has been established that allows
-    // the caller to subscribe to the signal before making the method call.
-    handle_response(
-        &conn,
-        get_request_path(&conn, create_session_handle_token)?,
-        on_create_session_response(
-            fd.clone(),
-            streams.clone(),
-            session.clone(),
-            failure.clone(),
-            is_support_restore_token,
-            capture_cursor,
-        ),
-        failure_res.clone(),
-    )?;
-    if is_server_running() {
-        let _ = screencast_portal::create_session(&portal, args)?;
+    let mut args: PropMap = HashMap::new();
+    args.insert("types".into(), Variant(Box::new(1u32)));
+    if screencast {
+        args.insert("multiple".into(), Variant(Box::new(true)));
+        if capture_cursor
+            && portal
+                .available_cursor_modes()
+                .is_ok_and(|modes| modes & 0x2 != 0)
+        {
+            args.insert("cursor_mode".into(), Variant(Box::new(2u32)));
+        }
+    }
+    let requested = if supports_restore {
+        args.insert("persist_mode".into(), Variant(Box::new(2u32)));
+        let requested = token
+            .map(str::to_owned)
+            .unwrap_or_else(|| config::LocalConfig::get_option(RESTORE_TOKEN_CONF_KEY));
+        if !requested.is_empty() {
+            args.insert(RESTORE_TOKEN.into(), Variant(Box::new(requested.clone())));
+        }
+        requested
     } else {
-        let _ = remote_desktop_portal::create_session(&portal, args)?;
-    }
-
-    // wait 3 minutes for user interaction
-    for _ in 0..1800 {
-        conn.process(Duration::from_millis(100))?;
-        // Once we got a file descriptor we are done!
-        if fd_res.lock().unwrap().is_some() {
-            break;
+        String::new()
+    };
+    portal_request(&conn, cancelled, deadline, "u3", args, |args| {
+        portal.select_sources(session.clone(), args)
+    })?;
+    let started = portal_request(&conn, cancelled, deadline, "u4", HashMap::new(), |args| {
+        if screencast {
+            screencast_portal::start(&portal, session.clone(), "", args)
+        } else {
+            remote_desktop_portal::start(&portal, session.clone(), "", args)
         }
-
-        if failure_res.load(Ordering::SeqCst) {
-            break;
-        }
-    }
-    let fd_res = fd_res.lock().unwrap();
-    let streams_res = streams_res.lock().unwrap();
-    let session_res = session_res.lock().unwrap();
-
-    if let Some(fd_res) = fd_res.clone() {
-        if let Some(session) = session_res.clone() {
-            if !streams_res.is_empty() {
-                return Ok((
-                    conn,
-                    fd_res,
-                    streams_res.clone(),
-                    session,
-                    is_support_restore_token,
-                ));
-            }
-        }
-    }
-    bail!("Failed to obtain screen capture. You may need to upgrade the PipeWire library for better compatibility. Please check https://github.com/rustdesk/rustdesk/issues/8600#issuecomment-2254720954 for more details.")
-}
-
-fn on_create_session_response(
-    fd: Arc<Mutex<Option<OwnedFd>>>,
-    streams: Arc<Mutex<Vec<PwStreamInfo>>>,
-    session: Arc<Mutex<Option<dbus::Path<'static>>>>,
-    failure: Arc<AtomicBool>,
-    is_support_restore_token: bool,
-    capture_cursor: bool,
-) -> impl Fn(
-    OrgFreedesktopPortalRequestResponse,
-    &SyncConnection,
-    &dbus::Message,
-) -> Result<(), Box<dyn Error>> {
-    move |r: OrgFreedesktopPortalRequestResponse, c, _| {
-        let ses: dbus::Path = r
+    })?;
+    let returned = if supports_restore {
+        started
             .results
-            .get("session_handle")
-            .ok_or_else(|| {
-                DBusError(format!(
-                    "Failed to obtain session_handle from response: {:?}",
-                    r
-                ))
-            })?
-            .as_str()
-            .ok_or_else(|| DBusError("Failed to convert session_handle to string.".into()))?
-            .to_string()
-            .into();
-
-        let mut session = match session.lock() {
-            Ok(session) => session,
-            Err(_) => return Err(Box::new(DBusError("Failed to lock session.".into()))),
-        };
-        session.replace(ses.clone());
-
-        let portal = get_portal(c);
-        let mut args: PropMap = HashMap::new();
-        // See `is_server_running()` to understand the following code.
-        if is_server_running() {
-            if is_support_restore_token {
-                let restore_token = config::LocalConfig::get_option(RESTORE_TOKEN_CONF_KEY);
-                if !restore_token.is_empty() {
-                    args.insert(RESTORE_TOKEN.to_string(), Variant(Box::new(restore_token)));
-                }
-                // persist_mode may be configured by the user.
-                args.insert("persist_mode".to_string(), Variant(Box::new(2u32)));
-            }
-            let select_sources_handle_token = "u3";
-            args.insert(
-                "handle_token".to_string(),
-                Variant(Box::new(select_sources_handle_token.to_string())),
-            );
-            // https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.ScreenCast.html
-            if is_server_running() {
-                args.insert("multiple".into(), Variant(Box::new(true)));
-            }
-            args.insert("types".into(), Variant(Box::new(1u32))); //| 2u32)));
-
-            if capture_cursor {
-                get_available_cursor_modes().ok().map(|modes| {
-                    if modes & 0x2 != 0 {
-                        args.insert("cursor_mode".to_string(), Variant(Box::new(2u32)));
-                    }
-                });
-            }
-
-            handle_response(
-                c,
-                get_request_path(c, select_sources_handle_token)?,
-                on_select_sources_response(
-                    fd.clone(),
-                    streams.clone(),
-                    failure.clone(),
-                    ses.clone(),
-                    is_support_restore_token,
-                ),
-                failure.clone(),
-            )?;
-            let _ = portal.select_sources(ses.clone(), args)?;
-        } else {
-            // TODO: support persist_mode for remote_desktop_portal
-            // https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.RemoteDesktop.html
-
-            let select_devices_handle_token = "u2";
-            args.insert(
-                "handle_token".to_string(),
-                Variant(Box::new(select_devices_handle_token.to_string())),
-            );
-            args.insert("types".to_string(), Variant(Box::new(7u32)));
-
-            handle_response(
-                c,
-                get_request_path(c, select_devices_handle_token)?,
-                on_select_devices_response(
-                    fd.clone(),
-                    streams.clone(),
-                    failure.clone(),
-                    ses.clone(),
-                    is_support_restore_token,
-                ),
-                failure.clone(),
-            )?;
-            let _ = portal.select_devices(ses.clone(), args)?;
-        }
-
-        Ok(())
+            .get(RESTORE_TOKEN)
+            .and_then(|token| token.as_str())
+            .unwrap_or_default()
+            .to_owned()
+    } else {
+        String::new()
+    };
+    let streams = streams_from_response(started);
+    if streams.is_empty() {
+        bail!("The desktop portal did not return any screen streams");
     }
+    let fd = portal.open_pipe_wire_remote(session.clone(), HashMap::new())?;
+    if cancelled.load(Ordering::Acquire) {
+        bail!("The screen selection request was cancelled");
+    }
+    Ok(RdpSessionInfo {
+        conn,
+        streams,
+        fd,
+        session,
+        is_support_restore_token: supports_restore,
+        resolution: Arc::new(Mutex::new(None)),
+        requested_token: requested,
+        returned_token: returned,
+        positions_checked: false,
+        offset_cache: None,
+    })
 }
 
-fn on_select_devices_response(
-    fd: Arc<Mutex<Option<OwnedFd>>>,
-    streams: Arc<Mutex<Vec<PwStreamInfo>>>,
-    failure: Arc<AtomicBool>,
-    session: dbus::Path<'static>,
-    is_support_restore_token: bool,
-) -> impl Fn(
-    OrgFreedesktopPortalRequestResponse,
-    &SyncConnection,
-    &dbus::Message,
-) -> Result<(), Box<dyn Error>> {
-    move |_: OrgFreedesktopPortalRequestResponse, c, _| {
-        let portal = get_portal(c);
-        let mut args: PropMap = HashMap::new();
-        let select_sources_handle_token = "u3";
-        args.insert(
-            "handle_token".to_string(),
-            Variant(Box::new(select_sources_handle_token.to_string())),
-        );
-        // https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.ScreenCast.html
-        if is_server_running() {
-            args.insert("multiple".into(), Variant(Box::new(true)));
-        }
-        args.insert("types".into(), Variant(Box::new(1u32))); //| 2u32)));
-
-        let session = session.clone();
-        handle_response(
-            c,
-            get_request_path(c, select_sources_handle_token)?,
-            on_select_sources_response(
-                fd.clone(),
-                streams.clone(),
-                failure.clone(),
-                session.clone(),
-                is_support_restore_token,
-            ),
-            failure.clone(),
-        )?;
-        let _ = portal.select_sources(session.clone(), args)?;
-
-        Ok(())
-    }
-}
-
-fn on_select_sources_response(
-    fd: Arc<Mutex<Option<OwnedFd>>>,
-    streams: Arc<Mutex<Vec<PwStreamInfo>>>,
-    failure: Arc<AtomicBool>,
-    session: dbus::Path<'static>,
-    is_support_restore_token: bool,
-) -> impl Fn(
-    OrgFreedesktopPortalRequestResponse,
-    &SyncConnection,
-    &dbus::Message,
-) -> Result<(), Box<dyn Error>> {
-    move |_: OrgFreedesktopPortalRequestResponse, c, _| {
-        let portal = get_portal(c);
-        let mut args: PropMap = HashMap::new();
-        let start_handle_token = "u4";
-        args.insert(
-            "handle_token".to_string(),
-            Variant(Box::new(start_handle_token.to_string())),
-        );
-        handle_response(
-            c,
-            get_request_path(c, start_handle_token)?,
-            on_start_response(
-                fd.clone(),
-                streams.clone(),
-                session.clone(),
-                is_support_restore_token,
-            ),
-            failure.clone(),
-        )?;
-        if is_server_running() {
-            let _ = screencast_portal::start(&portal, session.clone(), "", args)?;
-        } else {
-            let _ = remote_desktop_portal::start(&portal, session.clone(), "", args)?;
-        }
-
-        Ok(())
-    }
-}
-
-fn on_start_response(
-    fd: Arc<Mutex<Option<OwnedFd>>>,
-    streams: Arc<Mutex<Vec<PwStreamInfo>>>,
-    session: dbus::Path<'static>,
-    is_support_restore_token: bool,
-) -> impl Fn(
-    OrgFreedesktopPortalRequestResponse,
-    &SyncConnection,
-    &dbus::Message,
-) -> Result<(), Box<dyn Error>> {
-    move |r: OrgFreedesktopPortalRequestResponse, c, _| {
-        let portal = get_portal(c);
-        // See `is_server_running()` to understand the following code.
-        if is_server_running() {
-            if is_support_restore_token {
-                if let Some(restore_token) = r.results.get(RESTORE_TOKEN) {
-                    if let Some(restore_token) = restore_token.as_str() {
-                        config::LocalConfig::set_option(
-                            RESTORE_TOKEN_CONF_KEY.to_owned(),
-                            restore_token.to_owned(),
-                        );
-                    }
-                }
-            }
-        }
-
-        streams
-            .clone()
-            .lock()
-            .unwrap()
-            .append(&mut streams_from_response(r));
-        fd.clone()
-            .lock()
-            .unwrap()
-            .replace(portal.open_pipe_wire_remote(session.clone(), HashMap::new())?);
-
-        Ok(())
-    }
-}
-
-pub fn get_capturables() -> Result<Vec<PipeWireCapturable>, Box<dyn Error>> {
+pub fn get_capturables(cancelled: &AtomicBool) -> Result<Vec<PipeWireCapturable>, Box<dyn Error>> {
     let mut rdp_connection = match RDP_SESSION_INFO.lock() {
         Ok(conn) => conn,
         Err(err) => return Err(Box::new(err)),
     };
 
     if rdp_connection.is_none() {
-        let (conn, fd, streams, session, is_support_restore_token) = request_remote_desktop(false)?;
-        let conn = Arc::new(conn);
-
-        let rdp_info = RdpSessionInfo {
-            conn,
-            streams,
-            fd,
-            session,
-            is_support_restore_token,
-            resolution: Arc::new(Mutex::new(None)),
-        };
-        *rdp_connection = Some(rdp_info);
+        *rdp_connection = Some(request_remote_desktop(false, cancelled, None)?);
     }
 
     let rdp_info = match rdp_connection.as_mut() {
@@ -1327,18 +1224,21 @@ pub fn get_capturables() -> Result<Vec<PipeWireCapturable>, Box<dyn Error>> {
         }
     };
 
-    Ok(rdp_info
+    rdp_info
         .streams
         .iter()
-        .map(|s| {
-            PipeWireCapturable::new(
+        .map(|s| -> Result<_, Box<dyn Error>> {
+            if cancelled.load(Ordering::Acquire) {
+                return Err(DBusError("The screen selection request was cancelled".into()).into());
+            }
+            Ok(PipeWireCapturable::new(
                 rdp_info.conn.clone(),
                 rdp_info.fd.clone(),
                 rdp_info.resolution.clone(),
                 s,
-            )
+            ))
         })
-        .collect())
+        .collect()
 }
 
 // The logical size reported by portal may be different from the size reported by `get_displays()`.
@@ -1400,44 +1300,41 @@ pub fn fill_displays(
     mouse_move_to: impl Fn(i32, i32),
     get_cursor_pos: fn() -> Option<(i32, i32)>,
     shared_displays: &mut Vec<crate::Display>,
+    cancelled: &AtomicBool,
 ) -> ResultType<()> {
     if !is_server_running() {
         return Ok(());
     }
 
     let mut rdp_connection = RDP_SESSION_INFO.lock().unwrap();
-    let rdp_info = match rdp_connection.as_mut() {
-        Some(res) => res,
-        None => {
-            // Unreachable
-            bail!("RDP session info is None when filling display positions.");
-        }
+    let Some(rdp_info) = rdp_connection.as_mut() else {
+        bail!("RDP session info is None when filling display positions.");
     };
-
     let all_displays = get_displays();
-    if !HAS_POSITION_ATTR.load(Ordering::SeqCst) {
+    if !rdp_info.positions_checked {
         if all_displays.displays.len() > 1 {
-            debug!("Multiple Wayland displays detected, adjusting stream positions accordingly.");
             try_fill_positions(
                 mouse_move_to,
                 get_cursor_pos,
                 &all_displays,
                 shared_displays,
-                &mut rdp_info.streams,
+                rdp_info,
+                cancelled,
             )?;
         }
-        HAS_POSITION_ATTR.store(true, Ordering::SeqCst);
+        if cancelled.load(Ordering::Acquire) {
+            bail!("The screen selection request was cancelled");
+        }
+        rdp_info.positions_checked = true;
     }
 
     if all_displays.displays.len() > 1 {
         sort_streams(&all_displays, shared_displays, &mut rdp_info.streams);
     }
 
-    shared_displays.iter_mut().next().map(|d| {
-        if let crate::Display::WAYLAND(d) = d {
-            d.0.primary = true;
-        }
-    });
+    if let Some(crate::Display::WAYLAND(display)) = shared_displays.first_mut() {
+        display.0.primary = true;
+    }
 
     Ok(())
 }
@@ -1447,92 +1344,94 @@ fn try_fill_positions(
     get_cursor_pos: fn() -> Option<(i32, i32)>,
     displays: &Arc<Displays>,
     shared_displays: &mut Vec<crate::Display>,
-    streams: &mut Vec<PwStreamInfo>,
+    selection: &mut RdpSessionInfo,
+    cancelled: &AtomicBool,
 ) -> ResultType<()> {
-    let pipewire_display_offset = config::LocalConfig::get_option(PIPEWIRE_DISPLAY_OFFSET_CONF_KEY);
-    if !pipewire_display_offset.is_empty() {
-        if try_fill_positions_from_cache(
-            pipewire_display_offset,
-            displays,
-            shared_displays,
-            streams,
-        ) {
-            return Ok(());
-        }
-        config::LocalConfig::set_option(PIPEWIRE_DISPLAY_OFFSET_CONF_KEY.to_owned(), "".to_owned());
+    if selection.streams.iter().all(|stream| stream.position_known) {
+        return Ok(());
     }
-
-    let mut multi_matched_indices = Vec::new();
-    for (i, sd) in shared_displays.iter_mut().enumerate() {
-        if let crate::Display::WAYLAND(d) = sd {
-            let capturable = &mut d.0;
-            let mut match_count = 0;
-            for wd in displays.displays.iter() {
-                if capturable.physical_size.0 == wd.width as usize
-                    && capturable.physical_size.1 == wd.height as usize
-                {
-                    capturable.position = (wd.x, wd.y);
-                    if let Some(pw_stream) = streams.get_mut(i) {
-                        pw_stream.position = (wd.x, wd.y);
-                    }
-                    match_count += 1;
+    let display_key = PipewireDisplayOffsetCache::displays_to_key(displays);
+    let offset_cache = config::LocalConfig::get_option(PIPEWIRE_DISPLAY_OFFSET_CONF_KEY);
+    if let Ok(cache) = serde_json::from_str::<PipewireDisplayOffsetCache>(&offset_cache) {
+        if let Some(cache) = reuse_stream_offsets(
+            cache,
+            &display_key,
+            &selection.requested_token,
+            &selection.returned_token,
+            &mut selection.streams,
+        ) {
+            for (display, stream) in shared_displays.iter_mut().zip(&selection.streams) {
+                if let crate::Display::WAYLAND(display) = display {
+                    display.0.position = stream.position;
                 }
             }
-            if match_count == 0 {
-                warn!(
-                    "No matching display found for capturable with size {:?}.",
-                    capturable.physical_size
-                );
-            } else if match_count > 1 {
-                multi_matched_indices.push(i);
+            selection.offset_cache = Some(cache);
+            return Ok(());
+        }
+    }
+
+    let mut ambiguous = Vec::new();
+    for (index, display) in shared_displays.iter_mut().enumerate() {
+        let (crate::Display::WAYLAND(display), Some(stream)) =
+            (display, selection.streams.get_mut(index))
+        else {
+            continue;
+        };
+        if stream.position_known {
+            continue;
+        }
+        let mut matches = displays.displays.iter().filter(|output| {
+            display.0.physical_size == (output.width as usize, output.height as usize)
+        });
+        if let Some(output) = matches.next() {
+            if matches.next().is_some() {
+                ambiguous.push(index);
+            } else {
+                stream.position = (output.x, output.y);
+                stream.position_known = true;
+                display.0.position = stream.position;
             }
         }
     }
 
-    if !multi_matched_indices.is_empty() {
-        fill_multi_matched_positions(
+    if !ambiguous.is_empty() && get_available_cursor_modes().is_ok_and(|modes| modes & 0x2 != 0) {
+        fill_multi_matched_positions_cursor(
             mouse_move_to,
             get_cursor_pos,
             displays,
             shared_displays,
-            streams,
-            multi_matched_indices,
+            selection,
+            ambiguous,
+            cancelled,
         )?;
     }
 
-    save_positions_to_cache(displays, streams);
+    if cancelled.load(Ordering::Acquire) {
+        bail!("The screen selection request was cancelled");
+    }
+    selection.offset_cache =
+        make_offset_cache(display_key, &selection.returned_token, &selection.streams);
     Ok(())
 }
 
-fn try_fill_positions_from_cache(
-    cache_str: String,
-    displays: &Arc<Displays>,
-    shared_displays: &mut Vec<crate::Display>,
-    streams: &mut Vec<PwStreamInfo>,
-) -> bool {
-    let Ok(cache) = serde_json::from_str::<PipewireDisplayOffsetCache>(&cache_str) else {
-        return false;
-    };
-
-    let display_key = PipewireDisplayOffsetCache::displays_to_key(displays);
-    if cache.display_key != display_key {
-        return false;
+fn reuse_stream_offsets(
+    mut cache: PipewireDisplayOffsetCache,
+    display_key: &str,
+    requested_token: &str,
+    returned_token: &str,
+    streams: &mut [PwStreamInfo],
+) -> Option<PipewireDisplayOffsetCache> {
+    if requested_token.is_empty()
+        || cache.restore_token != requested_token
+        || cache.display_key != display_key
+    {
+        return None;
     }
-
-    let restore_token = config::LocalConfig::get_option(RESTORE_TOKEN_CONF_KEY);
-    if cache.restore_token != restore_token {
-        return false;
-    }
-
     if !restore_stream_offsets(&cache.offsets, streams) {
-        return false;
+        return None;
     }
-    for (display, stream) in shared_displays.iter_mut().zip(streams) {
-        if let crate::Display::WAYLAND(display) = display {
-            display.0.position = stream.position;
-        }
-    }
-    true
+    cache.restore_token = returned_token.to_owned();
+    Some(cache)
 }
 
 fn restore_stream_offsets(
@@ -1558,33 +1457,36 @@ fn restore_stream_offsets(
     };
     for (stream, position) in streams.iter_mut().zip(positions) {
         stream.position = position;
+        stream.position_known = true;
     }
     true
 }
 
-fn save_positions_to_cache(displays: &Arc<Displays>, streams: &[PwStreamInfo]) {
-    let restore_token = config::LocalConfig::get_option(RESTORE_TOKEN_CONF_KEY);
-    if restore_token.is_empty() {
-        return;
+fn make_offset_cache(
+    display_key: String,
+    returned_token: &str,
+    streams: &[PwStreamInfo],
+) -> Option<PipewireDisplayOffsetCache> {
+    if returned_token.is_empty() || streams.iter().any(|stream| !stream.position_known) {
+        return None;
     }
-
     let offsets = streams
         .iter()
         .filter_map(|stream| Some((stream.id.clone()?, stream.position)))
         .collect::<HashMap<_, _>>();
-    if offsets.len() != streams.len() {
-        return;
-    }
-    let display_key = PipewireDisplayOffsetCache::displays_to_key(displays);
-    let cache = PipewireDisplayOffsetCache {
+    (offsets.len() == streams.len()).then(|| PipewireDisplayOffsetCache {
         display_key,
-        restore_token,
+        restore_token: returned_token.to_owned(),
         offsets,
-    };
+    })
+}
 
-    if let Ok(s) = serde_json::to_string(&cache) {
-        config::LocalConfig::set_option(PIPEWIRE_DISPLAY_OFFSET_CONF_KEY.to_owned(), s);
-    }
+fn write_offset_cache(cache: Option<&PipewireDisplayOffsetCache>) {
+    let serialized = cache
+        .filter(|cache| !cache.restore_token.is_empty())
+        .and_then(|cache| serde_json::to_string(&cache).ok())
+        .unwrap_or_default();
+    config::LocalConfig::set_option(PIPEWIRE_DISPLAY_OFFSET_CONF_KEY.to_owned(), serialized);
 }
 
 fn compare_left_up_corner(w: usize, d1: &[u8], d2: &[u8]) -> bool {
@@ -1631,39 +1533,6 @@ fn compare_left_up_corner(w: usize, d1: &[u8], d2: &[u8]) -> bool {
     false
 }
 
-fn fill_multi_matched_positions(
-    mouse_move_to: impl Fn(i32, i32),
-    get_cursor_pos: fn() -> Option<(i32, i32)>,
-    displays: &Arc<Displays>,
-    shared_displays: &mut Vec<crate::Display>,
-    streams: &mut Vec<PwStreamInfo>,
-    multi_matched_indices: Vec<usize>,
-) -> ResultType<()> {
-    debug!(
-        "Multiple capturables ({:?}) match the same display size, attempting to disambiguate positions.",
-    &multi_matched_indices);
-    if multi_matched_indices.is_empty() {
-        return Ok(());
-    }
-
-    let is_support_embeded_cursor = get_available_cursor_modes()
-        .ok()
-        .map(|modes| modes & 0x2 != 0)
-        .unwrap_or(false);
-    if is_support_embeded_cursor {
-        fill_multi_matched_positions_cursor(
-            mouse_move_to,
-            get_cursor_pos,
-            displays,
-            shared_displays,
-            streams,
-            multi_matched_indices,
-        )?;
-    }
-
-    Ok(())
-}
-
 fn mouse_move_to_(
     mouse_move_to: &impl Fn(i32, i32),
     get_cursor_pos: fn() -> Option<(i32, i32)>,
@@ -1687,162 +1556,173 @@ fn mouse_move_to_(
     );
 }
 
+fn matching_cursor_streams<'a>(
+    selected: &[PwStreamInfo],
+    cursor_streams: &'a [PwStreamInfo],
+) -> Vec<Option<&'a PwStreamInfo>> {
+    selected
+        .iter()
+        .map(|stream| {
+            let id = stream.id.as_deref()?;
+            if selected
+                .iter()
+                .filter(|other| other.id.as_deref() == Some(id))
+                .count()
+                != 1
+            {
+                return None;
+            }
+            let mut matching = cursor_streams
+                .iter()
+                .filter(|other| other.id.as_deref() == Some(id));
+            let cursor = matching.next()?;
+            (matching.next().is_none()
+                && cursor.size == stream.size
+                && cursor.source_type == stream.source_type)
+                .then_some(cursor)
+        })
+        .collect()
+}
+
+fn probe_cursor_offsets(
+    selected: &mut [PwStreamInfo],
+    cursor_streams: &[PwStreamInfo],
+    ambiguous: &[usize],
+    mut locate: impl FnMut(usize, &PwStreamInfo) -> ResultType<Option<(i32, i32)>>,
+) -> ResultType<bool> {
+    let matching = matching_cursor_streams(selected, cursor_streams);
+    let same_selection =
+        matching.len() == cursor_streams.len() && matching.iter().all(Option::is_some);
+    for &index in ambiguous {
+        if let Some(cursor) = matching.get(index).copied().flatten() {
+            if let Some(position) = locate(index, cursor)? {
+                selected[index].position = position;
+                selected[index].position_known = true;
+            }
+        }
+    }
+    Ok(same_selection)
+}
+
 fn fill_multi_matched_positions_cursor(
     mouse_move_to: impl Fn(i32, i32),
     get_cursor_pos: fn() -> Option<(i32, i32)>,
     displays: &Arc<Displays>,
     shared_displays: &mut Vec<crate::Display>,
-    streams: &mut Vec<PwStreamInfo>,
-    multi_matched_indices: Vec<usize>,
+    selection: &mut RdpSessionInfo,
+    ambiguous: Vec<usize>,
+    cancelled: &AtomicBool,
 ) -> ResultType<()> {
-    // This creates a new remote desktop session for cursor-based position detection.
-    // The session is temporary, used only for disambiguation, and is dropped after detection completes.
-    let (conn, fd, streams_with_cursor, _session, _is_support_restore_token) =
-        request_remote_desktop(true)?;
-    let conn = Arc::new(conn);
-
-    let mut matched_indices = Vec::new();
-    const CAPTURE_TIMEOUT_MS: u64 = 1_000;
-    for idx in multi_matched_indices {
-        match (
-            shared_displays.get_mut(idx),
-            streams.get_mut(idx),
-            streams_with_cursor.get(idx),
-        ) {
-            (Some(crate::Display::WAYLAND(d)), Some(pw_stream), Some(pw_stream_with_cursor)) => {
-                // Check if only one display matches the size
-                let mut match_count = 0;
-                for (i, wd) in displays.displays.iter().enumerate() {
-                    if matched_indices.contains(&i) {
-                        continue;
-                    }
-                    if d.0.physical_size.0 == wd.width as usize
-                        && d.0.physical_size.1 == wd.height as usize
-                    {
-                        match_count += 1;
-                    }
-                }
-                if match_count == 0 {
-                    error!(
-                        "No matching display found for capturable with size {:?}.",
-                        d.0.physical_size
-                    );
-                    continue;
-                }
-                if match_count == 1 {
-                    for (i, wd) in displays.displays.iter().enumerate() {
-                        if matched_indices.contains(&i) {
-                            continue;
-                        }
-                        if d.0.physical_size.0 == wd.width as usize
-                            && d.0.physical_size.1 == wd.height as usize
-                        {
-                            d.0.position = (wd.x, wd.y);
-                            pw_stream.position = (wd.x, wd.y);
-                            matched_indices.push(i);
-                            debug!(
-                                "Disambiguated position for capturable with size {:?} to ({}, {}).",
-                                d.0.physical_size, wd.x, wd.y
-                            );
-                            break;
-                        }
-                    }
-                    continue;
-                }
-
-                // Move the mouse to a neutral position first,
-                // to avoid interference from previous position.
-                mouse_move_to_(&mouse_move_to, get_cursor_pos, 300, 300);
-
-                let mut rec = PipeWireRecorder::new(PipeWireCapturable {
-                    dbus_conn: conn.clone(),
-                    fd: fd.clone(),
-                    path: pw_stream_with_cursor.path,
-                    source_type: pw_stream_with_cursor.source_type,
-                    primary: false,
-                    position: pw_stream_with_cursor.position,
-                    logical_size: pw_stream_with_cursor.size,
-                    physical_size: (0, 0),
-                })?;
-                // Take first frame and copy owned buffer to avoid borrow across second capture
-                let (is_bgr, w, first_buf): (bool, usize, Vec<u8>) =
-                    match rec.capture(CAPTURE_TIMEOUT_MS) {
-                        Ok(PixelProvider::BGR0(w, _, data1)) => (true, w, data1.to_vec()),
-                        Ok(PixelProvider::RGB0(w, _, data1)) => (false, w, data1.to_vec()),
-                        Ok(_) => {
-                            error!("Unexpected pixel format on first capture.");
-                            continue;
-                        }
-                        Err(e) => {
-                            error!(
-                                "Failed to capture screen for position disambiguation: {}",
-                                e
-                            );
-                            continue;
-                        }
-                    };
-
-                let matched_len = matched_indices.len();
-                for (i, wd) in displays.displays.iter().enumerate() {
-                    if matched_indices.contains(&i) {
-                        continue;
-                    }
-
-                    if wd.width as usize == d.0.physical_size.0
-                        && wd.height as usize == d.0.physical_size.1
-                    {
-                        mouse_move_to_(&mouse_move_to, get_cursor_pos, wd.x + 8, wd.y + 8);
-                        rec.saved_raw_data.clear();
-                        match rec.capture(CAPTURE_TIMEOUT_MS) {
-                            Ok(PixelProvider::BGR0(_, _, data2)) if is_bgr => {
-                                if compare_left_up_corner(w, &first_buf, data2) {
-                                    d.0.position = (wd.x, wd.y);
-                                    pw_stream.position = (wd.x, wd.y);
-                                    matched_indices.push(i);
-                                    debug!(
-                                        "Disambiguated position for capturable with size {:?} to ({}, {}).",
-                                        d.0.physical_size, wd.x, wd.y
-                                    );
-                                    break;
-                                }
-                            }
-                            Ok(PixelProvider::RGB0(_, _, data2)) if !is_bgr => {
-                                if compare_left_up_corner(w, &first_buf, data2) {
-                                    d.0.position = (wd.x, wd.y);
-                                    pw_stream.position = (wd.x, wd.y);
-                                    matched_indices.push(i);
-                                    debug!(
-                                        "Disambiguated position for capturable with size {:?} to ({}, {}).",
-                                        d.0.physical_size, wd.x, wd.y
-                                    );
-                                    break;
-                                }
-                            }
-                            Ok(_) => {
-                                // unreachable
-                                error!("Pixel format changed between captures, cannot disambiguate position.");
-                            }
-                            Err(e) => {
-                                error!(
-                                    "Failed to capture screen for position disambiguation: {}",
-                                    e
-                                );
-                            }
-                        }
-                    }
-                }
-                if matched_len == matched_indices.len() {
-                    error!(
-                        "Failed to disambiguate position for capturable with size {:?}.",
-                        d.0.physical_size
-                    );
-                }
+    if selection.returned_token.is_empty()
+        || !ambiguous
+            .iter()
+            .any(|&index| selection.streams[index].id.is_some())
+    {
+        return Ok(());
+    }
+    let cursor = match request_remote_desktop(true, cancelled, Some(&selection.returned_token)) {
+        Ok(cursor) => cursor,
+        Err(error) if !cancelled.load(Ordering::Acquire) => {
+            warn!("Could not verify the positions of matching portal streams: {error}");
+            return Ok(());
+        }
+        Err(error) => return Err(error),
+    };
+    let mut matched: HashSet<_> = selection
+        .streams
+        .iter()
+        .filter(|stream| stream.position_known)
+        .map(|stream| stream.position)
+        .collect();
+    let same_selection = probe_cursor_offsets(
+        &mut selection.streams,
+        &cursor.streams,
+        &ambiguous,
+        |index, stream| {
+            if cancelled.load(Ordering::Acquire) {
+                bail!("The screen selection request was cancelled");
             }
-            _ => {}
+            let Some(crate::Display::WAYLAND(display)) = shared_displays.get(index) else {
+                return Ok(None);
+            };
+            let candidates: Vec<_> = displays
+                .displays
+                .iter()
+                .filter(|output| {
+                    !matched.contains(&(output.x, output.y))
+                        && display.0.physical_size
+                            == (output.width as usize, output.height as usize)
+                })
+                .map(|output| (output.x, output.y))
+                .collect();
+            let position = match candidates.as_slice() {
+                [] => None,
+                [position] => Some(*position),
+                _ => find_cursor_position(
+                    &mouse_move_to,
+                    get_cursor_pos,
+                    &cursor,
+                    stream,
+                    &candidates,
+                )?,
+            };
+            if let Some(position) = position {
+                matched.insert(position);
+            }
+            Ok(position)
+        },
+    )?;
+    // The cursor probe can rotate the restore token again when it restores
+    // the same selection. A different selection must never replace our token.
+    if same_selection && !cursor.returned_token.is_empty() {
+        selection.returned_token = cursor.returned_token;
+    }
+    for (display, stream) in shared_displays.iter_mut().zip(&selection.streams) {
+        if let crate::Display::WAYLAND(display) = display {
+            display.0.position = stream.position;
         }
     }
-
     Ok(())
+}
+
+fn find_cursor_position(
+    mouse_move_to: &impl Fn(i32, i32),
+    get_cursor_pos: fn() -> Option<(i32, i32)>,
+    cursor: &RdpSessionInfo,
+    stream: &PwStreamInfo,
+    candidates: &[(i32, i32)],
+) -> ResultType<Option<(i32, i32)>> {
+    const CAPTURE_TIMEOUT_MS: u64 = 1_000;
+    // Keep the cursor out of the corner used as the reference frame.
+    mouse_move_to_(mouse_move_to, get_cursor_pos, 300, 300);
+    let mut recorder = PipeWireRecorder::new(PipeWireCapturable {
+        dbus_conn: cursor.conn.clone(),
+        fd: cursor.fd.clone(),
+        path: stream.path,
+        source_type: stream.source_type,
+        primary: false,
+        position: stream.position,
+        logical_size: stream.size,
+        physical_size: (0, 0),
+    })?;
+    let (bgr, width, reference) = match recorder.capture(CAPTURE_TIMEOUT_MS) {
+        Ok(PixelProvider::BGR0(width, _, frame)) => (true, width, frame.to_vec()),
+        Ok(PixelProvider::RGB0(width, _, frame)) => (false, width, frame.to_vec()),
+        _ => return Ok(None),
+    };
+    for &(x, y) in candidates {
+        mouse_move_to_(mouse_move_to, get_cursor_pos, x + 8, y + 8);
+        recorder.saved_raw_data.clear();
+        let data = match recorder.capture(CAPTURE_TIMEOUT_MS) {
+            Ok(PixelProvider::BGR0(_, _, data)) if bgr => data,
+            Ok(PixelProvider::RGB0(_, _, data)) if !bgr => data,
+            _ => continue,
+        };
+        if compare_left_up_corner(width, &reference, data) {
+            return Ok(Some((x, y)));
+        }
+    }
+    Ok(None)
 }
 
 fn sort_streams<T>(
@@ -1862,14 +1742,25 @@ fn sort_streams<T>(
             .enumerate()
             .filter_map(|(i, display)| (i != displays.primary).then_some(display)),
     );
-    let mut paired = streams.drain(..).zip(shared_displays.drain(..)).collect::<Vec<_>>();
+    let mut paired = streams
+        .drain(..)
+        .zip(shared_displays.drain(..))
+        .collect::<Vec<_>>();
     let mut sorted = Vec::with_capacity(paired.len());
     for display in order {
         let at_origin = |stream: &PwStreamInfo| stream.position == (display.x, display.y);
+        let matches_size = |stream: &PwStreamInfo| {
+            stream.size == (display.width as usize, display.height as usize)
+                || display
+                    .logical_size
+                    .is_some_and(|(width, height)| stream.size == (width as usize, height as usize))
+        };
         let matching_monitor = paired
             .iter()
-            .position(|(stream, _)| at_origin(stream) && stream.source_type == 1)
-            .or_else(|| paired.iter().position(|(stream, _)| at_origin(stream) && stream.source_type == 0));
+            .enumerate()
+            .filter(|(_, (stream, _))| at_origin(stream) && matches!(stream.source_type, 0 | 1))
+            .min_by_key(|(_, (stream, _))| (!matches_size(stream), stream.source_type != 1))
+            .map(|(index, _)| index);
         if let Some(index) = matching_monitor {
             sorted.push(paired.remove(index));
         }
@@ -1897,6 +1788,7 @@ mod tests {
             id: Some(id.to_owned()),
             position,
             source_type,
+            position_known: false,
             size: (1920, 1080),
         }
     }
@@ -1917,7 +1809,12 @@ mod tests {
             primary: 1,
             displays: vec![monitor("left", 0), monitor("right", 1920)],
         };
-        let workspace = stream(10, "workspace", (0, 0), 4);
+        // KDE reports Full Workspace as Monitor. Put it ahead of the actual
+        // primary stream at the same origin and give it the combined width.
+        let workspace = PwStreamInfo {
+            size: (3840, 1080),
+            ..stream(10, "workspace", (1920, 0), 1)
+        };
         let mut streams = vec![
             workspace.clone(),
             stream(11, "left", (0, 0), 1),
@@ -1927,20 +1824,164 @@ mod tests {
         let mut paired = vec!["workspace", "left", "right", "duplicate"];
         sort_streams(&displays, &mut paired, &mut streams);
         assert_eq!(paired, ["right", "left", "workspace"]);
-        assert_eq!(streams.iter().map(|stream| stream.path).collect::<Vec<_>>(), [12, 11, 10]);
+        assert_eq!(
+            streams.iter().map(|stream| stream.path).collect::<Vec<_>>(),
+            [12, 11, 10]
+        );
     }
 
     #[test]
-    fn restoration_looks_up_positions_by_portal_id() {
+    fn restoration_reads_the_request_token_and_rekeys_offsets_to_the_returned_token() {
         let offsets = HashMap::from([("left".into(), (0, 0)), ("right".into(), (1920, 0))]);
-        let mut streams = [stream(20, "right", (0, 0), 1), stream(21, "left", (0, 0), 1)];
-        assert!(restore_stream_offsets(&offsets, &mut streams));
+        let cache = PipewireDisplayOffsetCache {
+            display_key: "two monitors".to_owned(),
+            restore_token: "request".to_owned(),
+            offsets,
+        };
+        let mut streams = [
+            stream(20, "right", (0, 0), 1),
+            stream(21, "left", (0, 0), 1),
+        ];
+        let cache =
+            reuse_stream_offsets(cache, "two monitors", "request", "returned", &mut streams)
+                .unwrap();
+        assert_eq!(cache.restore_token, "returned");
         assert_eq!(streams[0].position, (1920, 0));
         assert_eq!(streams[1].position, (0, 0));
 
         streams[0].id = streams[1].id.clone();
-        assert!(!restore_stream_offsets(&offsets, &mut streams));
+        assert!(
+            reuse_stream_offsets(cache, "two monitors", "returned", "new", &mut streams).is_none()
+        );
         assert_eq!(streams[0].position, (1920, 0));
+    }
+
+    #[test]
+    fn cursor_probe_uses_the_second_portal_sessions_stream_identity() {
+        let mut selected = [
+            stream(10, "left", (0, 0), 1),
+            stream(11, "right", (0, 0), 1),
+        ];
+        let mut temporary = [
+            stream(40, "right", (0, 0), 1),
+            stream(41, "left", (0, 0), 1),
+        ];
+        let locate =
+            |_, stream: &PwStreamInfo| Ok(Some((if stream.path == 41 { 0 } else { 1920 }, 0)));
+        assert!(probe_cursor_offsets(&mut selected, &temporary, &[0, 1], locate).unwrap());
+        assert_eq!(selected[0].position, (0, 0));
+        assert_eq!(selected[1].position, (1920, 0));
+
+        temporary[0].id = temporary[1].id.clone();
+        assert!(
+            !probe_cursor_offsets(&mut selected, &temporary, &[0, 1], |_, _| {
+                panic!("a duplicate identity must remain ambiguous")
+            })
+            .unwrap()
+        );
+    }
+
+    #[test]
+    fn ambiguous_stream_geometry_is_not_cached() {
+        let streams = [stream(20, "right", (0, 0), 1)];
+        assert!(make_offset_cache("one monitor".into(), "returned", &streams).is_none());
+    }
+
+    #[test]
+    fn portal_wait_respects_cancellation_even_when_a_late_approval_arrives() {
+        let cancelled = AtomicBool::new(false);
+        let mut ready = None;
+        let ok = OrgFreedesktopPortalRequestResponse {
+            response: 0,
+            results: HashMap::new(),
+        };
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let result = wait_for_portal_response(
+            &cancelled,
+            deadline,
+            || ready.take(),
+            |_| {
+                cancelled.store(true, Ordering::Release);
+                Ok(())
+            },
+        );
+        assert!(result.unwrap_err().to_string().contains("cancelled"));
+        ready = Some(ok);
+        let result = wait_for_portal_response(
+            &cancelled,
+            deadline,
+            || ready.take(),
+            |_| panic!("already cancelled"),
+        );
+        assert!(result.is_err());
+        assert!(ready.is_some());
+        cancelled.store(false, Ordering::Release);
+        assert!(wait_for_portal_response(
+            &cancelled,
+            deadline,
+            || ready.take(),
+            |_| panic!("already approved")
+        )
+        .is_ok());
+        ready = Some(OrgFreedesktopPortalRequestResponse {
+            response: 1,
+            results: HashMap::new(),
+        });
+        assert!(wait_for_portal_response(
+            &cancelled,
+            deadline,
+            || ready.take(),
+            |_| panic!("already refused")
+        )
+        .is_err());
+    }
+
+    fn test_pipeline(source: &str) -> (gst::Pipeline, AppSink) {
+        gst::init().unwrap();
+        let pipeline = gst::parse_launch(&format!(
+            "{source} ! video/x-raw,format=BGRx,width=16,height=16 ! appsink name=capture"
+        ))
+        .unwrap()
+        .dynamic_cast::<gst::Pipeline>()
+        .unwrap();
+        let sink = pipeline
+            .get_by_name("capture")
+            .unwrap()
+            .dynamic_cast::<AppSink>()
+            .unwrap();
+        (pipeline, sink)
+    }
+
+    #[test]
+    fn an_unnegotiated_pipeline_is_replaced_before_the_recorder_opens() {
+        let (pipeline, sink) = test_pipeline("appsrc");
+        let (pipeline, sink, system_memory) = start_capture_pipeline(pipeline, sink, || {
+            let (pipeline, sink) = test_pipeline("videotestsrc is-live=true");
+            play_pipeline(&pipeline, &sink)?;
+            Ok((pipeline, sink))
+        })
+        .unwrap();
+        assert!(!system_memory);
+        let mut recorder = PipeWireRecorder::from_running_pipeline(pipeline, sink, None);
+        assert!(matches!(
+            recorder.capture(100),
+            Ok(PixelProvider::BGR0(16, 16, _))
+        ));
+    }
+
+    #[test]
+    fn a_recorder_keeps_reporting_end_of_stream_after_the_bus_message_is_consumed() {
+        let (pipeline, sink) = test_pipeline("videotestsrc is-live=true");
+        play_pipeline(&pipeline, &sink).unwrap();
+        pipeline
+            .get_bus()
+            .unwrap()
+            .post(&gst::message::Eos::new())
+            .unwrap();
+        let mut recorder = PipeWireRecorder::from_running_pipeline(pipeline, sink, None);
+        let first = recorder.pull_sample(100).unwrap_err().to_string();
+        assert!(first.contains("stream ended"));
+        assert_eq!(recorder.pull_sample(100).unwrap_err().to_string(), first);
     }
 
     #[test]

@@ -377,6 +377,52 @@ impl TerminalUserToken {
         }
     }
 }
+type DisplaySetupResult = ResultType<(Vec<DisplayInfo>, usize)>;
+
+struct PendingDisplayLogin {
+    displays: std::pin::Pin<Box<dyn std::future::Future<Output = DisplaySetupResult> + Send>>,
+    hint: Option<(Instant, Message)>,
+    peer: PeerInfo,
+    response: LoginResponse,
+}
+
+enum DisplayLoginEvent {
+    Hint(Message),
+    Ready(DisplaySetupResult),
+}
+
+async fn poll_display_login(pending: &mut Option<PendingDisplayLogin>) -> DisplayLoginEvent {
+    let Some(pending) = pending else {
+        return std::future::pending().await;
+    };
+    if let Some((deadline, _)) = &pending.hint {
+        tokio::select! {
+            biased;
+            result = &mut pending.displays => DisplayLoginEvent::Ready(result),
+            _ = time::sleep_until(*deadline) => {
+                DisplayLoginEvent::Hint(pending.hint.take().unwrap().1)
+            }
+        }
+    } else {
+        DisplayLoginEvent::Ready((&mut pending.displays).await)
+    }
+}
+
+enum ConnectionInput {
+    Peer(Option<Result<bytes::BytesMut, std::io::Error>>),
+    Display(DisplayLoginEvent),
+}
+
+async fn next_connection_input(
+    stream: &mut super::Stream,
+    pending: &mut Option<PendingDisplayLogin>,
+) -> ConnectionInput {
+    tokio::select! {
+        incoming = stream.next() => ConnectionInput::Peer(incoming),
+        display = poll_display_login(pending) => ConnectionInput::Display(display),
+    }
+}
+
 pub struct Connection {
     inner: ConnInner,
     display_idx: usize,
@@ -393,6 +439,7 @@ pub struct Connection {
     port_forward_address: String,
     tx_to_cm: mpsc::UnboundedSender<ipc::Data>,
     authorized: bool,
+    display_login: Option<PendingDisplayLogin>,
     // The place among the unauthorized connections; given back at authorization.
     unauthorized_id: Option<UnauthorizedID>,
     require_2fa: Option<totp_rs::TOTP>,
@@ -714,6 +761,7 @@ impl Connection {
             port_forward_address: "".to_owned(),
             tx_to_cm,
             authorized: false,
+            display_login: None,
             unauthorized_id: Some(unauthorized),
             keyboard: Self::permission(keys::OPTION_ENABLE_KEYBOARD, &control_permissions),
             clipboard: Self::permission(keys::OPTION_ENABLE_CLIPBOARD, &control_permissions),
@@ -966,7 +1014,7 @@ impl Connection {
                                 Some(bytes),
                             );
                         }
-                        ipc::Data::ChatMessage{text} => {
+                        ipc::Data::ChatMessage{text} if conn.display_login.is_none() => {
                             // The person's own line, for the quick support end screen
                             #[cfg(not(any(target_os = "android", target_os = "ios")))]
                             crate::onboard::note_chat_from_here(&text);
@@ -1212,7 +1260,22 @@ impl Connection {
                         _ => {}
                     }
                 },
-                res = conn.stream.next() => {
+                input = next_connection_input(&mut conn.stream, &mut conn.display_login) => {
+                    let res = match input {
+                        ConnectionInput::Display(DisplayLoginEvent::Hint(hint)) => {
+                            conn.send(hint).await;
+                            continue;
+                        }
+                        ConnectionInput::Display(DisplayLoginEvent::Ready(displays)) => {
+                            let mut login = conn.display_login.take().unwrap();
+                            let subscribe = conn.configure_remote_login_displays(
+                                displays, login.peer, &mut login.response,
+                            ).await;
+                            conn.finish_login_response(login.response, subscribe, false).await;
+                            continue;
+                        }
+                        ConnectionInput::Peer(res) => res,
+                    };
                     if let Some(res) = res {
                         match res {
                             Err(err) => {
@@ -1348,6 +1411,11 @@ impl Connection {
                         _ => {}
                     }
 
+                    // Keep the connection alive without sending session data
+                    // before the screen selection has completed.
+                    if conn.display_login.is_some() && !matches!(&msg.union, Some(message::Union::TestDelay(_))) {
+                        continue;
+                    }
                     let msg: &Message = &msg;
                     if let Err(err) = conn.stream.send(msg).await {
                         conn.on_close(&err.to_string(), false).await;
@@ -1365,7 +1433,7 @@ impl Connection {
                             }
                         }
                         // A chat line from the quick support screen, which runs in this process.
-                        ipc::Data::ChatMessage { text } => {
+                        ipc::Data::ChatMessage { text } if conn.display_login.is_none() => {
                             let mut misc = Misc::new();
                             misc.set_chat_message(ChatMessage {
                                 text,
@@ -1385,6 +1453,9 @@ impl Connection {
                     }
                 }
                 _ = second_timer.tick() => {
+                    if conn.display_login.is_some() {
+                        continue;
+                    }
                     conn.nd_sync_recorded();
                     #[cfg(windows)]
                     conn.portable_check();
@@ -1431,7 +1502,7 @@ impl Connection {
                 clip_file = rx_clip.recv() => match clip_file {
                     Some(_clip) => {
                         #[cfg(feature = "unix-file-copy-paste")]
-                        if crate::is_support_file_copy_paste(&conn.lr.version)
+                        if conn.display_login.is_none() && crate::is_support_file_copy_paste(&conn.lr.version)
                         {
                             conn.handle_file_clip(_clip).await;
                         }
@@ -1442,6 +1513,8 @@ impl Connection {
                 },
             }
         }
+
+        conn.display_login.take();
 
         #[cfg(feature = "unix-file-copy-paste")]
         {
@@ -2742,58 +2815,82 @@ impl Connection {
             try_activate_screen();
 
             #[cfg(target_os = "linux")]
-            let displays_on_login = match super::display_service::is_inited_msg() {
-                Some(msg_out) => {
-                    super::display_service::update_get_sync_displays_on_login_with_msg(
-                        self.send(msg_out),
-                    )
-                    .await
-                }
-                None => super::display_service::update_get_sync_displays_on_login().await,
-            };
-            #[cfg(not(target_os = "linux"))]
-            let displays_on_login = super::display_service::update_get_sync_displays_on_login().await;
-            match displays_on_login {
-                Err(err) => {
-                    res.set_error(format!("{}", err));
-                }
-                Ok((displays, primary_display_idx)) => {
-                    // For compatibility with old versions, we need to send the displays to the peer.
-                    // But the displays may be updated later, before creating the video capturer.
-                    #[cfg(target_os = "macos")]
-                    {
-                        self.retina.set_displays(&displays);
-                    }
-                    // A separate primary lookup here could race with display hot-plug.
-                    self.display_idx = primary_display_idx;
-                    pi.displays = displays;
-                    pi.current_display = self.display_idx as _;
-                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-                    {
-                        pi.resolutions = Some(SupportedResolutions {
-                            resolutions: pi
-                                .displays
-                                .get(self.display_idx)
-                                .map(|d| crate::platform::resolutions(&d.name))
-                                .unwrap_or(vec![]),
-                            ..Default::default()
-                        })
-                        .into();
-                    }
-                    res.set_peer_info(pi);
-                    sub_service = true;
+            if !crate::platform::linux::is_x11() {
+                let hint = super::display_service::is_inited_msg().map(|message| {
+                    let delay = Duration::from_millis(super::wayland::is_inited_msg_delay_ms());
+                    (Instant::now() + delay, message)
+                });
+                self.display_login = Some(PendingDisplayLogin {
+                    displays: Box::pin(super::display_service::update_get_sync_displays_on_login()),
+                    hint,
+                    peer: pi,
+                    response: res,
+                });
+                return true;
+            }
+            let displays = super::display_service::update_get_sync_displays_on_login().await;
+            sub_service = self.configure_remote_login_displays(displays, pi, &mut res).await;
+        }
+        self.finish_login_response(res, sub_service, wait_session_id_confirm).await;
+        true
+    }
 
-                    #[cfg(target_os = "linux")]
-                    {
-                        // use rdp_input when uinput is not available in wayland. Ex: flatpak
-                        if input_service::wayland_use_rdp_input() {
-                            let _ = setup_rdp_input().await;
-                        }
+    async fn configure_remote_login_displays(
+        &mut self,
+        displays_on_login: DisplaySetupResult,
+        mut pi: PeerInfo,
+        res: &mut LoginResponse,
+    ) -> bool {
+        let mut sub_service = false;
+        match displays_on_login {
+            Err(err) => {
+                res.set_error(format!("{}", err));
+            }
+            Ok((displays, primary_display_idx)) => {
+                // For compatibility with old versions, we need to send the displays to the peer.
+                // But the displays may be updated later, before creating the video capturer.
+                #[cfg(target_os = "macos")]
+                {
+                    self.retina.set_displays(&displays);
+                }
+                // A separate primary lookup here could race with display hot-plug.
+                self.display_idx = primary_display_idx;
+                pi.displays = displays;
+                pi.current_display = self.display_idx as _;
+                #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                {
+                    pi.resolutions = Some(SupportedResolutions {
+                        resolutions: pi
+                            .displays
+                            .get(self.display_idx)
+                            .map(|d| crate::platform::resolutions(&d.name))
+                            .unwrap_or(vec![]),
+                        ..Default::default()
+                    })
+                    .into();
+                }
+                res.set_peer_info(pi);
+                sub_service = true;
+
+                #[cfg(target_os = "linux")]
+                {
+                    // use rdp_input when uinput is not available in wayland. Ex: flatpak
+                    if input_service::wayland_use_rdp_input() {
+                        let _ = setup_rdp_input().await;
                     }
                 }
             }
-            self.on_remote_authorized();
         }
+        self.on_remote_authorized();
+        sub_service
+    }
+
+    async fn finish_login_response(
+        &mut self,
+        res: LoginResponse,
+        sub_service: bool,
+        wait_session_id_confirm: bool,
+    ) {
         let let_in = !res.has_error();
         let mut msg_out = Message::new();
         msg_out.set_login_response(res);
@@ -2838,7 +2935,6 @@ impl Connection {
                 self.try_sub_monitor_services();
             }
         }
-        true
     }
 
     fn try_sub_camera_displays(&mut self) {
@@ -3813,6 +3909,9 @@ impl Connection {
                 raii::AuthedConnID::check_remove_session(self.inner.id(), self.session_key());
                 return false;
             }
+        }
+        if self.display_login.is_some() && !matches!(&msg.union, Some(message::Union::TestDelay(_))) {
+            return true;
         }
         if self.authorized {
             if matches!(msg.union.as_ref(), Some(message::Union::LoginRequest(_))) {
@@ -6437,6 +6536,7 @@ impl Connection {
         if self.closed {
             return;
         }
+        self.display_login.take();
         self.closed = true;
         self.nd_audit_closed(reason);
         // If voice A,B -> C, and A,B has voice call
@@ -8751,6 +8851,54 @@ mod test {
         let (accepted, addr) = listener.accept().await.unwrap();
         let served = Stream::Tcp(hbb_common::tcp::FramedStream::from(accepted, addr));
         (served, controller, addr)
+    }
+
+    #[tokio::test]
+    async fn a_peer_can_disconnect_while_waiting_for_the_screen_picker() {
+        let (mut host, peer, _) = stalled_incoming().await;
+        let (reply, picker) = tokio::sync::oneshot::channel::<()>();
+        let mut login = Some(PendingDisplayLogin {
+            displays: Box::pin(async move {
+                picker.await?;
+                Ok((Vec::new(), 0))
+            }),
+            hint: Some((Instant::now() + SEC30, Message::new())),
+            peer: PeerInfo::new(),
+            response: LoginResponse::new(),
+        });
+        drop(peer);
+        let event = timeout(1_000, next_connection_input(&mut host, &mut login)).await.unwrap();
+        assert!(matches!(event, ConnectionInput::Peer(None)));
+        drop(login.take());
+        assert!(reply.send(()).is_err());
+    }
+
+    #[tokio::test]
+    async fn a_ready_restored_login_does_not_send_a_picker_hint() {
+        let mut login = Some(PendingDisplayLogin {
+            displays: Box::pin(async { Ok((Vec::new(), 0)) }),
+            hint: Some((Instant::now() + SEC30, Message::new())),
+            peer: PeerInfo::new(),
+            response: LoginResponse::new(),
+        });
+        assert!(matches!(poll_display_login(&mut login).await, DisplayLoginEvent::Ready(Ok(_))));
+    }
+
+    #[tokio::test]
+    async fn a_stalled_picker_sends_a_hint_then_finishes_after_approval() {
+        let (reply, picker) = tokio::sync::oneshot::channel::<()>();
+        let mut login = Some(PendingDisplayLogin {
+            displays: Box::pin(async move {
+                picker.await?;
+                Ok((Vec::new(), 0))
+            }),
+            hint: Some((Instant::now(), Message::new())),
+            peer: PeerInfo::new(),
+            response: LoginResponse::new(),
+        });
+        assert!(matches!(poll_display_login(&mut login).await, DisplayLoginEvent::Hint(_)));
+        reply.send(()).unwrap();
+        assert!(matches!(poll_display_login(&mut login).await, DisplayLoginEvent::Ready(Ok(_))));
     }
 
     #[tokio::test]

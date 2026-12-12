@@ -23,7 +23,7 @@ cfg_if! {
                 #[cfg(all(target_os = "linux", feature = "drm"))]
                 pub mod drm_render;
                 pub use self::linux::*;
-                pub use self::wayland::set_map_err;
+                pub use self::wayland::{set_map_err, Capturer as WaylandCapturer};
                 pub use self::x11::PixelBuffer;
             } else {
                 mod x11;

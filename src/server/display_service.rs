@@ -837,6 +837,12 @@ fn wayland_has_compositor() -> bool {
 
 // Return the converted input snapshot while updating the shared display cache.
 pub(super) fn update_sync_displays(all: &Vec<Display>) -> Vec<DisplayInfo> {
+    let displays = describe_displays(all);
+    publish_sync_displays(&displays);
+    displays
+}
+
+pub(super) fn describe_displays(all: &[Display]) -> Vec<DisplayInfo> {
     // For compatibility: if only one display, scale remains 1.0 and we use the physical size for `uinput`.
     // If there are multiple displays, we use the logical size for `uinput` by setting scale to d.scale().
     #[cfg(target_os = "linux")]
@@ -844,7 +850,7 @@ pub(super) fn update_sync_displays(all: &Vec<Display>) -> Vec<DisplayInfo> {
         && crate::is_server()
         && wayland_has_compositor()
         && scrap::wayland::display::get_displays().displays.len() > 1;
-    let displays = all
+    all
         .iter()
         .map(|d| {
             let display_name = d.name();
@@ -879,9 +885,16 @@ pub(super) fn update_sync_displays(all: &Vec<Display>) -> Vec<DisplayInfo> {
                 ..Default::default()
             }
         })
-        .collect::<Vec<DisplayInfo>>();
-    SYNC_DISPLAYS.lock().unwrap().check_changed(&displays);
-    displays
+        .collect()
+}
+
+pub(super) fn publish_sync_displays(displays: &[DisplayInfo]) {
+    SYNC_DISPLAYS.lock().unwrap().check_changed(displays);
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn retire_wayland_displays() {
+    publish_sync_displays(&[]);
 }
 
 #[cfg(target_os = "linux")]
@@ -890,37 +903,6 @@ pub fn is_inited_msg() -> Option<Message> {
         return super::wayland::is_inited();
     }
     None
-}
-
-/// `update_get_sync_displays_on_login` for a login that owes the peer `is_inited_msg`'s message;
-/// `send_msg` delivers it, at once or, on Wayland with a restore token saved, only if the refresh
-/// is still waiting for the capture after `is_inited_msg_delay_ms`.
-#[cfg(target_os = "linux")]
-pub async fn update_get_sync_displays_on_login_with_msg(
-    send_msg: impl std::future::Future<Output = ()>,
-) -> ResultType<(Vec<DisplayInfo>, usize)> {
-    let delay_ms = super::wayland::is_inited_msg_delay_ms();
-    late_unless_done(update_get_sync_displays_on_login(), delay_ms, send_msg).await
-}
-
-#[cfg(target_os = "linux")]
-async fn late_unless_done<T>(
-    work: impl std::future::Future<Output = T>,
-    delay_ms: u64,
-    late: impl std::future::Future<Output = ()>,
-) -> T {
-    if delay_ms == 0 {
-        late.await;
-        return work.await;
-    }
-    tokio::pin!(work);
-    match timeout(delay_ms, &mut work).await {
-        Ok(res) => res,
-        Err(_) => {
-            late.await;
-            work.await
-        }
-    }
 }
 
 // Return the primary index with the refreshed list so login cannot mix display snapshots.
@@ -1341,46 +1323,5 @@ mod wayland_layout_tests {
         l.observe(&rotated);
         l.reset_baseline(rotated.clone());
         assert!(!l.edge(&rotated, false, 0));
-    }
-}
-
-#[cfg(all(test, target_os = "linux"))]
-mod login_msg_tests {
-    use super::late_unless_done;
-    use hbb_common::tokio;
-    use std::sync::atomic::{AtomicBool, Ordering};
-
-    // The restore token case: the capture comes up without anyone selecting a screen, so the peer
-    // is not told to go and select one.
-    #[tokio::test]
-    async fn the_message_is_dropped_when_the_work_ends_within_the_delay() {
-        let sent = AtomicBool::new(false);
-        let res = late_unless_done(async { 7 }, 60_000, async {
-            sent.store(true, Ordering::SeqCst);
-        })
-        .await;
-        assert_eq!(res, 7);
-        assert!(!sent.load(Ordering::SeqCst));
-    }
-
-    // The portal turned the token down and waits at its picker: the peer still gets the message.
-    #[tokio::test]
-    async fn the_message_goes_out_when_the_work_outlasts_the_delay() {
-        let (answer, picker) = tokio::sync::oneshot::channel::<()>();
-        let sent = AtomicBool::new(false);
-        let res = late_unless_done(
-            async {
-                picker.await.ok();
-                7
-            },
-            10,
-            async {
-                sent.store(true, Ordering::SeqCst);
-                answer.send(()).ok();
-            },
-        )
-        .await;
-        assert_eq!(res, 7);
-        assert!(sent.load(Ordering::SeqCst));
     }
 }
