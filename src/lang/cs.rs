@@ -1605,5 +1605,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-response-isolated-name", "Izolováno vaším IT oddělením ({}): tento počítač se může připojit jen k serverům, které vaše IT oddělení povoluje."),
         ("nd-response-isolated-until", "Izolace skončí {}."),
         ("sessions_blocked", "Zablokováno vaším IT oddělením"),
+        ("Remote terminal access requires an active desktop session", "Pro vzdálený přístup k terminálu je potřeba aktivní relace pracovní plochy"),
+        ("Enable Unicode input", "Povolit vstup Unicode"),
+        ("unicode-input-tip", "Zachytávat text Unicode odesílaný nástroji, jako je KeePassXC Auto-Type. Vyžaduje zdroj vstupu 1."),
     ].iter().cloned().collect();
 }
