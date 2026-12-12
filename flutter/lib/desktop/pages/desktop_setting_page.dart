@@ -508,6 +508,14 @@ class _GeneralState extends State<_General> {
         }
         if (!incomingOnly) {
           children.add(_Card(title: 'nd-sec-sessions-you-start', children: [
+            if (!isWeb && isWindows)
+              _OptionCheckBox(context, 'Enable Unicode input',
+                  kOptionAllowUnicodeInput,
+                  isServer: false,
+                  extra: Tooltip(
+                    message: translate('unicode-input-tip'),
+                    child: const Icon(NdIcons.info),
+                  )),
             if (!isWeb)
               _OptionCheckBox(context, 'Open connection in new tab',
                   kOptionOpenNewConnInTabs,
