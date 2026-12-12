@@ -149,6 +149,9 @@ fn resolve_lang(saved_lang: &str, locale: &str, cjk_fallback: bool) -> String {
     }
     if cjk_fallback && is_cjk_lang(&lang) {
         "en".to_owned()
+    } else if matches!(lang.as_str(), "no" | "nn") {
+        // Bokmål is the available Norwegian translation.
+        "nb".to_owned()
     } else {
         lang
     }
@@ -532,6 +535,16 @@ mod test {
         assert_eq!(f("", "zh_CN", true), "en");
         assert_eq!(f("", "ja-JP", true), "en");
         assert_eq!(f("", "ko_KR", true), "en");
+    }
+
+    #[test]
+    fn norwegian_locales_use_the_bokmal_catalogue() {
+        use super::resolve_lang;
+
+        for locale in ["no_NO.UTF-8", "nn-NO", "nb-NO"] {
+            assert_eq!(resolve_lang("", locale, false), "nb");
+        }
+        assert_eq!(resolve_lang("fr", "nn-NO", false), "fr");
     }
 
     #[test]

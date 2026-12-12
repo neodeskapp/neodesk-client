@@ -1589,6 +1589,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("nd-rcv-setup-done-lead", "જરૂર પડે ત્યારે {} આ કમ્પ્યુટર પર તમારી મદદ કરી શકે છે. આ વિન્ડોમાં તમે તેમને લખી શકો છો અથવા સમસ્યાની જાણ કરી શકો છો."),
         ("The organization of this computer requires the person at the computer to allow each session. Connect without a password and wait for them to accept.", "આ કમ્પ્યુટરની સંસ્થા માંગે છે કે કમ્પ્યુટર પરની વ્યક્તિ દરેક સત્રને મંજૂરી આપે. પાસવર્ડ વિના કનેક્ટ કરો અને તેઓ સ્વીકારે ત્યાં સુધી રાહ જુઓ."),
         ("This computer takes no permanent password: its IT switched unattended access off. Use the one-time password, or connect without a password and wait for the person at the computer to accept.", "આ કમ્પ્યુટર કાયમી પાસવર્ડ સ્વીકારતું નથી: તેના IT એ દેખરેખ વિનાનો ઍક્સેસ બંધ કર્યો છે. એક-વખતનો પાસવર્ડ વાપરો, અથવા પાસવર્ડ વિના કનેક્ટ કરો અને કમ્પ્યુટર પરની વ્યક્તિ સ્વીકારે તેની રાહ જુઓ."),
+        ("Session ended: unattended access to this computer is not allowed any more.", "આ સત્ર પૂરું થયું: આ કમ્પ્યુટરના IT એ દેખરેખ વિનાનો ઍક્સેસ બંધ કર્યો છે. એક-વખતના પાસવર્ડ સાથે ફરી કનેક્ટ કરો, અથવા કમ્પ્યુટર પરની વ્યક્તિ સ્વીકારે તેની રાહ જુઓ."),
         ("nd-restart-notice-back", "{} ફરી ઓનલાઇન છે."),
         ("nd-restart-mail-no-address", "તમને ઇમેઇલ નહીં મળે, કારણ કે તમારા એકાઉન્ટમાં કોઈ ઇમેઇલ સરનામું નથી."),
         ("nd-restart-mail-off", "તમને ઇમેઇલ નહીં મળે, કારણ કે સર્વર ઇમેઇલ મોકલતું નથી."),
