@@ -4,13 +4,20 @@
 //! most others) or else kdialog (KDE). Windows uses the system's message
 //! box from the service (actions.rs).
 //!
-//! - The session is the one logind reports as an active graphical user
-//!   session (class user, state active, type x11 or wayland, not remote),
-//!   the seat0 one when there are several. A greeter, a text console or
-//!   nobody signed in is no session for the window.
-//! - The tool's environment is built from scratch from that session: no
-//!   variable of the service and none read from the person's processes,
-//!   which could name another display or bus.
+//! - Someone is at the screen when logind reports an active graphical
+//!   user session (class user, state active, type x11 or wayland, not
+//!   remote), the seat0 one when there are several. A greeter, a text
+//!   console or nobody signed in is no session for the window.
+//! - Where the window goes comes from that account's own systemd user
+//!   manager (`systemctl --user show-environment`): its WAYLAND_DISPLAY,
+//!   DISPLAY, XAUTHORITY, DBUS_SESSION_BUS_ADDRESS and XDG_RUNTIME_DIR,
+//!   which the desktop exported there when it started. With no display
+//!   there, logind's X11 Display of the session; with neither, no window.
+//!   Another graphical session of the same account, or one logind didn't
+//!   describe, could own those values, so then no window either.
+//! - The tool's environment holds those values and the account's names,
+//!   nothing of the service's and nothing read from the person's
+//!   processes.
 //! - The tool is one executable file from the system's program folders,
 //!   never found through PATH; the same file decides the capability and
 //!   runs.
@@ -29,6 +36,9 @@ pub const TOOL_DIRS: &[&str] = &["/usr/bin", "/bin", "/usr/local/bin"];
 
 /// Where loginctl is taken from, the first that exists.
 pub const LOGINCTL: &[&str] = &["/usr/bin/loginctl", "/bin/loginctl"];
+
+/// Where systemctl is taken from, the first that exists.
+pub const SYSTEMCTL: &[&str] = &["/usr/bin/systemctl", "/bin/systemctl"];
 
 /// The PATH the tool runs with.
 pub const TOOL_PATH: &str = "/usr/bin:/bin";
@@ -200,92 +210,126 @@ pub fn choose_session(sessions: &[Session]) -> Option<&Session> {
 /// Why no window opens in the chosen session.
 #[derive(Debug, PartialEq, Eq)]
 pub enum NoDisplay {
-    /// Another graphical session of the same account shares the runtime
-    /// folder, or it holds several live Wayland sockets: no telling which
-    /// screen is the chosen session's.
+    /// Another graphical session of the same account, or a session logind
+    /// didn't describe: the user manager's display may be that one's.
     Ambiguous,
-    /// The Wayland session has no live socket in its runtime folder.
-    NoSocket,
+    /// Neither the user manager nor logind names a display.
+    NoDisplay,
+    /// The user manager names a runtime folder that isn't the account's.
+    OtherRuntime,
 }
 
-/// The Wayland socket of `session` (None for an X11 session, which has
-/// its display from logind): the one live `wayland-<n>` socket of the
-/// account's runtime folder, and only while it can be the chosen
-/// session's alone. `all` are the sessions logind described, `unresolved`
-/// says whether logind failed to describe one it listed. `probe` lists the
-/// folder's live sockets; it runs only for a Wayland session, and its
-/// error (a socket that can't be told live or dead) refuses as well.
-///
-/// Ambiguous, so no window: another graphical session of the account,
-/// also one that is closing (its compositor may still listen); a session
-/// logind didn't describe (it may be one); several live sockets.
-pub fn wayland_for(
+/// The arguments of the systemctl call that prints the environment of the
+/// user manager of `uid`: as root through the manager of that account
+/// (`--machine=<uid>@.host`), as the account itself through its own (the
+/// caller sets XDG_RUNTIME_DIR then, see [`manager_runtime_env`]).
+pub fn manager_args(uid: u32, as_root: bool) -> Vec<String> {
+    let mut args = vec!["--user".to_owned()];
+    if as_root {
+        args.push(format!("--machine={uid}@.host"));
+    }
+    args.push("--no-pager".to_owned());
+    args.push("show-environment".to_owned());
+    args
+}
+
+/// The one variable the systemctl call of the account itself gets: where
+/// its manager's bus is.
+pub fn manager_runtime_env(uid: u32) -> (&'static str, String) {
+    ("XDG_RUNTIME_DIR", format!("/run/user/{uid}"))
+}
+
+/// What the user manager says about where the desktop is.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct ManagerEnv {
+    pub wayland_display: Option<String>,
+    pub display: Option<String>,
+    pub xauthority: Option<String>,
+    pub dbus: Option<String>,
+    pub runtime: Option<String>,
+}
+
+/// The values of `systemctl --user show-environment`. A value systemd
+/// printed quoted (`$'...'`, it has characters a shell would read) or one
+/// with a control character is left out.
+pub fn parse_manager_env(text: &str) -> ManagerEnv {
+    let mut env = ManagerEnv::default();
+    for line in text.lines() {
+        let Some((key, value)) = line.split_once('=') else { continue };
+        if value.is_empty() || value.starts_with("$'") || value.chars().any(char::is_control) {
+            continue;
+        }
+        let slot = match key {
+            "WAYLAND_DISPLAY" => &mut env.wayland_display,
+            "DISPLAY" => &mut env.display,
+            "XAUTHORITY" => &mut env.xauthority,
+            "DBUS_SESSION_BUS_ADDRESS" => &mut env.dbus,
+            "XDG_RUNTIME_DIR" => &mut env.runtime,
+            _ => continue,
+        };
+        *slot = Some(value.to_owned());
+    }
+    env
+}
+
+/// The tool's whole environment for `session` from what its user manager
+/// says (`manager`): nothing of the service and nothing read from other
+/// processes. `all` are the sessions logind described, `unresolved` says
+/// whether it failed to describe one it listed; `home` is the account's
+/// home folder and `runtime` its runtime folder (checked to be the
+/// account's own). `gdm_xauth` is asked for GDM's X authority file only
+/// when there is an X11 display and the manager names none.
+pub fn session_env(
     session: &Session,
     all: &[Session],
     unresolved: bool,
-    probe: impl FnOnce() -> Result<Vec<String>, NoDisplay>,
-) -> Result<Option<String>, NoDisplay> {
-    if session.kind != "wayland" {
-        return Ok(None);
-    }
+    manager: &ManagerEnv,
+    home: &str,
+    runtime: &str,
+    gdm_xauth: impl FnOnce() -> Option<String>,
+) -> Result<Vec<(&'static str, String)>, NoDisplay> {
     let others = all
         .iter()
         .any(|s| s.id != session.id && s.uid == session.uid && matches!(s.kind.as_str(), "x11" | "wayland"));
     if others || unresolved {
         return Err(NoDisplay::Ambiguous);
     }
-    let live = probe()?;
-    let sockets: Vec<&String> = live.iter().filter(|n| is_wayland_name(n)).collect();
-    match sockets.as_slice() {
-        [one] => Ok(Some((*one).clone())),
-        [] => Err(NoDisplay::NoSocket),
-        _ => Err(NoDisplay::Ambiguous),
+    if manager.runtime.as_deref().is_some_and(|r| r.trim_end_matches('/') != runtime) {
+        return Err(NoDisplay::OtherRuntime);
     }
-}
-
-/// `wayland-<n>`, not its lock file.
-pub fn is_wayland_name(name: &str) -> bool {
-    name.strip_prefix("wayland-").map_or(false, |n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-}
-
-/// The tool's whole environment for `session`: built from the session and
-/// the person's account, nothing taken from the service or from other
-/// processes. `home` is the person's home folder, `wayland` the socket
-/// found in the runtime folder, `xauth` the X authority file found.
-pub fn session_env(session: &Session, home: &str, wayland: Option<&str>, xauth: Option<&str>) -> Vec<(&'static str, String)> {
-    let runtime = format!("/run/user/{}", session.uid);
+    let wayland = manager.wayland_display.clone();
+    let display = manager.display.clone().or_else(|| {
+        (session.kind == "x11" && !session.display.is_empty()).then(|| session.display.clone())
+    });
+    if wayland.is_none() && display.is_none() {
+        return Err(NoDisplay::NoDisplay);
+    }
     let mut env = vec![
         ("PATH", TOOL_PATH.to_owned()),
         ("HOME", home.to_owned()),
         ("USER", session.user.clone()),
         ("LOGNAME", session.user.clone()),
-        ("XDG_RUNTIME_DIR", runtime.clone()),
-        ("DBUS_SESSION_BUS_ADDRESS", format!("unix:path={runtime}/bus")),
+        ("XDG_RUNTIME_DIR", runtime.to_owned()),
+        ("DBUS_SESSION_BUS_ADDRESS", manager.dbus.clone().unwrap_or_else(|| format!("unix:path={runtime}/bus"))),
         ("XDG_SESSION_TYPE", session.kind.clone()),
     ];
-    if session.kind == "wayland" {
-        if let Some(socket) = wayland {
-            env.push(("WAYLAND_DISPLAY", socket.to_owned()));
-        }
+    if let Some(wayland) = wayland {
+        env.push(("WAYLAND_DISPLAY", wayland));
     }
-    if !session.display.is_empty() {
-        env.push(("DISPLAY", session.display.clone()));
-        if let Some(xauth) = xauth {
-            env.push(("XAUTHORITY", xauth.to_owned()));
+    if let Some(display) = display {
+        env.push(("DISPLAY", display));
+        // Without one Xlib reads ~/.Xauthority itself
+        if let Some(xauth) = manager.xauthority.clone().or_else(gdm_xauth) {
+            env.push(("XAUTHORITY", xauth));
         }
     }
     env.retain(|(_, v)| !v.is_empty());
-    env
+    Ok(env)
 }
 
-/// Where the session's X authority file may be, in order: GDM's in the
-/// runtime folder, then the home folder's.
-pub fn xauth_candidates(uid: u32, home: &str) -> Vec<String> {
-    let mut out = vec![format!("/run/user/{uid}/gdm/Xauthority")];
-    if !home.is_empty() {
-        out.push(format!("{}/.Xauthority", home.trim_end_matches('/')));
-    }
-    out
+/// GDM's X authority file of `uid`, in its runtime folder.
+pub fn gdm_xauthority(uid: u32) -> String {
+    format!("/run/user/{uid}/gdm/Xauthority")
 }
 
 #[cfg(test)]
@@ -380,12 +424,53 @@ mod tests {
         assert_eq!(choose_session(&[root]), None);
     }
 
+    fn manager(text: &str) -> ManagerEnv {
+        parse_manager_env(text)
+    }
+
+    /// What systemd prints for the user manager: the desktop's values
+    /// only, never one it had to quote.
     #[test]
-    fn the_environment_comes_from_the_session_only() {
-        let x11 = sample("2", "User=1000\nName=anna\nType=x11\nClass=user\nState=active\nDisplay=:1\n");
+    fn the_user_managers_values_are_read_as_printed() {
+        // From ndlab-linux (XFCE on X11 under lightdm, Ubuntu 24.04)
+        let xfce = manager("HOME=/home/tester\nLANG=en_US.UTF-8\nXDG_RUNTIME_DIR=/run/user/1001\nDBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1001/bus\nDISPLAY=:0\nXAUTHORITY=/home/tester/.Xauthority\nXDG_SESSION_TYPE=x11\nXDG_CURRENT_DESKTOP=XFCE\n");
         assert_eq!(
-            session_env(&x11, "/home/anna", Some("wayland-0"), Some("/run/user/1000/gdm/Xauthority")),
-            vec![
+            xfce,
+            ManagerEnv {
+                wayland_display: None,
+                display: Some(":0".into()),
+                xauthority: Some("/home/tester/.Xauthority".into()),
+                dbus: Some("unix:path=/run/user/1001/bus".into()),
+                runtime: Some("/run/user/1001".into()),
+            }
+        );
+        let quoted = manager("DISPLAY=$':0\\nX'\nWAYLAND_DISPLAY=wayland-0\nXAUTHORITY=\n");
+        assert_eq!(quoted.display, None);
+        assert_eq!(quoted.xauthority, None);
+        assert_eq!(quoted.wayland_display.as_deref(), Some("wayland-0"));
+        assert_eq!(manager_args(1001, true), vec!["--user", "--machine=1001@.host", "--no-pager", "show-environment"]);
+        assert_eq!(manager_args(1001, false), vec!["--user", "--no-pager", "show-environment"]);
+        assert_eq!(manager_runtime_env(1001), ("XDG_RUNTIME_DIR", "/run/user/1001".to_owned()));
+    }
+
+    /// The window goes where the account's user manager says, X11 or
+    /// Wayland; logind's X11 display only when the manager names none.
+    #[test]
+    fn the_environment_comes_from_the_user_manager() {
+        let x11 = sample("2", "User=1000\nName=anna\nSeat=seat0\nType=x11\nClass=user\nState=active\nDisplay=:1\n");
+        let no_gdm = || -> Option<String> { None };
+        let env = session_env(
+            &x11,
+            &[x11.clone()],
+            false,
+            &manager("DISPLAY=:0\nXAUTHORITY=/home/anna/.Xauthority\nDBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus\nXDG_RUNTIME_DIR=/run/user/1000\n"),
+            "/home/anna",
+            "/run/user/1000",
+            no_gdm,
+        );
+        assert_eq!(
+            env,
+            Ok(vec![
                 ("PATH", TOOL_PATH.to_owned()),
                 ("HOME", "/home/anna".to_owned()),
                 ("USER", "anna".to_owned()),
@@ -393,62 +478,55 @@ mod tests {
                 ("XDG_RUNTIME_DIR", "/run/user/1000".to_owned()),
                 ("DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/user/1000/bus".to_owned()),
                 ("XDG_SESSION_TYPE", "x11".to_owned()),
-                ("DISPLAY", ":1".to_owned()),
-                ("XAUTHORITY", "/run/user/1000/gdm/Xauthority".to_owned()),
-            ]
+                ("DISPLAY", ":0".to_owned()),
+                ("XAUTHORITY", "/home/anna/.Xauthority".to_owned()),
+            ])
         );
-        let wayland = sample("3", "User=1000\nName=anna\nType=wayland\nClass=user\nState=active\n");
-        let env = session_env(&wayland, "/home/anna", Some("wayland-0"), None);
-        assert!(env.contains(&("WAYLAND_DISPLAY", "wayland-0".to_owned())));
-        assert!(!env.iter().any(|(k, _)| *k == "DISPLAY" || *k == "XAUTHORITY"));
-        assert!(is_wayland_name("wayland-0") && is_wayland_name("wayland-12"));
-        assert!(!is_wayland_name("wayland-0.lock") && !is_wayland_name("wayland-") && !is_wayland_name("bus"));
-        assert_eq!(xauth_candidates(1000, "/home/anna/"), vec!["/run/user/1000/gdm/Xauthority", "/home/anna/.Xauthority"]);
+        // The manager names no display: logind's of the X11 session, with
+        // GDM's authority file when the manager names none
+        let env = session_env(&x11, &[x11.clone()], false, &manager(""), "/home/anna", "/run/user/1000", || Some(gdm_xauthority(1000))).unwrap();
+        assert!(env.contains(&("DISPLAY", ":1".to_owned())), "{env:?}");
+        assert!(env.contains(&("XAUTHORITY", "/run/user/1000/gdm/Xauthority".to_owned())), "{env:?}");
+        assert!(env.contains(&("DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/user/1000/bus".to_owned())), "{env:?}");
+        // Wayland: the manager's socket, and no X authority looked for
+        // without a display
+        let wayland = sample("3", "User=1000\nName=anna\nSeat=seat0\nType=wayland\nClass=user\nState=active\n");
+        let env = session_env(&wayland, &[wayland.clone()], false, &manager("WAYLAND_DISPLAY=wayland-1\n"), "/home/anna", "/run/user/1000", || -> Option<String> { panic!("looked for an X authority") }).unwrap();
+        assert!(env.contains(&("WAYLAND_DISPLAY", "wayland-1".to_owned())), "{env:?}");
+        assert!(!env.iter().any(|(k, _)| *k == "DISPLAY" || *k == "XAUTHORITY"), "{env:?}");
+        // GNOME on Wayland exports both: both go to the tool
+        let env = session_env(&wayland, &[wayland.clone()], false, &manager("WAYLAND_DISPLAY=wayland-0\nDISPLAY=:0\n"), "/home/anna", "/run/user/1000", no_gdm).unwrap();
+        assert!(env.contains(&("WAYLAND_DISPLAY", "wayland-0".to_owned())) && env.contains(&("DISPLAY", ":0".to_owned())), "{env:?}");
     }
 
-    /// The Wayland socket is the chosen session's or none: two graphical
-    /// sessions of one account (two seats) share the runtime folder, so
-    /// the window opens in neither; a stale file or a dead socket left
-    /// beside the live one doesn't count (#977).
+    /// No display named, or no telling whose it is: no window (#977).
     #[test]
-    fn the_wayland_socket_is_the_sessions_or_none() {
-        let seat0 = sample("2", "User=1000\nName=anna\nSeat=seat0\nType=wayland\nClass=user\nState=active\n");
+    fn without_a_display_of_the_session_no_window_opens() {
+        let wayland = sample("2", "User=1000\nName=anna\nSeat=seat0\nType=wayland\nClass=user\nState=active\n");
         let seat1 = sample("7", "User=1000\nName=anna\nSeat=seat1\nType=wayland\nClass=user\nState=active\n");
-        let x11 = sample("4", "User=1000\nName=anna\nSeat=seat0\nType=x11\nClass=user\nState=active\nDisplay=:1\n");
-        let live = |names: &[&str]| {
-            let names: Vec<String> = names.iter().map(|n| n.to_string()).collect();
-            move || -> Result<Vec<String>, NoDisplay> { Ok(names) }
+        let x11_no_display = sample("4", "User=1000\nName=anna\nSeat=seat0\nType=x11\nClass=user\nState=active\n");
+        let with_socket = manager("WAYLAND_DISPLAY=wayland-0\nXDG_RUNTIME_DIR=/run/user/1000\n");
+        let env = |s: &Session, all: &[Session], unresolved: bool, m: &ManagerEnv| {
+            session_env(s, all, unresolved, m, "/home/anna", "/run/user/1000", || None).map(|_| ())
         };
-        let one = [seat0.clone()];
-        // One session, one live socket: it (the caller's probe left out a
-        // stale file and a dead socket)
-        assert_eq!(wayland_for(&seat0, &one, false, live(&["wayland-1"])), Ok(Some("wayland-1".to_owned())));
-        assert_eq!(wayland_for(&seat0, &one, false, live(&["wayland-1", "wayland-1.lock"])), Ok(Some("wayland-1".to_owned())));
-        // Two seats of one account: the seat0 session is chosen, but its
-        // socket can't be told from the other's
-        let two = [seat0.clone(), seat1.clone()];
-        assert_eq!(choose_session(&two).map(|s| s.id.as_str()), Some("2"));
-        assert_eq!(wayland_for(&seat0, &two, false, live(&["wayland-0", "wayland-1"])), Err(NoDisplay::Ambiguous));
-        assert_eq!(wayland_for(&seat0, &two, false, live(&["wayland-0"])), Err(NoDisplay::Ambiguous));
-        // A closing session of the account still counts: its compositor
-        // may still listen
+        // The manager names no display: Wayland has no fallback
+        assert_eq!(env(&wayland, &[wayland.clone()], false, &manager("XDG_RUNTIME_DIR=/run/user/1000\n")), Err(NoDisplay::NoDisplay));
+        assert_eq!(env(&x11_no_display, &[x11_no_display.clone()], false, &manager("")), Err(NoDisplay::NoDisplay));
+        // Two graphical sessions of the account share one manager
+        assert_eq!(env(&wayland, &[wayland.clone(), seat1.clone()], false, &with_socket), Err(NoDisplay::Ambiguous));
         let mut closing = seat1.clone();
         closing.state = "closing".into();
-        assert_eq!(wayland_for(&seat0, &[seat0.clone(), closing], false, live(&["wayland-0"])), Err(NoDisplay::Ambiguous));
-        // A session logind listed but didn't describe may be one too
-        assert_eq!(wayland_for(&seat0, &one, true, live(&["wayland-0"])), Err(NoDisplay::Ambiguous));
-        // Two live sockets in one session's folder: no guess either
-        assert_eq!(wayland_for(&seat0, &one, false, live(&["wayland-0", "wayland-1"])), Err(NoDisplay::Ambiguous));
-        assert_eq!(wayland_for(&seat0, &one, false, live(&[])), Err(NoDisplay::NoSocket));
-        // A socket the probe couldn't tell (a full queue) refuses
-        assert_eq!(wayland_for(&seat0, &one, false, || Err(NoDisplay::Ambiguous)), Err(NoDisplay::Ambiguous));
-        // An X11 session has its display from logind: no probe at all,
-        // whatever else there is
-        assert_eq!(wayland_for(&x11, &[x11.clone(), seat1.clone()], true, || -> Result<Vec<String>, NoDisplay> { panic!("probed") }), Ok(None));
-        // Another person's session doesn't make it ambiguous
+        assert_eq!(env(&wayland, &[wayland.clone(), closing], false, &with_socket), Err(NoDisplay::Ambiguous));
+        // A session logind didn't describe may be one
+        assert_eq!(env(&wayland, &[wayland.clone()], true, &with_socket), Err(NoDisplay::Ambiguous));
+        // A runtime folder that isn't the account's
+        assert_eq!(env(&wayland, &[wayland.clone()], false, &manager("WAYLAND_DISPLAY=wayland-0\nXDG_RUNTIME_DIR=/tmp/x\n")), Err(NoDisplay::OtherRuntime));
+        // Another person's session, or the same person's ssh login, doesn't
+        // make it ambiguous
         let mut ben = seat1.clone();
         ben.uid = 1001;
         ben.user = "ben".into();
-        assert_eq!(wayland_for(&seat0, &[seat0.clone(), ben], false, live(&["wayland-0"])), Ok(Some("wayland-0".to_owned())));
+        let ssh = sample("9", "User=1000\nName=anna\nType=tty\nClass=user\nState=active\nRemote=yes\n");
+        assert_eq!(env(&wayland, &[wayland.clone(), ben, ssh], false, &with_socket), Ok(()));
     }
 }
