@@ -559,17 +559,42 @@ static SERVICE_STOP_REQUESTED: std::sync::atomic::AtomicBool =
 /// How long the service waits before it tries again to make its pipe.
 const SERVICE_PIPE_RETRY: Duration = Duration::from_secs(10);
 
-/// Whether the client's service is registered with Windows, running or not.
-pub fn is_self_service_installed() -> bool {
+/// Whether Windows confirms that this client's service is missing.
+pub fn is_self_service_missing() -> bool {
     use windows_service::{
         service::ServiceAccess,
         service_manager::{ServiceManager, ServiceManagerAccess},
     };
-    ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)
+    let registration = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)
         .and_then(|manager| {
             manager.open_service(crate::get_app_name(), ServiceAccess::QUERY_STATUS)
         })
-        .is_ok()
+        .map(|_| ());
+    service_registration_is_missing(registration)
+}
+
+fn service_registration_is_missing(registration: Result<(), windows_service::Error>) -> bool {
+    matches!(
+        registration,
+        Err(windows_service::Error::Winapi(error))
+            if error.raw_os_error() == Some(windows::Win32::Foundation::ERROR_SERVICE_DOES_NOT_EXIST.0 as i32)
+    )
+}
+
+#[cfg(test)]
+mod service_registration_tests {
+    use super::*;
+    use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_SERVICE_DOES_NOT_EXIST};
+
+    #[test]
+    fn only_a_missing_registration_allows_service_installation() {
+        let query_error = |code| Err(windows_service::Error::Winapi(
+            std::io::Error::from_raw_os_error(code),
+        ));
+        assert!(!service_registration_is_missing(Ok(())));
+        assert!(!service_registration_is_missing(query_error(ERROR_ACCESS_DENIED.0 as i32)));
+        assert!(service_registration_is_missing(query_error(ERROR_SERVICE_DOES_NOT_EXIST.0 as i32)));
+    }
 }
 
 /// Starts the client's registered service with this process's rights.
@@ -4144,21 +4169,24 @@ pub fn install_service() -> bool {
             return true;
         }
     }
+    let Some(_installing) = crate::platform::InstallingService::try_new() else {
+        return true;
+    };
     log::info!("Installing service...");
-    let _installing = crate::platform::InstallingService::new();
     let (_, path, _, exe) = get_install_info();
+    let previous_stop_service = Config::get_option("stop-service");
     Config::set_option("stop-service".into(), "".into());
     let cmds = match get_install_service_commands(&path, &exe) {
         Ok(cmds) => cmds,
         Err(err) => {
-            Config::set_option("stop-service".into(), "Y".into());
+            Config::set_option("stop-service".into(), previous_stop_service);
             log::error!("Failed to prepare service installation: {err}");
             return true;
         }
     };
     crate::ipc::EXIT_RECV_CLOSE.store(false, Ordering::Relaxed);
     if let Err(err) = run_cmds(cmds, false, "install") {
-        Config::set_option("stop-service".into(), "Y".into());
+        Config::set_option("stop-service".into(), previous_stop_service);
         crate::ipc::EXIT_RECV_CLOSE.store(true, Ordering::Relaxed);
         log::debug!("{err}");
         return true;
